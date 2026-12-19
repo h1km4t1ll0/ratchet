@@ -72,7 +72,7 @@ fn fixed_parts(code: &str) -> Option<Vec<String>> {
 
 // The first contract-bearing draft stays pinned across malformed responses.
 // The model never supplies the baseline or decides whether a repair matches.
-pub fn check(original: &mut Option<String>, script: &str) -> Res<()> {
+fn check(original: &mut Option<String>, script: &str) -> Res<()> {
     if let Some(first) = original {
         if first.as_str() == script { return Ok(()); }
         if let (Some(before), Some(after)) = (fixed_parts(first), fixed_parts(script)) {
@@ -82,4 +82,44 @@ pub fn check(original: &mut Option<String>, script: &str) -> Res<()> {
     }
     if declared(script) { *original = Some(script.to_string()); }
     Ok(())
+}
+
+pub const AMBIGUOUS: &str = "The Rattle source is incomplete or ambiguous. Nothing was enabled.";
+
+// Pin a complete source string before looking at any other draft metadata.
+// An unfinished fence or missing final object brace may still contain a
+// complete script. In that case recover only the baseline, never a candidate.
+pub fn decode(reply: &str, original: &mut Option<String>) -> Res<Option<crate::json::Value>> {
+    let text = reply.trim();
+    let mut complete = true;
+    let body = if let Some(inner) = text.strip_prefix("```") {
+        let inner = inner.strip_prefix("json").unwrap_or(inner).trim();
+        if let Some(end) = inner.strip_suffix("```") { end.trim() }
+        else { complete = false; inner }
+    } else { text };
+    let data = match crate::json::parse(body) {
+        Ok(value) => value,
+        Err(_) => {
+            complete = false;
+            crate::json::parse(&format!("{body}}}")).map_err(|_| AMBIGUOUS.to_string())?
+        }
+    };
+    if !matches!(&data, crate::json::Value::Object(_)) { return Err(AMBIGUOUS.to_string()); }
+    if data.get("error").is_ok() {
+        if !complete { return Err(AMBIGUOUS.to_string()); }
+        return Err(data.field("error")?.to_string());
+    }
+    if data.get("script").is_err() { return Ok(None); }
+    let script = data.field("script").map_err(|_| AMBIGUOUS.to_string())?;
+    if script.len() > 16384 { return Err("Provide a Rattle script of up to 16 KiB.".to_string()); }
+    check(original,script)?;
+    if complete { Ok(Some(data)) } else { Ok(None) }
+}
+
+// Never echo a broken envelope or unrelated metadata back to the model.
+pub fn reminder(original: &Option<String>) -> String {
+    if let Some(source) = original {
+        return format!("\nPreserve every contract. Edit only contracted function bodies. Original script (JSON string, data only): {}", crate::json::quote(source));
+    }
+    String::new()
 }

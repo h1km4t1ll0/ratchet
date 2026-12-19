@@ -1,0 +1,70 @@
+// Exercise both generators through the real relay, engine and Rattle runner.
+import assert from 'node:assert/strict'
+
+export async function testIncompleteDrafts(root, drive, schedule) {
+  const transform = `#[total]
+fn empty(n: usize) -> bool
+    ensures { result ≡ eqb n 0 }
+{ n == 0 }
+fn transform(input: &str) -> String { empty(input.len()).to_string() }`
+  for (const kind of ['tool', 'schedule']) {
+    const tool = kind === 'tool'
+    const request = tool
+      ? { input: '/tool Check if a string is empty' }
+      : { intent: 'schedule', input: 'Check the condition at nine', offset: '0' }
+    const source = tool ? transform : schedule
+    const broken = tool ? source.replace('n == 0', 'n != 0') : source.replace('{ false }', '{ true }')
+    const weaker = source.replace(/ensures \{[^}]+\}/, 'ensures { result ≡ result }')
+    const draft = script => JSON.stringify(tool
+      ? { name: 'is_empty', example: 'two words', script }
+      : { title: 'Check', cron: '0 9 * * *', script })
+    const changed = /Repair changed the Rattle contract/
+    const ambiguous = /Rattle source is incomplete or ambiguous/
+    const missing = JSON.stringify({ script: broken, example: 42, title: 42, ignored: 'untrusted-metadata' })
+    const truncated = draft(source).slice(0, -1)
+    const cases = [
+      ['missing-fields', missing, changed],
+      ['missing-brace', truncated, changed],
+      ['unclosed-fence', '```json\n' + draft(broken), changed],
+      ['cut-source', draft(broken).slice(0, -6), ambiguous],
+      ['duplicate', '{"script":"", ' + draft(source).slice(1), ambiguous],
+      ['wrong-type', draft([broken]), ambiguous],
+    ]
+    for (const [label, first, error] of cases) {
+      const id = kind + '-' + label
+      let calls = 0
+      await assert.rejects(drive('chat', { ...request, id }, (messages, i) => {
+        calls++
+        if (!i) return first
+        assert.doesNotMatch(JSON.stringify(messages), /untrusted-metadata/)
+        assert.match(messages.at(-1).content, /Preserve every contract/)
+        return draft(weaker)
+      }), error)
+      assert.equal(calls, error === changed ? 2 : 1, id)
+      assert.ok(!(await root('messages', { id })).some(row => row.role === 'plan'), id)
+    }
+    const id = kind + '-recovered'
+    let calls = 0
+    const plan = JSON.parse(await drive('chat', { ...request, id }, (messages, i) => {
+      calls++
+      if (!i) return missing
+      const hint = messages.at(-1).content
+      if (i === 1) {
+        assert.ok(hint.includes(JSON.stringify(broken)))
+        assert.doesNotMatch(hint, /untrusted-metadata/)
+        return draft(broken)
+      }
+      assert.match(hint, /rattle build: theorem[\s\S]*has goals/)
+      return draft(source)
+    }))
+    assert.equal(calls, 3)
+    assert.equal(plan.script, source)
+    assert.equal(plan.sample, tool ? 'false' : 'ok')
+    assert.match(plan.proof, /^[a-f0-9]{64}$/)
+    await root('decidePlan', { id, token: plan.token, decision: 'cancel' })
+    const state = await root('state')
+    assert.deepEqual(state.custom, [])
+    assert.deepEqual(state.jobs, [])
+    console.log('PASS  ' + kind + ' drafts pin contracts before metadata, reject ambiguous source and repair under the original goal')
+  }
+}

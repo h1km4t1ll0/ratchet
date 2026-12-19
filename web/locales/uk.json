@@ -499,5 +499,6 @@
   "Executable": "Виконуваний файл",
   "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle перевіряє безпеку програми та заявлені контракти. Оцініть результат окремо.",
   "Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "Під час виправлення змінився контракт Rattle або код за межами тіла функції. Нічого не ввімкнено.",
-  "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "Під час виправлення змінився контракт Rattle або код за межами тіла функції. Нічого не ввімкнено."
+  "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "Під час виправлення змінився контракт Rattle або код за межами тіла функції. Нічого не ввімкнено.",
+  "The Rattle source is incomplete or ambiguous. Nothing was enabled.": "Код Rattle неповний або неоднозначний. Нічого не ввімкнено."
 }

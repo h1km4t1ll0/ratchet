@@ -18,6 +18,8 @@ The [runner](../runtime/runner) needs the same proof kit as the engine. Compose 
 
 The [script regression](../tests/integration.mjs) verifies and runs a program, changes its return value to violate a postcondition and requires the named proof failure. It then runs the original program again. The [tool regression](../tests/custom.mjs) checks that the model receives a failed goal and can repair the implementation while keeping the contract. It also tries to drop the contract after a malformed response, weaken the postcondition and bypass the helper. The schedule regression checks that a retry cannot remove `#[total]`.
 
+The [incomplete draft tests](../tests/drafts.mjs) drive both generators through the local relay. They check missing fields, a missing final brace, an open Markdown fence, a truncated source string, duplicate keys and a non-string script. No rejected draft may create a plan. The recovery case first supplies incomplete metadata, then a complete program with a false postcondition, then a corrected body under that same contract. It requires the real theorem diagnostic, verified output and a digest before cancelling the draft.
+
 Integration tests use a running Compose database, a new namespace, disposable containers and temporary workspaces. Never point them at production data. The default suite uses a scripted operator. Additional tests are opt-in.
 
 | Command | Coverage |

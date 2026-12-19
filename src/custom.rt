@@ -21,23 +21,6 @@ fn vacant(id: &str) -> Res<()> {
     Ok(())
 }
 
-// A malformed reply can be repaired. A provider refusal, policy error or
-// failed execution is final, even if its message resembles a compiler error.
-fn decode(reply: &str) -> Option<Value> {
-    let text = reply.trim();
-    let body = if let Some(inner) = text.strip_prefix("```") {
-        let inner = inner.strip_suffix("```")?.trim();
-        inner.strip_prefix("json").unwrap_or(inner).trim()
-    } else { text };
-    let data = json::parse(body).ok()?;
-    if data.get("error").is_err() {
-        for field in ["name", "script", "example"] {
-            data.field(field).ok()?;
-        }
-    }
-    Some(data)
-}
-
 #[unconfined]
 fn preview(data: &Value) -> Res<String> {
     let id = name(data.field("name")?)?;
@@ -62,16 +45,15 @@ pub fn draft(chat: &str, request: &str, budget: usize) -> Res<String> {
     let mut original = None;
     for turn in 0..attempts {
         let reply = http::complete(&messages)?;
-        let Some(data) = decode(&reply) else {
+        let data = crate::repair::decode(&reply, &mut original)?;
+        let Some(data) = data.filter(|d| d.field("name").is_ok() && d.field("example").is_ok()) else {
             crate::relay::cancelled()?;
             if turn + 1 >= attempts { return Err("The model returned an incomplete tool draft. Nothing was enabled.".to_string()); }
             // Restart from the original task. Never splice broken JSON into a tool or replay it as instructions.
-            let retry = format!("{request}\n\nReturn a complete JSON object with string fields name, example and script. No commentary or Markdown.");
+            let retry = format!("{request}\n\nReturn a complete JSON object with string fields name, example and script. No commentary or Markdown.{}", crate::repair::reminder(&original));
             messages = format!("{},{}", http::message("system", RULE), http::message("user", &retry));
             continue;
         };
-        if data.get("error").is_ok() { return Err(data.field("error")?.to_string()); }
-        crate::repair::check(&mut original, data.field("script")?)?;
         match preview(&data) {
             Ok(card) => {
                 store::log(chat, "plan", &card)?;

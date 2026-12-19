@@ -499,5 +499,6 @@
   "Executable": "実行ファイル",
   "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle はプログラムの安全性と宣言済みの契約を検証します。結果は別途確認してください。",
   "Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "修正により Rattle の契約または関数本体の外のコードが変更されたため、有効化を中止しました。",
-  "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "修正により Rattle の契約または関数本体の外のコードが変更されたため、有効化を中止しました。"
+  "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "修正により Rattle の契約または関数本体の外のコードが変更されたため、有効化を中止しました。",
+  "The Rattle source is incomplete or ambiguous. Nothing was enabled.": "Rattle のソースコードが不完全または曖昧です。何も有効化されていません。"
 }

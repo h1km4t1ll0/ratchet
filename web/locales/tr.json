@@ -499,5 +499,6 @@
   "Executable": "Yürütülebilir dosya",
   "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle program güvenliğini ve tanımlanan sözleşmeleri kontrol eder. Sonucu ayrıca inceleyin.",
   "Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "Düzeltme, Rattle sözleşmesini veya işlev gövdesi dışındaki kodu değiştirdi. Hiçbir şey etkinleştirilmedi.",
-  "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "Düzeltme, Rattle sözleşmesini veya işlev gövdesi dışındaki kodu değiştirdi. Hiçbir şey etkinleştirilmedi."
+  "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "Düzeltme, Rattle sözleşmesini veya işlev gövdesi dışındaki kodu değiştirdi. Hiçbir şey etkinleştirilmedi.",
+  "The Rattle source is incomplete or ambiguous. Nothing was enabled.": "Rattle kaynak kodu eksik veya belirsiz. Hiçbir şey etkinleştirilmedi."
 }

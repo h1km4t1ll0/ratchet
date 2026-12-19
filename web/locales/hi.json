@@ -499,5 +499,6 @@
   "Executable": "निष्पादन योग्य फ़ाइल",
   "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle प्रोग्राम की सुरक्षा और घोषित अनुबंधों की जाँच करता है। परिणाम की समीक्षा अलग से करें।",
   "Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "सुधार करते समय Rattle अनुबंध या फ़ंक्शन के बाहर का कोड बदल गया। कुछ भी चालू नहीं किया गया।",
-  "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "सुधार करते समय Rattle अनुबंध या फ़ंक्शन के बाहर का कोड बदल गया। कुछ भी चालू नहीं किया गया।"
+  "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "सुधार करते समय Rattle अनुबंध या फ़ंक्शन के बाहर का कोड बदल गया। कुछ भी चालू नहीं किया गया।",
+  "The Rattle source is incomplete or ambiguous. Nothing was enabled.": "Rattle का सोर्स कोड अधूरा या अस्पष्ट है। कुछ भी चालू नहीं किया गया।"
 }

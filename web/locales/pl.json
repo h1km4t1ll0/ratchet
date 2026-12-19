@@ -499,5 +499,6 @@
   "Executable": "Plik wykonywalny",
   "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle sprawdza bezpieczeństwo programu i zadeklarowane kontrakty. Oceń wynik osobno.",
   "Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "Poprawka zmieniła kontrakt Rattle lub kod poza ciałem funkcji. Nic nie włączono.",
-  "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "Poprawka zmieniła kontrakt Rattle lub kod poza ciałem funkcji. Nic nie włączono."
+  "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "Poprawka zmieniła kontrakt Rattle lub kod poza ciałem funkcji. Nic nie włączono.",
+  "The Rattle source is incomplete or ambiguous. Nothing was enabled.": "Kod źródłowy Rattle jest niepełny lub niejednoznaczny. Niczego nie włączono."
 }

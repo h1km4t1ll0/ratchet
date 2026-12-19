@@ -327,6 +327,8 @@ async function drive(op, args, reply, allow = false, tool = 'write') {
 await testLoop(root, drive, cfg)
 await testCustom(root, other, operator, drive)
 await testToolRepair(root, drive)
+const { testIncompleteDrafts } = await import('./drafts.mjs')
+await testIncompleteDrafts(root, drive, contract)
 if (process.env.RATCHET_TEST_UI === '1') {
   const { withChat } = await import('./composer.mjs')
   await withChat(url, credentials, (page, click) => testCustomUI(page, click, root))

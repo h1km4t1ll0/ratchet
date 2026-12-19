@@ -499,5 +499,6 @@
   "Executable": "Uitvoerbaar bestand",
   "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle controleert de veiligheid van het programma en de opgegeven contracten. Beoordeel het resultaat afzonderlijk.",
   "Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "De correctie wijzigde het Rattle-contract of de code buiten de functie. Er is niets geactiveerd.",
-  "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "De correctie wijzigde het Rattle-contract of de code buiten de functie. Er is niets geactiveerd."
+  "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "De correctie wijzigde het Rattle-contract of de code buiten de functie. Er is niets geactiveerd.",
+  "The Rattle source is incomplete or ambiguous. Nothing was enabled.": "De Rattle-broncode is onvolledig of onduidelijk. Er is niets ingeschakeld."
 }
