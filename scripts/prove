@@ -1,13 +1,8 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-mkdir -p build
+scripts/logic
 gate=${1:-gate}
-[ -f .toolchain/library/core/core.contracts ] || scripts/setup prove
-mkdir -p .rattle/rattle/build
-if [ ! -s build/roots ]; then
-docker run --rm --platform linux/amd64 --network none -v "$PWD/.rattle:/upstream:ro" -v "$PWD/build:/out" --tmpfs /upstream/rattle/build -v "$PWD/scripts:/scripts:ro" ubuntu:24.04 bash /scripts/hashes > build/logic.hashes
-fi
 docker run --rm --platform linux/amd64 --network none \
  -v "$PWD/.rattle:/upstream:ro" -v "$PWD/.toolchain:/tc:ro" -v "$PWD/.rattle/rattle/library:/libsrc:ro" \
  -v "$PWD/$gate:/gate:ro" -v "$PWD/build:/out" ubuntu:24.04 sh -ec '

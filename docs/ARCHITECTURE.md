@@ -24,7 +24,9 @@ flowchart LR
 
 Rattle turns source contracts into proof obligations over the compiler's intermediate representation (MIR). AnTT checks the proofs. Ratchet uses the [automatic tactic](../gate/proofs/Lib.antt) for its decision functions. Any goal that remains open stops the proof step. A verified Rattle build can carry those guarantees through the backend to executable bytes under the [x86-64 Linux model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md).
 
-Every engine compile runs the theorem and typing steps for the same snapshot of [gate](../gate/src/lib.rt) that it will compile. This covers the permission and promotion rules. The current fast compiler path for the full server and generated programs uses `--unproved` and provides no executable-level verdict. The [Rattle guide](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#setting-up-a-crate) explains the difference. A proof establishes the specified properties. Developers still choose what to specify.
+[The engine build](../scripts/verify-engine) checks the gate contracts, generates the application theorem, and uses Rattle's `verdict` step to produce the Linux executable. Only a successful verdict replaces the previous binary. The engine uses [Rattle's Rust dialect](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/dialect/README.md) for automatic safety proofs. This is Rattle syntax and semantics with runtime checks for operations such as indexing. A bad index can still abort a process. The decision functions use explicit contracts in plain Rattle, including termination and freedom from panic.
+
+The guarantee depends on the trusted frontend, pinned proof artifacts, toolchain and operating system model. Keep the build directory and toolchain cache private. The separate runner for generated programs still uses `--unproved`.
 
 ### A decision that can be checked
 
@@ -50,7 +52,7 @@ The `ensures` clause states the result for every combination of four pass flags.
 
 The final decision also has a contract. After the first round passes, `confirm_promotion` requires a confirmed gain, zero regressions and a second candidate score above both baseline scores. Its two additional postconditions state that approval implies zero losses and at least one reproducible gain.
 
-These checks have different scopes. The gate proof assumes the caller supplies the right flags and counts. It cannot establish that the examples reflect what a person wants. The server, model responses, generated code and runner are outside that proof. [Rattle's authors](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) describe an unaudited research preview and warn against using it with untrusted code. Use a disposable environment for experiments and review generated programs before enabling them.
+These checks have different scopes. The gate proof assumes the caller supplies the right flags and counts. It cannot establish that the examples reflect what a person wants. The gate contracts do not establish that a model response is correct or that a user intended an action. [Rattle's authors](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) describe an unaudited research preview and warn against using it with untrusted code. Use a disposable environment for experiments and review generated programs before enabling them.
 
 ## From prompt to answer
 

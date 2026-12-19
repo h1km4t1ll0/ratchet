@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p build
+[ -f .toolchain/library/core/core.contracts ] || scripts/setup prove
+mkdir -p .rattle/rattle/build
+if [ ! -s build/roots ] || [ ! -s build/logic.hashes ] || [ scripts/hashes -nt build/roots ]; then
+docker run --rm --platform linux/amd64 --network none -v "$PWD/.rattle:/upstream:ro" -v "$PWD/build:/out" --tmpfs /upstream/rattle/build -v "$PWD/scripts:/scripts:ro" ubuntu:24.04 bash /scripts/hashes > build/logic.hashes
+fi

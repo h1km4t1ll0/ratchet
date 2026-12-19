@@ -3,20 +3,16 @@ set -eu
 cd "$(dirname "$0")/.."
 out=${RATCHET_OUT:-build/runtime}
 mkdir -p build "$out"
-scripts/setup
-# Check the exact decision module used by this build, including review builds.
-# A failed proof must leave the last runnable engine untouched.
-snapshot=$(mktemp -d build/gate.XXXXXXXX)
-trap 'rm -rf "$snapshot"' EXIT
-cp -R gate/src gate/proofs "$snapshot/"
-scripts/prove "$snapshot"
+scripts/proof-kit
+stage=$(mktemp -d build/verify-engine.XXXXXXXX)
+trap 'rm -rf "$stage"' EXIT
+cp -R gate "$stage/gate"
+cp -R "${RATCHET_SRC:-src}" "$stage/src"
+mkdir "$stage/work"
 docker run --rm --platform linux/amd64 --network none \
-  -v "$PWD/.toolchain:/tc:ro" -v "$PWD/.rattle/rattle/library:/libsrc:ro" \
-  -v "$PWD/$snapshot:/gate:ro" -v "$PWD/${RATCHET_SRC:-src}:/src:ro" -v "$PWD/$out:/out" ubuntu:24.04 \
-  /tc/rattle build --unproved --crate-name ratchet --output /out/ratchet.next \
-  --library-crates core,os,access,heap,global,alloc,std \
-  core=/libsrc/core/src/lib.rt os=/libsrc/os/src/lib.rt,core \
-  access=/libsrc/access/src/lib.rt,core,os heap=/libsrc/heap/src/lib.rt,core,os,access \
-  global=/libsrc/global/src/lib.rt,core alloc=/libsrc/alloc/src/lib.rt,core,global \
-  std=/libsrc/std/src/lib.rt,core,os,access,heap,global,alloc gate=/gate/src/lib.rt,core ratchet=/src/main.rt,core,std,gate
-mv "$out/ratchet.next" "$out/ratchet"
+    -v "$PWD/.toolchain/rattle:/rattle:ro" -v "$PWD/build/proofkit:/proof:ro" \
+    -v "$PWD/$stage/gate:/gate:ro" -v "$PWD/$stage/src:/src:ro" \
+    -v "$PWD/scripts/verify-engine:/verify:ro" -v "$PWD/$stage/work:/work" \
+    -w /work ubuntu:24.04 sh /verify
+mv "$stage/work/ratchet" "$out/ratchet"
+echo "Rattle verdict passed. Installed $out/ratchet"

@@ -1,0 +1,48 @@
+#!/bin/sh
+# Prepare read-only inputs for both the engine and the isolated compiler.
+set -eu
+cd "$(dirname "$0")/.."
+scripts/setup
+scripts/logic
+kit=build/proofkit
+stamp="$kit/ready"
+if [ -f "$stamp" ] && [ -z "$(find scripts/proof-kit scripts/library-archives scripts/setup scripts/hashes gate/proofs -newer "$stamp" -print -quit)" ]; then exit 0; fi
+mkdir -p "$kit"
+rm -f "$stamp"
+(
+  cd .toolchain
+  [ -f checked.tgz ] || ../scripts/setup prove
+  echo '5e7eba556b6e8ea40790132df99c77328b25a58ea0beb02f2bbf1f9613d0f785  checked.tgz' | shasum -a 256 -c -
+  tar -xzf checked.tgz -T ../scripts/library-archives
+  while read -r archive; do
+    tar --exclude=key -xf "$archive" -C ../build/proofkit
+  done <../scripts/library-archives
+)
+cp build/logic.hashes gate/proofs/Lib.antt "$kit/"
+docker run --rm --platform linux/amd64 --network none \
+  -v "$PWD/.rattle:/upstream:ro" -v "$PWD/.toolchain/rattle:/rattle:ro" \
+  -v "$PWD/build:/out:ro" -v "$PWD/$kit:/proof" -w /proof ubuntu:24.04 sh -ec '
+  mkdir -p logic
+  : > roots
+  while read -r flag mapping; do
+    name=${mapping%%=*}
+    mkdir -p "logic/$name"
+    cp -RL "${mapping#*=}/." "logic/$name/"
+    echo "--logic $name=/proof/logic/$name" >> roots
+  done </out/roots
+  for name in core os access heap global alloc std; do
+    case "$name" in
+      core) deps="";;
+      os|global) deps=core;;
+      access) deps="core os";;
+      heap) deps="core os access";;
+      alloc) deps="core global";;
+      std) deps="core os access heap global alloc";;
+    esac
+    set --
+    for dep in $deps; do set -- "$@" --interface "$dep.rti" --codegen-interface "$dep.rtc"; done
+    /rattle interface --crate-name "$name" --output "$name.rti" --codegen-output "$name.rtc" \
+      --library-crates core,os,access,heap,global,alloc,std "$@" "/upstream/rattle/library/$name/src/lib.rt"
+  done
+'
+touch "$stamp"

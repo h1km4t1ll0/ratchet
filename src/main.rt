@@ -1,5 +1,9 @@
 #![targets("x86_64-linux")]
 
+// Rattle's checked dialect inserts runtime bounds and arithmetic checks.
+// The gate crate keeps its explicit totality and functional contracts.
+#![dialect(Rust)]
+
 mod json;
 mod http;
 mod calls;
