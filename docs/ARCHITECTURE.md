@@ -20,6 +20,30 @@ flowchart LR
     Store --> DB[(PostgreSQL)]
 ```
 
+## What Rattle checks
+
+Consider a proposed instruction that improves the score from zero to one in each round. Should Ratchet adopt it?
+
+| Example | Current, run 1 | Candidate, run 1 | Current, run 2 | Candidate, run 2 |
+| --- | --- | --- | --- | --- |
+| A | Fail | Pass | Fail | Fail |
+| B | Fail | Fail | Fail | Pass |
+
+Neither improvement repeats. Ratchet keeps the current instruction. The decision starts with a small function in [gate/src/lib.rt](../gate/src/lib.rt).
+
+```rattle
+#[total]
+pub fn confirmed_gain(old1: bool, old2: bool, new1: bool, new2: bool) -> bool
+    ensures { result ≡ (not (old1 || old2) && (new1 && new2)) }
+{
+    !(old1 || old2) && (new1 && new2)
+}
+```
+
+The `ensures` clause states the result for every combination of four pass flags. [The proof command](../scripts/prove) checks the gate contracts. [The evaluation loop](../src/evolve.rt) supplies the flags for each example, counts confirmed gains and rejects regressions. [Integration tests](../tests/integration.mjs) exercise the table above through the API and check that the active instruction stays unchanged.
+
+These checks have different scopes. The gate proof assumes the caller supplies the right flags. It cannot establish that the examples reflect what a person wants. The server, model responses, generated code and runner are outside that proof. [Rattle's authors](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) describe an unaudited research preview and warn against using it with untrusted code. Use a disposable environment for experiments and review generated programs before enabling them.
+
 ## From prompt to answer
 
 1. [main.rt](../src/main.rt) accepts the request. [auth.rt](../src/auth.rt) validates the session and [scope.rt](../src/scope.rt) selects the tenant for the request thread.

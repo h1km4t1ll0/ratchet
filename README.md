@@ -13,7 +13,7 @@
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white&labelColor=25282D)](compose.yaml)
 [![Kubernetes](https://img.shields.io/badge/Kubernetes-Kustomize-326CE5?style=flat-square&logo=kubernetes&logoColor=white&labelColor=25282D)](deploy/README.md)
 
-[Quick start](#quick-start) · [User guide](docs/GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [Development](docs/DEVELOPMENT.md)
+[Quick start](#quick-start) · [Why Rattle?](#why-rattle) · [User guide](docs/GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [Development](docs/DEVELOPMENT.md)
 
 </div>
 
@@ -49,6 +49,15 @@ cd ratchet
 
 Compose starts a separate PostgreSQL database. Run `./ratchet down` to stop the stack. Back up the database, workspace directories and generated `.env` together. The key in `.env` is required to recover saved provider credentials.
 
+## Why Rattle?
+
+When Hex writes a tool, you can read the entire function that will handle your next input. When Hex proposes changing its own behavior, you can inspect the rule that decides whether the change sticks. Rattle lets us express both in the same language.
+
+- **Write once, run locally.** Hex can use a model to write a word counter. After you enable it, `/use word_count` runs the compiled function on new text without a model call. The same applies to scheduled scripts that use only local data.
+- **Check the decision rules.** A proposed instruction can score higher twice by getting lucky on different examples. Ratchet requires a gain on the *same* example in both rounds. The [Rattle contract](gate/src/lib.rt) states precisely what counts as a gain. Run `./ratchet prove` to check the contracts.
+
+The trade-off is a [research toolchain](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) targeting x86-64 Linux. The engine and generated programs build with `--unproved`. A successful preview shows what happened on one input. [See the proof boundary and a worked example](docs/ARCHITECTURE.md#what-rattle-checks).
+
 ## What you control
 
 | Goal | How it works |
@@ -71,7 +80,7 @@ Compose starts a separate PostgreSQL database. Run `./ratchet down` to stop the 
 | [deploy](deploy) | PostgreSQL schema, nginx configuration and Kubernetes manifests |
 | [scripts](scripts) · [tests](tests) | Toolchain setup, builds, review commands and isolated tests |
 
-**Project status** · Experimental. The application builds with `--unproved`. The separate proof command covers the small decision functions in [gate](gate/src/lib.rt). Review generated code and restrict access to sensitive files. Model providers receive the selected context. Read the [trust boundaries](docs/ARCHITECTURE.md#trust-boundaries) before giving Hex access to shared systems.
+**Project status** · Experimental. Review generated code and restrict access to sensitive files. Model providers receive the selected context. Read the [trust boundaries](docs/ARCHITECTURE.md#trust-boundaries) before giving Hex access to shared systems.
 
 ## License
 
