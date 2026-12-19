@@ -1,5 +1,7 @@
 # Editing a configuration file in place
 
+[Follow-up with the scoped INI editor](SCOPED_EDITS.md) covers the same twelve inputs and adds a final reply check. The original measurements below remain unchanged.
+
 A tool can report success and still leave a broken configuration behind. We tested the complete agent loop and checked the saved files after it stopped. Both agents used [the same local model](AGENT_TASKS.md#protocol) on synthetic project files. Here they shared a single llama.cpp b13517 instance with three CPU threads. The runs were sequential. We made no speed comparison.
 
 ## Two sections, one setting

@@ -7,8 +7,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from cases import cases, grade, seed, workspace
-from evidence import supported
+from cases import cases, grade, outputs, seed, workspace
+from evidence import final_answer, supported
 
 
 def hashes(root):
@@ -39,7 +39,7 @@ class PublishedResults(unittest.TestCase):
                     self.assertIs(supported(case, trace), row["trace_ok"])
                     if trace is None:
                         continue
-                    allowed = set(workspace(*key)) | {"contact.txt", None}
+                    allowed = set(workspace(*key)) | outputs(case) | {None}
                     for event in trace:
                         self.assertEqual(set(event), {"tool", "path", "success"})
                         self.assertIn(event["path"], allowed)
@@ -56,6 +56,9 @@ class PublishedResults(unittest.TestCase):
             [(r["case"], r["changed"]) for r in tasks],
             [(name, changed) for name in self.records["requests"] for changed in (False, True)],
         )
+        self.check_saved_files(tasks)
+
+    def check_saved_files(self, tasks):
         for row in tasks:
             case, changed = row["case"], row["changed"]
             with self.subTest(case=case, changed=changed), tempfile.TemporaryDirectory() as path:
@@ -63,7 +66,7 @@ class PublishedResults(unittest.TestCase):
                 seed(root, changed, case)
                 self.assertEqual(hashes(root), row["inputs_sha256"])
                 for name, value in row["changes"].items():
-                    self.assertIn(name, {"service.ini", "package.json", "contact.txt"})
+                    self.assertIn(name, {"service.ini", "package.json"} | outputs(case))
                     (root / name).write_bytes(value.encode("utf-8"))
                 self.assertEqual(hashes(root), row["files_sha256"])
                 self.assertIs(grade(case, row["text"], root, changed), row["ok"])
@@ -75,3 +78,32 @@ class PublishedResults(unittest.TestCase):
         self.assertFalse(row["ok"])
         self.assertEqual(row["changes"]["service.ini"].count("[api]"), 2)
         self.assertNotIn("[worker]", row["changes"]["service.ini"])
+
+    def check_new_run(self, data, names):
+        self.assertRegex(data["revision"], r"^[0-9a-f]{40}$")
+        self.assertRegex(data["binary_sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(data["requests"], {name: cases[name] for name in names})
+        tasks = data["tasks"]
+        self.assertCountEqual(
+            [(r["case"], r["changed"]) for r in tasks],
+            [(name, changed) for name in names for changed in (False, True)],
+        )
+        self.check_saved_files(tasks)
+        for row in tasks:
+            with self.subTest(case=row["case"], changed=row["changed"]):
+                self.assertIs(final_answer(row["completed"], row["text"]), row["answered"])
+                self.assertIs(supported(row["case"], row["trace"]), row["trace_ok"])
+                self.assertEqual([e["tool"] for e in row["trace"]], row["actions"])
+                for event in row["trace"]:
+                    self.assertEqual(set(event), {"tool", "path", "success"})
+                    self.assertIn(event["path"], set(workspace(row["case"])) | outputs(row["case"]) | {None})
+
+    def test_scoped_run(self):
+        path = Path(__file__).resolve().parents[2] / "docs" / "scoped-runs.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.check_new_run(data, self.records["requests"])
+        self.assertEqual(len(data["tasks"]), 12)
+        for row in data["tasks"]:
+            self.assertTrue(row["ok"] and row["trace_ok"] and row["answered"])
+            if row["case"] == "maintenance":
+                self.assertEqual(row["actions"], ["read", "set_ini", "read"])
