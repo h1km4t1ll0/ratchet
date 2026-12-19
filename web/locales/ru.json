@@ -535,5 +535,9 @@
   "File matched the result on readback": "При повторном чтении файл совпал с результатом",
   "First difference": "Первое различие",
   "End of text": "Конец текста",
-  "Enter an expected value with at least one non-space character.": "Введите ожидаемое значение хотя бы с одним непробельным символом."
+  "Enter an expected value with at least one non-space character.": "Введите ожидаемое значение хотя бы с одним непробельным символом.",
+  "Download tests": "Скачать тесты",
+  "Open test file": "Открыть файл тестов",
+  "The file contains inputs and expected outputs. Keep private data local.": "В файле будут входные данные и ожидаемые ответы. Не передавайте личные данные другим людям.",
+  "Use a valid JSON test file for this tool, up to 1 MiB.": "Выберите корректный JSON-файл тестов этого инструмента размером до 1 МиБ."
 }

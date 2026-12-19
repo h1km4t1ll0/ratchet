@@ -792,3 +792,18 @@ dialog:has(.hex-panel, .hex-request) {
   color: var(--text);
   overflow-wrap: anywhere;
 }
+.case-file {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.case-file button {
+  min-height: 44px;
+  max-width: 100%;
+  color: var(--hot);
+}
+.case-file small {
+  display: block;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

@@ -430,6 +430,41 @@ async function check(page, click) {
   await run.click()
   await page.waitForSelector('.case-total:not(:empty)')
   assert.match(await page.innerText('.case-total'), /2 \/ 2/)
+  const fileBefore = requests.length
+  const openTests = page.locator('[data-act=openExamples]')
+  assert.ok(await openTests.isHidden())
+  const [fileDownload] = await Promise.all([
+    page.waitForEvent('download'), click('[data-act=downloadExamples]'),
+  ])
+  assert.equal(fileDownload.suggestedFilename(), 'word_count.tests.json')
+  const downloadBytes = readFileSync(await fileDownload.path())
+  const packed = JSON.parse(downloadBytes)
+  assert.deepEqual(packed, { format: 'ratchet.examples.v1', tool: 'word_count',
+    examples: [{ input: '雪', expected: '雪' }, { input: '<img> wrong', expected: '<img> wrong' }] })
+  await fileDownload.delete()
+  await rows.last().locator('[data-act=removeToolCase]').click()
+  await rows.first().locator('.expected').fill('')
+  assert.ok(await openTests.isHidden())
+  await rows.first().locator('.given').fill('')
+  const upload = async buffer => {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), openTests.click()])
+    await chooser.setFiles({ name: 'tests.json', mimeType: 'application/json', buffer })
+  }
+  await upload(Buffer.from(JSON.stringify({ ...packed, proof })))
+  await page.waitForSelector('#jobPlan .hex-error:not(:empty)')
+  assert.match(await page.innerText('#jobPlan .hex-error'), /valid JSON/)
+  assert.equal(await rows.count(), 1)
+  assert.ok(await run.isDisabled())
+  await upload(downloadBytes)
+  await rows.nth(1).waitFor()
+  assert.equal(await rows.last().locator('.given').inputValue(), '<img> wrong')
+  assert.equal(await rows.first().locator('.expected').inputValue(), '雪')
+  assert.equal(await page.locator('#jobSummary .proof, .case-list img, .tool-case .matched').count(), 0)
+  assert.ok(await page.locator('#modal').evaluate(d => d.scrollWidth <= d.clientWidth))
+  assert.equal(await page.innerText('.case-total'), '')
+  assert.ok(await run.isEnabled())
+  assert.deepEqual(requests.slice(fileBefore), [], 'opening examples must not send data or run tools')
+  console.log('PASS  mobile Rattle examples round-trip locally without copying a proof or executing a tool')
   await rows.first().locator('.given').fill('changed-binary')
   const beforeMismatch = requests.length
   await run.click()

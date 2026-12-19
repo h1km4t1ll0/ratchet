@@ -535,5 +535,9 @@
   "File matched the result on readback": "Po opětovném načtení soubor odpovídal výsledku",
   "First difference": "První rozdíl",
   "End of text": "Konec textu",
-  "Enter an expected value with at least one non-space character.": "Zadejte očekávanou hodnotu obsahující alespoň jeden neprázdný znak."
+  "Enter an expected value with at least one non-space character.": "Zadejte očekávanou hodnotu obsahující alespoň jeden neprázdný znak.",
+  "Download tests": "Stáhnout testy",
+  "Open test file": "Otevřít soubor s testy",
+  "The file contains inputs and expected outputs. Keep private data local.": "Soubor obsahuje vstupy a očekávané výstupy. Soukromá data nesdílejte.",
+  "Use a valid JSON test file for this tool, up to 1 MiB.": "Použijte platný soubor testů JSON pro tento nástroj do 1 MiB."
 }

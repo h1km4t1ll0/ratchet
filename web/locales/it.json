@@ -535,5 +535,9 @@
   "File matched the result on readback": "Il file riletto corrispondeva al risultato",
   "First difference": "Prima differenza",
   "End of text": "Fine del testo",
-  "Enter an expected value with at least one non-space character.": "Inserisci un valore atteso con almeno un carattere diverso da uno spazio."
+  "Enter an expected value with at least one non-space character.": "Inserisci un valore atteso con almeno un carattere diverso da uno spazio.",
+  "Download tests": "Scarica test",
+  "Open test file": "Apri file di test",
+  "The file contains inputs and expected outputs. Keep private data local.": "Il file contiene gli input e i risultati attesi. Conserva i dati privati sul dispositivo.",
+  "Use a valid JSON test file for this tool, up to 1 MiB.": "Scegli un file JSON valido di test per questo strumento, fino a 1 MiB."
 }

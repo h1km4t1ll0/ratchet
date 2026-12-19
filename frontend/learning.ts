@@ -1,4 +1,4 @@
-import { captureCase, changeCases, checkInspection, offerCase, resetCases, runCases } from './toolcases.js'
+import { captureCase, changeCases, checkInspection, exampleFile, offerCase, resetCases, runCases } from './toolcases.js'
 import type { InstalledTool } from './toolcases.js'
 import { proofBadge, proofError, alternateExample, exampleGuide, codeEditor } from './proof.js'
 import { required, errorMessage } from './dom.js'
@@ -199,6 +199,12 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
   const installed = new WeakMap<HTMLFormElement, InstalledTool>()
   const verified = new WeakMap<HTMLFormElement, { script: string; proof: string }>()
   const active = (f: HTMLFormElement) => f.isConnected && (!f.closest('dialog') || modal.open)
+  function transferExamples(b: HTMLButtonElement, save: boolean) {
+    const f = b.form
+    if (!f || f.ariaBusy === 'true') return
+    const tool = installed.get(f)
+    if (tool) exampleFile(f, tool.name, save, () => active(f) && f.ariaBusy !== 'true')
+  }
   async function wait(f: HTMLFormElement, btn: HTMLButtonElement, text: string, fn: () => Promise<void>) {
     if (f.ariaBusy === 'true') return
     const target = required('.hex-error', f)
@@ -450,6 +456,8 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
         required('.dry-run', form).hidden = true
       }
     },
+    openExamples: (_, b) => transferExamples(b, false),
+    downloadExamples: (_, b) => transferExamples(b, true),
     captureToolCase: (_, b) => captureCase(b),
     addToolCase: (_, b) => changeCases(b, true),
     removeToolCase: (_, b) => changeCases(b, false),

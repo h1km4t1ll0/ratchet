@@ -535,5 +535,9 @@
   "File matched the result on readback": "Het opnieuw gelezen bestand kwam overeen met het resultaat",
   "First difference": "Eerste verschil",
   "End of text": "Einde van tekst",
-  "Enter an expected value with at least one non-space character.": "Voer een verwachte waarde in met ten minste één teken dat geen spatie is."
+  "Enter an expected value with at least one non-space character.": "Voer een verwachte waarde in met ten minste één teken dat geen spatie is.",
+  "Download tests": "Tests downloaden",
+  "Open test file": "Testbestand openen",
+  "The file contains inputs and expected outputs. Keep private data local.": "Het bestand bevat invoer en verwachte uitvoer. Bewaar privégegevens lokaal.",
+  "Use a valid JSON test file for this tool, up to 1 MiB.": "Gebruik een geldig JSON-testbestand voor deze tool van maximaal 1 MiB."
 }

@@ -535,5 +535,9 @@
   "File matched the result on readback": "重新读取的文件与结果一致",
   "First difference": "首处差异",
   "End of text": "文本末尾",
-  "Enter an expected value with at least one non-space character.": "预期值中应至少有一个非空白字符。"
+  "Enter an expected value with at least one non-space character.": "预期值中应至少有一个非空白字符。",
+  "Download tests": "下载测试",
+  "Open test file": "打开测试文件",
+  "The file contains inputs and expected outputs. Keep private data local.": "文件包含输入和预期输出。请将私密数据保留在本地。",
+  "Use a valid JSON test file for this tool, up to 1 MiB.": "请使用此工具的有效 JSON 测试文件，大小不超过 1 MiB。"
 }

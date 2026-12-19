@@ -535,5 +535,9 @@
   "File matched the result on readback": "Filen stämde med resultatet vid omläsning",
   "First difference": "Första skillnaden",
   "End of text": "Textslut",
-  "Enter an expected value with at least one non-space character.": "Ange ett förväntat värde med minst ett tecken som inte är blanksteg."
+  "Enter an expected value with at least one non-space character.": "Ange ett förväntat värde med minst ett tecken som inte är blanksteg.",
+  "Download tests": "Ladda ned tester",
+  "Open test file": "Öppna testfil",
+  "The file contains inputs and expected outputs. Keep private data local.": "Filen innehåller indata och förväntade resultat. Behåll privata data på enheten.",
+  "Use a valid JSON test file for this tool, up to 1 MiB.": "Välj en giltig JSON-testfil för verktyget på högst 1 MiB."
 }

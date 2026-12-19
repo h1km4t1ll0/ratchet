@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { captureIndex, checkInspection, compareCases, firstDifference } from '../web/toolcases.js'
+import { readExamples, writeExamples, captureIndex, checkInspection, compareCases, firstDifference } from '../web/toolcases.js'
 import { commandMatches, skillDraft } from '../web/composer.js'
 import { editPreview, markdown, preview, settingPreview } from '../web/chat.js'
 import { route, locationFor } from '../web/inside.js'
@@ -313,4 +313,25 @@ test('first difference locates invisible edits and selects complete Unicode code
     index: 1, line: 1, column: 2, expected: '\n', actual: '',
   })
   assert.equal(firstDifference('a'.repeat(16000) + 'b', 'a'.repeat(16000)).index, 16000)
+})
+
+test('portable tool examples contain only bounded editable text for the named tool', () => {
+  const name = 'invoice'
+  const sample = { input: '🍎\n🍎\n', expected: ' 2\n' }
+  const tests = [sample, { input: '', expected: '0' }]
+  const pack = examples => JSON.stringify({ format: 'ratchet.examples.v1', tool: name, examples })
+  const file = writeExamples(name, [{ ...sample, proof, script: 'hidden' }, tests[1]])
+  assert.equal(file.includes('hidden'), false)
+  assert.equal(file.includes(proof), false)
+  assert.deepEqual(readExamples(name, file), tests)
+  assert.equal(readExamples('another_name', file), undefined)
+  assert.equal(readExamples(name, file + ' '.repeat(1024 * 1024)), undefined)
+  for (const invalid of ['null', '[]', '{}', '{', null, JSON.stringify({ ...JSON.parse(file), proof }),
+    pack([]), pack([null]), pack([{}]), pack(Array(7).fill(sample)), pack([{ ...sample, proof }]),
+    pack([{ ...sample, expected: '  \t ' }]), pack([{ ...sample, input: 'changed\r\n' }]),
+    pack([{ ...sample, input: 1 }]), pack([{ ...sample, input: '\ud800' }]),
+    pack([{ ...sample, expected: '\x00' }]), pack([{ ...sample, input: '雪'.repeat(5462) }])])
+    assert.equal(readExamples(name, invalid), undefined)
+  assert.deepEqual(readExamples(name, pack(Array(6).fill(sample))), Array(6).fill(sample))
+  assert.equal(writeExamples(name, [{ input: '', expected: ' ' }]), undefined)
 })

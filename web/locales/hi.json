@@ -535,5 +535,9 @@
   "File matched the result on readback": "दोबारा पढ़ने पर फ़ाइल परिणाम से मिली",
   "First difference": "पहला अंतर",
   "End of text": "पाठ का अंत",
-  "Enter an expected value with at least one non-space character.": "अपेक्षित मान में कम से कम एक गैर-रिक्त वर्ण दर्ज करें।"
+  "Enter an expected value with at least one non-space character.": "अपेक्षित मान में कम से कम एक गैर-रिक्त वर्ण दर्ज करें।",
+  "Download tests": "टेस्ट डाउनलोड करें",
+  "Open test file": "टेस्ट फ़ाइल खोलें",
+  "The file contains inputs and expected outputs. Keep private data local.": "फ़ाइल में इनपुट और अपेक्षित आउटपुट हैं। निजी डेटा अपने डिवाइस पर रखें।",
+  "Use a valid JSON test file for this tool, up to 1 MiB.": "इस टूल के लिए 1 MiB तक की मान्य JSON टेस्ट फ़ाइल चुनें।"
 }

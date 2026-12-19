@@ -535,5 +535,9 @@
   "File matched the result on readback": "Datei stimmte beim erneuten Lesen mit dem Ergebnis überein",
   "First difference": "Erster Unterschied",
   "End of text": "Textende",
-  "Enter an expected value with at least one non-space character.": "Gib einen erwarteten Wert mit mindestens einem sichtbaren Zeichen ein."
+  "Enter an expected value with at least one non-space character.": "Gib einen erwarteten Wert mit mindestens einem sichtbaren Zeichen ein.",
+  "Download tests": "Tests herunterladen",
+  "Open test file": "Testdatei öffnen",
+  "The file contains inputs and expected outputs. Keep private data local.": "Die Datei enthält Eingaben und erwartete Ausgaben. Private Daten lokal aufbewahren.",
+  "Use a valid JSON test file for this tool, up to 1 MiB.": "Gültige JSON-Testdatei für dieses Werkzeug mit höchstens 1 MiB verwenden."
 }

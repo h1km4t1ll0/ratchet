@@ -72,6 +72,37 @@ function showDifference(out: HTMLElement, expected: HTMLTextAreaElement, actual:
   out.append(jump, pair)
 }
 
+const fileLimit = 1024 * 1024
+const bytes = (value: string) => new TextEncoder().encode(value).length
+const portable = (value: unknown): value is string =>
+  typeof value === 'string' && !/[\r\u0000\uD800-\uDFFF]/u.test(value)
+
+// Only examples travel between installations. A proof, a previous pass,
+// source code or a permission grant can never be loaded from a test file.
+export function readExamples(name: string, text: string): Sample[] | undefined {
+  if (bytes(text) > fileLimit) return
+  try {
+    const data = JSON.parse(text)
+    if (data?.format !== 'ratchet.examples.v1' || data.tool !== name || Object.keys(data).length !== 3 ||
+        !Array.isArray(data.examples) || !data.examples.length || data.examples.length > limit) return
+    const result: Sample[] = []
+    for (const sample of data.examples) {
+      if (!portable(sample?.input) || !portable(sample.expected) || Object.keys(sample).length !== 2 ||
+          !nonblank(sample.expected) || bytes(sample.input) > 16384) return
+      result.push({ input: sample.input, expected: sample.expected })
+    }
+    return result
+  } catch {
+    return
+  }
+}
+
+export function writeExamples(name: string, rows: Sample[]) {
+  const text = JSON.stringify({ format: 'ratchet.examples.v1', tool: name,
+    examples: rows.map(({ input, expected }) => ({ input, expected })) }, null, 2) + '\n'
+  return readExamples(name, text) ? text : undefined
+}
+
 function row() {
   return `<div class="tool-case">
     <div class="case-pair">
@@ -92,6 +123,11 @@ export function toolCases() {
       ${button('runToolCases', 'play', tr('Run tests'), '', 'primary')}
     </div>
     <div class="case-total" role="status"></div>
+    <div class="case-file">
+      ${button('openExamples', null, tr('Open test file'), '', 'quiet')}
+      ${button('downloadExamples', null, tr('Download tests'), '', 'quiet')}
+      <small>${tr('The file contains inputs and expected outputs. Keep private data local.')}</small>
+    </div>
   </details>`
 }
 
@@ -155,8 +191,10 @@ export function resetCases(form: HTMLFormElement) {
   }
   required('.case-total', form).replaceChildren()
   required<HTMLButtonElement>('[data-act=addToolCase]', form).disabled = rows.length >= limit
-  required<HTMLButtonElement>('[data-act=runToolCases]', form).disabled =
-    !rows.length || rows.some(item => !nonblank(field(item, 'expected').value))
+  const unfinished = !rows.length || rows.some(item => !nonblank(field(item, 'expected').value))
+  required<HTMLButtonElement>('[data-act=runToolCases]', form).disabled = unfinished
+  required<HTMLButtonElement>('[data-act=downloadExamples]', form).hidden = unfinished
+  required<HTMLButtonElement>('[data-act=openExamples]', form).hidden = !vacant(form)
 }
 
 export function changeCases(b: HTMLButtonElement, add: boolean) {
@@ -208,4 +246,52 @@ export async function runCases(form: HTMLFormElement, tool: InstalledTool,
   total.textContent = tr('Passed') + ' · ' + results.filter(r => r.match).length + ' / ' + results.length
   total.scrollIntoView({ block: 'nearest' })
   return true
+}
+
+function vacant(form: HTMLFormElement) {
+  const rows = cases(form)
+  return rows.length === 1 && !field(rows[0], 'given').value && !field(rows[0], 'expected').value
+}
+
+export function exampleFile(form: HTMLFormElement, name: string, save: boolean, active: () => boolean) {
+  const report = () => {
+    const message = required('.hex-error', form)
+    message.textContent = tr('Use a valid JSON test file for this tool, up to 1 MiB.')
+    message.scrollIntoView({ block: 'nearest' })
+  }
+  if (save) {
+    const text = writeExamples(name, cases(form).map(values))
+    if (!text) return report()
+    const link = document.createElement('a')
+    link.download = name + '.tests.json'
+    link.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    return
+  }
+  if (!vacant(form)) return
+  const picker = document.createElement('input')
+  picker.type = 'file'
+  picker.accept = '.json,application/json'
+  picker.onchange = async () => {
+    const file = picker.files?.[0]
+    if (!file) return
+    let samples
+    try {
+      if (file.size <= fileLimit)
+        samples = readExamples(name, new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()))
+    } catch {
+      // A file can disappear or contain malformed UTF-8.
+    }
+    if (!active() || !vacant(form)) return
+    if (!samples) return report()
+    required('.case-list', form).innerHTML = samples.map(row).join('')
+    cases(form).forEach((item, index) => {
+      field(item, 'given').value = samples[index].input
+      field(item, 'expected').value = samples[index].expected
+    })
+    form.dispatchEvent(new Event('input'))
+    field(cases(form)[0], 'given').focus()
+  }
+  picker.click()
 }
