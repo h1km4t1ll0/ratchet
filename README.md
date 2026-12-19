@@ -73,15 +73,15 @@ Remove the confirmation check from the implementation and keep this contract. Th
 
 [How Rattle works](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#proofs) · [What Ratchet verifies today](docs/ARCHITECTURE.md#what-rattle-checks) · [Run the checks](docs/DEVELOPMENT.md#build-and-test)
 
-[Four file tasks with Ratchet and Ouroboros](docs/AGENT_TASKS.md) follows the same local model through two agent loops. See the exact prompts, tool calls, output checks and remaining gaps.
+[Four file tasks with Ratchet and Ouroboros](docs/AGENT_TASKS.md) follows the same local model through two agent loops. See the exact prompts, tool calls, output checks and remaining gaps. [In-place edits with Ratchet and Ouroboros](docs/EDIT_TASKS.md) tests whether each agent changes just one setting and reads back the result. The recorded file changes can be graded offline.
 
 ## What you control
 
 | Goal | How it works |
 | --- | --- |
-| Reuse a good prompt | Save a request as a skill. Pick it from **+** to add editable instructions above a new draft. |
+| Reuse a good prompt | Save a request as a skill. Open **+** or press **Ctrl+/** (**⌘/** on macOS) to search skills and tools. Add instructions to an unsent draft or edit a skill with **Save a copy**. |
 | Check a calculation | Expand a table action, inspect its filter and [repeat the query without a model](docs/GUIDE.md#search-logs-and-calculate-totals-offline). |
-| Verify a saved tool | Select the shield under **Tools** to inspect the installed Rattle source, check its executable or try fresh input. |
+| Verify a saved tool | Select the shield under **Tools**. Check the installed Rattle source and executable, then compare up to six examples against exact expected outputs. The panel checks the same executable SHA-256 throughout the review. |
 | Remember a decision | Edit an answer into a shared note. Search locally and restore up to 12 past versions of the knowledge base. |
 | Teach a preference | Click **Improve**, describe the change, compare the response and approve or roll back the rule. |
 | Organize files | Connect a project root, preview every move and approve the plan in chat. |
