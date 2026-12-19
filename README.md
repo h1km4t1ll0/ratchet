@@ -8,6 +8,7 @@
 
 [![Checks](https://github.com/h1km4t1ll0/ratchet/actions/workflows/checks.yml/badge.svg)](https://github.com/h1km4t1ll0/ratchet/actions/workflows/checks.yml)
 [![Core](https://img.shields.io/badge/core-Rattle-FF884D?style=flat-square&labelColor=25282D)](https://github.com/anthropics/rattle)
+[![License](https://img.shields.io/badge/license-Apache--2.0-5472AE?style=flat-square&labelColor=25282D)](LICENSE)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white&labelColor=25282D)](deploy/postgres/init.sql)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white&labelColor=25282D)](compose.yaml)
 [![Kubernetes](https://img.shields.io/badge/Kubernetes-Kustomize-326CE5?style=flat-square&logo=kubernetes&logoColor=white&labelColor=25282D)](deploy/README.md)
@@ -71,3 +72,7 @@ Compose starts a separate PostgreSQL database. Run `./ratchet down` to stop the 
 | [scripts](scripts) · [tests](tests) | Toolchain setup, builds, review commands and isolated tests |
 
 **Project status** · Experimental. The application builds with `--unproved`. The separate proof command covers the small decision functions in [gate](gate/src/lib.rt). Review generated code and restrict access to sensitive files. Model providers receive the selected context. Read the [trust boundaries](docs/ARCHITECTURE.md#trust-boundaries) before giving Hex access to shared systems.
+
+## License
+
+Ratchet uses the [Apache License 2.0](LICENSE), the same license as [Rattle](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/LICENSE). See [NOTICE](NOTICE) for attribution. Third-party components retain their own licenses.

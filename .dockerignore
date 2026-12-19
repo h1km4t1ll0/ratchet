@@ -1,5 +1,10 @@
 **
 !Dockerfile
+!LICENSE
+!NOTICE
+!.rattle/LICENSE
+!.rattle/NOTICE
+!.toolchain/notices/rattle/**
 !src/
 !src/*.rt
 !build/

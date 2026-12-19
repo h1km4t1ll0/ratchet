@@ -1,4 +1,10 @@
 **
+!LICENSE
+!NOTICE
+!.rattle/LICENSE
+!.rattle/NOTICE
+!.toolchain/notices/**
+!runtime/runner/GO-LICENSE
 !.rattle/rattle/library/**
 !.toolchain/rattle
 !runtime/runner/hex.rt
