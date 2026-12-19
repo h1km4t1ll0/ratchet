@@ -116,3 +116,17 @@ class Evidence(unittest.TestCase):
             table + policy + pair("write", "page.txt", "error: denied") + confirm,
         ]:
             self.assertFalse(checked("dispatch", bad))
+
+    def test_restock_requires_policy_and_inventory_before_save_then_readback(self):
+        policy = pair("read", "replenishment.md")
+        table = pair("select_csv", "inventory.csv")
+        save = pair("write", "order.txt")
+        read = pair("read", "order.txt")
+        self.assertTrue(checked("restock", policy + table + save + read))
+        self.assertTrue(checked("restock", pair("read", "inventory.csv") + policy + save + read))
+        for bad in [
+            table + save + read, policy + save + read, policy + save + table + read,
+            table + policy + save + read + save,
+            table + policy + save + pair("read", "order.txt", "error: denied"),
+        ]:
+            self.assertFalse(checked("restock", bad))

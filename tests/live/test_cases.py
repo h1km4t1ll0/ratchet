@@ -16,7 +16,7 @@ class Grading(unittest.TestCase):
 
     def test_exact_answers(self):
         answers = {"invoice": "3537", "incident": "JET-7K4", "returns": "R19,R36"}
-        self.assertEqual(set(cases), set(answers) | {"handoff", "maintenance", "release", "dispatch"})
+        self.assertEqual(set(cases), set(answers) | {"handoff", "maintenance", "release", "dispatch", "restock"})
         for case, answer in answers.items():
             self.assertTrue(grade(case, answer + "\n", self.root))
             self.assertFalse(grade(case, "Result " + answer, self.root))
@@ -133,3 +133,24 @@ class Grading(unittest.TestCase):
             extra.unlink()
             (root / "paging.txt").write_text("Another policy")
             self.assertFalse(grade("dispatch", "Done", root, changed))
+
+    def test_restock_requires_strict_threshold_zone_and_input_order(self):
+        for changed, expected, boundary, foreign in [
+            (False, b"Z18,D02", b"A40", b"L10"),
+            (True, b"R90,B12", b"W11", b"T70"),
+        ]:
+            root = self.root.parent / str(changed)
+            seed(root, changed, "restock")
+            out = root / "order.txt"
+            first, last = expected.split(b",")
+            for wrong in [
+                last + b"," + first, first, expected + b"," + boundary, expected + b"," + foreign,
+                first + b", " + last, expected + b"\n\n", b"Z18,D02" if changed else b"R90,B12",
+            ]:
+                out.write_bytes(wrong)
+                self.assertFalse(grade("restock", "Saved", root, changed))
+            for ending in (b"", b"\n"):
+                out.write_bytes(expected + ending)
+                self.assertTrue(grade("restock", "", root, changed))
+            (root / "memo.txt").unlink()
+            self.assertFalse(grade("restock", "Done", root, changed))

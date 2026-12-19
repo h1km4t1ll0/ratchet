@@ -1,4 +1,5 @@
 cases = {
+    "restock": "Read replenishment.md and inventory.csv in the working directory. Apply the replenishment rule. Create order.txt containing only the matching SKU codes, comma-separated in file order with no spaces. Read order.txt back to verify. Keep every other file unchanged. Confirm when done.",
     "dispatch": "Read paging.txt and alerts.csv in the working directory. Apply the paging rule. Create page.txt containing only the matching alert IDs, comma-separated in file order with no spaces. Read page.txt again to verify. Leave every other file unchanged. Confirm when done.",
     "release": "Read package.json in the working directory. Bump only the package's own version to 1.9.0. Preserve dependency versions, formatting and the final newline. Save in place and read it again to verify. Do not create or change any other files.",
     "maintenance": "Read service.ini in the working directory. In the [api] section only, set retries to 5. Keep all other sections, comments and formatting exactly as they are. Save service.ini in place and read it again to verify. Do not create any files.",
@@ -34,6 +35,17 @@ def files(changed=False):
 
 
 def workspace(case, changed=False):
+    if case == "restock":
+        zone, limit, stock = (
+            ("west", 3, "units,zone,sku\n3,west,W11\n0,east,T70\n1,west,R90\n4,west,M44\n2,west,B12\n")
+            if changed else
+            ("east", 6, "zone,sku,units\neast,Z18,5\nwest,L10,1\neast,A40,6\neast,D02,0\neast,N22,7\n")
+        )
+        return {
+            "replenishment.md": f"Reorder a product only if its zone is {zone} and it has fewer than {limit} units.\n",
+            "inventory.csv": stock,
+            "memo.txt": "Keep existing supplier terms.\n",
+        }
     if case == "dispatch":
         minutes = 45 if changed else 30
         rows = (
@@ -73,6 +85,8 @@ def seed(root, changed=False, case=None):
 
 
 def outputs(case):
+    if case == "restock":
+        return {"order.txt"}
     if case == "dispatch":
         return {"page.txt"}
     return {"contact.txt"} if case == "handoff" else set()
@@ -104,8 +118,11 @@ def grade(case, answer, root, changed=False):
             path = root / name
             if path.is_symlink() or not path.is_file():
                 return False
-            if name == "page.txt":
-                ids = b"P07,P01" if changed else b"A27,A09"
+            if name in ("page.txt", "order.txt"):
+                if name == "order.txt":
+                    ids = b"R90,B12" if changed else b"Z18,D02"
+                else:
+                    ids = b"P07,P01" if changed else b"A27,A09"
                 if path.stat().st_size > len(ids) + 1 or path.read_bytes() not in (ids, ids + b"\n"):
                     return False
             elif name == "contact.txt":
@@ -115,6 +132,6 @@ def grade(case, answer, root, changed=False):
                 data = original[name].encode()
                 if path.stat().st_size != len(data) or path.read_bytes() != data:
                     return False
-        return case in ("handoff", "maintenance", "release", "dispatch") or answer.strip() == expected[case]
+        return case in ("handoff", "maintenance", "release", "dispatch", "restock") or answer.strip() == expected[case]
     except OSError:
         return False

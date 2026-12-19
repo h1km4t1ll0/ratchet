@@ -92,16 +92,20 @@ def supported(case, trace):
         return found(reads | searches, "service.log")
     if case == "returns":
         return found(reads, "policy.txt") and found(reads | {"select_csv"}, "returns.txt")
-    if case == "dispatch":
-        saves = [i for i, (tool, path) in enumerate(events) if path == "page.txt" and tool in writes]
+    if case in ("dispatch", "restock"):
+        policy, table, target = (
+            ("paging.txt", "alerts.csv", "page.txt") if case == "dispatch"
+            else ("replenishment.md", "inventory.csv", "order.txt")
+        )
+        saves = [i for i, (tool, path) in enumerate(events) if path == target and tool in writes]
         if not saves:
             return False
         before = events[:saves[0]]
         after = events[saves[-1] + 1:]
         return (
-            any(t in reads and p == "paging.txt" for t, p in before)
-            and any(t in reads | {"select_csv"} and p == "alerts.csv" for t, p in before)
-            and any(t in reads and p == "page.txt" for t, p in after)
+            any(t in reads and p == policy for t, p in before)
+            and any(t in reads | {"select_csv"} and p == table for t, p in before)
+            and any(t in reads and p == target for t, p in after)
         )
     if case == "handoff":
         return any(

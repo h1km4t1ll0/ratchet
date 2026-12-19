@@ -121,3 +121,9 @@ See the [measured attempts and limitations](PAGING.md).
 The optional `dispatch` task combines a written policy, a table and a new file. Use `sh tests/live/run.sh ratchet dispatch` and `sh tests/live/run.sh ouroboros dispatch` with the same model server. Both agents get a fresh directory. Pass `--changed` before `dispatch` for a different threshold, order and IDs.
 
 The policy uses a lower bound that includes the boundary. The output must contain two comma-separated IDs in file order with no spaces. One final LF is optional. Every input must remain byte-identical and no extra file may appear. The projected trace must contain successful access to both inputs before the first save, followed by a read of the output after the last save. A table selection counts as access to the CSV. For Ratchet, `answered` also excludes an empty response and the engine's incomplete-turn fallback. A final message can still be factually wrong.
+
+### Assemble a replenishment order
+
+Run `sh tests/live/run.sh ratchet restock` and `sh tests/live/run.sh ouroboros restock` serially with the same local model and fresh workspaces. Repeat with `--changed` before `restock`. Keep the prompt fixed. The second input changes the zone, threshold, row order, column positions and codes.
+
+The rule uses a strict upper bound. Exclude stock exactly at the limit and stock in another zone. Include eligible zero stock. The only change allowed is a new `order.txt` containing the matching SKUs in source order, separated by commas without spaces, with at most one final LF. Check files, successful calls and a regular final answer separately. Require access to the policy and table before saving and a successful read of the file after the last save. A timeout has no final grade. Record it with any available partial evidence.
