@@ -37,8 +37,8 @@ export async function testLoop(root, drive, cfg) {
   const repeat = await drive('chat', { id: 'repeat', input: 'List files' }, (m, i) => {
     if (!i) return list
     if (i === 1) return '{"path":".","tool":"list"}'
-    assert.match(m.at(-1).content, /Duplicate lookup skipped/)
-    assert.match(m.at(-2).content, /text.txt/)
+    assert.match(m[0].content, /Duplicate lookup skipped/)
+    assert.match(m.at(-1).content, /text.txt/)
     return 'complete'
   })
   assert.equal(repeat, 'complete')
@@ -46,7 +46,7 @@ export async function testLoop(root, drive, cfg) {
   await root('limits', { steps: '2' })
   const blocked = await drive('chat', { id: 'last', input: 'Use tools', access: 'full' }, (m, i) => {
     if (!i) return list
-    assert.match(m.at(-1).content, /Last step/)
+    assert.match(m[0].content, /Last step/)
     return '{"tool":"write","path":"forbidden.txt","input":"oops"}'
   })
   assert.match(blocked, /not executed/)
@@ -54,21 +54,22 @@ export async function testLoop(root, drive, cfg) {
   await root('limits', { steps: '3' })
   assert.equal(await drive('chat', { id: 'parent', input: 'Delegate' }, (m, i) => {
     if (!i) return '{"tool":"delegate","input":"Check"}'
-    assert.match(m.at(-1).content, /Last step/)
+    assert.match(m[0].content, /Last step/)
     if (i === 1) return 'partial'
-    assert.match(m.at(-2).content, /partial/)
+    assert.match(m.at(-1).content, /partial/)
     return 'parent result'
   }), 'parent result')
   await root('limits', { steps: '12' })
   for (const id of ['large0', 'large1']) await root('saveSkill', { id, input: id + '"'.repeat(8000) })
   assert.equal(await drive('chat', { id: 'long', input: 'Keep my question', access: 'full' }, (m, i) => {
+    assert.equal(m.filter(x => x.role === 'system').length, 1)
     assert.equal(m[1].content, 'Keep my question')
     if (!i) return JSON.stringify({ tool: 'write', path: 'receipt.txt', input: 'keep' })
     if (i <= 10) return JSON.stringify({ tool: 'skill', input: 'large' + ((i - 1) % 2) })
-    assert.match(m[2].content, /older exchanges omitted/)
-    assert.equal(m[3].role, 'assistant')
-    assert.match(m[4].content, /saved.*receipt.txt/)
-    assert.match(m.at(-2).content, /large1/)
+    assert.match(m[0].content, /older exchanges omitted/)
+    assert.equal(m[2].role, 'assistant')
+    assert.match(m[3].content, /saved.*receipt.txt/)
+    assert.match(m.at(-1).content, /large1/)
     assert.ok(Buffer.byteLength(JSON.stringify(m)) < 131072)
     return 'summarized'
   }), 'summarized')

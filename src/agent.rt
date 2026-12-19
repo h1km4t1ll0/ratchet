@@ -245,8 +245,8 @@ impl Run {
                 "search" => "search (path, input) find lines containing a substring in a workspace file up to 4 MiB",
                 "recall" => "recall (input query)",
                 "skill" => "skill (input name)",
-                "write" => "write (path,input) creates a new file",
-                "edit" => "edit (path,old,input) replaces a unique string",
+                "write" => "write (path,input) creates a NEW file only. For an existing file use edit",
+                "edit" => "edit (path,old,input) changes an existing file. Replace one exact unique excerpt, preserving other content",
                 "remember" => "remember (input) saves a note",
                 "delegate" => "delegate (input) independent read-only task",
                 "plugin" => "plugin (input)",
@@ -293,8 +293,8 @@ impl Run {
         }
         system.push_str(&format!("\nSkills: {skills}\nMemory: {notes}\nGuidance: {}", self.policy));
         let history = if live { store::history(&self.session)? } else { String::new() };
-        let prefix = format!("{},{history}{}", http::message("system", &system), http::message("user", prompt));
-        let mut window = context::new(prefix);
+        let prefix = format!("{history}{}", http::message("user", prompt));
+        let mut window = context::new(system, prefix);
         let mut repeated = false;
         if live {
             out.turn = crate::now_ms();
@@ -304,11 +304,16 @@ impl Run {
         let mut table = false;
         let mut turns = 0;
         let mut repaired = false;
+        let mut repair_notice = false;
+        let mut retried = false;
+        let mut retry_notice = false;
         while self.steps > 0 && (!sub || turns < 4) {
             self.steps -= 1;
             turns += 1;
             let finishing = repeated || self.steps == 0 || (sub && turns == 4);
-            let messages = window.request(finishing, repeated);
+            let messages = window.request(finishing, repeated, retry_notice, repair_notice);
+            retry_notice = false;
+            repair_notice = false;
             let offered = if finishing { "" } else { tools.as_str() };
             let completion = http::complete_with_effort(&messages, &self.effort, out, offered);
             if finishing {
@@ -329,7 +334,7 @@ impl Run {
                     if json::parse(&response[start..]).is_ok_and(|v| v.field("tool").is_ok()) {
                         if repaired { return Err(calls::INVALID.to_string()); }
                         repaired = true;
-                        window.push(format!(",{}", http::message("system","The previous response printed a tool request. Nothing ran. If the task requires a tool, invoke it via the supplied function interface. Otherwise answer normally and put JSON examples inside a code block.")), false);
+                        repair_notice = true;
                         continue;
                     }
                 }
@@ -370,7 +375,12 @@ impl Run {
                         let actual=if root_query {"{\"tool\":\"list\",\"path\":\"@project\"}"}else{raw};
                         let effective = json::parse(actual)?;
                         if window.repeated(tool, &effective) {
-                            repeated = true;
+                            if gate::retry_lookup(native, !sub, retried, self.steps) {
+                                retried = true;
+                                retry_notice = true;
+                            } else {
+                                repeated = true;
+                            }
                             continue;
                         }
                         self.trace("action", actual)?;

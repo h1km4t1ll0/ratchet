@@ -93,7 +93,7 @@ These checks have different scopes. The gate proof assumes the caller supplies t
 
 [store.rt](../src/store.rt) matches each review decision to the original draft by token when preparing chat history. Hex sees whether a tool or schedule is pending, enabled, cancelled or superseded. The generated source and sample stay in the chat card.
 
-[context.rt](../src/context.rt) evicts complete exchanges as the serialized request approaches 128 KiB. Older lookups go before successful write receipts. A single large exchange can use the 192 KiB transport limit less a 1 KiB reserve. These are byte limits. Each provider has its own token limit. Eviction leaves the stored chat trace intact. An immediate duplicate read, search, CSV query, list, recall or skill lookup triggers finalization.
+[context.rt](../src/context.rt) evicts complete exchanges as the serialized request approaches 128 KiB. Older lookups go before successful write receipts. A single large exchange can use the 192 KiB transport limit less a 1 KiB reserve. These are byte limits. Each provider has its own token limit. Eviction leaves the stored chat trace intact. The last lookup is invalidated by a write. An immediate duplicate read, search, CSV query, list, recall or skill lookup is skipped. The Rattle `retry_lookup` contract allows one retry in a top-level native turn with at least two model calls left. Hex can choose another action or finish. A second duplicate, delegation, the JSON protocol or insufficient budget triggers finalization with tools disabled. The host puts all notices in the initial system message for compatibility with strict chat templates. Tool outputs retain their original roles.
 
 ### Editing a single occurrence
 

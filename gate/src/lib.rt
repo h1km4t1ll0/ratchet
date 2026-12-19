@@ -107,3 +107,14 @@ pub fn unique_edit(length: usize, first: Option<usize>, last: Option<usize>) -> 
         _ => false,
     }
 }
+
+/// A skipped duplicate may get one chance to choose a different native
+/// action. Reserve a separate turn for the final answer.
+#[total]
+pub fn retry_lookup(native: bool, top: bool, used: bool, remaining: usize) -> bool
+    ensures { result ≡ (((native && top) && not used) && ltb 1 remaining) }
+    ensures once { result ≡ true → used ≡ false }
+    ensures reserved { result ≡ true → ltb 1 remaining ≡ true }
+{
+    native && top && !used && remaining > 1
+}

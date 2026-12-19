@@ -8,20 +8,23 @@ pub const INCOMPLETE: &str = "Hex stopped without a final answer. The last tool 
 
 #[derive(Drop)]
 pub struct Window {
+    system: String,
     prefix: String,
+    base_size: usize,
     exchanges: Vec<(String, bool)>,
     last_lookup: String,
     omitted: usize,
 }
 
-pub fn new(prefix: String) -> Window {
-    Window { prefix, exchanges: Vec::new(), last_lookup: String::new(), omitted: 0 }
+pub fn new(system: String, prefix: String) -> Window {
+    let base_size = http::message("system", &system).len() + 1 + prefix.len();
+    Window { system, prefix, base_size, exchanges: Vec::new(), last_lookup: String::new(), omitted: 0 }
 }
 
 impl Window {
     pub fn push(&mut self, exchange: String, keep: bool) {
         self.exchanges.push((exchange, keep));
-        let mut size = self.prefix.len() + self.exchanges.iter().map(|entry| entry.0.len()).sum::<usize>();
+        let mut size = self.base_size + self.exchanges.iter().map(|entry| entry.0.len()).sum::<usize>();
         // Allow one unusually large observation up to the transport ceiling.
         while size + RESERVE > WINDOW && (self.exchanges.len() > 1 || size + RESERVE > http::MAX_CONTEXT) {
             // Evict old lookups before receipts for changes. Preserve chronological
@@ -34,19 +37,24 @@ impl Window {
         }
     }
 
-    pub fn request(&self, finishing: bool, repeated: bool) -> String {
-        let mut messages = self.prefix.clone();
+    // Qwen chat templates only allow one system message, in position zero.
+    // Keep host instructions there. Never elevate model text or tool data.
+    pub fn request(&self, finishing: bool, repeated: bool, retry: bool, repair: bool) -> String {
+        let mut system = self.system.clone();
         if self.omitted > 0 {
             let count = self.omitted;
-            let note = format!("{count} older exchanges omitted for space. Do not infer success or repeat side effects from missing results.");
-            messages.push_str(&format!(",{}", http::message("system", &note)));
+            system.push_str(&format!("\n{count} older exchanges omitted for space. Do not infer success or repeat side effects from missing results."));
         }
-        for pair in &self.exchanges { messages.push_str(&pair.0); }
         if finishing {
             let reason = if repeated { "Duplicate lookup skipped." } else { "Last step." };
-            let note = format!("{reason} Tools are unavailable. Give a final answer in the user's language using confirmed results only. State any unfinished work and why. Never output a tool request.");
-            messages.push_str(&format!(",{}", http::message("system", &note)));
+            system.push_str(&format!("\n{reason} Tools are unavailable. Give a final answer in the user's language using confirmed results only. State any unfinished work and why. Never output a tool request."));
+        } else if retry {
+            system.push_str("\nDuplicate lookup skipped. Its result is already available. Use that result to finish the task or choose a different necessary action. Do not repeat the lookup.");
+        } else if repair {
+            system.push_str("\nThe previous response printed a tool request. Nothing ran. If the task requires a tool, invoke it via the supplied function interface. Otherwise answer normally and put JSON examples inside a code block.");
         }
+        let mut messages = format!("{},{}", http::message("system", &system), self.prefix);
+        for pair in &self.exchanges { messages.push_str(&pair.0); }
         messages
     }
 

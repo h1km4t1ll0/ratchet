@@ -34,11 +34,12 @@ pub fn definitions(available: &[&str]) -> String {
                 "path" => "Relative workspace path.",
                 "input" if name=="search"=>"Literal substring to find, case-insensitive.",
                 "input" if name=="write"=>"File contents, exactly as they should be saved.",
+                "input" if name=="edit"=>"Replacement text for old only. Keep the same surrounding lines and spacing.",
                 "input" if name=="skill"=>"Exact name of a saved skill.",
                 "input" if name=="move"=>"Destination path including the new filename, relative to workspace.",
                 "column" => "Exact CSV column to return or sum.",
                 "filter" => "Comma-separated conditions on exact header names using = for text or <= and >= for integers. Empty string matches all rows.",
-                "old" => "Exact unique text to replace",
+                "old" => "Copy an exact excerpt from the read result. Include adjacent lines if needed to identify one occurrence.",
                 _ => "Text argument for this function",
             };
             properties.push(format!("{}:{{\"type\":\"string\",\"description\":{}}}",q(key),q(hint)));

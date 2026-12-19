@@ -30,3 +30,5 @@ expect_rejection csv_range 's/low <= value \&\& value <= high/low <= value \&\& 
 expect_rejection unique_edit 's/length > 0 \&\& start == end/length > 0 \&\& start <= end/' 'accepting multiple edit positions'
 expect_rejection unique_edit 's/length > 0 \&\& start == end/start == end/' 'accepting an empty edit excerpt'
 expect_rejection unique_edit '/pub fn unique_edit/,$s/_ => false,/_ => true,/' 'accepting a missing edit excerpt'
+expect_rejection retry_lookup 's/!used \&\& remaining > 1/remaining > 1/' 'a second retry after a duplicate tool lookup'
+expect_rejection retry_lookup 's/!used \&\& remaining > 1/!used \&\& remaining > 0/' 'using the final answer turn for a retry'
