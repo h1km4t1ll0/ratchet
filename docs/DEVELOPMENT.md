@@ -2,6 +2,8 @@
 
 Run commands from the repository root. Start with the [local setup](../README.md#quick-start). Node.js 22.7+, npm and Python 3.10+ run the test suite. A local Go installation speeds up runner builds. Without Go, the build uses a container.
 
+See [the local agent comparison](AGENT_TASKS.md#reproduce) to run Ratchet and Ouroboros against the same model and file fixtures. CI checks the scorer without downloading weights.
+
 ## Build and test
 
 ```sh

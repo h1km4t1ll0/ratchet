@@ -73,6 +73,8 @@ Remove the confirmation check from the implementation and keep this contract. Th
 
 [How Rattle works](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#proofs) · [What Ratchet verifies today](docs/ARCHITECTURE.md#what-rattle-checks) · [Run the checks](docs/DEVELOPMENT.md#build-and-test)
 
+[Four file tasks with Ratchet and Ouroboros](docs/AGENT_TASKS.md) follows the same local model through two agent loops. See the exact prompts, tool calls, output checks and remaining gaps.
+
 ## What you control
 
 | Goal | How it works |

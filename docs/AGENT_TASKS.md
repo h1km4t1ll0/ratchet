@@ -1,0 +1,90 @@
+# Four file tasks with a local model
+
+We gave both agents the same four requests, each in a fresh workspace with five synthetic files. For each completed turn we checked the final answer or the saved file and compared every original file byte for byte. The model chose which tools to request. We supplied no scripted answers to the scored turns.
+
+## Results
+
+Ratchet went from **0/4** to **4/4**. A repeat with fresh workspaces also passed **4/4**. The two runs used the same sequence of nine tool actions across the four tasks. In a separate Ratchet-only check, the changed inputs yielded `2803`, `DELTA-92`, `alex@example.net` in the output file and `S20,S23`. That additional check does not enter the comparison.
+
+**Ouroboros had no confirmed passes.** Three tasks reached the round limit. The fourth timed out and is marked ungraded in the records. The result is specific to this configuration.
+
+| Request | Required result | Ratchet before | Ratchet after | Ouroboros |
+| --- | --- | --- | --- | --- |
+| Total paid invoices in cents | `3537` | No tool call | Read, sum | Round limit |
+| Recover the code on a matching log line beyond 64 KiB | `JET-7K4` | Returned navigation links | Search | Round limit |
+| Save the on-call address, leaving the source intact | Only `contact.txt` added, containing `priya@example.org` | No file written | Read, write, read | Read six times, no write |
+| Apply a return policy from a second file, preserving order | `R19,R36` | No tool call | Read twice, select | 30 min timeout |
+
+[Recorded outputs and tool counts](agent-runs.json) · [Task text, fixtures and scoring](../tests/live/cases.py) · [Run the experiment](#reproduce)
+
+Both agents saw the same user text and file contents. For the three read tasks, leading and trailing whitespace is ignored. Extra prose, a wrong ID order, any change to an input or a new file all fail the task. The write task is scored by its final filesystem state. A verbal confirmation alone cannot pass it. The grader rejects symlinks, extra paths and modified inputs. It cannot observe a transient edit that was undone before grading.
+
+### Where the model got stuck
+
+On the invoice and incident tasks in Ouroboros, the model tried to call `call_tool` through itself six times per task. The host refused those calls. In the handoff task, `read_file` returned the complete source including the correct address, but the model kept reading it. The three tasks ended at the round limit. On the returns task the first five responses requested `compact_context`. The first hit the 512-token limit before the host could start the call. The sixth response was still pending at the 30-minute cutoff. An inspection 15 seconds before the cutoff found all original files intact and no additions. There was no final answer to grade.
+
+### What changed
+
+* The original engine got no tool calls from this model on any task. Hex now offers local Qwen3.5 native functions, includes only usable tools, and keeps internal navigation hints out of unrelated file tasks. A printed JSON request cannot authorize a native action. The last step remains answer-only.
+* `search` scans up to 4 MiB locally and sends back numbered matches. The incident is on line 1,158 of 1,200. A normal read has a 64 KiB limit.
+* Early versions read the invoice file, then omitted an amount or used the wrong column as a filter. A return answer included both right IDs surrounded by unwanted prose. Hex can now ask for a deterministic sum or selection, supply column types and point out exact matches between a request and the table. [The direct commands and review form](GUIDE.md#search-logs-and-calculate-totals-offline) let a person check or correct the query without another model call.
+* We used these four cases during development. A separate set of changed inputs exposed another failure. The model selected `amount_cents=790` and missed a second paid row. After seeing that failure we added the exact cell hints. The changed inputs are now regression tests too. Neither set estimates performance on unseen work.
+
+### Limits and product gaps
+
+The experiment exercises the two agents from a user request through their real tool loops. It covers one small quantized model, English prompts, short histories and file-based tasks. We did not measure relative speed, desktop installation, long-term memory or user satisfaction. Several processes shared CPU time. Context size, sampling, output limit and requested round budget were matched. The agents have different system prompts, tool policies, permission models and stopping rules. The Ouroboros model server ran at reduced CPU priority during local tests. Resource contention could have affected the timeout.
+
+Ouroboros has a [catalog of packaged skills](https://github.com/razzant/ouroboros/tree/6c21473b74007d93dcd2b13f58215c66f116f217/skills) and [an extension ecosystem](https://github.com/razzant/ouroboros/blob/6c21473b74007d93dcd2b13f58215c66f116f217/README.md). Hex currently provides reusable instructions and reviewed text transforms. It can turn a chat request into a skill, insert a saved instruction without sending it and recheck an installed transform with fresh input. It lacks an equivalent package catalog. These are product observations from the source and Ratchet UI tests. A paired usability study and broader tasks on more capable models remain open.
+
+Rattle checks the [dispatch, sum and range contracts](ARCHITECTURE.md#tool-calls-and-table-arithmetic) and verifies the engine executable. A model can still choose an irrelevant condition or misreport a correct result. The [separate preflight comparison](PREFLIGHT.md) exercises concrete proof failures. The four tasks here do not compare the two agents' ability to write verified programs.
+
+## Protocol
+
+The repository links point to the revisions after a Git author correction. We compared the Git trees with the measured commits and verified that all tracked file contents were identical.
+
+* [Ratchet before](https://github.com/h1km4t1ll0/ratchet/tree/bc5f9056ef5a56d87d1d35e95ecd60d80c9fd139) and [after](https://github.com/h1km4t1ll0/ratchet/tree/ffd62be8ae43763d6a647a3c37e15ce172caed70) use the local chat API with six steps. The engine is built via theorem and verdict with [Rattle 3237c14](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56). Each case has a fresh installation namespace and disposable directory. Only the handoff task enables writes. The tested Ratchet executable had SHA-256 `c85f5b14a5cc848c88c7ed73baedc016521a03255d41b436b50e86607a831273`. The last model turn cannot use tools. The test client sets a 600-second HTTP timeout.
+* [Ouroboros 7.13.3](https://github.com/razzant/ouroboros/tree/6c21473b74007d93dcd2b13f58215c66f116f217) uses its Python 3.12 `make_agent` and `handle_task` direct-chat path. Files are in its active task drive. We used nano context and light runtime, no fallback providers and a six-round setting. The host can make a seventh call for finalization. Each case runs in a new container with read-only code, temporary home and no external network. There is a 30-minute wall-clock safety limit per container. The desktop launcher is outside the measurement.
+* Both call llama.cpp b13517 with the same Qwen3.5-0.8B Q4_K_M weights, 65,536 tokens of context, reasoning off, temperature zero, seed 42 and at most 512 output tokens per completion. The [local bridge](../tests/live/model.mjs) forwards each agent's messages, function schemas and streaming choice. A Unix socket reaches the loopback model server. The comparison used separate local instances with four CPU threads for Ouroboros and baseline Ratchet, one thread for updated Ratchet. Hardware, batching, host state and model builds can affect reproduction.
+
+## Reproduce
+
+Use a fresh Linux x86-64 checkout with Docker Compose 2.24.4 or newer, [the development prerequisites](DEVELOPMENT.md#build-and-test), Python 3.12, uv, curl and sha256sum. Use a short local path for the Unix socket. The harness uses a local Compose database and separate temporary workspaces. Keep personal credentials, projects and external services out of the test environment. The first setup needs network access to download public dependencies.
+
+From the repository root, prepare the local model.
+
+```sh
+lab=$(mktemp -d)
+curl -fL https://github.com/ggml-org/llama.cpp/releases/download/b13517/llama-b13517-bin-ubuntu-x64.tar.gz -o "$lab/llama.tar.gz"
+curl -fL https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf -o "$lab/small.gguf"
+echo "8145aceca644cc2b638bce2dbb3b01ed08e9e8b4a09b25d9c997604d01a73430  $lab/llama.tar.gz" | sha256sum -c -
+echo "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517  $lab/small.gguf" | sha256sum -c -
+tar -xzf "$lab/llama.tar.gz" -C "$lab"
+"$lab/llama-b13517/llama-server" -m "$lab/small.gguf" -a Qwen3.5-0.8B \
+  -c 65536 -t 4 -np 1 -fa on --reasoning off --jinja --host 127.0.0.1 \
+  --port 19875 --no-context-shift --cache-ram 1024 --no-webui --timeout 1200
+```
+
+Leave that process running. For a single-threaded rerun, restart it with `-t 1`. In another shell, run from the same checkout.
+
+```sh
+./ratchet up
+sh tests/live/run.sh ratchet
+sh tests/live/run.sh ratchet --changed
+```
+
+To reproduce the baseline in a separate clean checkout, copy only the current `tests/live` directory into a clone at `bc5f9056ef5a56d87d1d35e95ecd60d80c9fd139`. Stop the first local stack to release its port. Use a distinct Compose project and new database. Run `./ratchet up` and `sh tests/live/run.sh ratchet` there. Building the pinned revision matters because the script uses the executable in `build/runtime`.
+
+Prepare Ouroboros using its runtime lockfile. The three omitted browser packages are unnecessary for these file tasks.
+
+```sh
+lab=$(mktemp -d)
+export OURO_REPO="$lab/checkout" OURO_SITE="$lab/packages"
+git init -q "$OURO_REPO"
+git -C "$OURO_REPO" fetch --depth=1 https://github.com/razzant/ouroboros.git 6c21473b74007d93dcd2b13f58215c66f116f217
+git -C "$OURO_REPO" checkout --detach FETCH_HEAD
+grep -vE '^(playwright|pyee|greenlet)' "$OURO_REPO/requirements-runtime.lock" > "$lab/requirements.txt"
+uv pip install --python 3.12 --target "$OURO_SITE" -r "$lab/requirements.txt"
+sh tests/live/run.sh ouroboros
+```
+
+Each `SCORE` line contains an outcome, answer and tool use. The Ouroboros driver reports `TIMEOUT` if its container hits the 1,800-second limit. In that case there is no final answer or automatic state grade. Treat other missing records or a nonzero script exit as harness failures. To isolate one task, append its name, for example `sh tests/live/run.sh ouroboros handoff`. Both sides accept `--changed` before the task names. We also replayed a recorded invoice stream to check the packaged Ouroboros driver. That diagnostic is excluded from all scores. The network-free grading tests run with `python3 -B -m unittest discover -s tests/live`.

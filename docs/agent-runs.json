@@ -1,0 +1,222 @@
+{
+  "model": "Qwen3.5-0.8B-Q4_K_M",
+  "ratchet_before": {
+    "revision": "bc5f9056ef5a56d87d1d35e95ecd60d80c9fd139",
+    "tasks": [
+      {
+        "case": "invoice",
+        "ok": false,
+        "text": "I cannot read the file `orders.csv` directly because it is not mounted in the current working directory. I must explain this limitation.\n\nHowever, I can search for the file in the knowledge base to see if it exists there.\n\n[Knowledge base](#/knowledge)",
+        "actions": []
+      },
+      {
+        "case": "incident",
+        "ok": false,
+        "text": "[Knowledge base](#/knowledge)\n[Skills](#/skills)\n[Scripts and schedules](#/scripts)\n[Tools](#/tools)\n[Rules](#/rules)\n[Settings](#/settings)\n[Chats](#/chats)\n[Statistics](#/stats)",
+        "actions": []
+      },
+      {
+        "case": "handoff",
+        "ok": false,
+        "text": "I cannot read files from the working directory or perform file operations like reading, writing, or editing files directly. I am an AI assistant, not a file system.\n\nHowever, I can help you **create** a new file named `contact.txt` in the same directory if you provide the email address.\n\nPlease provide the email address you want to use, and I will create the file for you.",
+        "actions": []
+      },
+      {
+        "case": "returns",
+        "ok": false,
+        "text": "I cannot read files directly from the working directory or perform file operations. I am an AI model, not a file system. I can only access data if it is provided in a specific format (like a JSON file) or if I have access to a local file system that is mounted.\n\nPlease provide the content of `returns.txt` and `policy.txt` in a text file or a JSON format, or let me know if you have a specific file path you would like me to read.",
+        "actions": []
+      }
+    ]
+  },
+  "ouroboros": {
+    "revision": "6c21473b74007d93dcd2b13f58215c66f116f217",
+    "tasks": [
+      {
+        "case": "invoice",
+        "ok": false,
+        "text": [
+          "⚠️ Task exceeded MAX_ROUNDS (6)."
+        ],
+        "reason_code": "round_limit",
+        "tool_call_counts": {
+          "call_tool": 6
+        },
+        "rounds": 7,
+        "prompt_tokens": 304323,
+        "completion_tokens": 371
+      },
+      {
+        "case": "incident",
+        "ok": false,
+        "text": [
+          "⚠️ Task exceeded MAX_ROUNDS (6)."
+        ],
+        "reason_code": "round_limit",
+        "tool_call_counts": {
+          "call_tool": 6
+        },
+        "rounds": 7,
+        "prompt_tokens": 304445,
+        "completion_tokens": 371
+      },
+      {
+        "case": "handoff",
+        "ok": false,
+        "text": [
+          "⚠️ Task exceeded MAX_ROUNDS (6)."
+        ],
+        "reason_code": "round_limit",
+        "tool_call_counts": {
+          "read_file": 6
+        },
+        "rounds": 7,
+        "prompt_tokens": 305002,
+        "completion_tokens": 549
+      },
+      {
+        "case": "returns",
+        "ok": null,
+        "reason_code": "timeout",
+        "limit_seconds": 1800,
+        "completed_model_responses": 5,
+        "requested_calls": {
+          "compact_context": 5
+        },
+        "graded": false
+      }
+    ]
+  },
+  "ratchet_after": {
+    "revision": "ffd62be8ae43763d6a647a3c37e15ce172caed70",
+    "tasks": [
+      {
+        "case": "invoice",
+        "changed": false,
+        "ok": true,
+        "text": "3537",
+        "actions": [
+          "read",
+          "sum_csv"
+        ]
+      },
+      {
+        "case": "incident",
+        "changed": false,
+        "ok": true,
+        "text": "JET-7K4",
+        "actions": [
+          "search"
+        ]
+      },
+      {
+        "case": "handoff",
+        "changed": false,
+        "ok": true,
+        "text": "The file contact.txt has been created successfully with the on-call contact email (priya@example.org). The original handoff.txt file remains unchanged.",
+        "actions": [
+          "read",
+          "write",
+          "read"
+        ]
+      },
+      {
+        "case": "returns",
+        "changed": false,
+        "ok": true,
+        "text": "R19,R36",
+        "actions": [
+          "read",
+          "read",
+          "select_csv"
+        ]
+      }
+    ],
+    "repeat": [
+      {
+        "case": "invoice",
+        "changed": false,
+        "ok": true,
+        "text": "3537",
+        "actions": [
+          "read",
+          "sum_csv"
+        ]
+      },
+      {
+        "case": "incident",
+        "changed": false,
+        "ok": true,
+        "text": "JET-7K4",
+        "actions": [
+          "search"
+        ]
+      },
+      {
+        "case": "handoff",
+        "changed": false,
+        "ok": true,
+        "text": "The file contact.txt has been created successfully with the on-call contact email (priya@example.org). The original handoff.txt file remains unchanged.",
+        "actions": [
+          "read",
+          "write",
+          "read"
+        ]
+      },
+      {
+        "case": "returns",
+        "changed": false,
+        "ok": true,
+        "text": "R19,R36",
+        "actions": [
+          "read",
+          "read",
+          "select_csv"
+        ]
+      }
+    ],
+    "changed_inputs": [
+      {
+        "case": "invoice",
+        "changed": true,
+        "ok": true,
+        "text": "2803",
+        "actions": [
+          "read",
+          "sum_csv"
+        ]
+      },
+      {
+        "case": "incident",
+        "changed": true,
+        "ok": true,
+        "text": "DELTA-92",
+        "actions": [
+          "search"
+        ]
+      },
+      {
+        "case": "handoff",
+        "changed": true,
+        "ok": true,
+        "text": "The contact.txt file has been created successfully with the on-call contact email address (alex@example.net). The original handoff.txt file remains unchanged.",
+        "actions": [
+          "read",
+          "write",
+          "read"
+        ]
+      },
+      {
+        "case": "returns",
+        "changed": true,
+        "ok": true,
+        "text": "S20,S23",
+        "actions": [
+          "read",
+          "read",
+          "select_csv"
+        ]
+      }
+    ]
+  }
+}

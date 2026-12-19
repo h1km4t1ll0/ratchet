@@ -13,7 +13,7 @@ fn empty(n: usize) -> bool
 
 ## Results
 
-The test starts with a new Ratchet workspace and a cold runner. It uses no model. We ran [Ratchet 78ec7ee](https://github.com/h1km4t1ll0/ratchet/commit/78ec7ee29d2b5f92a82de450961b4b1bc6b6d2c2) with [Rattle 3237c14](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) and two functions from [Ouroboros 7.13.3](https://github.com/razzant/ouroboros/tree/6c21473b74007d93dcd2b13f58215c66f116f217) with Python 3.12.14. The rows appear in test order. Each Python execution checks a runtime assertion and the exact printed answer.
+The test starts with a new Ratchet workspace and a cold runner. It uses no model. We ran [Ratchet 947e0e0](https://github.com/h1km4t1ll0/ratchet/commit/947e0e0579e9247095c098e72a79fe0cf6af3234) with [Rattle 3237c14](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) and two functions from [Ouroboros 7.13.3](https://github.com/razzant/ouroboros/tree/6c21473b74007d93dcd2b13f58215c66f116f217) with Python 3.12.14. The rows appear in test order. Each Python execution checks a runtime assertion and the exact printed answer.
 
 | Program | Ratchet before execution | Ouroboros Python syntax check | Python runs on 0, 1, 7 |
 | --- | --- | --- | --- |
