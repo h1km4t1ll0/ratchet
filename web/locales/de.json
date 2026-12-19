@@ -508,5 +508,6 @@
   "Fix example": "Beispiel korrigieren",
   "Try a bug": "Fehler einbauen",
   "The contract requires empty(n) to return true only for zero.": "Laut Vertrag darf empty(n) nur für null den Wert true liefern.",
-  "Both versions accept 0. This one also accepts 7, violating the contract.": "Beide Versionen akzeptieren 0. Diese akzeptiert auch 7 und verletzt damit den Vertrag."
+  "Both versions accept 0. This one also accepts 7, violating the contract.": "Beide Versionen akzeptieren 0. Diese akzeptiert auch 7 und verletzt damit den Vertrag.",
+  "Catch a bug the sample misses. No model needed.": "Finde einen Fehler, den der Test übersieht. Ohne KI-Modell."
 }

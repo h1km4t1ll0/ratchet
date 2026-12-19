@@ -36,6 +36,10 @@ Hex can also build a tool you can call from any chat in the same workspace. Try 
 
 Open **Verify Rattle code** in a new chat. The example promises that `empty(n)` returns true exactly when `n` is zero. Choose **Verify without running**, then expand **Verified by Rattle** to see the executable’s SHA-256 digest. Choose **Try a bug** and verify again. The new implementation gives the same answer for zero but also accepts seven. Rattle blocks it before execution. Choose **Fix example**, then **Test run** to see `true`. [Reproduce the comparison with the Ouroboros Python preflight](docs/PREFLIGHT.md).
 
+| Buggy implementation | Corrected implementation |
+| --- | --- |
+| <img src="docs/contract-failure.png" width="420" alt="Rattle rejects the empty function before execution because it also accepts seven."> | <img src="docs/contract-success.png" width="420" alt="Rattle verifies the corrected function and shows the executable digest without running it."> |
+
 ## Quick start
 
 Install Git, Docker with Compose v2, curl, OpenSSL and shasum. The compiler runs on Linux amd64 with AVX2. On Apple Silicon, enable compatible amd64 emulation in Docker Desktop. The first build downloads a pinned toolchain, checked proof artifacts, TypeScript and container images. The UI builds automatically with npm or a Node.js container. Allow about 3 GiB for the unpacked proof kit alone. Compose shares one read-only copy with the Rattle compiler.

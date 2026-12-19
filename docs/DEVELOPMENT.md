@@ -62,7 +62,9 @@ The API checks that the original fragment is unique and the stored base still ma
 
 Edit [the strict TypeScript sources](../frontend). `scripts/web` installs the locked compiler on the first build or when its lockfile changes. It emits ES modules directly into `web/`. Generated JavaScript stays out of Git. Build, startup, repository checks and integration tests run this step automatically. Use `npm --prefix frontend run check` for a type check alone.
 
-`node tests/checks.mjs` runs the [frontend unit tests](../tests/frontend.mjs) and checks the static files. `node tests/browser.mjs` runs a deterministic Playwright suite with a simulated API. Chromium reports which regions of the emitted JavaScript executed. The suite takes the union across navigations and requires at least 80% of all application source characters. This metric covers browser JavaScript only. The integration suite checks Rattle proofs and actual execution separately.
+`node tests/checks.mjs` runs the [frontend unit tests](../tests/frontend.mjs) and checks the static files. `node tests/browser.mjs` runs a deterministic Playwright suite with a simulated API. Chromium reports which regions of the emitted JavaScript executed. The suite takes the union across navigations and requires at least 85% of all application source characters. This metric covers browser JavaScript only. The integration suite checks Rattle proofs and actual execution separately.
+
+The browser suite opens Rattle snippets at 320 and 1280 pixels, checks that the editor preserves the chat draft and verifies that no script request leaves the browser until the user asks for a check. It measures the new chat buttons against the visible feed at 320×550 and 320×680 for every shipped locale. The Russian example goes through failure, diagnosis, correction and verification. The live UI tests repeat the repair and chat-to-editor paths with the actual runner.
 
 English labels are the translation keys. Use literal `tr('...')` calls and update each of the 15 catalogs in `web/locales/`. Keep the Kubernetes file list in sync. Run `node tests/checks.mjs` before committing.
 

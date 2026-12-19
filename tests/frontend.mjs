@@ -14,6 +14,17 @@ const render = (messages, admin = true) => feed(state, messages, false, admin, '
 const tool = { kind: 'tool', token: 't', title: 'uppercase', script: '<script>', example: '</textarea>', sample: 'A' }
 const plan = value => ({ role: 'plan', content: JSON.stringify(value) })
 
+test('only admins can open a complete Rattle code block for inspection', () => {
+  const assistant = content => ({ role: 'assistant', content, time: 1 })
+  const code = '```rt\nfn run() {}\n```'
+  assert.match(render([assistant(code)]), /check-snippet/)
+  assert.match(markdown(code.replace('rt', 'Rattle'), true), /check-snippet/)
+  assert.doesNotMatch(render([assistant(code)], false), /check-snippet/)
+  assert.doesNotMatch(render([{ role: 'user', content: code, time: 1 }]), /check-snippet/)
+  for (const block of [code.slice(0, -3), code.replace('rt', 'rust'), '```rt\n\n```'])
+    assert.doesNotMatch(markdown(block, true), /check-snippet/)
+})
+
 test('proof display rejects absent, truncated and untrusted markup', () => {
   for (const digest of [null, 1, [], {}, '', proof.slice(1), proof + 'a', 'g'.repeat(64), '<img src=x>', proof + '\n'])
     assert.equal(proofBadge(digest), '')

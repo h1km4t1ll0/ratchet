@@ -508,5 +508,6 @@
   "Fix example": "Corregir ejemplo",
   "Try a bug": "Introducir un error",
   "The contract requires empty(n) to return true only for zero.": "El contrato exige que empty(n) devuelva true solo para cero.",
-  "Both versions accept 0. This one also accepts 7, violating the contract.": "Ambas versiones aceptan 0. Esta también acepta 7, lo que incumple el contrato."
+  "Both versions accept 0. This one also accepts 7, violating the contract.": "Ambas versiones aceptan 0. Esta también acepta 7, lo que incumple el contrato.",
+  "Catch a bug the sample misses. No model needed.": "Detecta un error que la prueba no ve. Sin modelo."
 }

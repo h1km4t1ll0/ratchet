@@ -508,5 +508,6 @@
   "Fix example": "Rätta exemplet",
   "Try a bug": "Inför ett fel",
   "The contract requires empty(n) to return true only for zero.": "Enligt kontraktet ska empty(n) bara returnera true för noll.",
-  "Both versions accept 0. This one also accepts 7, violating the contract.": "Båda versionerna godtar 0. Den här godtar också 7 och bryter mot kontraktet."
+  "Both versions accept 0. This one also accepts 7, violating the contract.": "Båda versionerna godtar 0. Den här godtar också 7 och bryter mot kontraktet.",
+  "Catch a bug the sample misses. No model needed.": "Hitta ett fel som testet missar. Ingen modell behövs."
 }

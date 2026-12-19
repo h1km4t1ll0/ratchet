@@ -508,5 +508,6 @@
   "Fix example": "Örneği düzelt",
   "Try a bug": "Hata ekle",
   "The contract requires empty(n) to return true only for zero.": "Sözleşmeye göre empty(n) yalnızca sıfır için true döndürmelidir.",
-  "Both versions accept 0. This one also accepts 7, violating the contract.": "İki sürüm de 0 değerini kabul eder. Bu sürüm 7 değerini de kabul ederek sözleşmeyi ihlal eder."
+  "Both versions accept 0. This one also accepts 7, violating the contract.": "İki sürüm de 0 değerini kabul eder. Bu sürüm 7 değerini de kabul ederek sözleşmeyi ihlal eder.",
+  "Catch a bug the sample misses. No model needed.": "Testin kaçırdığı bir hatayı bulun. Model gerekmez."
 }

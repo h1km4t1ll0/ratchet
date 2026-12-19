@@ -84,13 +84,22 @@ export function chat() {
     </div></div>
   </form><div id="quick" class="quick" role="dialog" hidden></div>`
 }
+function verificationShortcut() {
+  return `<button type="button" class="verify-link" data-act="writeScript" data-id="verify">
+    ${i('shield', 25)}
+    <span><strong>${tr('Verify Rattle code')}</strong>
+      <small>${tr('Catch a bug the sample misses. No model needed.')}</small></span>
+    ${i('right', 17)}
+  </button>`
+}
+
 export function feed(s: State, messages: Message[], waiting: boolean, admin: boolean, session: string, checkingScript = false) {
   if (!messages.length && !waiting)
     return `<div class="empty">
    <button type="button" class="hex-play" data-act="hex" title="${tr('Hex · Ferret mechanic')}" aria-label="${tr('Change Hex’s pose')}"><span class="hex" data-pose="ready" aria-hidden="true"></span></button>
    <h1>${tr('What can Hex do for you?')}</h1>
    <p>${s.config.provider === 'offline' ? tr('Start with tools or connect a model.') : tr('Ask a question or schedule a recurring task.')}</p>
-   <div class="suggestions">${admin ? button('writeScript', 'shield', tr('Verify Rattle code'), 'verify', 'verify-link') : ''}${button('chatSchedule', 'clock', tr('Schedule a task'))}${s.config.tools.split(',').includes('list') ? (s.project ? button('run', 'folder', tr('Project root'), '/project') : button('run', 'folder', tr('Show files'), '/list')) : ''}${s.config.provider === 'offline' ? button('picker', 'model', tr('Connect model')) : button('commands', 'terminal', tr('All commands'))}</div></div>`
+   <div class="suggestions">${admin ? verificationShortcut() : ''}${button('chatSchedule', 'clock', tr('Schedule a task'))}${s.config.tools.split(',').includes('list') ? (s.project ? button('run', 'folder', tr('Project root'), '/project') : button('run', 'folder', tr('Show files'), '/list')) : ''}${s.config.provider === 'offline' ? button('picker', 'model', tr('Connect model')) : button('commands', 'terminal', tr('All commands'))}</div></div>`
   return `<div class="thread">${messages
     .map((m, n) => {
       const text = h(m.content)
@@ -109,7 +118,7 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
       }
       if (m.role === 'user') return `<div class="msg user pre">${text}</div>${reasoningSlot(session, m.time)}`
       if (m.role === 'assistant')
-        return `<div class="msg"><div class="author"><img src="/mark.svg" alt="">Ratchet <small>${date(m.time)}</small><div class="grow"></div>${ib('copy', 'copy', tr('Copy'), n)}${admin ? ib('noteDraft', 'memory', tr('Add to memory'), n) : ''}${button('feedback', 'evolve', tr('Improve'), n, 'quiet feedback', tr('How should Hex respond differently?'))}</div><div class="pre">${markdown(m.content)}</div></div>`
+        return `<div class="msg"><div class="author"><img src="/mark.svg" alt="">Ratchet <small>${date(m.time)}</small><div class="grow"></div>${ib('copy', 'copy', tr('Copy'), n)}${admin ? ib('noteDraft', 'memory', tr('Add to memory'), n) : ''}${button('feedback', 'evolve', tr('Improve'), n, 'quiet feedback', tr('How should Hex respond differently?'))}</div><div class="pre">${markdown(m.content, admin)}</div></div>`
       if (m.role === 'error') return `<div class="msg danger pre">${proofError(tr(m.content))}</div>`
       if (m.role === 'observation') return ''
       let tool = ''

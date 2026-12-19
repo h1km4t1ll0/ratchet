@@ -18,6 +18,8 @@ const draft = { token: 'task-1', title: 'Check email', prompt: 'A reminder', cro
 const messages = []
 const versions = []
 const requests = []
+const snippet = '\nfn run() { println!("</textarea><img src=x>"); }\n'
+const fenced = '## Example\n- **Check me**\n```rattle\n' + snippet + '```\n```python\nprint("other")\n```'
 
 function respond(req) {
   switch (req.op) {
@@ -35,7 +37,9 @@ function respond(req) {
     case 'chat': {
       messages.push({ role: 'user', content: req.input, time: messages.length + 1 })
       state.sessions = [{ id: req.id, title: 'Example' }]
-      if (req.intent === 'schedule')
+      if (req.input === 'Give me some code')
+        messages.push({ role: 'assistant', content: fenced, time: messages.length + 1 })
+      else if (req.intent === 'schedule')
         messages.push({ role: 'plan', content: JSON.stringify(draft) })
       else messages.push({ role: 'assistant', time: messages.length + 1,
         content: req.intent === 'links' ? '[Notes](#/knowledge)' : '**OK** <b>safe</b>' })
@@ -229,10 +233,62 @@ async function check(page, click) {
   assert.equal(await badge.count(), 0)
   await page.keyboard.press('Escape')
   console.log('PASS  scheduling retains the verified script and digest until a source edit')
+  const compose = page.locator('#compose textarea')
+  await compose.fill('Give me some code')
+  await compose.press('Enter')
+  const shortcut = page.locator('.snippet .check-snippet')
+  await shortcut.waitFor()
+  await page.waitForSelector('#compose .send[type=submit]')
+  assert.equal(await shortcut.count(), 1)
+  await compose.fill('Keep this draft')
+  const beforeSnippet = requests.length
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 680 })
+    await shortcut.click()
+    assert.equal(await code.inputValue(), snippet)
+    assert.equal(await badge.count(), 0)
+    assert.equal(await page.locator('dialog img').count(), 0)
+    await page.keyboard.press('Escape')
+    assert.equal(await compose.inputValue(), 'Keep this draft')
+    assert.ok(await shortcut.evaluate(el => el.getBoundingClientRect().right <= innerWidth))
+  }
+  assert.deepEqual(requests.slice(beforeSnippet).filter(op => op.endsWith('Script')), [])
+  await shortcut.click()
+  const checkRequest = page.waitForRequest(r => r.method() === 'POST' && r.postDataJSON().op === 'verifyScript')
+  await click('[data-act=verifyJob]')
+  assert.equal((await checkRequest).postDataJSON().script, snippet)
+  await badge.waitFor()
+  assert.equal(await output.isVisible(), false)
+  await page.keyboard.press('Escape')
+  assert.deepEqual(requests.slice(beforeSnippet).filter(op => op.endsWith('Script')), ['verifyScript'])
+  console.log('PASS  Rattle snippets open in one step without executing or losing the chat draft')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await compose.fill('')
+  messages.length = 0
+  await click('#rail [data-act=new]')
   await page.setViewportSize({ width: 320, height: 680 })
-  await click('#top .language')
-  await click('[data-language=ru]')
-  await page.waitForSelector('html[lang=ru]')
+  // Check all shipped languages and leave Russian selected for the repair flow.
+  const locales = readdirSync('web/locales').filter(file => file.endsWith('.json')).map(file => file.slice(0, -5))
+  for (const lang of ['en', ...locales.filter(code => code !== 'ru'), 'ru']) {
+    if (lang !== 'en') {
+      await click('#top .language')
+      await click('[data-language=' + lang + ']')
+      await page.waitForSelector('html[lang=' + lang + ']')
+    }
+    await page.locator('.suggestions .verify-link').waitFor()
+    for (const height of [550, 680]) {
+      await page.setViewportSize({ width: 320, height })
+      const visible = await page.locator('.suggestions').evaluate(group => {
+        const feed = document.querySelector('#feed').getBoundingClientRect()
+        return [...group.querySelectorAll('button')].every(button => {
+          const rect = button.getBoundingClientRect()
+          return rect.left >= 0 && rect.right <= innerWidth && rect.top >= feed.top && rect.bottom <= feed.bottom
+        })
+      })
+      assert.ok(visible, lang + ' new chat actions must fit above the composer at 320x' + height)
+    }
+  }
+  console.log('PASS  new chat actions fit at 320x550 and 320x680 in every language')
   await click('.suggestions [data-act=writeScript]')
   await click('[data-act=toggleExample]')
   await click('[data-act=verifyJob]')
@@ -276,7 +332,7 @@ function report(entries) {
     console.log(file.padEnd(16), (100 * covered / hits.length).toFixed(1) + '%')
   }
   console.log('Browser coverage', (100 * used / total).toFixed(1) + '%')
-  assert.ok(used / total >= 0.80)
+  assert.ok(used / total >= 0.85, 'Browser coverage must reach 85%')
 }
 
 await testComposer(base, account, { setup, check, checkpoint })

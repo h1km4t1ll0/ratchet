@@ -382,10 +382,18 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
       review({ script, proof, title: tr('Task'), cron: '0 9 * * 1-5', prompt: '' })
     },
     writeScript: (k, b) => {
-      if (k === 'verify') {
+      if (k === 'verify' || k === 'snippet') {
+        const snippet = b.closest('.snippet')?.querySelector('pre')?.textContent
+        if (k === 'snippet' && !snippet) return
         origin = null
         dialog(tr('Verify Rattle code'), codeEditor())
-        bind(modal.querySelector<HTMLFormElement>('.code-check'))
+        const form = required<HTMLFormElement>('.code-check', modal)
+        bind(form)
+        if (k === 'snippet' && snippet) {
+          const source = required<HTMLTextAreaElement>('#codeSource', form)
+          source.value = snippet
+          source.dispatchEvent(new Event('input', { bubbles: true }))
+        }
         return
       }
       if (!b.closest('dialog')) origin = null

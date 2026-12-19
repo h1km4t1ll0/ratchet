@@ -508,5 +508,6 @@
   "Fix example": "Opravit příklad",
   "Try a bug": "Vložit chybu",
   "The contract requires empty(n) to return true only for zero.": "Podle kontraktu má empty(n) vracet true pouze pro nulu.",
-  "Both versions accept 0. This one also accepts 7, violating the contract.": "Obě verze přijímají 0. Tato přijímá i 7, což porušuje kontrakt."
+  "Both versions accept 0. This one also accepts 7, violating the contract.": "Obě verze přijímají 0. Tato přijímá i 7, což porušuje kontrakt.",
+  "Catch a bug the sample misses. No model needed.": "Najděte chybu, kterou test přehlédne. Bez modelu."
 }

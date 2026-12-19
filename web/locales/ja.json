@@ -508,5 +508,6 @@
   "Fix example": "例を修正",
   "Try a bug": "バグを入れる",
   "The contract requires empty(n) to return true only for zero.": "契約では empty(n) が true を返すのはゼロの場合だけです。",
-  "Both versions accept 0. This one also accepts 7, violating the contract.": "両方とも 0 を受け入れます。この版は 7 も受け入れるため、契約に違反します。"
+  "Both versions accept 0. This one also accepts 7, violating the contract.": "両方とも 0 を受け入れます。この版は 7 も受け入れるため、契約に違反します。",
+  "Catch a bug the sample misses. No model needed.": "モデル不要で、テストが見逃すバグを発見できます。"
 }

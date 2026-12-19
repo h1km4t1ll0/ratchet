@@ -1,14 +1,14 @@
 import type { Approval } from './types.js'
 import { linksMarkdown } from './inside.js'
 import { tr } from './i18n.js'
-import { h, button } from './controls.js'
+import { h, button, ib } from './controls.js'
 
 function inline(text: string) {
   return linksMarkdown(h(text).replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>'))
 }
 
 // Only emit our own fixed HTML tags. File content and model HTML stay inert.
-export function markdown(text: string) {
+export function markdown(text: string, canVerify = false) {
   const parts = text.split('```')
   return parts
     .map((part, n) => {
@@ -16,12 +16,15 @@ export function markdown(text: string) {
         const idx = part.indexOf('\n')
         const lang = idx < 0 ? '' : part.slice(0, idx)
         const code = idx < 0 ? part : part.slice(idx + 1)
+        const verify = canVerify && n + 1 < parts.length && /^(rattle|rt)$/i.test(lang.trim()) && code.trim()
+          ? button('writeScript', 'shield', tr('Verify Rattle code'), 'snippet', 'quiet check-snippet')
+          : ''
         return (
           '<section class="snippet"><div class="row"><small class="grow">' +
           h(lang) +
-          '</small>' +
-          button('snippet', 'copy', tr('Copy text'), '', 'icon') +
-          '</div><pre>' +
+          '</small>' + verify +
+          ib('snippet', 'copy', tr('Copy text')) +
+          '</div><pre>\n' +
           h(code) +
           '</pre></section>'
         )

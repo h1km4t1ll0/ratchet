@@ -277,4 +277,29 @@ export async function testCustomUI(page, click, root) {
   await page.waitForSelector('[data-act=deleteTool]', { state: 'hidden' })
   assert.deepEqual((await root('state')).custom, [])
   console.log('PASS  mobile Rattle tool approval, invocation and removal at 320px')
+
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await click('#rail [data-act=new]')
+  await text.fill('Show me a Rattle script for checking zero')
+  await text.press('Enter')
+  req = undefined
+  for (let i = 0; i < 70 && !req; i++) {
+    await delay(150)
+    req = await root('request')
+  }
+  assert.ok(req)
+  await root('answer', { id: req.id, input: 'Example\n```rattle\n' + original + '\n```' })
+  await page.waitForSelector('.check-snippet')
+  await page.waitForSelector('#compose .send[type=submit]')
+  await text.fill('Unsaved follow-up')
+  await click('.check-snippet')
+  assert.equal(await editor.inputValue(), original + '\n')
+  assert.equal(await proof.count(), 0)
+  await click('[data-act=verifyJob]')
+  await proof.waitFor({ timeout: proofTimeout })
+  assert.match(await proof.locator('code').textContent(), /^[a-f0-9]{64}$/)
+  assert.equal(await output.isVisible(), false)
+  await page.keyboard.press('Escape')
+  assert.equal(await text.inputValue(), 'Unsaved follow-up')
+  console.log('PASS  inspect a chat snippet with the real verifier and preserve unsent text')
 }

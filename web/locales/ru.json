@@ -508,5 +508,6 @@
   "Fix example": "Исправить пример",
   "Try a bug": "Внести ошибку",
   "The contract requires empty(n) to return true only for zero.": "По контракту empty(n) должна возвращать true только для нуля.",
-  "Both versions accept 0. This one also accepts 7, violating the contract.": "Обе версии принимают 0. Эта принимает и 7, что нарушает контракт."
+  "Both versions accept 0. This one also accepts 7, violating the contract.": "Обе версии принимают 0. Эта принимает и 7, что нарушает контракт.",
+  "Catch a bug the sample misses. No model needed.": "Найдите ошибку, которую пропускает тест. Модель не нужна."
 }

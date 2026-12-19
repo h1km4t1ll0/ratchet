@@ -987,3 +987,27 @@ dialog:has(#picker) {
     text-overflow: ellipsis;
   }
 }
+.snippet .check-snippet {
+  color: #8eddb7;
+  font-size: 13px;
+  min-height: 36px;
+  padding-inline: 8px;
+  margin-left: auto;
+}
+.snippet:has(.check-snippet) .row {
+  flex-wrap: wrap;
+  white-space: normal;
+  gap: 5px;
+  padding: 5px 8px 5px 12px;
+}
+.snippet .check-snippet .clip {
+  white-space: normal;
+}
+@media (max-width: 460px) {
+  .snippet .check-snippet {
+    width: 100%;
+    justify-content: flex-start;
+    padding-left: 0;
+    order: 1;
+  }
+}
