@@ -2,7 +2,7 @@
 
 <img src="web/hex.webp" width="344" alt="Hex, the Ratchet mascot, dives into a gear and comes back with a nut.">
 
-# Ratchet
+# Ratchet · Built with Rattle
 
 **A self-hosted AI agent that turns chat requests into tested, scheduled Rattle scripts.**
 
@@ -16,13 +16,13 @@
 
 </div>
 
-Meet **Hex**, the agent inside Ratchet. Give Hex a task in chat, inspect the proposed code and its sample output, then decide whether to run it on a schedule. Each job gets a conversation of its own. Ask *“What changed since Friday?”* in that conversation and Hex can use the previous reports.
+Meet **Hex**, the agent inside Ratchet. The [server](src/main.rt), [agent loop](src/agent.rt) and [approval rules](gate/src/lib.rt) are written in [Rattle](https://github.com/anthropics/rattle). Give Hex a task in chat, inspect the proposed code and its sample output, then decide whether to run it on a schedule. Each job gets a conversation of its own. Ask *“What changed since Friday?”* in that conversation and Hex can use the previous reports.
 
 > Every weekday at 9, list the files that changed in my workspace. Keep it short.
 
 Hex generates a five-field cron expression and a Rattle program. Ratchet compiles it, runs a preview, and shows the next three run times before you enable it. A simple file report can run without a model once scheduled.
 
-```rust
+```rattle
 // 0 9 * * 1-5
 fn run() {
     hex::changes(".");

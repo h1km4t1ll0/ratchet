@@ -1,4 +1,4 @@
-# How Ratchet runs a task
+# Inside the Rattle agent loop
 
 [User guide](GUIDE.md) · [Development](DEVELOPMENT.md) · [Kubernetes](../deploy/README.md)
 

@@ -1,4 +1,4 @@
-# MLX on Apple Silicon
+# Testing the Rattle agent with MLX on Apple Silicon
 
 Install uv and the Hugging Face CLI. The example uses Qwen3.8-27B MLX 4-bit, about 16.1 GB of weights. Keep the weights outside the repository. Skip the download if the shards are already present.
 

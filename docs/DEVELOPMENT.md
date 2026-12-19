@@ -1,4 +1,4 @@
-# Developing Ratchet
+# Developing Ratchet with Rattle
 
 Run commands from the repository root. Start with the [local setup](../README.md#quick-start). Node.js 20+ runs the test suite. A local Go installation speeds up runner builds. Without Go, the build uses a container.
 

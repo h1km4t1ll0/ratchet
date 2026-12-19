@@ -1,4 +1,4 @@
-# Working with Hex
+# Hex · Your Rattle agent
 
 [Quick start](../README.md#quick-start) · [Scheduling](#schedule-a-script) · [Models](#connect-a-model) · [Development](DEVELOPMENT.md)
 
@@ -65,7 +65,7 @@ Send `/cron Every weekday at 9, report changes in my workspace`. Hex proposes a 
 
 For a deterministic report, open the schedule editor, choose Rattle and try this script with `0 9 * * 1-5`.
 
-```rust
+```rattle
 fn run() {
     let names = hex::files(".");
     let count = names.lines().count();

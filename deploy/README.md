@@ -1,4 +1,4 @@
-# Kubernetes deployment
+# Deploy the Rattle agent on Kubernetes
 
 Use a private namespace, a Linux amd64 node with AVX2, a default StorageClass and a network plugin that enforces NetworkPolicy. Provision PostgreSQL separately. Run commands from the repository root after verifying your kubectl context.
 
