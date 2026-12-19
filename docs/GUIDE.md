@@ -22,6 +22,29 @@ Open a new chat. Send each of these commands separately.
 
 Use `/help` for the tools available to you. Use `/links` as an administrator to get links to the knowledge base, skills, schedules and other pages. Links like `#/knowledge`, `#/skills/review`, `#/scripts/ID` and `#/chats/ID` require a session in the right tenant.
 
+### Search logs and calculate totals offline
+
+Use `/search service.log timeout` to scan a UTF-8 workspace file up to 4 MiB. Matching is case-insensitive. Hex returns numbered matching lines up to about 8 KiB and marks a truncated result. A normal `/read` is limited to 64 KiB.
+
+With **Read a file** enabled, open **+ → CSV · Sum a column** or **CSV · Filter rows** in an empty composer. Pick a workspace file, enter a column and optionally filter the rows. Check the command preview and choose **Use in chat**. You can edit the command before sending. Neither command needs a model.
+
+For example, write this file in the workspace.
+
+```sh
+printf '%s\n' 'sku,category,price' 'A,books,20' 'B,food,7' 'C,books,9' > workspace/catalog.csv
+```
+
+| Command | Result |
+| --- | --- |
+| `/sum_csv catalog.csv price category=books` | `29` |
+| `/select_csv catalog.csv sku category=books,price<=10` | `C` |
+
+Use a simple UTF-8 table of at most 64 KiB with commas, unique column names, an equal field count on each row and no quoted fields. Paths and result column names in slash commands cannot contain spaces. Surrounding whitespace is ignored. Totals and ordered comparisons require nonnegative integers. Invalid rows and overflow abort a calculation. Combine up to 16 conditions with commas or use uppercase ` AND ` throughout. Equality is case-sensitive. A bare value must occur in exactly one column. Prefer explicit names such as `category=books`. Expand the action in chat to compare the command and its raw result with the answer. Administrators can click the table icon beside the command, adjust a filter and insert the revised command into an empty composer. Sending it runs the calculation directly.
+
+### Reuse instructions
+
+An administrator can save instructions under **Skills** or click **Save skill** beside a question in chat. The latter opens an editable draft with the original prompt. Remove private details and choose a new name before sharing it with the tenant. With the skill tool enabled, pick a name from **+** or choose **Use in chat** on the skill. Hex inserts a labeled copy above your draft. Review the text and edit it before sending. A skill is a prompt. It has no Rattle verdict. The shield in the same menu identifies a Rattle tool.
+
 ## Connect a model
 
 Click the model below the composer or use **Settings → Model**. With no saved configuration, Ratchet tries MLX and then the local API. Choose a discovered model, or enter a model ID manually for a custom server. The connection check sends a short request and may incur charges.
@@ -33,6 +56,8 @@ Click the model below the composer or use **Settings → Model**. With no saved 
 | OpenAI, DeepSeek or OpenRouter | Enter a provider key and select a model. Switching providers requires entering the corresponding key. |
 | Operator | A person or a local client can answer model requests. Inspect the proposed context before sending replies. |
 | Offline | Use direct commands and deterministic scripts. |
+
+For a **Local API**, **Tool calls → Auto-select** uses native OpenAI-style functions for Qwen3.5 and Muse-Glimmer-1.5-30B. Other models default to JSON in chat. Choose **OpenAI · tool_calls** to enable functions for a compatible server or **JSON** for a chat template without them. Muse requires native calls. In native mode Hex never executes a tool request printed as ordinary text.
 
 Only use plain HTTP on a trusted network. Files, retrieved notes, chat history and tool output can enter model requests. The reasoning control is a provider hint. Supported models can show a separate reasoning stream. The browser keeps up to 32 blocks in tab memory until reload. Ratchet excludes these blocks from shared chat history and subsequent model requests.
 
@@ -72,6 +97,8 @@ Inspect the input, output and **Code** in the chat. Open **Try your own input**,
 Choose **Cancel** to discard the draft or **Enable** to make it available across chats in the same tenant. Enabling repeats the original example and checks the result against the preview.
 
 Try `/use word_count one two three` in another chat. The direct command runs without a model. You can also pick the tool from **+** or ask Hex to use it by name. Remove it under **Tools → Rattle tools**.
+
+To inspect an installed tool, open **Tools → Rattle tools** and click its shield. Review the stored source, then choose **Verify without running** or enter text and choose **Test run**. If the stored code changed while the panel was open, reopen the tool and review it again. A test does not send the input to a model or append it to the conversation.
 
 These tools transform text and perform calculations. They cannot read workspace files, access the network, call models or run other tools. Only administrators outside read-only mode can create or invoke them. Each tenant can keep up to 32 tools. For a recurring file report, [schedule a script](#schedule-a-script). For changes to the engine itself, request a source patch and review it separately.
 

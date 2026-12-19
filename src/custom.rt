@@ -7,7 +7,7 @@ const RULE: &str = "Write a reusable Rattle text tool. Return ONLY JSON with fie
 
 fn name(id: &str) -> Res<&str> {
     let key = store::name(id)?;
-    if key.len() > 32 || crate::config::TOOLS.contains(&key) || matches!(key, "tool" | "use" | "create_tool" | "run_tool" | "computer" | "schedule") {
+    if key.len() > 32 || crate::config::TOOLS.contains(&key) || matches!(key, "tool" | "use" | "sum_csv" | "select_csv" | "create_tool" | "run_tool" | "computer" | "schedule") {
         return Err("Choose a unique tool name of up to 32 characters.".to_string());
     }
     Ok(key)
@@ -85,8 +85,14 @@ pub fn install(card: &Value) -> Res<String> {
 }
 
 #[unconfined]
-pub fn run(id: &str, input: &str) -> Res<String> {
+pub fn source(id: &str) -> Res<String> {
     if !scope::admin() { return Err("Insufficient permissions".to_string()); }
-    let script = db::load(&format!("custom/{}", name(id)?), 16384)?;
-    hex::transform(&script, input)
+    // Already installed tools remain addressable via /use even if a
+    // later release reserves the same name for a new built-in command.
+    db::load(&format!("custom/{}", store::name(id)?), 16384)
+}
+
+#[unconfined]
+pub fn run(id: &str, input: &str) -> Res<String> {
+    hex::transform(&source(id)?, input)
 }

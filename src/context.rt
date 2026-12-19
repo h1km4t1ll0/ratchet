@@ -52,13 +52,15 @@ impl Window {
 
     // Only consecutive identical lookups. A write in between invalidates the match.
     pub fn repeated(&mut self, tool: &str, action: &json::Value) -> bool {
-        if !matches!(tool, "list" | "search" | "read" | "recall" | "skill") {
+        if !matches!(tool, "list" | "search" | "sum_csv" | "select_csv" | "read" | "recall" | "skill") {
             self.last_lookup.clear();
             return false;
         }
         let path = action.field("path").unwrap_or(if tool == "list" { "." } else { "" });
-        let input = action.field("input").unwrap_or("");
-        let key = format!("{tool}:{}:{}", json::quote(path), json::quote(input));
+        let csv = matches!(tool, "sum_csv" | "select_csv");
+        let input = action.field(if csv { "filter" } else { "input" }).unwrap_or("");
+        let column = if csv { action.field("column").unwrap_or("") } else { "" };
+        let key = format!("{tool}:{}:{}:{}", json::quote(path), json::quote(column), json::quote(input));
         if self.last_lookup == key { return true; }
         self.last_lookup = key;
         false

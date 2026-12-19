@@ -509,5 +509,12 @@
   "Try a bug": "Hata ekle",
   "The contract requires empty(n) to return true only for zero.": "Sözleşmeye göre empty(n) yalnızca sıfır için true döndürmelidir.",
   "Both versions accept 0. This one also accepts 7, violating the contract.": "İki sürüm de 0 değerini kabul eder. Bu sürüm 7 değerini de kabul ederek sözleşmeyi ihlal eder.",
-  "Catch a bug the sample misses. No model needed.": "Testin kaçırdığı bir hatayı bulun. Model gerekmez."
+  "Catch a bug the sample misses. No model needed.": "Testin kaçırdığı bir hatayı bulun. Model gerekmez.",
+  "Tool calls": "Araç çağrıları",
+  "Use in chat": "Sohbette kullan",
+  "Sum a column": "Sütunu topla",
+  "Filter rows": "Satırları filtrele",
+  "Workspace file": "Çalışma alanı dosyası",
+  "Column": "Sütun",
+  "Filter (optional)": "Filtre (isteğe bağlı)"
 }

@@ -68,6 +68,11 @@ export function pick(c: Config, api: Api, dialog: Dialog, save: (values: Record<
    <div class="row"><label for="modelChoice" class="grow">${tr('Model')}</label>${button('manual', null, tr('Enter manually'), '', 'link')}</div>
    <div class="catalog"><select name="model" id="modelChoice"></select><input name="custom" aria-label="${tr('Custom model')}" placeholder="${tr('Model name')}" maxlength="160" spellcheck="false" hidden>${ib('reloadModels', 'refresh', tr('Refresh list'))}</div>
   </div>
+  <label id="callFormat" hidden>${tr('Tool calls')}
+    <select name="toolProtocol">
+      <option value="auto">${tr('Auto-select')}</option><option value="native">OpenAI · tool_calls</option><option value="json">JSON</option>
+    </select>
+  </label>
   <div id="lookup" role="status"></div>
   <div class="save-row">${button('close', null, tr('Cancel'))}<button class="primary" type="submit">${tr('Select')}</button></div>
  </form>`,
@@ -77,6 +82,8 @@ export function pick(c: Config, api: Api, dialog: Dialog, save: (values: Record<
   const provider = el<HTMLSelectElement>('[name=provider]')
   const model = el<HTMLSelectElement>('[name=model]')
   const custom = el<HTMLInputElement>('[name=custom]')
+  const protocol = el<HTMLSelectElement>('[name=toolProtocol]')
+  protocol.value = c.toolProtocol ?? 'auto'
   const token = el<HTMLInputElement>('[name=token]')
   const manual = el('[data-act=manual]'),
     reload = el('[data-act=reloadModels]'),
@@ -102,7 +109,8 @@ export function pick(c: Config, api: Api, dialog: Dialog, save: (values: Record<
     const p = provider.value
     const saved = c.provider === p && c.key
     const hasKey = !cloud(p) || saved || token.value.trim()
-    const chosen = customMode ? custom.value.trim() : loaded && model.value
+    const chosen = customMode ? custom.value.trim() : loaded ? model.value : ''
+    el('#callFormat').hidden = p !== 'local' || chosen.toLowerCase() === 'muse-glimmer-1.5-30b'
     submit.disabled = !hasKey || (!noModel(p) && !chosen)
   }
   function resetList(msg: string) {
@@ -219,6 +227,7 @@ export function pick(c: Config, api: Api, dialog: Dialog, save: (values: Record<
         provider: p,
         model: noModel(p) ? '' : customMode ? custom.value.trim() : model.value,
         token: token.value.trim(),
+        ...(p === 'local' ? { toolProtocol: el('#callFormat').hidden ? 'auto' : protocol.value } : {}),
       })
     } catch (err) {
       provider.disabled = false

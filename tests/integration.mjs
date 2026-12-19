@@ -2,6 +2,7 @@
 import { testCustom, testToolRepair, testCustomUI, proofTimeout } from './custom.mjs'
 import { testMemory, testLoop, testShortRecall } from './resilience.mjs'
 import assert from 'node:assert/strict'
+import { writeFileSync, unlinkSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -12,7 +13,7 @@ const suffix = randomBytes(4).toString('hex')
 // A single draft can make three attempts, each with a fresh Rattle proof.
 function timeout(op) {
   if (op === 'chat' || op === 'plan') return 3 * proofTimeout
-  return ['verifyScript', 'previewScript', 'testScript', 'tryTool', 'createJob', 'editJob', 'decidePlan', 'runJob'].includes(op) ? proofTimeout : 45000
+  return ['verifyScript', 'previewScript', 'testScript', 'tryTool', 'verifyTool', 'previewTool', 'createJob', 'editJob', 'decidePlan', 'runJob'].includes(op) ? proofTimeout : 45000
 }
 function client() {
   let session = ''
@@ -140,6 +141,55 @@ for (const path of ['..', '.hidden', '/', 'link']) {
   await assert.rejects(root('chat', { input: '/list ' + path }))
 }
 assert.equal(await root('chat', { input: '/search text.txt hello' }), '1: HELLO\n')
+assert.match(process.env.RATCHET_WORK, /\/build\/test_[0-9a-f]{16}\/workspace$/)
+const tempLog = process.env.RATCHET_WORK + '/service.log'
+const log = input => writeFileSync(tempLog, input)
+log('routine entry\n'.repeat(6500) + 'INC-2049 restored\n')
+assert.equal(await operator('chat', { input: '/search service.log inc-2049' }), '6501: INC-2049 restored\n')
+await assert.rejects(root('chat', { input: '/read service.log' }), /65536/)
+assert.match(await root('chat', { input: '/search service.log routine' }), /truncated at line/)
+await assert.rejects(root('chat', { input: '/search link secret' }), /link/)
+await assert.rejects(other('chat', { input: '/search service.log inc' }))
+log('é'.repeat(2097152) + 'x')
+await assert.rejects(root('chat', { input: '/search service.log x' }), /4 MiB/)
+unlinkSync(tempLog)
+console.log('PASS  bounded local log search beyond the read window and across tenants')
+const table = process.env.RATCHET_WORK + '/ledger.csv'
+const tableQuery = input => operator('chat', { input })
+writeFileSync(table, '\uFEFFid,status,price,age\r\nA,paid,1830,14\r\nB,void,740,5\r\nC,paid,207,15\r\nD,paid,1500,2\r\n')
+assert.equal(await tableQuery('/sum_csv ledger.csv price status=paid'), '3537')
+assert.equal(await tableQuery('/sum_csv ledger.csv price'), '4277')
+assert.equal(await tableQuery('/sum_csv ledger.csv price status=other'), '0')
+assert.equal(await tableQuery('/select_csv ledger.csv id status=paid,age<=14'), 'A,D')
+assert.equal(await tableQuery('/select_csv ledger.csv id age>=14'), 'A,C')
+assert.equal(await tableQuery('/select_csv ledger.csv id paid AND age <= 14'), 'A,D')
+assert.equal(await tableQuery('/sum_csv ledger.csv price age>=2 AND paid'), '3537')
+await assert.rejects(tableQuery('/select_csv ledger.csv id unknown'), /Specify column/)
+await assert.rejects(tableQuery('/select_csv ledger.csv id age<14'), /Expected column/)
+assert.equal(await tableQuery('/select_csv ledger.csv id age<=14,age>=14'), 'A')
+await assert.rejects(tableQuery('/select_csv ledger.csv id missing=yes'), /Unknown CSV/)
+await assert.rejects(tableQuery('/select_csv ledger.csv id age<=bad'), /integer/)
+await assert.rejects(tableQuery('/sum_csv link price'), /link/)
+await assert.rejects(other('chat', { input: '/sum_csv ledger.csv price' }))
+await root('permissions', { tools: 'search' })
+await assert.rejects(tableQuery('/sum_csv ledger.csv price'), /disabled/)
+await assert.rejects(tableQuery('/select_csv ledger.csv id'), /disabled/)
+await root('permissions', { tools })
+for (const [csv, reason] of [
+  ['price\n18446744073709551615\n1', /overflow/],
+  ['price\n1\n-2', /integer/],
+  ['price\n"1"', /quoted/],
+  ['price,price\n1,2', /unique/],
+  ['price\n42,1', /field count/],
+]) {
+  writeFileSync(table, csv)
+  await assert.rejects(tableQuery('/sum_csv ledger.csv price'), reason)
+}
+writeFileSync(table, 'id,status,price\nA,open,3\nopen,closed,6')
+await assert.rejects(tableQuery('/select_csv ledger.csv id open'), /Ambiguous/)
+assert.equal(await tableQuery('/select_csv ledger.csv id status=open'), 'A')
+unlinkSync(table)
+console.log('PASS  exact CSV totals, inclusive ranges, malformed rows, overflow and read permission')
 assert.equal(await operator('chat', { input: '/read text.txt' }), 'HELLO')
 await assert.rejects(other('chat', { input: '/read text.txt' }))
 assert.ok((await root('state')).sessions.length)

@@ -65,3 +65,32 @@ pub fn confirm_promotion(before: usize, repeated: usize, after: usize, lost: usi
 {
     gains > 0 && lost == 0 && after > repeated && after > before
 }
+
+/// Only dispatch tools offered for this turn. With a native function
+/// interface, text alone must never count as a tool invocation.
+#[total]
+pub fn model_call(native: bool, structured: bool, offered: bool) -> bool
+    ensures { result ≡ (offered && (not native || structured)) }
+    ensures available { result ≡ true → offered ≡ true }
+    ensures origin { result ≡ true → native ≡ true → structured ≡ true }
+{
+    offered && (!native || structured)
+}
+
+/// Exact nonnegative integer aggregation, one parsed row at a time.
+/// Overflow is an explicit failure, never a partial or wrapped total.
+#[total]
+pub fn csv_step(before: usize, amount: usize, selected: bool) -> Option<usize>
+    ensures added { selected ≡ true → elim result [ Some it ↦ it ≡ before + amount | None ↦ 2 ^ usize_bits ≤ before + amount ] }
+    ensures skipped { selected ≡ false → elim result [ Some it ↦ it ≡ before | None ↦ false ≡ true ] }
+{
+    if selected { before.checked_add(amount) } else { Some(before) }
+}
+
+/// Both endpoints belong to the requested numeric interval.
+#[total]
+pub fn csv_range(value: usize, low: usize, high: usize) -> bool
+    ensures { result ≡ (not (ltb value low) && not (ltb high value)) }
+{
+    low <= value && value <= high
+}

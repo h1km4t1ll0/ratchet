@@ -19,6 +19,12 @@ const levelInfo: Record<string, string[]> = localized(() => ({
   high: [tr('High'), tr('Deep reasoning')],
   xhigh: [tr('Maximum'), tr('Maximum reasoning depth')],
 }))
+// Skills produce editable text. A saved instruction beginning with a slash
+// must never become a direct command, even when the draft was empty.
+export function skillDraft(name: string, instruction: string, draft: string) {
+  return `${tr('Skill')} · ${name}\n${instruction}\n\n${draft}`
+}
+
 const mlxLevels = ['off', 'low', 'medium', 'xhigh']
 interface ComposerOptions {
   state: () => State
@@ -177,16 +183,29 @@ export function composer({ state, user, api, notice, tools, allowed, picker }: C
     const links = Object.entries(tools)
       .filter(([key]) => allowed(key))
       .map(([k, [ic, t]]) => button('insert', ic, k === 'list' && state().project ? t + ' · workspace' : t, k, 'quick-link'))
+    if (allowed('read')) links.push(
+      button('csvQuery', 'table', 'CSV · ' + tr('Sum a column'), 'sum_csv', 'quick-link'),
+      button('csvQuery', 'table', 'CSV · ' + tr('Filter rows'), 'select_csv', 'quick-link'),
+    )
     if (admin() && mode !== 'read') {
       if (state().config.provider !== 'offline') links.unshift(button('insert', 'plus', tr('Create tool'), 'tool', 'quick-link'))
-      for (const name of state().custom || []) links.push(button('insert', 'tool', name, 'use ' + name, 'quick-link'))
     }
     if (state().project && allowed('list'))
       links.unshift(button('run', 'folder', tr('Project root'), '/project', 'quick-link'))
+    const shortcuts = [
+      ...(allowed('skill') ? state().skills.map(name =>
+        button('applySkill', 'skill', name, name, 'quick-link', tr('Use in chat') + ' · ' + name)) : []),
+      ...(admin() && mode !== 'read' ? (state().custom || []).map(name =>
+        button('insert', 'shield', name, 'use ' + name, 'quick-link', tr('Run tool') + ' · ' + name)) : []),
+    ]
+    const saved = shortcuts.length ? `<div class="saved-commands">
+      <div class="quick-title">${tr('Skills')} · ${tr('Rattle tools')}</div>
+      <div>${shortcuts.join('')}</div>
+    </div>` : ''
     open(
       'commands',
       btn,
-      `<div class="quick-title">${tr('Commands')}</div>${admin() ? button('chatSchedule', 'clock', tr('Schedule a task'), '', 'quick-link') + button('computer', 'monitor', tr('Computer'), '', 'quick-link') : ''}${links.join('')}${button('run', 'terminal', tr('Help'), '/help', 'quick-link')}`,
+      `${saved}<div class="quick-title">${tr('Commands')}</div>${admin() ? button('chatSchedule', 'clock', tr('Schedule a task'), '', 'quick-link') + button('computer', 'monitor', tr('Computer'), '', 'quick-link') : ''}${links.join('')}${button('run', 'terminal', tr('Help'), '/help', 'quick-link')}`,
       tr('Commands'),
     )
   }
@@ -217,7 +236,7 @@ export function composer({ state, user, api, notice, tools, allowed, picker }: C
     else if (a === 'catalog') catalog(anchor)
     else if (a === 'quickClose' || a === 'close') close(true)
     else {
-      if (a === 'insert' || a === 'run') close()
+      if (a === 'insert' || a === 'run' || a === 'applySkill') close()
       return false
     }
     return true

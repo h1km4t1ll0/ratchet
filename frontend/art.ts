@@ -1,4 +1,5 @@
 const paths: Record<string, string> = {
+  table: 'M3 4h18v16H3zM3 9h18M3 14h18M10 9v11',
   monitor: 'M3 4h18v13H3zM12 17v4M8 21h8',
   link: 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',
   chip: 'M6 5h12q1 0 1 1v12q0 1-1 1H6q-1 0-1-1V6q0-1 1-1ZM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',

@@ -1,5 +1,6 @@
 // Exercise the real Ratchet handler with a deterministic llama.cpp stand-in.
 import assert from 'node:assert/strict'
+import { writeFileSync, unlinkSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 
@@ -13,6 +14,7 @@ const final = delta({ content: 'done' }, 'stop')
 export async function testMuse(root, drive) {
   const requests = []
   const replies = []
+  const local = []
   const server = createServer(async (req, res) => {
     let body = ''
     req.setEncoding('utf8')
@@ -21,6 +23,11 @@ export async function testMuse(root, drive) {
     requests.push(request)
     if (!request.stream) {
       res.writeHead(200, { 'Content-Type': 'application/json' })
+      if (local.length) {
+        const message = local.shift()
+        res.end(JSON.stringify({ choices: [{ message, finish_reason: message.tool_calls ? 'tool_calls' : 'stop' }] }))
+        return
+      }
       const content = JSON.stringify({
         old: 'Signed-free character trigram counts',
         input: 'Unsigned trigram counts',
@@ -50,7 +57,7 @@ export async function testMuse(root, drive) {
     const [start, followup] = requests
     assert.equal(start.stream, true)
     assert.equal(start.reasoning_effort, 'xhigh')
-    assert.deepEqual(start.tools.map(t => t.function.name), ['list', 'read'])
+    assert.deepEqual(start.tools.map(t => t.function.name), ['list', 'read', 'sum_csv', 'select_csv'])
     assert.equal(start.parallel_tool_calls, false)
     const [call, result] = followup.messages.slice(-2)
     assert.equal(call.role, 'assistant')
@@ -103,6 +110,61 @@ export async function testMuse(root, drive) {
     }
     console.log('PASS  local source proposals require approval before disclosing a module')
     assert.equal(replies.length, 0)
+    const qwen = { provider: 'local', model: 'Qwen3.5-0.8B', token: '', tools: 'read,write', steps: '4' }
+    const invoke = (name, args) => ({ tool_calls: [{ type: 'function', id: 'tool-1',
+      function: { name, arguments: JSON.stringify(args) } }] })
+    await root('config', qwen)
+    local.push(invoke('read', { path: 'text.txt' }), { content: 'HELLO' })
+    assert.equal(await chat('qwen'), 'HELLO')
+    const [question, answer] = requests.slice(-2)
+    assert.equal(question.stream, false)
+    assert.deepEqual(question.tools.map(t => t.function.name), ['read', 'sum_csv', 'select_csv'])
+    assert.equal(answer.messages.at(-1).role, 'tool')
+    assert.match(answer.messages.at(-1).content, /HELLO/)
+    const path = 'stock.csv'
+    const stock = process.env.RATCHET_WORK + '/' + path
+    assert.match(stock, /\/build\/test_[0-9a-f]{16}\/workspace\/stock.csv$/)
+    writeFileSync(stock, 'item,units,area\nbox,0,rack\ntape,15,dock\n', { flag: 'wx' })
+    try {
+      const sum = filter => invoke('sum_csv', { path, column: 'units', filter })
+      local.push(invoke('read', { path }), sum('units=dock'), sum('area=dock'), { content: '15' })
+      assert.equal(await root('chat', { id: 'fix-filter', input: 'Sum units in dock. Exclude racks.', access: 'read' }), '15')
+      const last = requests.slice(-3).map(q => q.messages.findLast(m => m.role === 'tool').content)
+      assert.match(last[0], /item: text, units: integer, area: text/)
+      assert.match(last[0], /Exact cell matches in the request .+area=dock\.$/)
+      assert.doesNotMatch(last[0], /area=rack/)
+      assert.match(last[1], /0 rows matched.*"dock" occurs in "area"/)
+      assert.match(last[2], /data\): 15/)
+      writeFileSync(stock, 'item,units,area\nbox,0,rack\nrack,10,dock\n')
+      local.push(invoke('read', { path }), { content: 'ok' })
+      await root('chat', { id: 'ambiguous', input: 'Find rack.', access: 'read' })
+      assert.doesNotMatch(requests.at(-1).messages.at(-1).content, /Exact cell matches/)
+      local.push(sum('area=rack'), { content: '0' })
+      await chat('zero-total')
+      assert.doesNotMatch(requests.at(-1).messages.at(-1).content, /0 rows matched/)
+    } finally {
+      unlinkSync(stock)
+    }
+    local.push(invoke('write', { path: 'hidden.txt', input: 'no' }))
+    await assert.rejects(chat('unavailable'), /invalid tool call/)
+    assert.equal((await trace('unavailable')).some(m => m.role === 'action'), false)
+    local.push({ content: '{"tool":"read","path":"text.txt"}' }, { content: 'nothing ran' })
+    assert.equal(await chat('printed'), 'nothing ran')
+    assert.equal((await trace('printed')).some(m => m.role === 'action'), false)
+    await root('connection', { ...qwen, toolProtocol: 'json' })
+    await root('limits', { steps: '5' })
+    assert.equal((await root('state')).config.toolProtocol, 'json')
+    local.push({ content: '{"tool":"read","path":"text.txt"}' }, { content: 'ok' })
+    assert.equal(await chat('legacy'), 'ok')
+    assert.equal(requests.at(-2).tools, undefined)
+    assert.match(requests.at(-1).messages.at(-1).content, /HELLO/)
+    await root('connection', { ...qwen, model: 'custom-server', toolProtocol: 'native' })
+    local.push({ content: 'ok' })
+    await chat('explicit')
+    assert.equal(requests.at(-1).tools[0].function.name, 'read')
+    await assert.rejects(root('connection', { ...qwen, toolProtocol: 'unknown' }), /protocol/)
+    assert.equal(local.length, 0)
+    console.log('PASS  local function calls, permission filtering, printed requests and protocol selection')
     console.log('PASS  Muse SSE tool calls, observations, permissions, malformed calls and provider errors')
   } finally {
     server.close()

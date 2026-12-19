@@ -509,5 +509,12 @@
   "Try a bug": "引入错误",
   "The contract requires empty(n) to return true only for zero.": "契约要求 empty(n) 仅在输入为零时返回 true。",
   "Both versions accept 0. This one also accepts 7, violating the contract.": "两个版本都接受 0，但此版本也接受 7，违反了契约。",
-  "Catch a bug the sample misses. No model needed.": "无需模型，找出示例测试漏掉的错误。"
+  "Catch a bug the sample misses. No model needed.": "无需模型，找出示例测试漏掉的错误。",
+  "Tool calls": "工具调用",
+  "Use in chat": "在聊天中使用",
+  "Sum a column": "列求和",
+  "Filter rows": "筛选行",
+  "Workspace file": "工作区文件",
+  "Column": "列",
+  "Filter (optional)": "筛选条件（可选）"
 }

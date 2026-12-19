@@ -509,5 +509,12 @@
   "Try a bug": "Внести ошибку",
   "The contract requires empty(n) to return true only for zero.": "По контракту empty(n) должна возвращать true только для нуля.",
   "Both versions accept 0. This one also accepts 7, violating the contract.": "Обе версии принимают 0. Эта принимает и 7, что нарушает контракт.",
-  "Catch a bug the sample misses. No model needed.": "Найдите ошибку, которую пропускает тест. Модель не нужна."
+  "Catch a bug the sample misses. No model needed.": "Найдите ошибку, которую пропускает тест. Модель не нужна.",
+  "Tool calls": "Вызовы инструментов",
+  "Use in chat": "Вставить в чат",
+  "Sum a column": "Сумма по столбцу",
+  "Filter rows": "Отобрать строки",
+  "Workspace file": "Файл в рабочей папке",
+  "Column": "Столбец",
+  "Filter (optional)": "Фильтр (необязательно)"
 }

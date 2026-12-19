@@ -509,5 +509,12 @@
   "Try a bug": "Додати помилку",
   "The contract requires empty(n) to return true only for zero.": "За контрактом empty(n) має повертати true лише для нуля.",
   "Both versions accept 0. This one also accepts 7, violating the contract.": "Обидві версії приймають 0. Ця також приймає 7, що порушує контракт.",
-  "Catch a bug the sample misses. No model needed.": "Знайдіть помилку, яку пропускає тест. Модель не потрібна."
+  "Catch a bug the sample misses. No model needed.": "Знайдіть помилку, яку пропускає тест. Модель не потрібна.",
+  "Tool calls": "Виклики інструментів",
+  "Use in chat": "Вставити в чат",
+  "Sum a column": "Сума за стовпцем",
+  "Filter rows": "Відібрати рядки",
+  "Workspace file": "Файл у робочій теці",
+  "Column": "Стовпець",
+  "Filter (optional)": "Фільтр (необов’язково)"
 }

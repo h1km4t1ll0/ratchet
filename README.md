@@ -77,6 +77,9 @@ Remove the confirmation check from the implementation and keep this contract. Th
 
 | Goal | How it works |
 | --- | --- |
+| Reuse a good prompt | Save a request as a skill. Pick it from **+** to add editable instructions above a new draft. |
+| Check a calculation | Expand a table action, inspect its filter and [repeat the query without a model](docs/GUIDE.md#search-logs-and-calculate-totals-offline). |
+| Verify a saved tool | Select the shield under **Tools** to inspect the installed Rattle source, check its executable or try fresh input. |
 | Remember a decision | Edit an answer into a shared note. Search locally and restore up to 12 past versions of the knowledge base. |
 | Teach a preference | Click **Improve**, describe the change, compare the response and approve or roll back the rule. |
 | Organize files | Connect a project root, preview every move and approve the plan in chat. |

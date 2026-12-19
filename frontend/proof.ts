@@ -58,13 +58,14 @@ export function exampleGuide(script: string): string {
   </div>`
 }
 
-export function codeEditor() {
+export function codeEditor(tool?: { name: string; script: string }) {
   return `<form id="jobPlan" class="hex-panel code-check" data-job="${crypto.randomUUID()}">
     <div class="code-source">
-      <label for="codeSource">${icon('terminal', 16)} main.rt</label>
-      <textarea id="codeSource" name="script" rows="9" spellcheck="false" autocapitalize="off" required>${h(example)}</textarea>
-      <div class="example-slot" aria-live="polite">${exampleGuide(example)}</div>
+      <label for="codeSource">${icon('terminal', 16)} ${h(tool?.name ?? 'main')}.rt</label>
+      <textarea id="codeSource" name="script" rows="${tool ? 5 : 9}" spellcheck="false" autocapitalize="off" ${tool ? 'readonly' : 'required'}>\n${h(tool?.script ?? example)}</textarea>
+      ${tool ? '' : `<div class="example-slot" aria-live="polite">${exampleGuide(example)}</div>`}
     </div>
+    ${tool ? `<label>${tr('Try your own input')}<textarea name="input" rows="3" spellcheck="false"></textarea></label>` : ''}
     <div class="code-actions">
       ${button('verifyJob', 'shield', tr('Verify without running'), '', 'primary')}
       ${button('testJob', 'play', tr('Test run'))}
@@ -72,6 +73,6 @@ export function codeEditor() {
     <div id="jobSummary" aria-live="polite"></div>
     <div class="hex-error" role="alert"></div>
     <div class="dry-run pre" hidden></div>
-    ${button('scheduleCode', 'clock', tr('Schedule a task'), '', 'quiet')}
+    ${tool ? '' : button('scheduleCode', 'clock', tr('Schedule a task'), '', 'quiet')}
   </form>`
 }

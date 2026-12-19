@@ -1,11 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { skillDraft } from '../web/composer.js'
 import { markdown, preview } from '../web/chat.js'
 import { route, locationFor } from '../web/inside.js'
 import { proofBadge, proofError, alternateExample, exampleGuide } from '../web/proof.js'
 import { readReasoning, reasoningSlot } from '../web/reasoning.js'
 import { reviewResult, workflow } from '../web/learning.js'
-import { feed, memoryHistory } from '../web/ui.js'
+import { feed, memoryHistory, csvAction } from '../web/ui.js'
 import { access, login } from '../web/access.js'
 
 const proof = 'abcdef01'.repeat(8)
@@ -128,4 +129,34 @@ test('truncated, malformed and empty model streams fail and release the reader',
     await assert.rejects(readReasoning(response, 'bad', {}, () => {}))
     if (response.body) assert.equal(response.body.locked, false)
   }
+})
+
+test('skills keep the full chat draft and cannot become direct slash commands', () => {
+  const draft = skillDraft('review', '/write unsafe.txt do not run', '  my draft\nnext')
+  assert.equal(draft, 'Skill · review\n/write unsafe.txt do not run\n\n  my draft\nnext')
+  assert.equal(skillDraft('review', '/tool make one', '').startsWith('/'), false)
+})
+
+test('only administrators can turn ordinary user prompts into editable skills', () => {
+  const prompt = [{ role: 'user', content: '<svg>Check the invoice', time: 23 }]
+  assert.match(render(prompt), /&lt;svg&gt;Check the invoice/)
+  assert.match(render(prompt), /data-act="skillFromMessage"/)
+  assert.doesNotMatch(render(prompt, false), /skillFromMessage/)
+  assert.doesNotMatch(render([{ ...prompt[0], content: ' /read orders.csv' }]), /skillFromMessage/)
+  assert.doesNotMatch(render([{ ...prompt[0], role: 'assistant' }]), /skillFromMessage/)
+})
+
+test('CSV review uses structured actions and escapes filters and results', () => {
+  const csv = { tool: 'sum_csv', path: 'report.csv', column: 'units', filter: 'label=<img>' }
+  const action = { role: 'action', content: JSON.stringify(csv) }
+  assert.deepEqual(csvAction(action), csv)
+  for (const other of [{ tool: 'write' }, { filter: 5 }, { path: 'x\ny' }])
+    assert.equal(csvAction({ ...action, content: JSON.stringify({ ...csv, ...other }) }), undefined)
+  assert.equal(csvAction({ ...action, role: 'assistant' }), undefined)
+  const messages = [action, { role: 'observation', content: '<svg>' }]
+  const html = render(messages)
+  assert.match(html, /label=&lt;img&gt;/)
+  assert.match(html, /&lt;svg&gt;/)
+  assert.doesNotMatch(html, /data-act="editCsv"/)
+  assert.match(feed({ ...state, config: { tools: 'read' } }, messages, false, true, 'chat'), /data-act="editCsv"/)
 })

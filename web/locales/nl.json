@@ -509,5 +509,12 @@
   "Try a bug": "Fout invoegen",
   "The contract requires empty(n) to return true only for zero.": "Volgens het contract mag empty(n) alleen voor nul true teruggeven.",
   "Both versions accept 0. This one also accepts 7, violating the contract.": "Beide versies accepteren 0. Deze accepteert ook 7 en schendt daarmee het contract.",
-  "Catch a bug the sample misses. No model needed.": "Vind een fout die de test mist. Geen model nodig."
+  "Catch a bug the sample misses. No model needed.": "Vind een fout die de test mist. Geen model nodig.",
+  "Tool calls": "Toolaanroepen",
+  "Use in chat": "In chat gebruiken",
+  "Sum a column": "Kolom optellen",
+  "Filter rows": "Rijen filteren",
+  "Workspace file": "Bestand in werkruimte",
+  "Column": "Kolom",
+  "Filter (optional)": "Filter (optioneel)"
 }

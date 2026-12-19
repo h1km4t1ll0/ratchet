@@ -93,6 +93,25 @@ function verificationShortcut() {
   </button>`
 }
 
+interface CsvQuery {
+  tool: 'sum_csv' | 'select_csv'
+  path: string
+  column: string
+  filter: string
+}
+
+export function csvAction(message?: Message): CsvQuery | undefined {
+  if (message?.role !== 'action') return
+  try {
+    const query = JSON.parse(message.content)
+    if (query.tool !== 'sum_csv' && query.tool !== 'select_csv') return
+    if ([query.path, query.column, query.filter].every(value => typeof value === 'string' && !/[\r\n]/.test(value)))
+      return query
+  } catch {
+    // Older traces may have plain text instead of structured arguments.
+  }
+}
+
 export function feed(s: State, messages: Message[], waiting: boolean, admin: boolean, session: string, checkingScript = false) {
   if (!messages.length && !waiting)
     return `<div class="empty">
@@ -116,11 +135,23 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
           admin,
         )
       }
-      if (m.role === 'user') return `<div class="msg user pre">${text}</div>${reasoningSlot(session, m.time)}`
+      if (m.role === 'user') {
+        const save = admin && !m.content.trimStart().startsWith('/') ? ib('skillFromMessage', 'skill', tr('Save skill'), n) : ''
+        return `<div class="msg user pre"><span>${text}</span>${save}</div>${reasoningSlot(session, m.time)}`
+      }
       if (m.role === 'assistant')
         return `<div class="msg"><div class="author"><img src="/mark.svg" alt="">Ratchet <small>${date(m.time)}</small><div class="grow"></div>${ib('copy', 'copy', tr('Copy'), n)}${admin ? ib('noteDraft', 'memory', tr('Add to memory'), n) : ''}${button('feedback', 'evolve', tr('Improve'), n, 'quiet feedback', tr('How should Hex respond differently?'))}</div><div class="pre">${markdown(m.content, admin)}</div></div>`
       if (m.role === 'error') return `<div class="msg danger pre">${proofError(tr(m.content))}</div>`
       if (m.role === 'observation') return ''
+      const observation = messages[n + 1]?.role === 'observation' ? messages[n + 1].content : ''
+      const csv = csvAction(m)
+      if (csv) {
+        const label = csv.tool === 'sum_csv' ? tr('Sum a column') : tr('Filter rows')
+        const edit = admin && s.config.tools.split(',').includes('read') ? ib('editCsv', 'table', tr('Edit'), n) : ''
+        return `<details class="csv-trace"><summary>${h(label)} · ${h(csv.path)}</summary>
+          <div class="row"><code class="grow">/${csv.tool} ${h(csv.path)} ${h(csv.column)} ${h(csv.filter)}</code>${edit}</div>
+          <pre>${h(observation)}</pre></details>`
+      }
       let tool = ''
       let path = ''
       try {
@@ -128,7 +159,6 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
         tool = action.tool
         path = typeof action.path === 'string' ? action.path : tool === 'list' ? '.' : ''
       } catch {}
-      const observation = messages[n + 1]?.role === 'observation' ? messages[n + 1].content : ''
       const outside = path.startsWith('/') && observation.startsWith('error: ')
       const label = path === '.' ? 'workspace' : path
       const warning = outside ? `<div class="msg danger pre">${h(tr(observation.slice(7)))}</div>` : ''
@@ -161,7 +191,7 @@ export function page(s: State, key: string) {
         ),
         `<div class="row"><h2 class="grow">${tr('Rattle tools')}</h2>${button('insert', 'plus', tr('Create tool'), 'tool')}</div>
         <p>${tr('Text and calculations only. No file or network access.')}</p>
-        ${(s.custom || []).map(k => item('tool', k, '/use ' + k, ib('insert', 'play', tr('Run tool'), 'use ' + k) + ib('deleteTool', 'trash', tr('Delete'), k))).join('')}
+        ${(s.custom || []).map(k => item('tool', k, '/use ' + k, ib('inspectTool', 'shield', tr('Verify Rattle code'), k) + ib('insert', 'play', tr('Run tool'), 'use ' + k) + ib('deleteTool', 'trash', tr('Delete'), k))).join('')}
         <div class="card">${Object.entries(tools)
           .filter(([key]) => key !== 'organize' || s.project)
           .map(([k, [ic, t, d]]) =>
@@ -178,7 +208,10 @@ export function page(s: State, key: string) {
     case 'skill':
       return layout(
         tr('Save instructions that the agent can invoke by name.'),
-        `${button('skillForm', 'plus', tr('Add skill'), '', 'primary')}${s.skills.map((x) => item('skill', x, '', copyLink('#/skills/' + x) + ib('skillForm', 'edit', tr('Edit'), x) + ib('deleteSkill', 'trash', tr('Delete'), x))).join('')}`,
+        `${button('skillForm', 'plus', tr('Add skill'), '', 'primary')}${s.skills.map((x) => `<article class="saved-skill">
+          <div class="row">${i('skill')}<h3 class="grow">${h(x)}</h3>${copyLink('#/skills/' + x)}${ib('skillForm', 'edit', tr('Edit'), x)}${ib('deleteSkill', 'trash', tr('Delete'), x)}</div>
+          ${c.tools.split(',').includes('skill') ? button('applySkill', 'chat', tr('Use in chat'), x, 'quiet') : ''}
+        </article>`).join('')}`,
       )
     case 'memory':
       return layout(

@@ -9,7 +9,7 @@ const proof = 'abcdef01'.repeat(8)
 const account = { username: 'admin', password: 'test-password' }
 const admin = { username: account.username, tenant: 'default', role: 'admin', authenticated: false }
 const state = {
-  database: 'postgresql', skills: ['sample'], jobs: [], history: [], custom: ['word_count'],
+  database: 'postgresql', files: ['inventory.csv', 'readme.txt'], skills: ['sample'], jobs: [], history: [], custom: ['word_count'],
   config: { provider: 'mlx', model: 'local', tools: 'read,list,skill,recall', steps: '12' },
   memory: '', memoryRevision: '0', policy: '', previous: false, sessions: [],
 }
@@ -37,8 +37,11 @@ function respond(req) {
     case 'chat': {
       messages.push({ role: 'user', content: req.input, time: messages.length + 1 })
       state.sessions = [{ id: req.id, title: 'Example' }]
-      if (req.input === 'Give me some code')
+      if (req.input === 'Give me some code') {
+        messages.push({ role: 'action', content: JSON.stringify({ tool: 'sum_csv', path: 'inventory.csv', column: 'price', filter: 'price=10' }) })
+        messages.push({ role: 'observation', content: '10' })
         messages.push({ role: 'assistant', content: fenced, time: messages.length + 1 })
+      }
       else if (req.intent === 'schedule')
         messages.push({ role: 'plan', content: JSON.stringify(draft) })
       else messages.push({ role: 'assistant', time: messages.length + 1,
@@ -68,7 +71,15 @@ function respond(req) {
       usage: { count: 1, tokens: 10, failed: 0, latency: 1100 }, top: [{ tool: 'read', n: 1 }] }
     case 'patches': return [{ module: 'jobs', id: '1', status: 'ready' }]
     case 'patch': return { module: 'jobs', id: '1', old: 'old', input: 'changed', test: 'Run tests' }
-    case 'skill': return 'Example instruction'
+    case 'toolSource': return 'fn transform(input: &str) -> String { input.to_string() }'
+    case 'verifyTool': return { proof, output: '' }
+    case 'previewTool': return { proof, output: req.input }
+    case 'skill': return req.id === 'repeat' ? 'Analyze the file' : 'Example instruction'
+    case 'saveSkill':
+      assert.equal(req.id, 'repeat')
+      assert.equal(req.input, 'Analyze the file')
+      state.skills.push(req.id)
+      return true
     case 'permissions': state.config.tools = req.tools; return true
     case 'probe': return 250
     default: throw Error('Unexpected request ' + req.op)
@@ -130,11 +141,75 @@ async function check(page, click) {
   await click('[data-act=skillForm][data-id=sample]')
   assert.equal(await page.inputValue('#saveSkill textarea'), 'Example instruction')
   await page.keyboard.press('Escape')
+  const noSend = requests.length
+  await click('.saved-skill [data-act=applySkill]')
+  const composer = page.locator('#compose textarea')
+  await page.waitForFunction(() => document.querySelector('#compose textarea')?.value.includes('Example instruction'))
+  assert.match(await composer.inputValue(), /^Skill · sample\nExample instruction/)
+  await composer.fill('Draft stays')
+  await page.setViewportSize({ width: 320, height: 550 })
+  await click('[data-act=quickCommands]')
+  assert.ok(await page.isVisible('.saved-commands [data-id="use word_count"]'))
+  assert.ok(await page.evaluate(() => document.querySelector('#quick').scrollWidth <= document.querySelector('#quick').clientWidth))
+  await click('.saved-commands [data-act=applySkill]')
+  await page.waitForFunction(() => document.querySelector('#compose textarea').value.startsWith('Skill'))
+  assert.equal(await composer.inputValue(), 'Skill · sample\nExample instruction\n\nDraft stays')
+  assert.equal(requests.slice(noSend).includes('chat'), false)
+  await click('[data-act=quickCommands]')
+  await click('[data-act=csvQuery][data-id=sum_csv]')
+  assert.equal(await page.locator('#csvQuery').count(), 0)
+  assert.ok((await composer.inputValue()).endsWith('Draft stays'))
+  for (const kind of ['sum_csv', 'select_csv']) {
+    await composer.fill('')
+    await click('[data-act=quickCommands]')
+    await click('[data-act=csvQuery][data-id=' + kind + ']')
+    assert.equal(await page.inputValue('#csvQuery [name=path]'), 'inventory.csv')
+    await page.fill('#csvQuery [name=column]', 'unit price')
+    assert.equal(await page.locator('#csvQuery').evaluate(f => f.checkValidity()), false)
+    await page.fill('#csvQuery [name=column]', kind === 'sum_csv' ? 'price' : 'sku')
+    await page.fill('#csvQuery [name=filter]', 'type=tools,qty>=2')
+    const expected = '/' + kind + ' inventory.csv ' + (kind === 'sum_csv' ? 'price' : 'sku') + ' type=tools,qty>=2'
+    assert.equal(await page.textContent('#csvQuery output'), expected)
+    assert.ok(await page.locator('#modal').evaluate(d => d.scrollWidth <= d.clientWidth))
+    await click('#csvQuery .primary')
+    assert.equal(await composer.inputValue(), expected)
+    assert.equal(requests.slice(noSend).includes('chat'), false)
+  }
+  await composer.fill('')
+  console.log('PASS  CSV command preview, input validation, mobile layout and unsent drafts')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  if (!await page.isVisible('#rail [data-id=tool]')) await click('.agent-nav summary')
+  console.log('PASS  saved skills and Rattle tools are available by name without sending the draft')
   await click('#rail [data-id=tool]')
+  await click('[data-act=inspectTool]')
+  await page.waitForSelector('#codeSource')
+  assert.equal(await page.locator('#codeSource').isEditable(), false)
+  assert.equal(await page.locator('#jobSummary .build-ok').count(), 0)
+  await click('[data-act=verifyJob]')
+  await page.waitForSelector('#jobSummary .build-ok')
+  assert.match(await page.innerText('#jobSummary'), /Not executed/)
+  await page.fill('#jobPlan [name=input]', '<img> hello')
+  assert.equal(await page.locator('#jobSummary .build-ok').count(), 0)
+  await click('[data-act=testJob]')
+  await page.waitForSelector('#jobPlan .dry-run:visible')
+  assert.equal(await page.innerText('#jobPlan .dry-run'), '<img> hello')
+  assert.equal(await page.locator('#jobPlan .dry-run img').count(), 0)
+  await page.keyboard.press('Escape')
   await click('[data-tool=read]')
   await page.waitForFunction(() => !document.querySelector('[data-tool=read]').checked)
+  await click('[data-tool=read]')
+  await page.waitForFunction(() => document.querySelector('[data-tool=read]').checked)
   await click('#rail [data-id=settings]')
   await click('[data-act=probe]')
+  await click('.connection [data-act=picker]')
+  await page.waitForSelector('#picker #modelChoice:enabled', { state: 'attached' })
+  assert.equal(await page.isVisible('#callFormat'), false)
+  await page.selectOption('#picker select[name=provider]', { value: 'local' }, { force: true })
+  await page.waitForSelector('#callFormat:visible')
+  await click('#picker [data-choice=toolProtocol].choice-field')
+  await page.getByText('OpenAI · tool_calls', { exact: true }).last().click()
+  assert.equal(await page.inputValue('#picker select[name=toolProtocol]'), 'native')
+  await page.keyboard.press('Escape')
   await click('[data-id=extensions]')
   await click('[data-act=patch]')
   await page.getByText('Run tests', { exact: true }).waitFor()
@@ -240,10 +315,32 @@ async function check(page, click) {
   await shortcut.waitFor()
   await page.waitForSelector('#compose .send[type=submit]')
   assert.equal(await shortcut.count(), 1)
+  const previous = requests.length
+  await click('.csv-trace summary')
+  await click('[data-act=editCsv]')
+  assert.equal(await page.inputValue('#csvQuery [name=filter]'), 'price=10')
+  await page.fill('#csvQuery [name=filter]', 'type=tools')
+  await click('#csvQuery .primary')
+  assert.equal(await compose.inputValue(), '/sum_csv inventory.csv price type=tools')
+  assert.equal(requests.slice(previous).includes('chat'), false)
   await compose.fill('Keep this draft')
   const beforeSnippet = requests.length
   for (const width of [1280, 320]) {
     await page.setViewportSize({ width, height: 680 })
+    const saveSkill = page.locator('.user [data-act=skillFromMessage]').last()
+    await saveSkill.click()
+    assert.equal(await page.inputValue('#saveSkill textarea'), 'Give me some code')
+    assert.equal(await page.inputValue('#saveSkill [name=id]'), '')
+    await page.fill('#saveSkill [name=id]', 'sample')
+    await click('#saveSkill .primary')
+    assert.match(await page.textContent('#toast'), /Name is already taken/)
+    await page.fill('#saveSkill [name=id]', 'another')
+    await page.fill('#saveSkill textarea', 'Ж'.repeat(4100))
+    await click('#saveSkill .primary')
+    assert.match(await page.textContent('#toast'), /Instruction exceeds/)
+    assert.equal(requests.slice(beforeSnippet).includes('saveSkill'), false)
+    await page.keyboard.press('Escape')
+    assert.equal(await compose.inputValue(), 'Keep this draft')
     await shortcut.click()
     assert.equal(await code.inputValue(), snippet)
     assert.equal(await badge.count(), 0)
@@ -252,6 +349,18 @@ async function check(page, click) {
     assert.equal(await compose.inputValue(), 'Keep this draft')
     assert.ok(await shortcut.evaluate(el => el.getBoundingClientRect().right <= innerWidth))
   }
+  await page.locator('.user [data-act=skillFromMessage]').last().click()
+  await page.fill('#saveSkill [name=id]', 'repeat')
+  await page.fill('#saveSkill textarea', 'Analyze the file')
+  await click('#saveSkill .primary')
+  await page.waitForSelector('#modal', { state: 'hidden' })
+  await click('[data-act=quickCommands]')
+  await click('.saved-commands [data-act=applySkill][data-id=repeat]')
+  await page.waitForFunction(() => document.querySelector('#compose textarea').value.includes('Analyze the file'))
+  assert.equal(await compose.inputValue(), 'Skill · repeat\nAnalyze the file\n\nKeep this draft')
+  await compose.fill('Keep this draft')
+  assert.equal(requests.slice(beforeSnippet).filter(op => op === 'saveSkill').length, 1)
+  console.log('PASS  save a chat request as a skill, reject collisions and reuse without sending')
   assert.deepEqual(requests.slice(beforeSnippet).filter(op => op.endsWith('Script')), [])
   await shortcut.click()
   const checkRequest = page.waitForRequest(r => r.method() === 'POST' && r.postDataJSON().op === 'verifyScript')

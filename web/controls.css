@@ -1011,3 +1011,75 @@ dialog:has(#picker) {
     order: 1;
   }
 }
+
+.saved-commands {
+  padding-bottom: 8px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.saved-commands > div:last-child {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  max-height: 132px;
+  overflow: auto;
+}
+.saved-commands .quick-link {
+  min-width: 0;
+  background: #ffffff08;
+}
+.saved-commands .quick-link:hover {
+  background: #ffffff16;
+}
+.saved-commands [data-act='insert'] svg {
+  color: #63d8b2;
+}
+.saved-commands [data-act='applySkill'] svg,
+.saved-skill > .row > svg {
+  color: var(--accent, #ff904e);
+}
+.saved-skill {
+  padding: 14px;
+  margin-top: 12px;
+  background: #ffffff04;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.saved-skill h3 {
+  overflow-wrap: anywhere;
+}
+.saved-skill .quiet {
+  margin-top: 8px;
+}
+
+.csv-trace .row {
+  margin-top: 8px;
+}
+.csv-trace code {
+  color: var(--hot);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+#csvQuery output {
+  display: block;
+  background: #0002;
+  padding: 12px;
+  border-radius: 10px;
+  font: 13px/1.6 ui-monospace, monospace;
+  color: var(--accent, #ff904e);
+  overflow-wrap: anywhere;
+}
+
+.msg.user:has([data-act=skillFromMessage]) {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.msg.user [data-act=skillFromMessage] {
+  flex: none;
+  color: #bdbfc5;
+  margin: -4px -6px -4px 0;
+}
+.msg.user [data-act=skillFromMessage]:is(:hover, :focus-visible) {
+  color: var(--hot);
+}

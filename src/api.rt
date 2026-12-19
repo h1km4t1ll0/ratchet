@@ -123,6 +123,11 @@ fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Val
                 format!("{{\"tool\":\"propose\",\"path\":{},\"input\":{}}}",q(module),q(task))
             }
             "list" if arg.is_empty() => "{\"tool\":\"list\"}".to_string(),
+            "sum_csv" | "select_csv" => {
+                let (path, spec) = arg.split_once(' ').ok_or("Expected file column [key=value]")?;
+                let (column, filter) = spec.split_once(' ').unwrap_or((spec, ""));
+                format!("{{\"tool\":\"{tool}\",\"path\":{},\"column\":{},\"filter\":{}}}",q(path),q(column),q(filter))
+            }
             "search" => {
                 let (path, term) = arg.split_once(' ').ok_or("/search file text".to_string())?;
                 format!("{{\"tool\":\"search\",\"path\":{},\"input\":{}}}", q(path), q(term))
@@ -158,6 +163,7 @@ fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Val
                         _ => continue,
                     });
                 }
+                if cfg.enabled("read") { commands.push("/sum_csv file column [key=value]"); commands.push("/select_csv file column [key=value]"); }
                 if admin {
                     if cfg.provider != "offline" { commands.push("/tool description"); }
                     commands.push("/use name input");
@@ -250,6 +256,12 @@ pub fn dispatch_to(v: &Value, out: &mut http::Live) -> Res<String> {
         "plan" => return crate::hex::generate(input,v.field("offset")?),
         "verifyScript" | "previewScript" => return crate::hex::inspect(v.field("script")?,id,op=="previewScript"),
         "testScript" => return Ok(q(&crate::hex::execute(v.field("script")?,id,false)?)),
+        "toolSource" => return Ok(q(&crate::custom::source(id)?)),
+        "verifyTool" | "previewTool" => {
+            let script = crate::custom::source(id)?;
+            if script != v.field("script")? { return Err("Tool changed. Open it again.".to_string()); }
+            return crate::hex::inspect_tool(&script, input, op=="previewTool");
+        }
         "tryTool" => return Ok(q(&crate::plans::try_tool(id,v.field("token")?,input)?)),
         "decidePlan" => crate::plans::decide(id,v)?,
         "createJob" => jobs::create(id,v)?,

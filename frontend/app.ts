@@ -5,7 +5,7 @@ import { tr, setupLanguages } from './i18n.js'
 import { styleChoices } from './choices.js'
 import { mountReasoning, readReasoning } from './reasoning.js'
 import { workflow, flows } from './learning.js'
-import { composer } from './composer.js'
+import { composer, skillDraft } from './composer.js'
 import { pick, label } from './models.js'
 import { preview } from './chat.js'
 import * as access from './access.js'
@@ -575,6 +575,61 @@ async function action(a: string, k = '', btn?: HTMLButtonElement) {
     if (page !== 'chat') await render('chat')
     return quick.click('quickCommands', '', required<HTMLButtonElement>('[data-act=quickCommands]'))
   }
+  if (a === 'csvQuery' || a === 'editCsv') {
+    const previous = a === 'editCsv' ? ui.csvAction(messages[Number(k)]) : undefined
+    if (a === 'editCsv' && !previous) return
+    if (previous) k = previous.tool
+    if (!commandAllowed('read') || pending || !['sum_csv', 'select_csv'].includes(k)) return
+    const t = required<HTMLTextAreaElement>('#compose textarea')
+    quick.close()
+    if (t.value.trim()) return notice(tr('Send a message or clear the field first'))
+    const files = (s.files || []).filter(name => !/\s/.test(name) && !name.endsWith('/'))
+    const csv = files.filter(name => /\.csv$/i.test(name))
+    dialog('CSV · ' + (k === 'sum_csv' ? tr('Sum a column') : tr('Filter rows')), `
+      <form id="csvQuery">
+        ${field(tr('Workspace file'), 'path', previous?.path ?? (csv.length === 1 ? csv[0] : ''), 'text', 'list="csvFiles" required pattern="\\S+" placeholder="data.csv"')}
+        <datalist id="csvFiles">${files.map(name => `<option value="${h(name)}"></option>`).join('')}</datalist>
+        ${field(tr('Column'), 'column', previous?.column, 'text', 'required pattern="\\S+" placeholder="' + (k === 'sum_csv' ? 'price' : 'id') + '"')}
+        ${field(tr('Filter (optional)'), 'filter', previous?.filter, 'text', 'placeholder="category=books,price&lt;=20"')}
+        <output class="pre" aria-live="polite"></output>
+        ${submit(tr('Use in chat'))}
+      </form>`)
+    const f = required<HTMLFormElement>('#csvQuery')
+    const preview = required<HTMLOutputElement>('output', f)
+    const update = () => {
+      const data = new FormData(f)
+      preview.value = ['/' + k, data.get('path') || '…', data.get('column') || '…', data.get('filter')].join(' ').trim()
+    }
+    update()
+    f.oninput = update
+    f.onsubmit = event => {
+      event.preventDefault()
+      event.stopPropagation()
+      if (pending || !t.isConnected || !commandAllowed('read') || t.value.trim()) return
+      update()
+      if (new TextEncoder().encode(preview.value).length > 16384) return notice(tr('Enter a message up to 16 KB'))
+      t.value = preview.value
+      t.dispatchEvent(new Event('input', { bubbles: true }))
+      modal.close()
+      t.focus()
+    }
+    return
+  }
+  if (a === 'applySkill') {
+    if (!commandAllowed('skill') || !s.skills.includes(k) || pending) return
+    if (page !== 'chat') await render('chat')
+    const t = $<HTMLTextAreaElement>('#compose textarea')
+    if (!t || !commandAllowed('skill') || !s.skills.includes(k)) return
+    const original = t.value
+    const instruction = await api('skill', { id: k })
+    if (!t.isConnected || t.value !== original || pending) return
+    const next = skillDraft(k, instruction, original)
+    if (new TextEncoder().encode(next).length > 16384) return notice(tr('Enter a message up to 16 KB'))
+    t.value = next
+    t.dispatchEvent(new Event('input', { bubbles: true }))
+    t.focus()
+    return
+  }
   if (a === 'insert') {
     modal.close()
     if (page !== 'chat') await render('chat')
@@ -618,6 +673,11 @@ async function action(a: string, k = '', btn?: HTMLButtonElement) {
       tr('Chat title'),
       `<form id="rename"><input type="hidden" name="id" value="${h(k)}">${field(tr('Name'), 'input', s.sessions.find((x) => x.id === k)?.title, 'text', 'required') + submit(tr('Save'))}</form>`,
     )
+  if (a === 'skillFromMessage') {
+    const m = messages[Number(k)]
+    if (me.role === 'admin' && m?.role === 'user' && !pending) skillForm('', m.content)
+    return
+  }
   if (a === 'skillForm') return skillForm(k, k ? await api('skill', { id: k }) : '')
   if (a === 'copy') {
     await navigator.clipboard.writeText(messages[+k].content)
@@ -702,7 +762,9 @@ async function decidePlan(f: HTMLFormElement | null, decision: string, data = {}
 async function form(f: HTMLFormElement) {
   const data: Record<string, string> = {}
   for (const [key, value] of new FormData(f)) if (typeof value === 'string') data[key] = value
-  const op = f.id
+  // The skill, rename and relay forms have a control named "id", which
+  // shadows HTMLFormElement.id in browsers.
+  const op = f.getAttribute('id') ?? ''
   if (['login', 'bootstrap'].includes(op)) {
     try {
       await api(op, data)
@@ -718,6 +780,14 @@ async function form(f: HTMLFormElement) {
     return
   }
   if (op === 'compose') return send(data.input)
+  if (op === 'saveSkill') {
+    const name = required<HTMLInputElement>('[name=id]', f)
+    if (!name.readOnly && s.skills.includes(name.value)) {
+      name.focus()
+      return notice(tr('Name is already taken'))
+    }
+    if (new TextEncoder().encode(data.input).length > 8192) return notice(tr('Instruction exceeds 8 KB'))
+  }
   if (op === 'memory') data.base = s.memoryRevision
   if (op === 'saveNote') {
     await api(op, data)

@@ -509,5 +509,12 @@
   "Try a bug": "Wprowadź błąd",
   "The contract requires empty(n) to return true only for zero.": "Zgodnie z kontraktem empty(n) ma zwracać true tylko dla zera.",
   "Both versions accept 0. This one also accepts 7, violating the contract.": "Obie wersje akceptują 0. Ta akceptuje też 7, co narusza kontrakt.",
-  "Catch a bug the sample misses. No model needed.": "Znajdź błąd pominięty przez test. Bez modelu."
+  "Catch a bug the sample misses. No model needed.": "Znajdź błąd pominięty przez test. Bez modelu.",
+  "Tool calls": "Wywołania narzędzi",
+  "Use in chat": "Użyj na czacie",
+  "Sum a column": "Sumuj kolumnę",
+  "Filter rows": "Filtruj wiersze",
+  "Workspace file": "Plik w obszarze roboczym",
+  "Column": "Kolumna",
+  "Filter (optional)": "Filtr (opcjonalny)"
 }

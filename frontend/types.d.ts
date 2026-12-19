@@ -25,6 +25,7 @@ export interface Config {
   model: string
   key: boolean
   efforts?: string[]
+  toolProtocol?: 'auto' | 'native' | 'json'
   steps: string
   tools: string
   canPropose: boolean
@@ -63,6 +64,7 @@ export interface State {
   project: string
   database: string
   plugin: boolean
+  files?: string[]
   skills: string[]
   custom?: string[]
   memory: string
@@ -109,6 +111,9 @@ export interface Results {
   previewScript: Inspection
   verifyScript: Inspection
   tryTool: string
+  toolSource: string
+  verifyTool: Inspection
+  previewTool: Inspection
   suggestRule: Proposal
 }
 export type Result<K extends string> = K extends keyof Results ? Results[K] : unknown

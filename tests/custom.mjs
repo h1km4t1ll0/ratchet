@@ -127,6 +127,15 @@ export async function testCustom(root, other, operator, drive) {
     return 'Waiting for review'
   })
   await root('decidePlan', accept)
+  const stored = { id: spec.name, script, input: 'one two three', proof: spec.proof }
+  assert.equal(await root('toolSource', stored), script)
+  for (const op of ['toolSource', 'verifyTool', 'previewTool']) {
+    await assert.rejects(operator(op, stored), /Insufficient/)
+    await assert.rejects(other(op, stored))
+  }
+  await assert.rejects(root('previewTool', { ...stored, script: script + ' ' }), /Tool changed/)
+  assert.deepEqual(await root('verifyTool', stored), { proof: card.proof, output: '' })
+  assert.deepEqual(await root('previewTool', stored), { proof: card.proof, output: '3' })
   await assert.rejects(root('tryTool', trial), /closed or replaced/)
   await assert.rejects(root('decidePlan', accept))
   await drive('chat', status, m => {
@@ -272,6 +281,19 @@ export async function testCustomUI(page, click, root) {
   // A poll can show the answer before the chat request releases the navigation lock.
   await page.waitForSelector('#compose .send[type=submit]', { timeout: proofTimeout })
   await page.goto(new URL('/#/tools', page.url()).href)
+  await click('[data-act=inspectTool]')
+  assert.equal(await page.inputValue('#codeSource'), script)
+  assert.equal(await page.locator('#codeSource').isEditable(), false)
+  assert.equal(await page.locator('[data-act=scheduleCode]').count(), 0)
+  await click('[data-act=verifyJob]')
+  await page.waitForSelector('#jobSummary .build-ok', { timeout: proofTimeout })
+  assert.match(await page.innerText('#jobSummary'), /Not executed/)
+  await page.fill('#jobPlan [name=input]', 'one two three')
+  assert.equal(await page.locator('#jobSummary .build-ok').count(), 0)
+  await click('[data-act=testJob]')
+  await page.waitForSelector('#jobPlan .dry-run:visible', { timeout: proofTimeout })
+  assert.equal(await page.innerText('#jobPlan .dry-run'), '3')
+  await page.keyboard.press('Escape')
   page.once('dialog', dialog => dialog.accept())
   await click('[data-act=deleteTool]')
   await page.waitForSelector('[data-act=deleteTool]', { state: 'hidden' })

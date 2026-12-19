@@ -497,6 +497,10 @@ dialog:has(.hex-panel, .hex-request) {
   overflow: hidden;
   background: #161719;
 }
+.code-source + label {
+  display: block;
+  margin-top: 14px;
+}
 .code-source:focus-within {
   border-color: var(--hot);
 }

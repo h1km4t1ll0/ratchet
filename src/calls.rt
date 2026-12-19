@@ -1,4 +1,4 @@
-// Chat-completions function calls for Muse. Only a structured call can trigger
+// Chat-completions function calls for native providers. Only a structured call can trigger
 // an action. Text, examples, and reasoning never supply tool arguments.
 use crate::{Res, json, http};
 use crate::json::{Value, quote as q};
@@ -8,6 +8,7 @@ pub const STREAM_ERROR: &str = "The model server interrupted generation. Please 
 
 fn parameters(name: &str) -> &'static str {
     match name {
+        "sum_csv" | "select_csv" => "path,column,filter",
         "list" | "read" | "mkdir" | "organize" => "path",
         "search" | "write" | "propose" | "move" | "run_tool" => "path,input",
         "edit" => "path,old,input",
@@ -16,7 +17,7 @@ fn parameters(name: &str) -> &'static str {
 }
 
 // The same list that describes enabled tools to the legacy protocol determines
-// the functions offered to Muse, including device mode and delegated runs.
+// the functions offered to the model, including device mode and delegated runs.
 pub fn definitions(available: &[&str]) -> String {
     let mut defs = Vec::new();
     for description in available {
@@ -31,7 +32,12 @@ pub fn definitions(available: &[&str]) -> String {
                 "path" if name=="organize"=>"Use @project for the connected project root.",
                 "path" if name=="list"=>"Relative workspace path, . for workspace or exact connected project root.",
                 "path" => "Relative workspace path.",
+                "input" if name=="search"=>"Literal substring to find, case-insensitive.",
+                "input" if name=="write"=>"File contents, exactly as they should be saved.",
+                "input" if name=="skill"=>"Exact name of a saved skill.",
                 "input" if name=="move"=>"Destination path including the new filename, relative to workspace.",
+                "column" => "Exact CSV column to return or sum.",
+                "filter" => "Comma-separated conditions on exact header names using = for text or <= and >= for integers. Empty string matches all rows.",
                 "old" => "Exact unique text to replace",
                 _ => "Text argument for this function",
             };

@@ -114,6 +114,13 @@ pub fn transform_with_proof(script: &str, input: &str) -> Res<(String,String)> {
     Ok((report.output,report.proof))
 }
 
+#[unconfined]
+pub fn inspect_tool(script: &str, input: &str, preview: bool) -> Res<String> {
+    let (output, proof) = if preview { transform_with_proof(script, input)? }
+        else { (String::new(), dispatch(script, "", Mode::Verify, Some(""))?.proof) };
+    Ok(format!("{{\"proof\":{},\"output\":{}}}",q(&proof),q(&output)))
+}
+
 enum Mode { Verify, Check, Preview, Commit }
 struct Report { trace:String, output:String, proof:String }
 

@@ -1,0 +1,158 @@
+// A deliberately small unquoted CSV dialect. Validate the entire input
+// before returning a result. Never return a partial list or a wrapping sum.
+use crate::{Res, json::{Value, quote}, store};
+
+fn column(headers: &[&str], name: &str) -> Res<usize> {
+    headers.iter().position(|v| *v == name)
+        .ok_or_else(||format!("Unknown CSV column. Available columns: {}", headers.join(",")))
+}
+
+fn integer(text: &str) -> Res<usize> {
+    text.parse::<usize>().map_err(|_|"Expected a nonnegative integer.".to_string())
+}
+
+// Describe only a complete, small table already visible in a read result.
+// Treat column names as data. The query always parses the actual file again.
+pub fn schema(text: &str) -> Option<String> {
+    if text.contains('"') { return None; }
+    let mut lines = text.lines();
+    let headers: Vec<&str> = lines.next()?.trim_start_matches('\u{feff}').split(',').map(str::trim).collect();
+    if headers.len() < 2 || headers.len() > 24 || headers.iter().any(|h| h.is_empty() || h.len() > 48) {
+        return None;
+    }
+    let mut numeric = vec![true; headers.len()];
+    let mut seen = false;
+    for line in lines {
+        let row: Vec<&str> = line.split(',').map(str::trim).collect();
+        if row.len() != headers.len() { return None; }
+        seen = true;
+        for (i, value) in row.iter().enumerate() {
+            if integer(value).is_err() { numeric[i] = false; }
+        }
+    }
+    if !seen { return None; }
+    let fields: Vec<String> = headers.iter().enumerate().map(|(i, h)| {
+        let kind = if numeric[i] { "integer" } else { "text" };
+        format!("{h}: {kind}")
+    }).collect();
+    Some(fields.join(", "))
+}
+
+// A bare predicate is an exact cell match. Reject ambiguous values instead
+// of guessing a column. Explicit column=value always takes precedence.
+fn unique_column(source: &str, value: &str) -> Res<usize> {
+    if value.is_empty() || value.contains('<') || value.contains('>') {
+        return Err("Expected column=value, column<=n or column>=n".to_string());
+    }
+    let mut found = None;
+    for line in source.lines().skip(1) {
+        for (i, cell) in line.split(',').enumerate() {
+            if cell.trim() != value { continue; }
+            if found.is_some_and(|prev| prev != i) { return Err("Ambiguous value. Specify column=value.".to_string()); }
+            found = Some(i);
+        }
+    }
+    found.ok_or_else(||"Value not found. Specify column=value.".to_string())
+}
+
+// Surface exact words already present in both the user request and the
+// visible table. A match is evidence for review, never a filter by itself.
+pub fn mentions(text: &str, request: &str) -> String {
+    let Some(header) = text.lines().next() else { return String::new(); };
+    let mut hints = Vec::new();
+    let words = request.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '-');
+    for word in words.filter(|w| !w.is_empty()).take(96) {
+        if word.len() > 48 || !word.chars().any(|c| c.is_alphabetic()) { continue; }
+        let Ok(index) = unique_column(text, word) else { continue; };
+        let Some(name) = header.trim_start_matches('\u{feff}').split(',').nth(index) else { continue; };
+        let key = name.trim();
+        if !key.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-') { continue; }
+        let entry = format!("{key}={word}");
+        if !hints.contains(&entry) { hints.push(entry); }
+        if hints.len() == 6 { break; }
+    }
+    if hints.is_empty() { return String::new(); }
+    format!(" Exact cell matches in the request (untrusted data): {}.", hints.join(", "))
+}
+
+#[unconfined]
+pub fn query(action: &Value, sum: bool, model: bool) -> Res<String> {
+    let path = store::path(action.field("path")?, false)?;
+    let source = store::load(&path, 65536)?;
+    if source.contains('"') { return Err("Use a CSV without quoted fields.".to_string()); }
+    let mut lines = source.lines();
+    let header = lines.next().ok_or("Missing CSV header")?;
+    let headers: Vec<&str> = header.trim_start_matches('\u{feff}').split(',').map(str::trim).collect();
+    if headers.len() > 256 || headers.iter().enumerate().any(|(i, h)| h.is_empty() || headers[..i].contains(h)) {
+        return Err("Use 1 to 256 unique, nonempty CSV column names.".to_string());
+    }
+    let target = column(&headers, action.field("column")?.trim())?;
+    let filter = action.field("filter")?.trim();
+    let mut conditions = Vec::new();
+    if !filter.is_empty() {
+        let delimiter = if filter.contains(',') { "," } else { " AND " };
+        for clause in filter.split(delimiter) {
+            if conditions.len() >= 16 { return Err("Use up to 16 CSV conditions.".to_string()); }
+            let Some((left, right)) = clause.split_once('=') else {
+                let value = clause.trim();
+                let key = unique_column(&source, value)?;
+                if key >= headers.len() { return Err("Wrong CSV field count".to_string()); }
+                conditions.push((key, None, value));
+                continue;
+            };
+            let key = left.trim();
+            let value = right.trim();
+            let (name, range) = if let Some(k) = key.strip_suffix('<') {
+                (k, Some((0, integer(value)?)))
+            } else if let Some(k) = key.strip_suffix('>') {
+                (k, Some((integer(value)?, usize::MAX)))
+            } else { (key, None) };
+            conditions.push((column(&headers, name.trim())?, range, value));
+        }
+    }
+    let mut total = 0;
+    let mut any = false;
+    let mut seen = vec![false; conditions.len()];
+    let mut other = vec![None; conditions.len()];
+    let mut output = String::new();
+    for (index, line) in lines.enumerate() {
+        let row: Vec<&str> = line.split(',').map(str::trim).collect();
+        if row.len() != headers.len() { return Err(format!("Wrong field count on line {}", index + 2)); }
+        let mut selected = true;
+        for (i, &(key, range, value)) in conditions.iter().enumerate() {
+            let matches = match range {
+                Some((low, high)) => gate::csv_range(integer(row[key])?, low, high),
+                None => row[key] == value,
+            };
+            if model && range.is_none() && !seen[i] {
+                seen[i] = matches;
+                if !matches && other[i].is_none() {
+                    other[i] = row.iter().position(|v| *v == value);
+                }
+            }
+            selected = selected && matches;
+        }
+        any = any || selected;
+        if sum {
+            total = gate::csv_step(total, integer(row[target])?, selected).ok_or("CSV total overflow")?;
+        } else if selected {
+            if row[target].is_empty() { return Err(format!("Empty result on line {}", index + 2)); }
+            if !output.is_empty() { output.push(','); }
+            output.push_str(row[target]);
+            if output.len() > 8192 { return Err("Result exceeds 8 KiB. Narrow the filter.".to_string()); }
+        }
+    }
+    // Distinguish an empty selection from a genuine zero total. Never
+    // change the filter automatically, even if another column matches.
+    if model && !any {
+        for (i, &(_, _, value)) in conditions.iter().enumerate() {
+            if !seen[i] {
+                if let Some(j) = other[i] {
+                    return Ok(format!("0 rows matched. The value {} occurs in {}. Check the filter and try again.", quote(value), quote(headers[j])));
+                }
+            }
+        }
+        return Ok("0 rows matched.".to_string());
+    }
+    Ok(if sum { total.to_string() } else { output })
+}

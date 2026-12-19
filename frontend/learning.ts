@@ -194,6 +194,7 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
     origin: string | null = null,
     version = 0
   // A receipt belongs to one editor and one exact source. It is never a form field.
+  const installed = new WeakMap<HTMLFormElement, { name: string; script: string }>()
   const verified = new WeakMap<HTMLFormElement, { script: string; proof: string }>()
   const active = (f: HTMLFormElement) => f.isConnected && (!f.closest('dialog') || modal.open)
   async function wait(f: HTMLFormElement, btn: HTMLButtonElement, text: string, fn: () => Promise<void>) {
@@ -327,6 +328,8 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
     if (!f || f.ariaBusy === 'true') return
     const source = required<HTMLTextAreaElement>('[name=script]', f)
     const script = source.value
+    const tool = installed.get(f)
+    const input = f.querySelector<HTMLTextAreaElement>('[name=input]')?.value ?? ''
     const summary = required('#jobSummary', f)
     const output = required('.dry-run', f)
     verified.delete(f)
@@ -334,13 +337,16 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
     output.hidden = true
     output.replaceChildren()
     await wait(f, b, preview ? tr('Executing') : tr('Verifying…'), async () => {
-      const result = await api(preview ? 'previewScript' : 'verifyScript', { id: f.dataset.job, script })
+      const result = tool
+        ? await api(preview ? 'previewTool' : 'verifyTool', { id: tool.name, script: tool.script, input: preview ? input : '' })
+        : await api(preview ? 'previewScript' : 'verifyScript', { id: f.dataset.job, script })
       if (!active(f) || source.value !== script) return
+      if (tool && required<HTMLTextAreaElement>('[name=input]', f).value !== input) return
       if (typeof result?.output !== 'string' || (!preview && result.output !== ''))
         throw Error(tr('Ratchet server unavailable'))
       const badge = proofBadge(result.proof, preview ? 'preview' : 'verify')
       if (!badge) throw Error(tr('Ratchet server unavailable'))
-      if (f.classList.contains('code-check')) verified.set(f, { script, proof: result.proof })
+      if (!tool && f.classList.contains('code-check')) verified.set(f, { script, proof: result.proof })
       summary.innerHTML = badge
       if (preview) {
         output.textContent = result.output || tr('Done. No data for report.')
@@ -424,6 +430,20 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
       const [h, m] = (required<HTMLInputElement>('#localTime', f).value || '09:00').split(':')
       required<HTMLInputElement>('[name=cron]', f).value = [`${+m} ${+h} * * 1-5`, `${+m} ${+h} * * *`, '0 * * * *'][+k]
       dates(f)
+    },
+    inspectTool: async (name, b) => {
+      const script = await api('toolSource', { id: name })
+      if (!b.isConnected || modal.open) return
+      const tool = { name, script }
+      dialog(tr('Verify Rattle code'), codeEditor(tool))
+      const form = required<HTMLFormElement>('.code-check', modal)
+      installed.set(form, tool)
+      const input = required<HTMLTextAreaElement>('[name=input]', form)
+      input.oninput = () => {
+        required('#jobSummary', form).replaceChildren()
+        required('.hex-error', form).replaceChildren()
+        required('.dry-run', form).hidden = true
+      }
     },
     verifyJob: (_, b) => inspect(b, false),
     testJob: (_, b) => inspect(b, true),

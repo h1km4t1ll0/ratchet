@@ -509,5 +509,12 @@
   "Try a bug": "गलती डालें",
   "The contract requires empty(n) to return true only for zero.": "अनुबंध के अनुसार empty(n) को केवल शून्य के लिए true लौटाना चाहिए।",
   "Both versions accept 0. This one also accepts 7, violating the contract.": "दोनों संस्करण 0 स्वीकार करते हैं। यह संस्करण 7 भी स्वीकार करता है, जो अनुबंध का उल्लंघन है।",
-  "Catch a bug the sample misses. No model needed.": "ऐसी गलती पकड़ें जो टेस्ट में छूट गई। मॉडल की ज़रूरत नहीं।"
+  "Catch a bug the sample misses. No model needed.": "ऐसी गलती पकड़ें जो टेस्ट में छूट गई। मॉडल की ज़रूरत नहीं।",
+  "Tool calls": "टूल कॉल",
+  "Use in chat": "चैट में इस्तेमाल करें",
+  "Sum a column": "कॉलम का योग",
+  "Filter rows": "पंक्तियाँ फ़िल्टर करें",
+  "Workspace file": "वर्कस्पेस की फ़ाइल",
+  "Column": "कॉलम",
+  "Filter (optional)": "फ़िल्टर (वैकल्पिक)"
 }

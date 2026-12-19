@@ -88,12 +88,20 @@ These checks have different scopes. The gate proof assumes the caller supplies t
 1. [main.rt](../src/main.rt) accepts the request. [auth.rt](../src/auth.rt) validates the session and [scope.rt](../src/scope.rt) selects the tenant for the request thread.
 2. [api.rt](../src/api.rt) routes direct commands or starts a run. One mutation at a time holds the tenant lock. Reads, cancellation and pending approval decisions use separate paths.
 3. [agent.rt](../src/agent.rt) combines active instructions, matching knowledge, available tools and up to 12 complete conversation turns within 32 KiB. [memory.rt](../src/memory.rt) ranks distinct notes by cosine similarity over character trigram counts.
-4. [http.rt](../src/http.rt) calls the configured provider. [calls.rt](../src/calls.rt) parses native function calls for Muse. Other models can return a JSON request. [relay.rt](../src/relay.rt) supports an interactive operator.
+4. [http.rt](../src/http.rt) calls the configured provider. [calls.rt](../src/calls.rt) parses native function calls for Muse, Qwen3.5 and opted-in local models. The JSON protocol remains available for other chat templates. [relay.rt](../src/relay.rt) supports an interactive operator.
 5. The engine validates tool access at execution time. Delegation has a read-only context and shares the parent budget. The last step is reserved for an answer with tools disabled. A budget of one therefore allows an answer only.
 
 [store.rt](../src/store.rt) matches each review decision to the original draft by token when preparing chat history. Hex sees whether a tool or schedule is pending, enabled, cancelled or superseded. The generated source and sample stay in the chat card.
 
-[context.rt](../src/context.rt) evicts complete exchanges as the serialized request approaches 128 KiB. Older lookups go before successful write receipts. A single large exchange can use the 192 KiB transport limit less a 1 KiB reserve. These are byte limits. Each provider has its own token limit. Eviction leaves the stored chat trace intact. An immediate duplicate read, search, list, recall or skill lookup triggers finalization.
+[context.rt](../src/context.rt) evicts complete exchanges as the serialized request approaches 128 KiB. Older lookups go before successful write receipts. A single large exchange can use the 192 KiB transport limit less a 1 KiB reserve. These are byte limits. Each provider has its own token limit. Eviction leaves the stored chat trace intact. An immediate duplicate read, search, CSV query, list, recall or skill lookup triggers finalization.
+
+### Tool calls and table arithmetic
+
+The `model_call` contract in [the gate](../gate/src/lib.rt) requires the requested tool to be offered in this turn. Native mode also requires a structured invocation. The parser and the code constructing the list of tools supply these flags. Runtime permission checks still apply.
+
+[CSV queries](../src/csv.rt) use the tenant's read permission and parse the complete local file before returning an answer. The engine can supply a column type summary for a small table already visible to the model. For a table it can label, it also highlights up to six whole words from the request that occur as exact cells in a single column. These hints come from untrusted data and cannot change a query. If an equality filter misses every row, it can report a column that actually contains the value. The model must issue a new call to change the filter. A direct sum over zero matching rows returns zero.
+
+The `csv_step` contract covers one addition or skipped row and rejects unsigned overflow. The `csv_range` contract checks both inclusive bounds. These proofs depend on the parsed numbers and the selection flag. They do not establish that the parser, filter choice or final prose correctly represents a user's request. [Integration tests](../tests/integration.mjs) exercise complete inputs, exact results and denial paths.
 
 ## Trust boundaries
 
@@ -107,6 +115,8 @@ These checks have different scopes. The gate proof assumes the caller supplies t
 ## Reusable Rattle tools
 
 [custom.rt](../src/custom.rt) asks the model for a named `fn transform(input: &str) -> String` and an example. The runner compiles the source and executes the example before the server stores a draft in chat. Activation requires an administrator and the current chat token. The engine retrieves the stored source, repeats the sample and checks its output before saving the tool under `custom/<name>` in the tenant database.
+
+For installed tools, `toolSource` reads the stored program for an administrator. Both `verifyTool` and `previewTool` compare it with the inspected source again. A mismatch fails before dispatch. Verification returns the runner's digest without running the transform. A preview also returns output for a fresh input.
 
 The runner receives input as data over its standard I/O protocol. [hex.rt](../src/hex.rt) accepts only the `input` and `post` operations for a transform. The model can request an installed tool through `run_tool`, while `/use` executes it directly. A custom tool grants no additional host permissions.
 
