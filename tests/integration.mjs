@@ -1,6 +1,6 @@
 // Run only against the isolated service created by scripts/test.
 import { testCustom, testToolRepair, testCustomUI, proofTimeout } from './custom.mjs'
-import { testMemory, testLoop, testShortRecall, testSkillEditors, testSettingUI } from './resilience.mjs'
+import { testMemory, testLoop, testShortRecall, testSkillEditors, testQuerySkill, testSettingUI } from './resilience.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
@@ -413,6 +413,7 @@ if (process.env.RATCHET_TEST_UI === '1') {
   const { withChat } = await import('./composer.mjs')
   await withChat(url, credentials, (page, click) => testCustomUI(page, click, root))
   await withChat(url, credentials, (page, click) => testSkillEditors(page, click, root))
+  await withChat(url, credentials, (page, click) => testQuerySkill(page, click, root))
   await withChat(url, credentials, (page, click) => testSettingUI(page, click, root))
 }
 // The scheduled script generator must enforce the same repair boundary as tools.

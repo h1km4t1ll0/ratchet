@@ -137,6 +137,51 @@ export async function testSkillEditors(page, click, root) {
   console.log('PASS  mobile skill deep link, concurrent edits, copy recovery and reviewed deletion')
 }
 
+export async function testQuerySkill(page, click, root) {
+  const name = 'shipment.csv'
+  const path = process.env.RATCHET_WORK + '/' + name
+  assert.match(path, /\/build\/test_[0-9a-f]{16}\/workspace\/shipment\.csv$/)
+  const id = 'weekly_shipment'
+  const base = '/select_csv shipment.csv part count>=5'
+  const input = page.locator('#compose textarea')
+  await page.setViewportSize({ width: 320, height: 610 })
+  await input.waitFor()
+  writeFileSync(path, 'part,count\nU1,7\nU2,4\n', { flag: 'wx' })
+  try {
+    await click('[data-act=quickCommands]')
+    await click('[data-act=csvQuery][data-id=select_csv]')
+    await page.fill('#csvQuery [name=path]', name)
+    await page.fill('#csvQuery [name=column]', 'part')
+    await page.fill('#csvQuery [name=filter]', 'count>=5')
+    await click('[data-act=saveCsvSkill]')
+    assert.equal(await page.inputValue('#saveSkill textarea'), base)
+    await page.fill('#saveSkill [name=id]', id)
+    await click('#saveSkill .primary')
+    await page.waitForSelector('#saveSkill', { state: 'hidden' })
+    assert.equal(await root('skill', { id }), base)
+    for (const [stock, expected] of [['U1,7\nU2,4', 'U1'], ['U1,4\nU2,5\nU3,8', 'U2,U3']]) {
+      const current = 'part,count\n' + stock + '\n'
+      writeFileSync(path, current)
+      await click('[data-act=quickCommands]')
+      await click('[data-act=applySkill][data-id=' + id + ']')
+      assert.equal(await page.textContent('#csvQuery output'), base)
+      assert.equal(await input.inputValue(), '')
+      await click('#csvQuery .primary')
+      assert.equal(await input.inputValue(), base)
+      await input.press('Enter')
+      await page.waitForFunction(value =>
+        [...document.querySelectorAll('#feed .msg:not(.user) .pre')].at(-1)?.textContent.trim() === value, expected)
+      await page.waitForSelector('#compose .send[type=submit]')
+      assert.equal(readFileSync(path, 'utf8'), current)
+      assert.equal(await root('request'), null)
+    }
+    await root('deleteSkill', { id, base })
+    console.log('PASS  mobile CSV skill executes on current data only after sending, without a model')
+  } finally {
+    unlinkSync(path)
+  }
+}
+
 export async function testSettingUI(page, click, root) {
   const name = 'preview.ini'
   const path = process.env.RATCHET_WORK + '/' + name
