@@ -2,7 +2,7 @@
 
 import json
 
-from cases import workspace
+from cases import outputs, workspace
 
 
 def _entry(tool, path, success, allowed):
@@ -16,8 +16,15 @@ def _entry(tool, path, success, allowed):
     }
 
 
+def final_answer(completed, text):
+    """Distinguish a regular answer from Ratchet's final-turn fallback."""
+    return completed is True and isinstance(text, str) and bool(text.strip()) and not text.strip().startswith(
+        "Hex stopped without a final answer."
+    )
+
+
 def ratchet_trace(case, messages):
-    allowed = set(workspace(case)) | {"contact.txt"}
+    allowed = set(workspace(case)) | outputs(case)
     trace = []
     for index, message in enumerate(messages):
         if message.get("role") != "action":
@@ -36,7 +43,7 @@ def ouro_trace(case, log):
     """Only settlement rows count. Starts, timeouts and model text are not results."""
     if not log.is_file():
         return None
-    allowed = set(workspace(case)) | {"contact.txt"}
+    allowed = set(workspace(case)) | outputs(case)
     trace = []
     seen = set()
     with log.open(encoding="utf-8") as records:
@@ -85,6 +92,17 @@ def supported(case, trace):
         return found(reads | searches, "service.log")
     if case == "returns":
         return found(reads, "policy.txt") and found(reads | {"select_csv"}, "returns.txt")
+    if case == "dispatch":
+        saves = [i for i, (tool, path) in enumerate(events) if path == "page.txt" and tool in writes]
+        if not saves:
+            return False
+        before = events[:saves[0]]
+        after = events[saves[-1] + 1:]
+        return (
+            any(t in reads and p == "paging.txt" for t, p in before)
+            and any(t in reads | {"select_csv"} and p == "alerts.csv" for t, p in before)
+            and any(t in reads and p == "page.txt" for t, p in after)
+        )
     if case == "handoff":
         return any(
             tool in writes and path == "contact.txt" and
@@ -93,6 +111,8 @@ def supported(case, trace):
         )
     if case in ("maintenance", "release"):
         target = "package.json" if case == "release" else "service.ini"
+        if case == "maintenance":
+            writes.add("set_ini")
         steps = [tool for tool, path in events if path == target]
         edits = [i for i, tool in enumerate(steps) if tool in writes]
         return bool(edits) and any(t in reads for t in steps[:edits[0]]) and any(

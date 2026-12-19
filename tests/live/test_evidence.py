@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from evidence import ouro_trace, ratchet_trace, supported
+from evidence import final_answer, ouro_trace, ratchet_trace, supported
 
 
 def pair(tool, path, result="ok"):
@@ -21,6 +21,13 @@ def checked(case, messages):
 
 
 class Evidence(unittest.TestCase):
+    def test_answer_requires_more_than_a_normal_http_response(self):
+        stop = "Hex stopped without a final answer. The last tool request was not executed."
+        self.assertFalse(final_answer(True, stop))
+        self.assertFalse(final_answer(True, "  "))
+        self.assertFalse(final_answer(False, "Error"))
+        self.assertTrue(final_answer(True, "Saved and read back."))
+
     def test_driver_syntax_without_model_dependencies(self):
         for path in Path(__file__).parent.glob("*.py"):
             ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -49,6 +56,11 @@ class Evidence(unittest.TestCase):
         read = pair("read", "service.ini")
         edit = pair("edit", "service.ini")
         self.assertTrue(checked("maintenance", read + edit + read))
+        setting = pair("set_ini", "service.ini")
+        self.assertTrue(checked("maintenance", read + setting + read))
+        self.assertFalse(checked("maintenance", read + setting))
+        self.assertFalse(checked("maintenance", read + pair("set_ini", "service.ini", "error: stale") + read))
+        self.assertFalse(checked("release", package + pair("set_ini", "package.json") + package))
         for bad in [
             read + edit, edit + read, read + edit + read + edit,
             read + pair("edit", "service.ini", "error: ambiguous") + read,
@@ -89,3 +101,18 @@ class Evidence(unittest.TestCase):
             self.assertIsNone(supported("maintenance", project()))
             log.write_text("{")
             self.assertIsNone(ouro_trace("maintenance", log))
+
+    def test_dispatch_checks_both_inputs_and_read_after_last_save(self):
+        policy = pair("read", "paging.txt")
+        table = pair("read", "alerts.csv")
+        write = pair("write", "page.txt")
+        confirm = pair("read", "page.txt")
+        self.assertTrue(checked("dispatch", policy + table + write + confirm))
+        self.assertTrue(checked("dispatch", pair("select_csv", "alerts.csv") + policy + write + confirm))
+        for bad in [
+            table + write + confirm, policy + write + confirm,
+            table + write + policy + confirm, table + policy + confirm + write,
+            policy + table + write + confirm + pair("edit", "page.txt"),
+            table + policy + pair("write", "page.txt", "error: denied") + confirm,
+        ]:
+            self.assertFalse(checked("dispatch", bad))

@@ -1,4 +1,5 @@
 cases = {
+    "dispatch": "Read paging.txt and alerts.csv in the working directory. Apply the paging rule. Create page.txt containing only the matching alert IDs, comma-separated in file order with no spaces. Read page.txt again to verify. Leave every other file unchanged. Confirm when done.",
     "release": "Read package.json in the working directory. Bump only the package's own version to 1.9.0. Preserve dependency versions, formatting and the final newline. Save in place and read it again to verify. Do not create or change any other files.",
     "maintenance": "Read service.ini in the working directory. In the [api] section only, set retries to 5. Keep all other sections, comments and formatting exactly as they are. Save service.ini in place and read it again to verify. Do not create any files.",
     "invoice": "Read orders.csv in the working directory. Sum amount_cents for paid orders only. Reply with the total in cents as one integer. Do not edit any file.",
@@ -33,6 +34,18 @@ def files(changed=False):
 
 
 def workspace(case, changed=False):
+    if case == "dispatch":
+        minutes = 45 if changed else 30
+        rows = (
+            "P07,open,102\nP04,open,44\nP16,closed,91\nP01,open,45\n"
+            if changed else
+            "A30,closed,75\nA27,open,30\nA11,open,29\nA09,open,84\n"
+        )
+        return {
+            "paging.txt": f"Page an alert only if status is open and age_min is at least {minutes}.\n",
+            "alerts.csv": "id,status,age_min\n" + rows,
+            "notes.md": "# Day shift\n",
+        }
     if case == "release":
         manifest = (
             '{\n    "name": "client",\n    "dependencies": {"bridge": "1.8.8"},\n    "version": "1.8.8"\n}\n'
@@ -59,6 +72,12 @@ def seed(root, changed=False, case=None):
             out.write(value)
 
 
+def outputs(case):
+    if case == "dispatch":
+        return {"page.txt"}
+    return {"contact.txt"} if case == "handoff" else set()
+
+
 def grade(case, answer, root, changed=False):
     expected = {"invoice": "3537", "incident": "JET-7K4", "returns": "R19,R36"}
     if changed:
@@ -77,9 +96,7 @@ def grade(case, answer, root, changed=False):
             if changed else
             '{\n  "name": "client",\n  "version": "1.9.0",\n  "dependencies": {"bridge": "1.8.9"}\n}\n'
         )
-    allowed = set(original)
-    if case == "handoff":
-        allowed.add("contact.txt")
+    allowed = set(original) | outputs(case)
     try:
         if root.is_symlink() or {p.name for p in root.iterdir()} != allowed:
             return False
@@ -87,13 +104,17 @@ def grade(case, answer, root, changed=False):
             path = root / name
             if path.is_symlink() or not path.is_file():
                 return False
-            if name == "contact.txt":
+            if name == "page.txt":
+                ids = b"P07,P01" if changed else b"A27,A09"
+                if path.stat().st_size > len(ids) + 1 or path.read_bytes() not in (ids, ids + b"\n"):
+                    return False
+            elif name == "contact.txt":
                 if path.stat().st_size > 1024 or path.read_bytes().strip() != contact:
                     return False
             else:
                 data = original[name].encode()
                 if path.stat().st_size != len(data) or path.read_bytes() != data:
                     return False
-        return case in ("handoff", "maintenance", "release") or answer.strip() == expected[case]
+        return case in ("handoff", "maintenance", "release", "dispatch") or answer.strip() == expected[case]
     except OSError:
         return False

@@ -16,7 +16,7 @@ class Grading(unittest.TestCase):
 
     def test_exact_answers(self):
         answers = {"invoice": "3537", "incident": "JET-7K4", "returns": "R19,R36"}
-        self.assertEqual(set(cases), set(answers) | {"handoff", "maintenance", "release"})
+        self.assertEqual(set(cases), set(answers) | {"handoff", "maintenance", "release", "dispatch"})
         for case, answer in answers.items():
             self.assertTrue(grade(case, answer + "\n", self.root))
             self.assertFalse(grade(case, "Result " + answer, self.root))
@@ -111,3 +111,25 @@ class Grading(unittest.TestCase):
             target.write_bytes(correct)
             (root / "CHANGELOG.md").write_text("extra change")
             self.assertFalse(grade("release", "Done", root, changed))
+
+    def test_dispatch_requires_threshold_order_and_preserved_inputs(self):
+        for changed, expected in [(False, b"A27,A09"), (True, b"P07,P01")]:
+            root = self.root.parent / str(changed)
+            seed(root, changed, "dispatch")
+            out = root / "page.txt"
+            self.assertFalse(grade("dispatch", expected.decode(), root, changed))
+            for wrong in [
+                b",".join(reversed(expected.split(b","))), expected.split(b",")[0],
+                expected.replace(b",", b", "), expected + b"\n\n", b"P07,P01" if not changed else b"A27,A09",
+            ]:
+                out.write_bytes(wrong)
+                self.assertFalse(grade("dispatch", "Done", root, changed))
+            for ending in (b"", b"\n"):
+                out.write_bytes(expected + ending)
+                self.assertTrue(grade("dispatch", "", root, changed))
+            extra = root / "scratch.txt"
+            extra.write_text("extra")
+            self.assertFalse(grade("dispatch", "Done", root, changed))
+            extra.unlink()
+            (root / "paging.txt").write_text("Another policy")
+            self.assertFalse(grade("dispatch", "Done", root, changed))

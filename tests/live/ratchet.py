@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from cases import cases, grade, seed
-from evidence import ratchet_trace, supported
+from evidence import final_answer, ratchet_trace, supported
 
 case = sys.argv[1]
 changed = sys.argv[2:] == ["--changed"]
@@ -55,7 +55,7 @@ started = time.monotonic()
 completed = True
 try:
     text = call(
-        "chat", id="bench1", input=cases[case], access="full" if case in ("handoff", "maintenance", "release") else "read"
+        "chat", id="bench1", input=cases[case], access="full" if case in ("handoff", "maintenance", "release", "dispatch") else "read"
     )
 except RuntimeError as err:
     completed = False
@@ -73,6 +73,7 @@ print(
             "text": text,
             "actions": [entry["tool"] for entry in trace],
             "completed": completed,
+            "answered": final_answer(completed, text),
             "trace": trace,
             "trace_ok": supported(case, trace),
             "seconds": round(elapsed, 2),

@@ -107,3 +107,9 @@ Ratchet records actions paired with their observations. These synthetic inputs d
 ### Package release
 
 For a second editing task, run `sh tests/live/run.sh ratchet release` and `sh tests/live/run.sh ouroboros release`. The top-level version in `package.json` must change to `1.9.0`. A dependency starts with the same version and must stay untouched. The grader also checks indentation, the final newline, the unchanged changelog and the absence of extra files. The trace must show a read, a successful change and a second read of the manifest. Pass `--changed` before `release` to change the starting version, key order and indentation.
+
+### Prepare a paging list
+
+The optional `dispatch` task combines a written policy, a table and a new file. Use `sh tests/live/run.sh ratchet dispatch` and `sh tests/live/run.sh ouroboros dispatch` with the same model server. Both agents get a fresh directory. Pass `--changed` before `dispatch` for a different threshold, order and IDs.
+
+The policy uses a lower bound that includes the boundary. The output must contain two comma-separated IDs in file order with no spaces. One final LF is optional. Every input must remain byte-identical and no extra file may appear. The projected trace must contain successful access to both inputs before the first save, followed by a read of the output after the last save. A table selection counts as access to the CSV. For Ratchet, `answered` also excludes an empty response and the engine's incomplete-turn fallback. A final message can still be factually wrong.
