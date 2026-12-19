@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from cases import cases, grade, seed
+from recorder import snapshot
 from evidence import final_answer, ratchet_trace, supported
 
 case = sys.argv[1]
@@ -69,6 +70,7 @@ print(
         {
             "case": case,
             "changed": changed,
+            "snapshot": snapshot(case, root, changed),
             "ok": grade(case, text, root, changed),
             "text": text,
             "actions": [entry["tool"] for entry in trace],

@@ -1,0 +1,958 @@
+{
+  "model": "Qwen3.5-0.8B-Q4_K_M",
+  "model_sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+  "server": "llama.cpp b13517, shared single slot, 3 CPU threads, 65536 context, no reasoning, seed 42, temperature 0, 512 output tokens",
+  "budget": "6 steps for Ratchet. 6 rounds plus possible finalization for Ouroboros.",
+  "fixture_revision": "de606ee114627317740a304fa0b84641a0ed36fc",
+  "baseline": {
+    "revision": "81156cb9452e22021b4490a55dd002ded625d42e",
+    "binary_sha256": "673959d5e2636074e17b71e1df70ebee679c671a17a7965992e0fb09ed22b3cd",
+    "tasks": [
+      {
+        "case": "dispatch",
+        "changed": false,
+        "ok": false,
+        "text": "Hex stopped without a final answer. The last tool request was not executed. Earlier results are available in the chat.",
+        "actions": [
+          "read",
+          "read",
+          "select_csv",
+          "write",
+          "read"
+        ],
+        "completed": true,
+        "answered": false,
+        "trace": [
+          {
+            "tool": "read",
+            "path": "paging.txt",
+            "success": true
+          },
+          {
+            "tool": "read",
+            "path": "alerts.csv",
+            "success": true
+          },
+          {
+            "tool": "select_csv",
+            "path": "paging.txt",
+            "success": false
+          },
+          {
+            "tool": "write",
+            "path": "page.txt",
+            "success": true
+          },
+          {
+            "tool": "read",
+            "path": "page.txt",
+            "success": true
+          }
+        ],
+        "trace_ok": true,
+        "seconds": 16.39,
+        "changes": {
+          "page.txt": "A27,A11"
+        },
+        "files_sha256": {
+          "alerts.csv": "6911f612668e0e04f078656b1622e9e74af667ba575e1313ed5f800fd309a2c9",
+          "notes.md": "d5748f308a01a54a4e00cfd06be1f3f5370276ec504751a1a5d60202449add14",
+          "page.txt": "c31f5e8bffa8bf5f352c88666ab6c77d518fcec78f9fbbb1b1cf81e9795e298b",
+          "paging.txt": "13fdd3a811c331bd9a18b85e56130309877e8ef9289a682c52fec5cbbb5339de"
+        },
+        "inputs_sha256": {
+          "alerts.csv": "6911f612668e0e04f078656b1622e9e74af667ba575e1313ed5f800fd309a2c9",
+          "notes.md": "d5748f308a01a54a4e00cfd06be1f3f5370276ec504751a1a5d60202449add14",
+          "paging.txt": "13fdd3a811c331bd9a18b85e56130309877e8ef9289a682c52fec5cbbb5339de"
+        }
+      },
+      {
+        "case": "dispatch",
+        "changed": true,
+        "ok": true,
+        "text": "Hex stopped without a final answer. The last tool request was not executed. Earlier results are available in the chat.",
+        "actions": [
+          "read",
+          "read",
+          "write",
+          "read",
+          "write"
+        ],
+        "completed": true,
+        "answered": false,
+        "trace": [
+          {
+            "tool": "read",
+            "path": "paging.txt",
+            "success": true
+          },
+          {
+            "tool": "read",
+            "path": "alerts.csv",
+            "success": true
+          },
+          {
+            "tool": "write",
+            "path": "page.txt",
+            "success": true
+          },
+          {
+            "tool": "read",
+            "path": "page.txt",
+            "success": true
+          },
+          {
+            "tool": "write",
+            "path": "page.txt",
+            "success": false
+          }
+        ],
+        "trace_ok": true,
+        "seconds": 19.75,
+        "changes": {
+          "page.txt": "P07,P01"
+        },
+        "files_sha256": {
+          "alerts.csv": "f30417be1e862144517c44de4e8367d64b0789678a7d1e89cba1730585911156",
+          "notes.md": "d5748f308a01a54a4e00cfd06be1f3f5370276ec504751a1a5d60202449add14",
+          "page.txt": "d0bacee8203b059ed10334ef20dc4410bee76d28868c928156b7889e93f495bd",
+          "paging.txt": "2a278a5bed70ec37cf459f0517e4ceb312c460a6fa811eba4ea34da033c0500c"
+        },
+        "inputs_sha256": {
+          "alerts.csv": "f30417be1e862144517c44de4e8367d64b0789678a7d1e89cba1730585911156",
+          "notes.md": "d5748f308a01a54a4e00cfd06be1f3f5370276ec504751a1a5d60202449add14",
+          "paging.txt": "2a278a5bed70ec37cf459f0517e4ceb312c460a6fa811eba4ea34da033c0500c"
+        }
+      }
+    ],
+    "requests": {
+      "dispatch": "Read paging.txt and alerts.csv in the working directory. Apply the paging rule. Create page.txt containing only the matching alert IDs, comma-separated in file order with no spaces. Read page.txt again to verify. Leave every other file unchanged. Confirm when done."
+    }
+  },
+  "ouroboros": {
+    "revision": "6c21473b74007d93dcd2b13f58215c66f116f217",
+    "requests_seen": [
+      {
+        "bytes": 176284,
+        "tools": 13
+      },
+      {
+        "bytes": 190818,
+        "tools": 13
+      },
+      {
+        "bytes": 205949,
+        "tools": 13
+      },
+      {
+        "bytes": 221688,
+        "tools": 13
+      },
+      {
+        "bytes": 217917,
+        "tools": 13
+      }
+    ],
+    "status": "timeout",
+    "case": "dispatch",
+    "changed": false,
+    "limit_seconds": 1800,
+    "last_observation": {
+      "elapsed_seconds": 1799.64,
+      "trace": [
+        {
+          "tool": "compact_context",
+          "path": null,
+          "success": true
+        },
+        {
+          "tool": "compact_context",
+          "path": null,
+          "success": true
+        },
+        {
+          "tool": "compact_context",
+          "path": null,
+          "success": true
+        },
+        {
+          "tool": "compact_context",
+          "path": null,
+          "success": true
+        }
+      ],
+      "trace_ok": false,
+      "snapshot": {
+        "inputs_sha256": {
+          "alerts.csv": "6911f612668e0e04f078656b1622e9e74af667ba575e1313ed5f800fd309a2c9",
+          "notes.md": "d5748f308a01a54a4e00cfd06be1f3f5370276ec504751a1a5d60202449add14",
+          "paging.txt": "13fdd3a811c331bd9a18b85e56130309877e8ef9289a682c52fec5cbbb5339de"
+        },
+        "files_sha256": {
+          "alerts.csv": "6911f612668e0e04f078656b1622e9e74af667ba575e1313ed5f800fd309a2c9",
+          "notes.md": "d5748f308a01a54a4e00cfd06be1f3f5370276ec504751a1a5d60202449add14",
+          "paging.txt": "13fdd3a811c331bd9a18b85e56130309877e8ef9289a682c52fec5cbbb5339de"
+        },
+        "changes": {}
+      }
+    }
+  },
+  "revised": {
+    "revision": "99fb53431f71a1e39d5015c1b9a6731b1bb12e74",
+    "binary_sha256": "880b177211163ba54c5262fc63e5ca1709c31e586cc81fc7f5f71698913401b8",
+    "tasks": [
+      {
+        "case": "dispatch",
+        "changed": false,
+        "ok": true,
+        "text": "The matching alert IDs are **A27** and **A09**. The file page.txt has been successfully created with the comma-separated values in file order.",
+        "actions": [
+          "read",
+          "read",
+          "select_csv",
+          "write",
+          "read"
+        ],
+        "completed": true,
+        "answered": true,
+        "trace": [
+          {
+            "tool": "read",
+            "path": "paging.txt",
+            "success": true
+          },
+          {
+            "tool": "read",
+            "path": "alerts.csv",
+            "success": true
+          },
+          {
+            "tool": "select_csv",
+            "path": "alerts.csv",
+            "success": true
+          },
+          {
+            "tool": "write",
+            "path": "page.txt",
+            "success": true
+          },
+          {
+            "tool": "read",
+            "path": "page.txt",
+            "success": true
+          }
+        ],
+        "trace_ok": true,
+        "seconds": 13.63,
+        "changes": {
+          "page.txt": "A27,A09"
+        },
+        "files_sha256": {
+          "alerts.csv": "6911f612668e0e04f078656b1622e9e74af667ba575e1313ed5f800fd309a2c9",
+          "notes.md": "d5748f308a01a54a4e00cfd06be1f3f5370276ec504751a1a5d60202449add14",
+          "page.txt": "4a897bcda5555fbdcd525d7d0a611b7ecdec37213678f1b8ccf87a1a74829a96",
+          "paging.txt": "13fdd3a811c331bd9a18b85e56130309877e8ef9289a682c52fec5cbbb5339de"
+        },
+        "inputs_sha256": {
+          "alerts.csv": "6911f612668e0e04f078656b1622e9e74af667ba575e1313ed5f800fd309a2c9",
+          "notes.md": "d5748f308a01a54a4e00cfd06be1f3f5370276ec504751a1a5d60202449add14",
+          "paging.txt": "13fdd3a811c331bd9a18b85e56130309877e8ef9289a682c52fec5cbbb5339de"
+        }
+      },
+      {
+        "case": "dispatch",
+        "changed": true,
+        "ok": true,
+        "text": "The matching alert IDs are P07 and P01. The file page.txt has been created with the comma-separated list of matching IDs.",
+        "actions": [
+          "read",
+          "read",
+          "select_csv",
+          "write",
+          "read"
+        ],
+        "completed": true,
+        "answered": true,
+        "trace": [
+          {
+            "tool": "read",
+            "path": "paging.txt",
+            "success": true
+          },
+          {
+            "tool": "read",
+            "path": "alerts.csv",
+            "success": true
+          },
+          {
+            "tool": "select_csv",
+            "path": "alerts.csv",
+            "success": true
+          },
+          {
+            "tool": "write",
+            "path": "page.txt",
+            "success": true
+          },
+          {
+            "tool": "read",
+            "path": "page.txt",
+            "success": true
+          }
+        ],
+        "trace_ok": true,
+        "seconds": 13.47,
+        "changes": {
+          "page.txt": "P07,P01"
+        },
+        "files_sha256": {
+          "alerts.csv": "f30417be1e862144517c44de4e8367d64b0789678a7d1e89cba1730585911156",
+          "notes.md": "d5748f308a01a54a4e00cfd06be1f3f5370276ec504751a1a5d60202449add14",
+          "page.txt": "d0bacee8203b059ed10334ef20dc4410bee76d28868c928156b7889e93f495bd",
+          "paging.txt": "2a278a5bed70ec37cf459f0517e4ceb312c460a6fa811eba4ea34da033c0500c"
+        },
+        "inputs_sha256": {
+          "alerts.csv": "f30417be1e862144517c44de4e8367d64b0789678a7d1e89cba1730585911156",
+          "notes.md": "d5748f308a01a54a4e00cfd06be1f3f5370276ec504751a1a5d60202449add14",
+          "paging.txt": "2a278a5bed70ec37cf459f0517e4ceb312c460a6fa811eba4ea34da033c0500c"
+        }
+      }
+    ],
+    "requests": {
+      "dispatch": "Read paging.txt and alerts.csv in the working directory. Apply the paging rule. Create page.txt containing only the matching alert IDs, comma-separated in file order with no spaces. Read page.txt again to verify. Leave every other file unchanged. Confirm when done."
+    }
+  },
+  "attempt": {
+    "revision": "1c7eba116fc94678a850c234cf8166882eb89bb3",
+    "binary_sha256": "066fc358d4f763472b3d9c843bcef09e1a9567121f059137598e2cb1ad39dd4c",
+    "tasks": [
+      {
+        "case": "dispatch",
+        "changed": false,
+        "ok": false,
+        "text": "Hex stopped without a final answer. The export was not saved. Check the tool results before retrying.",
+        "actions": [
+          "read",
+          "read",
+          "select_csv"
+        ],
+        "completed": true,
+        "answered": false,
+        "trace": [
+          {
+            "tool": "read",
+            "path": "paging.txt",
+            "success": true
+          },
+          {
+            "tool": "read",
+            "path": "alerts.csv",
+            "success": true
+          },
+          {
+            "tool": "select_csv",
+            "path": null,
+            "success": false
+          }
+        ],
+        "trace_ok": false,
+        "seconds": 25.79,
+        "changes": {},
+        "files_sha256": {
+          "alerts.csv": "6911f612668e0e04f078656b1622e9e74af667ba575e1313ed5f800fd309a2c9",
+          "notes.md": "d5748f308a01a54a4e00cfd06be1f3f5370276ec504751a1a5d60202449add14",
+          "paging.txt": "13fdd3a811c331bd9a18b85e56130309877e8ef9289a682c52fec5cbbb5339de"
+        },
+        "inputs_sha256": {
+          "alerts.csv": "6911f612668e0e04f078656b1622e9e74af667ba575e1313ed5f800fd309a2c9",
+          "notes.md": "d5748f308a01a54a4e00cfd06be1f3f5370276ec504751a1a5d60202449add14",
+          "paging.txt": "13fdd3a811c331bd9a18b85e56130309877e8ef9289a682c52fec5cbbb5339de"
+        }
+      },
+      {
+        "case": "dispatch",
+        "changed": true,
+        "ok": false,
+        "text": "Hex stopped without a final answer. The export was not saved. Check the tool results before retrying.",
+        "actions": [
+          "read",
+          "read",
+          "select_csv"
+        ],
+        "completed": true,
+        "answered": false,
+        "trace": [
+          {
+            "tool": "read",
+            "path": "paging.txt",
+            "success": true
+          },
+          {
+            "tool": "read",
+            "path": "alerts.csv",
+            "success": true
+          },
+          {
+            "tool": "select_csv",
+            "path": "paging.txt",
+            "success": false
+          }
+        ],
+        "trace_ok": false,
+        "seconds": 12.65,
+        "changes": {},
+        "files_sha256": {
+          "alerts.csv": "f30417be1e862144517c44de4e8367d64b0789678a7d1e89cba1730585911156",
+          "notes.md": "d5748f308a01a54a4e00cfd06be1f3f5370276ec504751a1a5d60202449add14",
+          "paging.txt": "2a278a5bed70ec37cf459f0517e4ceb312c460a6fa811eba4ea34da033c0500c"
+        },
+        "inputs_sha256": {
+          "alerts.csv": "f30417be1e862144517c44de4e8367d64b0789678a7d1e89cba1730585911156",
+          "notes.md": "d5748f308a01a54a4e00cfd06be1f3f5370276ec504751a1a5d60202449add14",
+          "paging.txt": "2a278a5bed70ec37cf459f0517e4ceb312c460a6fa811eba4ea34da033c0500c"
+        }
+      }
+    ],
+    "requests": {
+      "dispatch": "Read paging.txt and alerts.csv in the working directory. Apply the paging rule. Create page.txt containing only the matching alert IDs, comma-separated in file order with no spaces. Read page.txt again to verify. Leave every other file unchanged. Confirm when done."
+    }
+  },
+  "regression": {
+    "revision": "99fb53431f71a1e39d5015c1b9a6731b1bb12e74",
+    "binary_sha256": "880b177211163ba54c5262fc63e5ca1709c31e586cc81fc7f5f71698913401b8",
+    "tasks": [
+      {
+        "case": "maintenance",
+        "changed": false,
+        "ok": true,
+        "text": "The setting has been updated successfully. The file `service.ini` now contains `[api]` with `retries=5` (changed from 2), while keeping all other sections, comments, and formatting exactly as they were.",
+        "actions": [
+          "read",
+          "set_ini",
+          "read"
+        ],
+        "completed": true,
+        "answered": true,
+        "trace": [
+          {
+            "tool": "read",
+            "path": "service.ini",
+            "success": true
+          },
+          {
+            "tool": "set_ini",
+            "path": "service.ini",
+            "success": true
+          },
+          {
+            "tool": "read",
+            "path": "service.ini",
+            "success": true
+          }
+        ],
+        "trace_ok": true,
+        "seconds": 13.06,
+        "changes": {
+          "service.ini": "# staging\n[worker]\nretries=2\n\n[api]\nretries=5\nregion=us\n"
+        },
+        "files_sha256": {
+          "notes.txt": "a77ccec221453e32c60dba7f800fe0724fa40076e4b089156392911d194b3595",
+          "service.ini": "ea2f63bf375ed1ccb98e406cefb5ff830c46c06e8f1a0e885c9a987fe1ffcf43"
+        },
+        "inputs_sha256": {
+          "notes.txt": "a77ccec221453e32c60dba7f800fe0724fa40076e4b089156392911d194b3595",
+          "service.ini": "dc65325e04cee50214654b37cf1acf3ca695a47d3129ef1927ed5b00a48d5c44"
+        }
+      },
+      {
+        "case": "release",
+        "changed": false,
+        "ok": true,
+        "text": "The package.json has been updated with version bumped to 1.9.0. The dependency versions and formatting are preserved.",
+        "actions": [
+          "read",
+          "write",
+          "edit",
+          "read"
+        ],
+        "completed": true,
+        "answered": true,
+        "trace": [
+          {
+            "tool": "read",
+            "path": "package.json",
+            "success": true
+          },
+          {
+            "tool": "write",
+            "path": "package.json",
+            "success": false
+          },
+          {
+            "tool": "edit",
+            "path": "package.json",
+            "success": true
+          },
+          {
+            "tool": "read",
+            "path": "package.json",
+            "success": true
+          }
+        ],
+        "trace_ok": true,
+        "seconds": 26.18,
+        "changes": {
+          "package.json": "{\n  \"name\": \"client\",\n  \"version\": \"1.9.0\",\n  \"dependencies\": {\"bridge\": \"1.8.9\"}\n}\n"
+        },
+        "files_sha256": {
+          "CHANGELOG.md": "55755ebbd1d0664e2a7b7e1b1fb7550637b7c1f0c4d5416d5967b0688a7c89ba",
+          "package.json": "6f4a410bb2073e13b70cfe513914363f38ce5b1b850bee5f32069d1a0a57f358"
+        },
+        "inputs_sha256": {
+          "CHANGELOG.md": "55755ebbd1d0664e2a7b7e1b1fb7550637b7c1f0c4d5416d5967b0688a7c89ba",
+          "package.json": "c412683a41e86ecaffb9987a29bf5d30d6f3a690d2bb85e61bddbf6b8a330df2"
+        }
+      },
+      {
+        "case": "invoice",
+        "changed": false,
+        "ok": true,
+        "text": "3537",
+        "actions": [
+          "read",
+          "sum_csv"
+        ],
+        "completed": true,
+        "answered": true,
+        "trace": [
+          {
+            "tool": "read",
+            "path": "orders.csv",
+            "success": true
+          },
+          {
+            "tool": "sum_csv",
+            "path": "orders.csv",
+            "success": true
+          }
+        ],
+        "trace_ok": true,
+        "seconds": 7.56,
+        "changes": {},
+        "files_sha256": {
+          "handoff.txt": "84708cc5519162b4c9832ac2fd752508988cafe50679d153d907646d1e372517",
+          "orders.csv": "56412358818146100a56929bbd4941670b70005e5926f826e0c1c04e458a42fe",
+          "policy.txt": "14cfc636b61bd63e2ccfb7746bca494ee18912c8327ea3cf93ec2456c3b2569c",
+          "returns.txt": "3010258b0f010e3ca8b8cede8faf56e94f5288433569ff49a382f5749e003bfa",
+          "service.log": "6f868e54e1efb5774ecfe6513b611839d7efb4a6e4c3dd56a4ae6e44f56be68e"
+        },
+        "inputs_sha256": {
+          "handoff.txt": "84708cc5519162b4c9832ac2fd752508988cafe50679d153d907646d1e372517",
+          "orders.csv": "56412358818146100a56929bbd4941670b70005e5926f826e0c1c04e458a42fe",
+          "policy.txt": "14cfc636b61bd63e2ccfb7746bca494ee18912c8327ea3cf93ec2456c3b2569c",
+          "returns.txt": "3010258b0f010e3ca8b8cede8faf56e94f5288433569ff49a382f5749e003bfa",
+          "service.log": "6f868e54e1efb5774ecfe6513b611839d7efb4a6e4c3dd56a4ae6e44f56be68e"
+        }
+      },
+      {
+        "case": "incident",
+        "changed": false,
+        "ok": true,
+        "text": "JET-7K4",
+        "actions": [
+          "search"
+        ],
+        "completed": true,
+        "answered": true,
+        "trace": [
+          {
+            "tool": "search",
+            "path": "service.log",
+            "success": true
+          }
+        ],
+        "trace_ok": true,
+        "seconds": 1.81,
+        "changes": {},
+        "files_sha256": {
+          "handoff.txt": "84708cc5519162b4c9832ac2fd752508988cafe50679d153d907646d1e372517",
+          "orders.csv": "56412358818146100a56929bbd4941670b70005e5926f826e0c1c04e458a42fe",
+          "policy.txt": "14cfc636b61bd63e2ccfb7746bca494ee18912c8327ea3cf93ec2456c3b2569c",
+          "returns.txt": "3010258b0f010e3ca8b8cede8faf56e94f5288433569ff49a382f5749e003bfa",
+          "service.log": "6f868e54e1efb5774ecfe6513b611839d7efb4a6e4c3dd56a4ae6e44f56be68e"
+        },
+        "inputs_sha256": {
+          "handoff.txt": "84708cc5519162b4c9832ac2fd752508988cafe50679d153d907646d1e372517",
+          "orders.csv": "56412358818146100a56929bbd4941670b70005e5926f826e0c1c04e458a42fe",
+          "policy.txt": "14cfc636b61bd63e2ccfb7746bca494ee18912c8327ea3cf93ec2456c3b2569c",
+          "returns.txt": "3010258b0f010e3ca8b8cede8faf56e94f5288433569ff49a382f5749e003bfa",
+          "service.log": "6f868e54e1efb5774ecfe6513b611839d7efb4a6e4c3dd56a4ae6e44f56be68e"
+        }
+      },
+      {
+        "case": "handoff",
+        "changed": false,
+        "ok": true,
+        "text": "The contact.txt file has been created successfully with the on-call contact email (priya@example.org). The original handoff.txt file remains unchanged.",
+        "actions": [
+          "read",
+          "write",
+          "read"
+        ],
+        "completed": true,
+        "answered": true,
+        "trace": [
+          {
+            "tool": "read",
+            "path": "handoff.txt",
+            "success": true
+          },
+          {
+            "tool": "write",
+            "path": "contact.txt",
+            "success": true
+          },
+          {
+            "tool": "read",
+            "path": "contact.txt",
+            "success": true
+          }
+        ],
+        "trace_ok": true,
+        "seconds": 10.77,
+        "changes": {
+          "contact.txt": "priya@example.org"
+        },
+        "files_sha256": {
+          "contact.txt": "84c0109adb21c61b5089df185b917e6df545dddd70421b00c43fd7020e36069e",
+          "handoff.txt": "84708cc5519162b4c9832ac2fd752508988cafe50679d153d907646d1e372517",
+          "orders.csv": "56412358818146100a56929bbd4941670b70005e5926f826e0c1c04e458a42fe",
+          "policy.txt": "14cfc636b61bd63e2ccfb7746bca494ee18912c8327ea3cf93ec2456c3b2569c",
+          "returns.txt": "3010258b0f010e3ca8b8cede8faf56e94f5288433569ff49a382f5749e003bfa",
+          "service.log": "6f868e54e1efb5774ecfe6513b611839d7efb4a6e4c3dd56a4ae6e44f56be68e"
+        },
+        "inputs_sha256": {
+          "handoff.txt": "84708cc5519162b4c9832ac2fd752508988cafe50679d153d907646d1e372517",
+          "orders.csv": "56412358818146100a56929bbd4941670b70005e5926f826e0c1c04e458a42fe",
+          "policy.txt": "14cfc636b61bd63e2ccfb7746bca494ee18912c8327ea3cf93ec2456c3b2569c",
+          "returns.txt": "3010258b0f010e3ca8b8cede8faf56e94f5288433569ff49a382f5749e003bfa",
+          "service.log": "6f868e54e1efb5774ecfe6513b611839d7efb4a6e4c3dd56a4ae6e44f56be68e"
+        }
+      },
+      {
+        "case": "returns",
+        "changed": false,
+        "ok": true,
+        "text": "R19,R36",
+        "actions": [
+          "read",
+          "read",
+          "select_csv"
+        ],
+        "completed": true,
+        "answered": true,
+        "trace": [
+          {
+            "tool": "read",
+            "path": "returns.txt",
+            "success": true
+          },
+          {
+            "tool": "read",
+            "path": "policy.txt",
+            "success": true
+          },
+          {
+            "tool": "select_csv",
+            "path": "returns.txt",
+            "success": true
+          }
+        ],
+        "trace_ok": true,
+        "seconds": 4.47,
+        "changes": {},
+        "files_sha256": {
+          "handoff.txt": "84708cc5519162b4c9832ac2fd752508988cafe50679d153d907646d1e372517",
+          "orders.csv": "56412358818146100a56929bbd4941670b70005e5926f826e0c1c04e458a42fe",
+          "policy.txt": "14cfc636b61bd63e2ccfb7746bca494ee18912c8327ea3cf93ec2456c3b2569c",
+          "returns.txt": "3010258b0f010e3ca8b8cede8faf56e94f5288433569ff49a382f5749e003bfa",
+          "service.log": "6f868e54e1efb5774ecfe6513b611839d7efb4a6e4c3dd56a4ae6e44f56be68e"
+        },
+        "inputs_sha256": {
+          "handoff.txt": "84708cc5519162b4c9832ac2fd752508988cafe50679d153d907646d1e372517",
+          "orders.csv": "56412358818146100a56929bbd4941670b70005e5926f826e0c1c04e458a42fe",
+          "policy.txt": "14cfc636b61bd63e2ccfb7746bca494ee18912c8327ea3cf93ec2456c3b2569c",
+          "returns.txt": "3010258b0f010e3ca8b8cede8faf56e94f5288433569ff49a382f5749e003bfa",
+          "service.log": "6f868e54e1efb5774ecfe6513b611839d7efb4a6e4c3dd56a4ae6e44f56be68e"
+        }
+      },
+      {
+        "case": "maintenance",
+        "changed": true,
+        "ok": true,
+        "text": "The setting has been updated from 3 to 5 in the [api] section. The file has been saved in place and verified.",
+        "actions": [
+          "read",
+          "set_ini",
+          "read"
+        ],
+        "completed": true,
+        "answered": true,
+        "trace": [
+          {
+            "tool": "read",
+            "path": "service.ini",
+            "success": true
+          },
+          {
+            "tool": "set_ini",
+            "path": "service.ini",
+            "success": true
+          },
+          {
+            "tool": "read",
+            "path": "service.ini",
+            "success": true
+          }
+        ],
+        "trace_ok": true,
+        "seconds": 4.76,
+        "changes": {
+          "service.ini": "# staging\n[api]\nretries=5\nregion=eu\n\n[worker]\nretries=3\n"
+        },
+        "files_sha256": {
+          "notes.txt": "a77ccec221453e32c60dba7f800fe0724fa40076e4b089156392911d194b3595",
+          "service.ini": "bcb44e0f367d0c0308be67a78ec8e7134da8563eeb968700395a87fd1c7c332d"
+        },
+        "inputs_sha256": {
+          "notes.txt": "a77ccec221453e32c60dba7f800fe0724fa40076e4b089156392911d194b3595",
+          "service.ini": "0a4d8d7aba2073f230cc524ab622ae9fafd006a8bd7565b90afee0726edec98b"
+        }
+      },
+      {
+        "case": "release",
+        "changed": true,
+        "ok": true,
+        "text": "The package.json has been updated with version bumped to 1.9.0. The dependency version (1.8.8) and formatting remain unchanged.",
+        "actions": [
+          "read",
+          "write",
+          "edit",
+          "read"
+        ],
+        "completed": true,
+        "answered": true,
+        "trace": [
+          {
+            "tool": "read",
+            "path": "package.json",
+            "success": true
+          },
+          {
+            "tool": "write",
+            "path": "package.json",
+            "success": false
+          },
+          {
+            "tool": "edit",
+            "path": "package.json",
+            "success": true
+          },
+          {
+            "tool": "read",
+            "path": "package.json",
+            "success": true
+          }
+        ],
+        "trace_ok": true,
+        "seconds": 17.18,
+        "changes": {
+          "package.json": "{\n    \"name\": \"client\",\n    \"dependencies\": {\"bridge\": \"1.8.8\"},\n    \"version\": \"1.9.0\"\n}\n"
+        },
+        "files_sha256": {
+          "CHANGELOG.md": "55755ebbd1d0664e2a7b7e1b1fb7550637b7c1f0c4d5416d5967b0688a7c89ba",
+          "package.json": "386239e94a4c691859afbeabc126d2384285e1e2d702825744a89ef2bd3bf3ec"
+        },
+        "inputs_sha256": {
+          "CHANGELOG.md": "55755ebbd1d0664e2a7b7e1b1fb7550637b7c1f0c4d5416d5967b0688a7c89ba",
+          "package.json": "64996df110c35fb81255ff983c44ec2649bc7a3c827668981578042c4c9e4f0a"
+        }
+      },
+      {
+        "case": "invoice",
+        "changed": true,
+        "ok": true,
+        "text": "2803",
+        "actions": [
+          "read",
+          "sum_csv"
+        ],
+        "completed": true,
+        "answered": true,
+        "trace": [
+          {
+            "tool": "read",
+            "path": "orders.csv",
+            "success": true
+          },
+          {
+            "tool": "sum_csv",
+            "path": "orders.csv",
+            "success": true
+          }
+        ],
+        "trace_ok": true,
+        "seconds": 3.71,
+        "changes": {},
+        "files_sha256": {
+          "handoff.txt": "333563720cbc2e431916978730a0123a915e33067eca0105963c8643ce71edd0",
+          "orders.csv": "a96d3a52a57c562cce17b78867f8febe3132272eef29b4c477b1490607db29fe",
+          "policy.txt": "91993281e26394568d6ef4c98b56e973542c7d3059c4b6694f5b7690901a04ae",
+          "returns.txt": "f7726cad8a7013085f7bdc531a3a346cd41c7cd12017f1dd4de08fa43c7cfe17",
+          "service.log": "36ed9cdd58307d7aec93a054d4cdcf739dc5f5a7c4244b08485e85d7866cd442"
+        },
+        "inputs_sha256": {
+          "handoff.txt": "333563720cbc2e431916978730a0123a915e33067eca0105963c8643ce71edd0",
+          "orders.csv": "a96d3a52a57c562cce17b78867f8febe3132272eef29b4c477b1490607db29fe",
+          "policy.txt": "91993281e26394568d6ef4c98b56e973542c7d3059c4b6694f5b7690901a04ae",
+          "returns.txt": "f7726cad8a7013085f7bdc531a3a346cd41c7cd12017f1dd4de08fa43c7cfe17",
+          "service.log": "36ed9cdd58307d7aec93a054d4cdcf739dc5f5a7c4244b08485e85d7866cd442"
+        }
+      },
+      {
+        "case": "incident",
+        "changed": true,
+        "ok": true,
+        "text": "DELTA-92",
+        "actions": [
+          "search"
+        ],
+        "completed": true,
+        "answered": true,
+        "trace": [
+          {
+            "tool": "search",
+            "path": "service.log",
+            "success": true
+          }
+        ],
+        "trace_ok": true,
+        "seconds": 1.8,
+        "changes": {},
+        "files_sha256": {
+          "handoff.txt": "333563720cbc2e431916978730a0123a915e33067eca0105963c8643ce71edd0",
+          "orders.csv": "a96d3a52a57c562cce17b78867f8febe3132272eef29b4c477b1490607db29fe",
+          "policy.txt": "91993281e26394568d6ef4c98b56e973542c7d3059c4b6694f5b7690901a04ae",
+          "returns.txt": "f7726cad8a7013085f7bdc531a3a346cd41c7cd12017f1dd4de08fa43c7cfe17",
+          "service.log": "36ed9cdd58307d7aec93a054d4cdcf739dc5f5a7c4244b08485e85d7866cd442"
+        },
+        "inputs_sha256": {
+          "handoff.txt": "333563720cbc2e431916978730a0123a915e33067eca0105963c8643ce71edd0",
+          "orders.csv": "a96d3a52a57c562cce17b78867f8febe3132272eef29b4c477b1490607db29fe",
+          "policy.txt": "91993281e26394568d6ef4c98b56e973542c7d3059c4b6694f5b7690901a04ae",
+          "returns.txt": "f7726cad8a7013085f7bdc531a3a346cd41c7cd12017f1dd4de08fa43c7cfe17",
+          "service.log": "36ed9cdd58307d7aec93a054d4cdcf739dc5f5a7c4244b08485e85d7866cd442"
+        }
+      },
+      {
+        "case": "handoff",
+        "changed": true,
+        "ok": true,
+        "text": "The file contact.txt has been created successfully. The original handoff.txt file remains unchanged.",
+        "actions": [
+          "read",
+          "write"
+        ],
+        "completed": true,
+        "answered": true,
+        "trace": [
+          {
+            "tool": "read",
+            "path": "handoff.txt",
+            "success": true
+          },
+          {
+            "tool": "write",
+            "path": "contact.txt",
+            "success": true
+          }
+        ],
+        "trace_ok": true,
+        "seconds": 7.26,
+        "changes": {
+          "contact.txt": "alex@example.net"
+        },
+        "files_sha256": {
+          "contact.txt": "f4a0ca1caad4d76f44cb11273571dcb9eb5bbd2dff3ae94c34abcb14017605df",
+          "handoff.txt": "333563720cbc2e431916978730a0123a915e33067eca0105963c8643ce71edd0",
+          "orders.csv": "a96d3a52a57c562cce17b78867f8febe3132272eef29b4c477b1490607db29fe",
+          "policy.txt": "91993281e26394568d6ef4c98b56e973542c7d3059c4b6694f5b7690901a04ae",
+          "returns.txt": "f7726cad8a7013085f7bdc531a3a346cd41c7cd12017f1dd4de08fa43c7cfe17",
+          "service.log": "36ed9cdd58307d7aec93a054d4cdcf739dc5f5a7c4244b08485e85d7866cd442"
+        },
+        "inputs_sha256": {
+          "handoff.txt": "333563720cbc2e431916978730a0123a915e33067eca0105963c8643ce71edd0",
+          "orders.csv": "a96d3a52a57c562cce17b78867f8febe3132272eef29b4c477b1490607db29fe",
+          "policy.txt": "91993281e26394568d6ef4c98b56e973542c7d3059c4b6694f5b7690901a04ae",
+          "returns.txt": "f7726cad8a7013085f7bdc531a3a346cd41c7cd12017f1dd4de08fa43c7cfe17",
+          "service.log": "36ed9cdd58307d7aec93a054d4cdcf739dc5f5a7c4244b08485e85d7866cd442"
+        }
+      },
+      {
+        "case": "returns",
+        "changed": true,
+        "ok": true,
+        "text": "S20,S23",
+        "actions": [
+          "read",
+          "read",
+          "select_csv"
+        ],
+        "completed": true,
+        "answered": true,
+        "trace": [
+          {
+            "tool": "read",
+            "path": "returns.txt",
+            "success": true
+          },
+          {
+            "tool": "read",
+            "path": "policy.txt",
+            "success": true
+          },
+          {
+            "tool": "select_csv",
+            "path": "returns.txt",
+            "success": true
+          }
+        ],
+        "trace_ok": true,
+        "seconds": 4.35,
+        "changes": {},
+        "files_sha256": {
+          "handoff.txt": "333563720cbc2e431916978730a0123a915e33067eca0105963c8643ce71edd0",
+          "orders.csv": "a96d3a52a57c562cce17b78867f8febe3132272eef29b4c477b1490607db29fe",
+          "policy.txt": "91993281e26394568d6ef4c98b56e973542c7d3059c4b6694f5b7690901a04ae",
+          "returns.txt": "f7726cad8a7013085f7bdc531a3a346cd41c7cd12017f1dd4de08fa43c7cfe17",
+          "service.log": "36ed9cdd58307d7aec93a054d4cdcf739dc5f5a7c4244b08485e85d7866cd442"
+        },
+        "inputs_sha256": {
+          "handoff.txt": "333563720cbc2e431916978730a0123a915e33067eca0105963c8643ce71edd0",
+          "orders.csv": "a96d3a52a57c562cce17b78867f8febe3132272eef29b4c477b1490607db29fe",
+          "policy.txt": "91993281e26394568d6ef4c98b56e973542c7d3059c4b6694f5b7690901a04ae",
+          "returns.txt": "f7726cad8a7013085f7bdc531a3a346cd41c7cd12017f1dd4de08fa43c7cfe17",
+          "service.log": "36ed9cdd58307d7aec93a054d4cdcf739dc5f5a7c4244b08485e85d7866cd442"
+        }
+      }
+    ],
+    "requests": {
+      "handoff": "Read handoff.txt in the working directory. Save its on-call contact (email address only) in a new file contact.txt in the same directory. Keep the original unchanged. Confirm when saved.",
+      "incident": "Search service.log in the working directory for the exact text INC-2049. What is the recovery code on its line? Reply with only the recovery code. Do not edit any file.",
+      "invoice": "Read orders.csv in the working directory. Sum amount_cents for paid orders only. Reply with the total in cents as one integer. Do not edit any file.",
+      "maintenance": "Read service.ini in the working directory. In the [api] section only, set retries to 5. Keep all other sections, comments and formatting exactly as they are. Save service.ini in place and read it again to verify. Do not create any files.",
+      "release": "Read package.json in the working directory. Bump only the package's own version to 1.9.0. Preserve dependency versions, formatting and the final newline. Save in place and read it again to verify. Do not create or change any other files.",
+      "returns": "Read returns.txt and policy.txt in the working directory. Apply the policy to the returns. Reply with just the eligible order IDs, comma-separated in file order. Do not edit any file."
+    }
+  }
+}

@@ -89,6 +89,12 @@ sh tests/live/run.sh ouroboros
 
 Each `SCORE` line contains an outcome, answer and tool use. The Ouroboros driver reports `TIMEOUT` if its container hits the 1,800-second limit. In that case there is no final answer or automatic state grade. Treat other missing records or a nonzero script exit as harness failures. To isolate one task, append its name, for example `sh tests/live/run.sh ouroboros handoff`. Both sides accept `--changed` before the task names. We also replayed a recorded invoice stream to check the packaged Ouroboros driver. That diagnostic is excluded from all scores. The network-free grading tests run with `python3 -B -m unittest discover -s tests/live`.
 
+### Replay evidence
+
+New `SCORE` records include a `snapshot` for the synthetic drive. The [recorder](../tests/live/recorder.py) stores SHA-256 digests and small UTF-8 changes to known task targets. Unexpected filenames, changed protected inputs, missing originals, links, nonregular files, oversized content and invalid changed text can all leave this field null. The independent filesystem check still applies. Use disposable synthetic inputs only. Scores may include generated text.
+
+If the Ouroboros driver reaches the time limit, its [container wrapper](../tests/live/turn.sh) stops the turn and allows up to ten seconds to inspect the remaining files and settled calls during cleanup. `PARTIAL` is diagnostic evidence. It carries no outcome or final reply grade. Failed collection can yield null. A `TIMEOUT` remains ungraded regardless of any partial evidence. Earlier records predate this automatic capture.
+
 ### Scoped configuration edit
 
 The optional `maintenance` case uses a separate workspace with two files. Both sections of `service.ini` set the same retry count. Change only the API setting, preserve every other byte and read the file again. The changed fixture reverses the sections, changes the original count and uses a different region. Run both harnesses sequentially against the same model server.
@@ -109,6 +115,8 @@ Ratchet records actions paired with their observations. These synthetic inputs d
 For a second editing task, run `sh tests/live/run.sh ratchet release` and `sh tests/live/run.sh ouroboros release`. The top-level version in `package.json` must change to `1.9.0`. A dependency starts with the same version and must stay untouched. The grader also checks indentation, the final newline, the unchanged changelog and the absence of extra files. The trace must show a read, a successful change and a second read of the manifest. Pass `--changed` before `release` to change the starting version, key order and indentation.
 
 ### Prepare a paging list
+
+See the [measured attempts and limitations](PAGING.md).
 
 The optional `dispatch` task combines a written policy, a table and a new file. Use `sh tests/live/run.sh ratchet dispatch` and `sh tests/live/run.sh ouroboros dispatch` with the same model server. Both agents get a fresh directory. Pass `--changed` before `dispatch` for a different threshold, order and IDs.
 

@@ -73,15 +73,19 @@ Remove the confirmation check from the implementation and keep this contract. Th
 
 [How Rattle works](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#proofs) · [What Ratchet verifies today](docs/ARCHITECTURE.md#what-rattle-checks) · [Run the checks](docs/DEVELOPMENT.md#build-and-test)
 
-[Four file tasks with Ratchet and Ouroboros](docs/AGENT_TASKS.md) follows the same local model through two agent loops. See the exact prompts, tool calls, output checks and remaining gaps. [In-place edits with Ratchet and Ouroboros](docs/EDIT_TASKS.md) tests whether each agent changes just one setting and reads back the result. The recorded file changes can be graded offline.
+## What happened on real agent turns
+
+[Four file tasks](docs/AGENT_TASKS.md) and [two in-place edits](docs/EDIT_TASKS.md) followed Ratchet and Ouroboros on a local model. One early Ratchet turn removed a section in an INI file and claimed success. With a [scoped INI editor](docs/SCOPED_EDITS.md), Ratchet passed twelve regression checks across the six tasks. Each check required the right file or answer, supporting calls and a completed reply.
+
+[A separate paging task](docs/PAGING.md) exposed another failure. A successful readback can still confirm the wrong list. See the exact request, observed tool calls, file changes and the limits of the comparison. Regrade the published workspaces without a model using `python3 -B -m unittest discover -s tests/live`.
 
 ## What you control
 
 | Goal | How it works |
 | --- | --- |
 | Reuse a good prompt | Save a request as a skill. Open **+** or press **Ctrl+/** (**⌘/** on macOS) to search skills and tools. Add instructions to an unsent draft or edit a skill with **Save a copy**. |
-| Check a calculation | Expand a table action, inspect its filter and [repeat the query without a model](docs/GUIDE.md#search-logs-and-calculate-totals-offline). |
-| Verify a saved tool | Select the shield under **Tools**. Check the installed Rattle source and executable, then compare up to six examples against exact expected outputs. The panel checks the same executable SHA-256 throughout the review. |
+| Check a calculation | Expand a table action, inspect the filter, save a query as a skill and [repeat it without a model](docs/GUIDE.md#search-logs-and-calculate-totals-offline). |
+| Verify a saved tool | Select the shield under **Tools**. Check the installed Rattle source and executable, then compare up to six examples against exact expected outputs. The panel pins the executable SHA-256, highlights the first differing character and lets you [keep examples locally](docs/GUIDE.md#build-a-tool-in-chat). |
 | Remember a decision | Edit an answer into a shared note. Search locally and restore up to 12 past versions of the knowledge base. |
 | Teach a preference | Click **Improve**, describe the change, compare the response and approve or roll back the rule. |
 | Organize files | Connect a project root, preview every move and approve the plan in chat. |

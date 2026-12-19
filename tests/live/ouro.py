@@ -6,6 +6,7 @@ import threading
 
 from bridge import serve
 from cases import cases, grade, seed
+from recorder import snapshot
 from evidence import ouro_trace, supported
 from ouroboros import config
 from ouroboros.agent import make_agent
@@ -59,6 +60,7 @@ print(
         {
             "case": case,
             "changed": changed,
+            "snapshot": snapshot(case, root, changed),
             "ok": grade(case, answer, root, changed),
             "text": answer,
             "actions": usage.get("tool_call_counts"),

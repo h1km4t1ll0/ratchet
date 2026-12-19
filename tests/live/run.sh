@@ -51,7 +51,7 @@ for task in "$@"; do
       --tmpfs /tmp:rw,size=256m -v "$OURO_REPO:/repo:ro" -v "$OURO_SITE:/modules:ro" \
       -v "$PWD/tests/live:/suite:ro" -v "$work:/relay:ro" -e HOME=/tmp/user \
       -e PYTHONPATH=/repo:/modules -e OUROBOROS_REPO_DIR=/repo -w /repo \
-      python:3.12-slim timeout 1800 python -Bu /suite/ouro.py "$task" "$variant" || status=$?
+      python:3.12-slim sh /suite/turn.sh "$task" "$variant" || status=$?
     case "$status" in
       0) ;;
       124) printf 'TIMEOUT {"case":"%s","limit_seconds":1800}\n' "$task" ;;
