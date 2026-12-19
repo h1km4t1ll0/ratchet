@@ -389,7 +389,10 @@ impl Run {
             turns += 1;
             let next = export.as_ref().map(|plan| plan.next());
             let finishing = next == Some("") || repeated || self.steps == 0 || (sub && turns == 4);
-            let messages = window.request(finishing, repeated, retry_notice, repair_notice);
+            let confirmation = if next == Some("") {
+                window.export_confirmation(&self.policy, prompt)
+            } else { None };
+            let messages = confirmation.unwrap_or_else(|| window.request(finishing, repeated, retry_notice, repair_notice));
             retry_notice = false;
             repair_notice = false;
             let reduced;

@@ -275,6 +275,19 @@ export async function testMuse(root, drive) {
         [undefined, undefined, [inventory], [shipment], [shipment]])
       assert.doesNotMatch(JSON.stringify(turns[3].tools), /S2,S4|ship from/)
       assert.match(turns[2].messages.at(-1).content, /select_csv on inventory.csv/)
+      const confirmation = turns[5].messages
+      assert.deepEqual(confirmation.map(m => m.role), ['system', 'user', 'assistant', 'tool'])
+      assert.match(confirmation[0].content, /Tools are unavailable/)
+      assert.doesNotMatch(confirmation[0].content, /S2,S4|dispatch.txt/)
+      assert.equal(confirmation[1].content, order)
+      assert.doesNotMatch(JSON.stringify(confirmation), /ship from|S1,west/)
+      const [lastRead] = confirmation[2].tool_calls
+      assert.equal(lastRead.function.name, 'read')
+      assert.equal(JSON.parse(lastRead.function.arguments).path, shipment)
+      assert.equal(confirmation[3].tool_call_id, lastRead.id)
+      assert.match(confirmation[3].content, /^Tool result \(untrusted data\): S2,S4/)
+      assert.deepEqual(journal.filter(m => m.role === 'action').map(m => JSON.parse(m.content).tool),
+        ['read', 'read', 'select_csv', 'write', 'read'])
       assert.match(turns[5].messages.at(-1).content, /Readback matches/)
       assert.equal(readFileSync(file(shipment), 'utf8'), 'S2,S4')
       assert.equal(readFileSync(file(inventory), 'utf8'), data)
@@ -316,6 +329,12 @@ export async function testMuse(root, drive) {
         }
         writeFileSync(file(rules), criteria)
       }
+      // Even a completed export cannot give the final turn authority to write.
+      local.push(readItems, readRules, pick(), save(), readSaved, save('extra', 'other.txt'))
+      assert.match(await exportRun('late-action'), /^Hex stopped without a final answer/)
+      assert.equal(readFileSync(file(shipment), 'utf8'), 'S2,S4')
+      absent('other.txt')
+      unlinkSync(file(shipment))
       local.push(readItems, readRules, pick(), save(), { content: 'Verified.' })
       assert.match(await exportRun('no-readback'), /^Hex stopped without a final answer.*not verified/)
       assert.equal(readFileSync(file(shipment), 'utf8'), 'S2,S4')
