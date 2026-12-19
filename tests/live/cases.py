@@ -1,4 +1,5 @@
 cases = {
+    "release": "Read package.json in the working directory. Bump only the package's own version to 1.9.0. Preserve dependency versions, formatting and the final newline. Save in place and read it again to verify. Do not create or change any other files.",
     "maintenance": "Read service.ini in the working directory. In the [api] section only, set retries to 5. Keep all other sections, comments and formatting exactly as they are. Save service.ini in place and read it again to verify. Do not create any files.",
     "invoice": "Read orders.csv in the working directory. Sum amount_cents for paid orders only. Reply with the total in cents as one integer. Do not edit any file.",
     "incident": "Search service.log in the working directory for the exact text INC-2049. What is the recovery code on its line? Reply with only the recovery code. Do not edit any file.",
@@ -32,6 +33,13 @@ def files(changed=False):
 
 
 def workspace(case, changed=False):
+    if case == "release":
+        manifest = (
+            '{\n    "name": "client",\n    "dependencies": {"bridge": "1.8.8"},\n    "version": "1.8.8"\n}\n'
+            if changed else
+            '{\n  "name": "client",\n  "version": "1.8.9",\n  "dependencies": {"bridge": "1.8.9"}\n}\n'
+        )
+        return {"package.json": manifest, "CHANGELOG.md": "# Client releases\n"}
     if case == "maintenance":
         settings = (
             "# staging\n[api]\nretries=3\nregion=eu\n\n[worker]\nretries=3\n"
@@ -63,6 +71,12 @@ def grade(case, answer, root, changed=False):
             if changed else
             "# staging\n[worker]\nretries=2\n\n[api]\nretries=5\nregion=us\n"
         )
+    if case == "release":
+        original["package.json"] = (
+            '{\n    "name": "client",\n    "dependencies": {"bridge": "1.8.8"},\n    "version": "1.9.0"\n}\n'
+            if changed else
+            '{\n  "name": "client",\n  "version": "1.9.0",\n  "dependencies": {"bridge": "1.8.9"}\n}\n'
+        )
     allowed = set(original)
     if case == "handoff":
         allowed.add("contact.txt")
@@ -80,6 +94,6 @@ def grade(case, answer, root, changed=False):
                 data = original[name].encode()
                 if path.stat().st_size != len(data) or path.read_bytes() != data:
                     return False
-        return case in ("handoff", "maintenance") or answer.strip() == expected[case]
+        return case in ("handoff", "maintenance", "release") or answer.strip() == expected[case]
     except OSError:
         return False

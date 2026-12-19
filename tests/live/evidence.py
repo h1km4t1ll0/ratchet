@@ -91,8 +91,9 @@ def supported(case, trace):
             any(t in reads and p == "handoff.txt" for t, p in events[:i])
             for i, (tool, path) in enumerate(events)
         )
-    if case == "maintenance":
-        steps = [tool for tool, path in events if path == "service.ini"]
+    if case in ("maintenance", "release"):
+        target = "package.json" if case == "release" else "service.ini"
+        steps = [tool for tool, path in events if path == target]
         edits = [i for i, tool in enumerate(steps) if tool in writes]
         return bool(edits) and any(t in reads for t in steps[:edits[0]]) and any(
             t in reads for t in steps[edits[-1] + 1:]

@@ -16,7 +16,7 @@ class Grading(unittest.TestCase):
 
     def test_exact_answers(self):
         answers = {"invoice": "3537", "incident": "JET-7K4", "returns": "R19,R36"}
-        self.assertEqual(set(cases), set(answers) | {"handoff", "maintenance"})
+        self.assertEqual(set(cases), set(answers) | {"handoff", "maintenance", "release"})
         for case, answer in answers.items():
             self.assertTrue(grade(case, answer + "\n", self.root))
             self.assertFalse(grade(case, "Result " + answer, self.root))
@@ -93,3 +93,21 @@ class Grading(unittest.TestCase):
             extra.unlink()
             (root / "notes.txt").unlink()
             self.assertFalse(grade("maintenance", "Done", root, changed))
+
+    def test_release_skips_dependency_version_and_other_files(self):
+        for changed in (False, True):
+            root = self.root.parent / str(changed)
+            seed(root, changed, "release")
+            target = root / "package.json"
+            version = b"1.8.8" if changed else b"1.8.9"
+            before = target.read_bytes()
+            target.write_bytes(before.replace(version, b"1.9.0"))
+            self.assertFalse(grade("release", "Done", root, changed))
+            correct = before.replace(b'"version": "' + version, b'"version": "1.9.0')
+            target.write_bytes(correct)
+            self.assertTrue(grade("release", "Done", root, changed))
+            target.write_bytes(correct.rstrip())
+            self.assertFalse(grade("release", "Done", root, changed))
+            target.write_bytes(correct)
+            (root / "CHANGELOG.md").write_text("extra change")
+            self.assertFalse(grade("release", "Done", root, changed))
