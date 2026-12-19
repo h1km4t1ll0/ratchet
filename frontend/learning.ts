@@ -127,13 +127,17 @@ export function chatPlan(row: Message, active: boolean, job: Job | false | undef
 }
 
 function planCard(plan: Plan, edit = false, inline = false) {
+  // HTML consumes the first newline in a textarea. Supply one so that
+  // leading blank lines survive. CR and NUL still change during parsing,
+  // so a receipt for such a draft would describe different source.
+  const summary = /[\r\0]/.test(plan.script) ? '' : reviewResult(plan)
   const shift = plan.offset ?? offset()
   return `<form id="${inline ? (edit ? 'chatEdit' : 'chatPlan') : 'jobPlan'}" class="hex-panel ${inline ? 'in-plan' : ''}" data-token="${h(plan.token || '')}" data-offset="${h(shift)}" data-job="${h(plan.id || plan.token)}">
  ${inline && edit ? `<div class="plan-head"><strong>${tr('Edit task')}</strong>${ib('cancelEdit', 'close', tr('Cancel'))}</div>` : inline ? `<div class="plan-head">${icon('clock', 18)}<strong>${tr('Hex plan')}</strong>${button('revisePlan', 'chat', tr('Edit'), plan.token, 'quiet')}${ib('cancelPlan', 'close', tr('Cancel'), plan.token)}</div>` : ''}
  <label>${tr('Name')}<input name="title" value="${h(plan.title)}" maxlength="95" required></label>
  <div class="plan-time"><div class="job-icon">${icon('clock', 20)}</div><div><strong id="freq">${h(frequency(plan.cron))}</strong><small>${zone(shift)} · ${tr('Fixed timezone')}</small></div></div>
  <div id="nextDates" aria-live="polite"></div>
- <div id="jobSummary" aria-live="polite">${reviewResult(plan)}</div>
+ <div id="jobSummary" aria-live="polite">${summary}</div>
  <details><summary>${tr('Edit schedule')}</summary>
  <div class="cron-picks">${[tr('On weekdays'), tr('Every day'), tr('Hourly')].map((x, i) => button('cronPreset', null, x, i, 'quiet')).join('')}</div>
  <label id="timeLabel">${tr('Run time')}<input id="localTime" type="time"></label>
@@ -141,7 +145,7 @@ function planCard(plan: Plan, edit = false, inline = false) {
  <label>Cron<input name="cron" value="${h(plan.cron)}" placeholder="0 9 * * 1-5" maxlength="128" required></label>
  </details></details>
  <details ${!plan.prompt ? 'open' : ''}><summary>${tr('Rattle script')}</summary>
- <label>${tr('Task code')}<textarea spellcheck="false" name="script" rows="5" required>${h(plan.script)}</textarea></label>
+ <label>${tr('Task code')}<textarea spellcheck="false" name="script" rows="5" required>\n${h(plan.script)}</textarea></label>
  <div class="verify-row">${button('verifyJob', 'shield', tr('Verify without running'), '', 'secondary')}</div>
  <small><code>fn run()</code> · ${tr('Up to 8 reads per run')}<br>
  ${tr('Find changes')} — <code>hex::diff(".")</code><br>
@@ -189,6 +193,8 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
     proposal: Proposal,
     origin: string | null = null,
     version = 0
+  // A receipt belongs to one editor and one exact source. It is never a form field.
+  const verified = new WeakMap<HTMLFormElement, { script: string; proof: string }>()
   const active = (f: HTMLFormElement) => f.isConnected && (!f.closest('dialog') || modal.open)
   async function wait(f: HTMLFormElement, btn: HTMLButtonElement, text: string, fn: () => Promise<void>) {
     if (f.ariaBusy === 'true') return
@@ -280,6 +286,7 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
         }, 200)
       }
       if (e.target.name === 'script') {
+        verified.delete(f)
         required('#jobSummary', f).replaceChildren()
         required('.hex-error', f).textContent = ''
       }
@@ -319,6 +326,7 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
     const script = source.value
     const summary = required('#jobSummary', f)
     const output = required('.dry-run', f)
+    verified.delete(f)
     summary.replaceChildren()
     output.hidden = true
     await wait(f, b, preview ? tr('Executing') : tr('Verifying…'), async () => {
@@ -326,6 +334,7 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
       if (!active(f) || source.value !== script) return
       const badge = proofBadge(result.proof)
       if (!badge) throw Error(tr('Ratchet server unavailable'))
+      if (f.classList.contains('code-check')) verified.set(f, { script, proof: result.proof })
       summary.innerHTML = badge
       if (preview) {
         output.textContent = result.output || tr('Done. No data for report.')
@@ -352,7 +361,9 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
     scheduleCode: (_, button) => {
       if (!button.form) return
       const script = required<HTMLTextAreaElement>('[name=script]', button.form).value
-      review({ script, title: tr('Task'), cron: '0 9 * * 1-5', prompt: '' })
+      const receipt = verified.get(button.form)
+      const proof = receipt?.script === script ? receipt.proof : undefined
+      review({ script, proof, title: tr('Task'), cron: '0 9 * * 1-5', prompt: '' })
     },
     writeScript: (k, b) => {
       if (k === 'verify') {

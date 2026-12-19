@@ -77,7 +77,7 @@ These tools transform text and perform calculations. They cannot read workspace 
 
 ## Check a Rattle program
 
-As an administrator, choose **Verify Rattle code** in a new chat. Paste a script with `fn run()` or try the included example. **Verify without running** checks the program without executing the script, reading workspace files or calling a model. **Test run** checks the same source and executes it in isolation. **Schedule a task** copies your code into the schedule editor for review.
+As an administrator, choose **Verify Rattle code** in a new chat. Paste a script with `fn run()` or try the included example. **Verify without running** checks the program without executing the script, reading workspace files or calling a model. **Test run** checks the same source and executes it in isolation. **Schedule a task** opens the schedule editor with the same code. If you have already verified it, the badge and digest follow the unchanged source. Changing the title or schedule keeps the badge. Saving still requires the server to check the script.
 
 Expand **Verified by Rattle** on a script or tool draft to see the proof stages and the SHA-256 digest of the resulting executable. Editing a script clears the result. A failed proof shows the compiler diagnostic. Older drafts may lack a recorded digest. Every execution still requires a successful Rattle verdict. The Rust dialect allows runtime errors and nontermination. Check that the declared contracts and examples cover what you need.
 

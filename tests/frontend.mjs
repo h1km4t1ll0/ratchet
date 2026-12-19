@@ -29,6 +29,14 @@ test('legacy SDK traces and legacy tool drafts have no proof badge', () => {
   assert.match(reviewResult({ proof, sample: '<img>', checked: '' }), /&lt;img&gt;/)
 })
 
+test('schedule cards hide earlier proof and output if HTML changes the source', () => {
+  const draft = { token: 't', title: 'Daily', cron: '0 9 * * *', offset: '0', proof, checked: 'post', sample: 'Sample' }
+  const card = script => render([plan({ ...draft, script })])
+  assert.match(card('\nfn run() {}'), /build-ok/)
+  for (const script of ['fn run() {\r\n}', 'fn run() {\r}', 'fn run() {\0}'])
+    assert.doesNotMatch(card(script), /build-ok|build-preview/)
+})
+
 test('only the current admin tool draft offers approval, with escaped code and input', () => {
   const current = plan({ ...tool, proof })
   const html = render([current])

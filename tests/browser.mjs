@@ -166,6 +166,26 @@ async function check(page, click) {
   assert.equal(await badge.count(), 0)
   await page.keyboard.press('Escape')
   console.log('PASS  settings, roles, stats, skills, proof, separate preview, safe diagnostics and edits')
+
+  // Opening the schedule must retain the exact verified source and digest.
+  await click('.suggestions [data-act=writeScript]')
+  const original = '\n' + draft.script
+  await code.fill(original)
+  await click('[data-act=verifyJob]')
+  await badge.waitFor()
+  const afterProof = requests.length
+  await click('[data-act=scheduleCode]')
+  await page.waitForSelector('#nextDates')
+  assert.equal(await code.inputValue(), original)
+  assert.equal(await badge.count(), 1)
+  await page.fill('#jobPlan [name=title]', 'Daily reminder')
+  assert.equal(await page.textContent('#jobPlan .proof-info code'), proof)
+  assert.equal(await output.isVisible(), false)
+  assert.deepEqual(requests.slice(afterProof).filter(op => op.endsWith('Script')), [])
+  await code.fill(original + ' ')
+  assert.equal(await badge.count(), 0)
+  await page.keyboard.press('Escape')
+  console.log('PASS  scheduling retains the verified script and digest until a source edit')
   report([...coverage, ...await page.coverage.stopJSCoverage()])
 }
 
