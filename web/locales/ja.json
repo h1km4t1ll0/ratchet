@@ -525,5 +525,6 @@
   "Run tests": "テストを実行",
   "Passed": "合格",
   "Save a copy": "コピーを保存",
-  "Enter a nonempty instruction up to 8 KB.": "8 KB 以内の指示を入力してください。"
+  "Enter a nonempty instruction up to 8 KB.": "8 KB 以内の指示を入力してください。",
+  "Add to test cases": "テストケースに追加"
 }

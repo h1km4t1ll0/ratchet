@@ -106,6 +106,8 @@ Try `/use word_count one two three` in another chat. The direct command runs wit
 
 A link such as `#/tools/word_count` opens the installed source for review. Following the link never runs it. To inspect an installed tool, open **Tools → Rattle tools** and click its shield. Review the stored source, then choose **Verify without running** or enter text and choose **Test run**. If the stored code changed while the panel was open, reopen the tool and review it again. A test does not send the input to a model or append it to the conversation.
 
+After a **Test run**, choose **Add to test cases** to copy the input and result into an editable example. Check the expected output before running the tests. The tool may have made a mistake. This action stays in the panel, preserves unfinished rows and sends no request. The button appears for a new input when a slot is available and the output can be represented exactly in the text box.
+
 For a set of examples, expand **Test cases**. Enter the input and the exact expected output. Choose **Add** for another row, up to six, then **Run tests**. For a word counter, try `one two` → `2` and `one two three` → `3`. Whitespace matters. A mismatch shows the actual output as a quoted string so trailing spaces and line breaks are visible. The examples stay in the open panel and disappear when you close it.
 
 Each test uses the installed source. The panel checks that all returned executable SHA-256 values match the first one it received. If a binary changes, reopen the tool and review it again. A Rattle verdict covers program safety and declared contracts. The separate pass count measures only the examples you entered.

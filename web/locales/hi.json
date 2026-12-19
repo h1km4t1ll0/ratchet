@@ -525,5 +525,6 @@
   "Run tests": "परीक्षण चलाएँ",
   "Passed": "सफल",
   "Save a copy": "कॉपी सेव करें",
-  "Enter a nonempty instruction up to 8 KB.": "8 KB तक का निर्देश लिखें।"
+  "Enter a nonempty instruction up to 8 KB.": "8 KB तक का निर्देश लिखें।",
+  "Add to test cases": "परीक्षण के उदाहरणों में जोड़ें"
 }

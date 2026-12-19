@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { checkInspection, compareCases } from '../web/toolcases.js'
+import { captureIndex, checkInspection, compareCases } from '../web/toolcases.js'
 import { commandMatches, skillDraft } from '../web/composer.js'
 import { editPreview, markdown, preview } from '../web/chat.js'
 import { route, locationFor } from '../web/inside.js'
@@ -226,4 +226,19 @@ test('edit previews isolate changed Unicode text and preserve complete literal s
   assert.match(attempt, /class="danger">error: &lt;img&gt;/)
   assert.doesNotMatch(render([{ ...message, role: 'assistant' }]), /class="edit-preview"/)
   assert.doesNotMatch(render([{ role: 'action', content: '{"tool":"edit","old":1}' }]), /class="edit-preview"/)
+})
+
+test('capturing a tool result preserves unfinished rows and exact line endings', () => {
+  const empty = { input: '', expected: '' }
+  const typed = { input: 'keep', expected: '' }
+  const sample = { input: 'hello', expected: 'hello\n' }
+  assert.equal(captureIndex([empty], sample), 0)
+  assert.equal(captureIndex([typed], sample), 1)
+  assert.equal(captureIndex([typed, empty, typed], sample), 1)
+  assert.equal(captureIndex([typed, empty], { input: '', expected: '0' }), 1)
+  assert.equal(captureIndex([typed, empty], { input: 'keep', expected: 'answer' }), -1)
+  assert.equal(captureIndex([sample], sample), -1)
+  assert.equal(captureIndex(Array(6).fill(typed), sample), -1)
+  assert.equal(captureIndex([empty], { input: 'hello', expected: 'hello\r\n' }), -1)
+  assert.equal(captureIndex([empty], empty), -1)
 })

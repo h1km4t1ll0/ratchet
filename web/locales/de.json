@@ -525,5 +525,6 @@
   "Run tests": "Tests ausführen",
   "Passed": "Bestanden",
   "Save a copy": "Kopie speichern",
-  "Enter a nonempty instruction up to 8 KB.": "Gib eine nicht leere Anweisung mit maximal 8 KB ein."
+  "Enter a nonempty instruction up to 8 KB.": "Gib eine nicht leere Anweisung mit maximal 8 KB ein.",
+  "Add to test cases": "Zu Testfällen hinzufügen"
 }

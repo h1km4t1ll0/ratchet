@@ -5,6 +5,8 @@ import { icon } from './art.js'
 import type { Inspection } from './types.js'
 
 const limit = 6
+type Sample = { input: string; expected: string }
+const pending = new WeakMap<HTMLFormElement, Sample>()
 
 export interface InstalledTool {
   name: string
@@ -35,7 +37,7 @@ function row() {
 }
 
 export function toolCases() {
-  return `<details class="tool-cases">
+  return `<div class="case-capture"></div><details class="tool-cases">
     <summary>${icon('table', 16)} ${tr('Test cases')}${icon('down', 15)}</summary>
     <div class="case-list">${row()}</div>
     <div class="code-actions">
@@ -48,9 +50,46 @@ export function toolCases() {
 
 const cases = (form: HTMLFormElement) => [...form.querySelectorAll<HTMLElement>('.tool-case')]
 const field = (row: HTMLElement, name: string) => required<HTMLTextAreaElement>('.' + name, row)
+const values = (item: HTMLElement): Sample => ({ input: field(item, 'given').value, expected: field(item, 'expected').value })
+
+// A captured result is an editable suggestion. Never replace a partial
+// example or silently normalize CRLF in the expected output textarea.
+export function captureIndex(rows: Sample[], sample: Sample) {
+  if (!sample.expected || sample.expected.includes('\r') || rows.length > limit) return -1
+  const free = rows.findIndex(item => !item.input && !item.expected)
+  if (rows.some(item => item.input === sample.input && (item.input || item.expected))) return -1
+  return free >= 0 ? free : rows.length < limit ? rows.length : -1
+}
+
+export function offerCase(form: HTMLFormElement, input: string, expected: string) {
+  const sample = { input, expected }
+  if (captureIndex(cases(form).map(values), sample) < 0) return
+  pending.set(form, sample)
+  required('.case-capture', form).innerHTML = button('captureToolCase', 'plus', tr('Add to test cases'), '', 'quiet')
+}
+
+export function captureCase(b: HTMLButtonElement) {
+  const form = b.form
+  if (!form || form.ariaBusy === 'true') return
+  const sample = pending.get(form)
+  if (!sample || required<HTMLTextAreaElement>('[name=input]', form).value !== sample.input) return
+  const rows = cases(form)
+  const index = captureIndex(rows.map(values), sample)
+  if (index < 0) return
+  if (index === rows.length) required('.case-list', form).insertAdjacentHTML('beforeend', row())
+  const item = cases(form)[index]
+  field(item, 'given').value = sample.input
+  field(item, 'expected').value = sample.expected
+  required<HTMLDetailsElement>('.tool-cases', form).open = true
+  form.dispatchEvent(new Event('input'))
+  field(item, 'expected').focus({ preventScroll: true })
+  item.scrollIntoView({ block: 'center', behavior: 'instant' })
+}
 
 export function resetCases(form: HTMLFormElement) {
   if (!form.querySelector('.tool-cases')) return
+  pending.delete(form)
+  required('.case-capture', form).replaceChildren()
   const rows = cases(form)
   for (const item of rows) {
     const out = required('output', item)
@@ -75,7 +114,7 @@ export function changeCases(b: HTMLButtonElement, add: boolean) {
 }
 
 export async function compareCases(
-  samples: { input: string; expected: string }[],
+  samples: Sample[],
   tool: InstalledTool,
   preview: (input: string) => Promise<Inspection>,
   active: () => boolean,
@@ -97,7 +136,7 @@ export async function compareCases(
 export async function runCases(form: HTMLFormElement, tool: InstalledTool,
   preview: (input: string) => Promise<Inspection>, active: () => boolean) {
   const rows = cases(form)
-  const samples = rows.map(item => ({ input: field(item, 'given').value, expected: field(item, 'expected').value }))
+  const samples = rows.map(values)
   const results = await compareCases(samples, tool, preview, () => active() && rows.every((item, index) =>
     field(item, 'given').value === samples[index].input && field(item, 'expected').value === samples[index].expected))
   if (!results) return false

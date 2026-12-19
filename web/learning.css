@@ -698,6 +698,15 @@ dialog:has(.hex-panel, .hex-request) {
   }
 }
 
+.case-capture:not(:empty) {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+.case-capture button {
+  min-width: 0;
+  max-width: 100%;
+}
 .tool-cases {
   border-top: 1px solid var(--line);
   padding-top: 12px;

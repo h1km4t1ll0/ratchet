@@ -525,5 +525,6 @@
   "Run tests": "Tests uitvoeren",
   "Passed": "Geslaagd",
   "Save a copy": "Kopie opslaan",
-  "Enter a nonempty instruction up to 8 KB.": "Voer een niet-lege instructie van maximaal 8 KB in."
+  "Enter a nonempty instruction up to 8 KB.": "Voer een niet-lege instructie van maximaal 8 KB in.",
+  "Add to test cases": "Toevoegen aan testgevallen"
 }

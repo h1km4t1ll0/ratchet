@@ -525,5 +525,6 @@
   "Run tests": "Testleri çalıştır",
   "Passed": "Başarılı",
   "Save a copy": "Kopyasını kaydet",
-  "Enter a nonempty instruction up to 8 KB.": "En fazla 8 KB boyutunda bir talimat girin."
+  "Enter a nonempty instruction up to 8 KB.": "En fazla 8 KB boyutunda bir talimat girin.",
+  "Add to test cases": "Test senaryolarına ekle"
 }

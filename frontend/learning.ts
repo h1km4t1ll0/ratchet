@@ -1,4 +1,4 @@
-import { changeCases, checkInspection, resetCases, runCases } from './toolcases.js'
+import { captureCase, changeCases, checkInspection, offerCase, resetCases, runCases } from './toolcases.js'
 import type { InstalledTool } from './toolcases.js'
 import { proofBadge, proofError, alternateExample, exampleGuide, codeEditor } from './proof.js'
 import { required, errorMessage } from './dom.js'
@@ -353,8 +353,10 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
       if (preview) {
         output.textContent = result.output || tr('Done. No data for report.')
         output.hidden = false
+        if (tool) offerCase(f, input, result.output)
       }
-      ;(preview ? output : summary).scrollIntoView({ block: 'nearest' })
+      const target = f.querySelector('[data-act=captureToolCase]') ?? (preview ? output : summary)
+      target.scrollIntoView({ block: 'nearest' })
     })
   }
   function editJob(k: string) {
@@ -448,6 +450,7 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
         required('.dry-run', form).hidden = true
       }
     },
+    captureToolCase: (_, b) => captureCase(b),
     addToolCase: (_, b) => changeCases(b, true),
     removeToolCase: (_, b) => changeCases(b, false),
     runToolCases: async (_, b) => {

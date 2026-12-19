@@ -525,5 +525,6 @@
   "Run tests": "运行测试",
   "Passed": "已通过",
   "Save a copy": "保存副本",
-  "Enter a nonempty instruction up to 8 KB.": "请输入不超过 8 KB 的非空指令。"
+  "Enter a nonempty instruction up to 8 KB.": "请输入不超过 8 KB 的非空指令。",
+  "Add to test cases": "添加到测试用例"
 }
