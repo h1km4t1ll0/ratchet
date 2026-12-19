@@ -526,6 +526,9 @@ impl Run {
                         let value: String = result.chars().take(8192).collect();
                         let observation = if value.len() < result.len() { format!("{value}\n[truncated]") } else { value };
                         self.trace("observation", &observation)?;
+                        if let Some(record) = export.as_ref().and_then(|plan| plan.receipt()) {
+                            self.trace("export_receipt", &record)?;
+                        }
                         let mut hint = String::new();
                         if native && tool == "read" && !observation.starts_with("error: ") {
                             if let Some(schema) = crate::csv::schema(&observation) {

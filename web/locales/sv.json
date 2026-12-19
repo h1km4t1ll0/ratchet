@@ -532,6 +532,7 @@
   "Section": "Avsnitt",
   "Setting": "Inställning",
   "Enable file reading to use this query.": "Tillåt filläsning för att använda frågan.",
+  "Saved and read back": "Sparad och läst igen",
   "File matched the result on readback": "Filen stämde med resultatet vid omläsning",
   "First difference": "Första skillnaden",
   "End of text": "Textslut",

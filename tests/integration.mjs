@@ -851,8 +851,12 @@ if (process.env.RATCHET_TEST_MLX === '1') {
   console.log('PASS  local MLX inference, tool call, observation, exact answer, usage metrics')
 }
 if (process.env.RATCHET_TEST_MUSE === '1') {
-  const { testMuse } = await import('./muse.mjs')
+  const { testMuse, testReceiptUI } = await import('./muse.mjs')
   await testMuse(root, drive)
+  if (process.env.RATCHET_TEST_UI === '1') {
+    const { withChat } = await import('./composer.mjs')
+    await withChat(url, credentials, testReceiptUI)
+  }
 }
 await root('password', { current: password, password: password + suffix })
 await assert.rejects(root('state'), /AUTH/)

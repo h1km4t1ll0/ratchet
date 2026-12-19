@@ -532,6 +532,7 @@
   "Section": "Секція",
   "Setting": "Параметр",
   "Enable file reading to use this query.": "Щоб виконати запит, дозвольте читання файлів.",
+  "Saved and read back": "Файл збережено та прочитано повторно",
   "File matched the result on readback": "Під час повторного читання файл збігся з результатом",
   "First difference": "Перша відмінність",
   "End of text": "Кінець тексту",

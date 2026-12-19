@@ -532,6 +532,7 @@
   "Section": "Abschnitt",
   "Setting": "Einstellung",
   "Enable file reading to use this query.": "Zum Verwenden dieser Abfrage den Dateizugriff zum Lesen erlauben.",
+  "Saved and read back": "Gespeichert und erneut gelesen",
   "File matched the result on readback": "Datei stimmte beim erneuten Lesen mit dem Ergebnis überein",
   "First difference": "Erster Unterschied",
   "End of text": "Textende",

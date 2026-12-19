@@ -12,7 +12,7 @@ pub struct Plan {
     policy: Option<String>,
     selection: String,
     saved: bool,
-    verified: bool,
+    readback: Option<usize>,
 }
 
 fn filename(s: &str) -> bool {
@@ -61,7 +61,7 @@ pub fn requested(prompt: &str) -> Option<Plan> {
     if table.is_empty() || output.is_empty() || table == output || rule == output { return None; }
     Some(Plan {
         table: table.to_string(), rule: rule.to_string(), output: output.to_string(),
-        data: None, policy: None, selection: String::new(), saved: false, verified: false,
+        data: None, policy: None, selection: String::new(), saved: false, readback: None,
     })
 }
 
@@ -70,8 +70,15 @@ impl Plan {
         self.data.as_deref()
     }
 
+    // This metadata belongs to the engine log only. Neither file contents
+    // nor a model's final answer can create a receipt.
+    pub fn receipt(&self) -> Option<String> {
+        let bytes = self.readback?;
+        Some(format!("{{\"path\":{},\"bytes\":{bytes}}}", crate::json::quote(&self.output)))
+    }
+
     pub fn next(&self) -> &'static str {
-        if self.verified { "" }
+        if self.readback.is_some() { "" }
         else if self.saved || self.data.is_none() || (!self.rule.is_empty() && self.policy.is_none()) { "read" }
         else if self.selection.is_empty() { "select_csv" }
         else { "write" }
@@ -133,9 +140,11 @@ impl Plan {
     pub fn observe(&mut self, action: &Value, value: &str) -> Res<()> {
         match self.next() {
             "read" if self.saved => {
-                self.verified = gate::export_verified(self.saved, action.field("path")? == self.output,
-                    value == self.selection, value.len());
-                if !self.verified { return Err("Saved file differs from the selection.".to_string()); }
+                if !gate::export_verified(self.saved, action.field("path")? == self.output,
+                    value == self.selection, self.selection.len(), value.len()) {
+                    return Err("Saved file differs from the selection.".to_string());
+                }
+                self.readback = Some(value.len());
             }
             "read" if value.chars().count() > 8192 => return Err("Export inputs must fit in one observation.".to_string()),
             "read" if action.field("path")? == self.table => self.data = Some(value.to_string()),
@@ -152,7 +161,7 @@ impl Plan {
 // mismatched readback. Keep the actual reason in the observation trace.
 pub fn reply(export: Option<&Plan>, text: String) -> String {
     match export {
-        Some(plan) if !plan.verified => {
+        Some(plan) if plan.readback.is_none() => {
             let status = if plan.saved { "The file was saved but not verified." }
                 else { "The export was not saved." };
             format!("Hex stopped without a final answer. {status} Check the tool results before retrying.")

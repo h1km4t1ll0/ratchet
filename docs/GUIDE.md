@@ -57,6 +57,8 @@ With a native model and **Ask** mode, try this request on the example catalog.
 
 Review the new filename and the selected values before approving. You should see `A,C` in the file. Check the filter in the chat as well. A matching readback shows that the selection reached the file. It cannot tell whether the model chose the right condition.
 
+Look for **Saved and read back** in the chat. The card shows the destination and byte count even if the model only replies with a list of IDs. Open it with a click or Enter to review the saved text and filter. The copy button copies that snapshot without re-running the query or opening the current file. If you stopped before readback, check the file before retrying a save.
+
 This workflow supports one input CSV, one optional rule file ending in `.txt` or `.md`, and one new output. Use simple relative filenames without spaces. Name the file directly after “create”, “write” or “save” and request a comma-separated list. The parser also recognizes common Russian equivalents. Each input must fit in one observation (8,192 characters). Allow five steps, or six with a separate rule file, including the final reply. If there are no matches, Hex will not write a file in this mode.
 
 #### Save a query for next time

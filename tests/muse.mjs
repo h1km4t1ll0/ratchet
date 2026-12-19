@@ -299,6 +299,8 @@ export async function testMuse(root, drive) {
     const save = (input = 'S2,S4', path = shipment) => invoke('write', { path, input })
     const exportRun = (label, input = order, access = 'full') => change('export-' + label, input, access)
     const absent = name => assert.throws(() => readFileSync(file(name)), { code: 'ENOENT' })
+    const receipts = rows => rows.filter(m => m.role === 'export_receipt').map(m => JSON.parse(m.content))
+    const confirmed = [{ path: shipment, bytes: 5 }]
     writeFileSync(file(inventory), data, { flag: 'wx' })
     writeFileSync(file(rules), criteria, { flag: 'wx' })
     try {
@@ -306,6 +308,9 @@ export async function testMuse(root, drive) {
       assert.equal(await exportRun('done'), 'Verified.')
       const { csvReadback } = await import('../web/ui.js')
       const journal = await trace('export-done')
+      assert.deepEqual(receipts(journal), confirmed)
+      assert.deepEqual(journal.slice(-3).map(m => m.role), ['observation', 'export_receipt', 'assistant'])
+      assert.equal(journal.at(-3).content, 'S2,S4')
       const at = journal.findIndex(m => m.role === 'action' && JSON.parse(m.content).tool === 'select_csv')
       assert.equal(csvReadback(journal, at), shipment)
       assert.equal(csvReadback(journal, at, 'another'), undefined)
@@ -331,6 +336,12 @@ export async function testMuse(root, drive) {
       assert.deepEqual(journal.filter(m => m.role === 'action').map(m => JSON.parse(m.content).tool),
         ['read', 'read', 'select_csv', 'write', 'read'])
       assert.match(turns[5].messages.at(-1).content, /Readback matches/)
+      assert.doesNotMatch(JSON.stringify(turns), /export_receipt/)
+      local.push({ content: 'No export.' })
+      await change('export-done', 'Answer without tools.')
+      assert.deepEqual(receipts(await trace('export-done')), confirmed)
+      assert.doesNotMatch(JSON.stringify(requests.at(-1).messages), /export_receipt|"bytes":5/)
+      assert.equal(requests.at(-1).messages.at(-2).content, 'Verified.')
       assert.equal(readFileSync(file(shipment), 'utf8'), 'S2,S4')
       assert.equal(readFileSync(file(inventory), 'utf8'), data)
       assert.equal(readFileSync(file(rules), 'utf8'), criteria)
@@ -342,6 +353,7 @@ export async function testMuse(root, drive) {
       const select = requests.at(-4)
       assert.match(select.tools[0].function.parameters.properties.filter.description, /<, <=, > and >=/)
       assert.match(select.messages.at(-1).content, /Fewer than means < and more than means >/)
+      assert.deepEqual(receipts(await trace('export-strict')), [{ path: shipment, bytes: 2 }])
       unlinkSync(file(shipment))
       writeFileSync(file(rules), criteria)
       for (const mode of ['deny', 'revise', 'approve']) {
@@ -360,12 +372,14 @@ export async function testMuse(root, drive) {
           })
         assert.equal(approvals, 1)
         if (mode === 'approve') {
+          assert.deepEqual(receipts(await trace(id)), confirmed)
           assert.equal(result, 'Saved and verified.')
           assert.equal(readFileSync(file(shipment), 'utf8'), 'S2,S4')
           unlinkSync(file(shipment))
         } else {
           absent(shipment)
           const status = (await trace(id)).filter(s => s.role === 'observation').at(-1).content
+          assert.deepEqual(receipts(await trace(id)), [])
           assert.match(status, mode === 'deny' ? /rejected/ : /unchanged sources/)
           assert.match(result, /^Hex stopped without a final answer.*not saved/)
         }
@@ -374,15 +388,19 @@ export async function testMuse(root, drive) {
       // Even a completed export cannot give the final turn authority to write.
       local.push(readItems, readRules, pick(), save(), readSaved, save('extra', 'other.txt'))
       assert.match(await exportRun('late-action'), /^Hex stopped without a final answer/)
+      // The readback happened before the final model call failed.
+      assert.deepEqual(receipts(await trace('export-late-action')), confirmed)
       assert.equal(readFileSync(file(shipment), 'utf8'), 'S2,S4')
       absent('other.txt')
       unlinkSync(file(shipment))
       local.push(readItems, readRules, pick(), save(), { content: 'Verified.' })
       assert.match(await exportRun('no-readback'), /^Hex stopped without a final answer.*not verified/)
+      assert.deepEqual(receipts(await trace('export-no-readback')), [])
       assert.equal(readFileSync(file(shipment), 'utf8'), 'S2,S4')
       unlinkSync(file(shipment))
       local.push({ content: 'Everything was saved.' })
       assert.match(await exportRun('no-action'), /^Hex stopped without a final answer.*not saved/)
+      assert.deepEqual(receipts(await trace('export-no-action')), [])
       absent(shipment)
       for (const [label, calls, error] of [
         ['foreign', [invoke('read', { path: 'text.txt' })], /requested path/],
@@ -408,6 +426,7 @@ export async function testMuse(root, drive) {
         local.push(...calls, { content: 'Cannot verify.' })
         await exportRun(label)
         const steps = await trace('export-' + label)
+        assert.deepEqual(receipts(steps), [])
         assert.match(steps.filter(s => s.role === 'observation').at(-1).content, error)
         absent(shipment)
         absent('other.txt')
@@ -429,8 +448,26 @@ export async function testMuse(root, drive) {
       await exportRun('drift', 'Read inventory.csv and save dispatch.txt with comma separated east bins with at least 10 units.')
       const failure = (await trace('export-drift')).filter(s => s.role === 'observation').at(-1)
       assert.match(failure.content, /differs from the selection/)
+      assert.deepEqual(receipts(await trace('export-drift')), [])
       assert.equal(readFileSync(file(shipment), 'utf8'), 'another process')
       unlinkSync(file(shipment))
+      // Equal byte length alone cannot earn a receipt.
+      local.push(readItems, pick(), save(), () => {
+        writeFileSync(file(shipment), 'S4,S2')
+        return readSaved
+      }, { content: 'Saved and verified.' })
+      const simple = 'Read inventory.csv and save dispatch.txt with comma separated east bins with at least 10 units.'
+      assert.match(await exportRun('swapped', simple), /not verified/)
+      assert.deepEqual(receipts(await trace('export-swapped')), [])
+      unlinkSync(file(shipment))
+      const wide = '猫,雪'
+      writeFileSync(file(inventory), data.replace('S2', '猫').replace('S4', '雪'))
+      local.push(readItems, pick(), save(wide), readSaved, { content: 'Done.' })
+      assert.equal(await exportRun('utf8', simple), 'Done.')
+      assert.deepEqual(receipts(await trace('export-utf8')), [{ path: shipment, bytes: 7 }])
+      unlinkSync(file(shipment))
+      writeFileSync(file(inventory), data)
+      console.log('PASS  engine receipts require matching readback, count UTF-8 bytes and stay out of model history')
       local.push({ content: 'Read only.' })
       await exportRun('read', order, 'read')
       assert.ok(!requests.at(-1).tools.some(t => ['write', 'edit'].includes(t.function.name)))
@@ -569,4 +606,34 @@ export async function testMuse(root, drive) {
   } finally {
     server.close()
   }
+}
+
+// Load the engine's stored events after the test files have been removed.
+// Reviewing a receipt must not trigger another tool or model request.
+export async function testReceiptUI(page) {
+  await page.waitForSelector('#compose textarea')
+  const open = async id => {
+    await page.evaluate(key => { location.hash = '#/chats/' + key }, 'export-' + id)
+    await page.waitForSelector('#feed .msg:not(.user)')
+  }
+  await page.setViewportSize({ width: 320, height: 650 })
+  await open('utf8')
+  const receipt = page.locator('#feed .export-receipt')
+  await receipt.waitFor()
+  assert.equal(await receipt.locator('bdi').innerText(), 'dispatch.txt')
+  await receipt.locator('summary').press('Enter')
+  assert.equal(await receipt.locator('pre').innerText(), '猫,雪')
+  assert.ok(await receipt.evaluate(card => card.scrollWidth <= card.clientWidth))
+  for (const id of ['review-deny', 'swapped', 'no-readback']) {
+    const loaded = page.waitForResponse(r => {
+      if (r.request().method() !== 'POST') return false
+      const req = r.request().postDataJSON()
+      return req.op === 'messages' && req.id === 'export-' + id
+    })
+    await open(id)
+    await loaded
+    await page.waitForSelector('#feed .msg:not(.user) .pre:has-text("Hex stopped")')
+    assert.equal(await receipt.count(), 0)
+  }
+  console.log('PASS  real export receipt survives reload and stays absent for denial, mismatched or missing reads')
 }

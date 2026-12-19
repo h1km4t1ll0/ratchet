@@ -532,6 +532,7 @@
   "Section": "节",
   "Setting": "设置项",
   "Enable file reading to use this query.": "请允许读取文件以使用此查询。",
+  "Saved and read back": "已保存并重新读取",
   "File matched the result on readback": "重新读取的文件与结果一致",
   "First difference": "首处差异",
   "End of text": "文本末尾",

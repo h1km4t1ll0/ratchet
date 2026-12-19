@@ -211,12 +211,15 @@ pub fn export_copy(current: bool, target: bool, exact: bool, bytes: usize) -> bo
 }
 
 /// Completion requires a successful save and an exact, nonempty read
-/// from the intended path. The byte comparison is supplied by the caller.
+/// from the intended path. The receipt must report the full selection
+/// length within the same bound as the original write.
 #[total]
-pub fn export_verified(saved: bool, same_path: bool, exact: bool, bytes: usize) -> bool
-    ensures { result ≡ (((saved && same_path) && exact) && ltb 0 bytes) }
+pub fn export_verified(saved: bool, same_path: bool, exact: bool, selected: usize, bytes: usize) -> bool
+    ensures { result ≡ (((((saved && same_path) && exact) && ltb 0 bytes) && eqb bytes selected) && not (ltb 8192 bytes)) }
+    ensures count { result ≡ true → eqb bytes selected ≡ true }
+    ensures bounded { result ≡ true → (ltb 0 bytes && not (ltb 8192 bytes)) ≡ true }
     ensures saved_first { result ≡ true → saved ≡ true }
     ensures checked { result ≡ true → (same_path && exact) ≡ true }
 {
-    saved && same_path && exact && bytes > 0
+    saved && same_path && exact && bytes > 0 && bytes == selected && bytes <= 8192
 }

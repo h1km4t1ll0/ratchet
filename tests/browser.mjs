@@ -16,6 +16,7 @@ const state = {
 const draft = { token: 'task-1', title: 'Check email', prompt: 'A reminder', cron: '0 9 * * 1-5',
   offset: '0', checked: 'post', proof, sample: 'Email', script: 'fn run() { hex::post("Email"); }' }
 const messages = []
+const exportName = 'folder/' + 'длинное_имя_'.repeat(6) + 'отчёт.txt'
 const versions = []
 const requests = []
 const snippet = '\nfn run() { println!("</textarea><img src=x>"); }\n'
@@ -37,7 +38,18 @@ function respond(req) {
     case 'chat': {
       messages.push({ role: 'user', content: req.input, time: messages.length + 1 })
       state.sessions = [{ id: req.id, title: 'Example' }]
-      if (req.input === 'Give me some code') {
+      if (req.input === 'Route the package list') {
+        const action = args => messages.push({ role: 'action', content: JSON.stringify(args) })
+        const observe = content => messages.push({ role: 'observation', content })
+        action({ tool: 'select_csv', path: 'stock.csv', column: 'label', filter: 'count<8' })
+        observe('猫,雪')
+        action({ tool: 'write', path: exportName, input: '猫,雪' })
+        observe('saved 7 bytes to workspace/' + exportName)
+        action({ tool: 'read', path: exportName })
+        observe('猫,雪')
+        messages.push({ role: 'export_receipt', content: JSON.stringify({ path: exportName, bytes: 7 }) })
+        messages.push({ role: 'assistant', content: 'Done.', time: messages.length + 1 })
+      } else if (req.input === 'Give me some code') {
         messages.push({ role: 'action', content: JSON.stringify({
           tool: 'edit', path: 'service.ini', old: '[api]\nretries=2\n<old>', input: '[api]\nretries=5\n<old>',
         }) })
@@ -138,6 +150,42 @@ async function setup(page) {
     }
     return route.fulfill({ json: { data } })
   })
+}
+
+async function checkReceipt(page, click) {
+  const compose = page.locator('#compose textarea')
+  await compose.fill('Route the package list')
+  await compose.press('Enter')
+  const receipt = page.locator('.export-receipt')
+  const summary = receipt.locator('summary')
+  await summary.waitFor()
+  await page.waitForSelector('#compose .send[type=submit]')
+  const count = requests.length
+  await compose.fill('An unsent note')
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 655 })
+    assert.match(await summary.innerText(), /Saved and read back/)
+    assert.equal(await summary.locator('bdi').innerText(), exportName)
+    assert.equal(await summary.locator('small').innerText(), '7 bytes')
+    assert.equal(await receipt.locator('pre').isVisible(), false)
+    await summary.focus()
+    await summary.press('Enter')
+    assert.equal(await receipt.locator('pre').innerText(), '猫,雪')
+    assert.equal(await receipt.locator('code').innerText(), '/select_csv stock.csv label count<8')
+    assert.equal(await receipt.locator('.proof').count(), 0)
+    assert.ok(await receipt.evaluate(node => node.scrollWidth <= node.clientWidth))
+    await page.keyboard.press('Tab')
+    assert.ok(await receipt.locator('[data-act=copy]').evaluate(button => document.activeElement === button))
+    await summary.press('Space')
+    assert.equal(await receipt.locator('pre').isVisible(), false)
+    assert.equal(await compose.inputValue(), 'An unsent note')
+  }
+  await compose.fill('')
+  assert.equal(requests.slice(count).includes('chat'), false)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  messages.length = 0
+  await click('#rail [data-act=new]')
+  console.log('PASS  visible export receipt, file bytes, filter and keyboard review on desktop and mobile')
 }
 
 async function checkFilters(page, click, composer) {
@@ -583,6 +631,7 @@ async function check(page, click) {
 
   messages.length = 0
   await click('#rail [data-act=new]')
+  await checkReceipt(page, click)
   await click('.suggestions [data-act=writeScript]')
   const code = page.locator('#jobPlan [name=script]')
   const badge = page.locator('#jobPlan .build-ok')

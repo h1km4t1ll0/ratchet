@@ -1,6 +1,6 @@
 import { proofBadge, proofError } from './proof.js'
 import type { User, State, Message, Version, ToolPlan, Plan } from './types.js'
-import { tr, localized, languageButton } from './i18n.js'
+import { tr, locale, localized, languageButton } from './i18n.js'
 import { connection } from './models.js'
 import { copyLink } from './inside.js'
 import { chatPlan } from './learning.js'
@@ -151,6 +151,39 @@ export function csvReadback(messages: Message[], index: number, tenant = 'defaul
   }
 }
 
+// An export event is engine metadata. Bind it to the immediately preceding
+// selection, tenant-scoped save and read. Ordinary chat text is never a receipt.
+function exportCard(messages: Message[], index: number, tenant: string) {
+  const source = index - 6
+  const query = csvAction(messages[source])
+  const message = messages[index]
+  if (query?.tool !== 'select_csv' || message?.role !== 'export_receipt') return ''
+  const path = csvReadback(messages, source, tenant)
+  if (!path) return ''
+  const value = messages[index - 1].content
+  const bytes = new TextEncoder().encode(value).length
+  try {
+    const record: unknown = JSON.parse(message.content)
+    if (!record || typeof record !== 'object' || Object.keys(record).length !== 2 ||
+        !('path' in record) || record.path !== path || !('bytes' in record) || record.bytes !== bytes) return ''
+  } catch {
+    return ''
+  }
+  const size = new Intl.NumberFormat(locale, { style: 'unit', unit: 'byte', unitDisplay: 'long' }).format(bytes)
+  return `<details class="export-receipt">
+    <summary>
+      <span class="receipt-check">${i('check', 17)}</span>
+      <span><strong>${tr('Saved and read back')}</strong><bdi>${h(path)}</bdi></span>
+      <small>${h(size)}</small>${i('down', 16)}
+    </summary>
+    <div class="receipt-body">
+      <div class="row"><span class="grow">${tr('File matched the result on readback')}</span>${ib('copy', 'copy', tr('Copy text'), index - 1)}</div>
+      <pre dir="auto">${h(value)}</pre>
+      <code dir="ltr">/select_csv ${h(query.path)} ${h(query.column)} ${h(query.filter)}</code>
+    </div>
+  </details>`
+}
+
 export function feed(s: State, messages: Message[], waiting: boolean, admin: boolean, session: string, checkingScript = false, tenant = 'default') {
   if (!messages.length && !waiting)
     return `<div class="empty">
@@ -181,13 +214,15 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
       if (m.role === 'assistant')
         return `<div class="msg"><div class="author"><img src="/mark.svg" alt="">Ratchet <small>${date(m.time)}</small><div class="grow"></div>${ib('copy', 'copy', tr('Copy'), n)}${admin ? ib('noteDraft', 'memory', tr('Add to memory'), n) : ''}${button('feedback', 'evolve', tr('Improve'), n, 'quiet feedback', tr('How should Hex respond differently?'))}</div><div class="pre">${markdown(m.content, admin)}</div></div>`
       if (m.role === 'error') return `<div class="msg danger pre">${proofError(tr(m.content))}</div>`
+      if (m.role === 'export_receipt') return exportCard(messages, n, tenant)
       if (m.role === 'observation') return ''
       const observation = messages[n + 1]?.role === 'observation' ? messages[n + 1].content : ''
       const csv = csvAction(m)
       if (csv) {
         const label = csv.tool === 'sum_csv' ? tr('Sum a column') : tr('Filter rows')
         const edit = admin && s.config.tools.split(',').includes('read') ? ib('editCsv', 'table', tr('Edit'), n) : ''
-        const path = csvReadback(messages, n, tenant)
+        // Retain the older inline trace for chats without a dedicated event.
+        const path = messages[n + 6]?.role === 'export_receipt' ? undefined : csvReadback(messages, n, tenant)
         const receipt = path ? `<div class="csv-receipt">${i('check', 17)}<span>${tr('File matched the result on readback')}<bdi>${h(path)}</bdi></span></div>` : ''
         return `<details class="csv-trace"><summary>${h(label)} · ${h(csv.path)}</summary>
           <div class="row"><code class="grow">/${csv.tool} ${h(csv.path)} ${h(csv.column)} ${h(csv.filter)}</code>${edit}</div>

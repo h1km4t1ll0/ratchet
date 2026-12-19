@@ -305,6 +305,42 @@ test('CSV receipts require adjacent observations, correct UTF-8 bytes and a matc
   ]) assert.equal(csvReadback(sequence.with(index, msg), 0), undefined)
 })
 
+test('an export card binds an engine event to the last selection and its own workspace', () => {
+  const path = 'reports/итог.txt'
+  const value = 'A,<img>,雪'
+  const bytes = Buffer.byteLength(value)
+  const act = fields => ({ role: 'action', content: JSON.stringify(fields) })
+  const observation = content => ({ role: 'observation', content })
+  const event = fields => ({ role: 'export_receipt', content: JSON.stringify(fields) })
+  const receipt = event({ path, bytes })
+  const data = [
+    act({ tool: 'select_csv', path: 's.csv', column: 'id', filter: 'qty<7' }), observation(value),
+    act({ tool: 'write', path, input: value }), observation('saved ' + bytes + ' bytes to workspace/' + path),
+    act({ tool: 'read', path }), observation(value),
+  ]
+  const full = [...data, receipt]
+  const result = render(full)
+  assert.match(result, /<details class="export-receipt">/)
+  assert.match(result, /Saved and read back/)
+  assert.match(result, /<bdi>reports\/итог.txt<\/bdi>/)
+  assert.match(result, /A,&lt;img&gt;,雪/)
+  assert.match(result, /qty&lt;7/)
+  assert.match(result, /data-act="copy" data-id="5"/)
+  assert.doesNotMatch(result, /<img>|class="proof"|class="csv-receipt"/)
+  assert.doesNotMatch(feed(state, full, false, true, 'chat', false, 'other'), /export-receipt/)
+  for (const entry of [
+    { ...receipt, role: 'assistant', time: 1 }, { ...receipt, content: '{' },
+    event({ path: 'other.txt', bytes }), event({ path, bytes: value.length }),
+    event({ path, bytes: String(bytes) }), event({ path, bytes, proof }), event(null),
+  ]) assert.doesNotMatch(render([...data, entry]), /class="export-receipt"/)
+  for (const broken of [
+    full.slice(1), full.with(0, act({ tool: 'sum_csv', path: 's.csv', column: 'id', filter: '' })),
+    full.with(3, observation('error: denied')), full.with(5, observation('changed')),
+    [...data, { role: 'user', content: 'New task', time: 2 }, receipt],
+    [...data, { role: 'assistant', content: 'Verified.', time: 2 }, receipt],
+  ]) assert.doesNotMatch(render(broken), /class="export-receipt"/)
+})
+
 test('first difference locates invisible edits and selects complete Unicode code points', () => {
   assert.equal(firstDifference('🍓\n', '🍓\n'), undefined)
   assert.deepEqual(firstDifference('a\n🪴😆', 'a\n🪴😅'), {

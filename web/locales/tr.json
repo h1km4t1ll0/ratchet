@@ -532,6 +532,7 @@
   "Section": "Bölüm",
   "Setting": "Ayar",
   "Enable file reading to use this query.": "Bu sorguyu kullanmak için dosya okumaya izin verin.",
+  "Saved and read back": "Kaydedildi ve tekrar okundu",
   "File matched the result on readback": "Yeniden okunan dosya sonuçla eşleşti",
   "First difference": "İlk fark",
   "End of text": "Metin sonu",

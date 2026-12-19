@@ -1257,6 +1257,88 @@ dialog:has(#picker) {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.export-receipt {
+  padding: 0;
+  background: #1c2826;
+  border-color: #324b42;
+  color: var(--ink);
+}
+.export-receipt summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 10px;
+  align-items: center;
+  list-style: none;
+  padding: 12px;
+  border-radius: 10px;
+}
+.export-receipt summary::-webkit-details-marker {
+  display: none;
+}
+.export-receipt summary:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+.export-receipt summary > svg {
+  color: #b5c6c1;
+}
+.export-receipt[open] summary > svg {
+  transform: rotate(180deg);
+}
+.receipt-check {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #25493d;
+  color: #8de2bd;
+}
+.export-receipt strong {
+  display: block;
+  color: #a4eace;
+  font-weight: 600;
+}
+.export-receipt bdi {
+  font-family: ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+.export-receipt small {
+  color: #b5c6c1;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.receipt-body {
+  border-top: 1px solid #324b42;
+  padding: 6px 12px 12px;
+  overflow-wrap: anywhere;
+}
+.receipt-body button {
+  min-width: 42px;
+  min-height: 42px;
+}
+.receipt-body pre {
+  margin: 4px 0 10px;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--bg);
+}
+.receipt-body code {
+  display: block;
+  color: #b5c6c1;
+  white-space: pre-wrap;
+}
+@media (max-width: 440px) {
+  .export-receipt summary {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 3px 9px;
+  }
+  .export-receipt small {
+    grid-row: 2;
+    grid-column: 2;
+  }
+}
+
 .csv-receipt {
   display: flex;
   align-items: flex-start;

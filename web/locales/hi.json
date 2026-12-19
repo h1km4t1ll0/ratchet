@@ -532,6 +532,7 @@
   "Section": "अनुभाग",
   "Setting": "सेटिंग",
   "Enable file reading to use this query.": "इस क्वेरी के लिए फ़ाइल पढ़ने की अनुमति दें।",
+  "Saved and read back": "सहेजा गया और फिर से पढ़ा गया",
   "File matched the result on readback": "दोबारा पढ़ने पर फ़ाइल परिणाम से मिली",
   "First difference": "पहला अंतर",
   "End of text": "पाठ का अंत",

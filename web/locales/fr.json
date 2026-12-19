@@ -532,6 +532,7 @@
   "Section": "Section",
   "Setting": "Paramètre",
   "Enable file reading to use this query.": "Autorisez la lecture des fichiers pour utiliser cette requête.",
+  "Saved and read back": "Enregistré et relu",
   "File matched the result on readback": "Le fichier relu correspondait au résultat",
   "First difference": "Première différence",
   "End of text": "Fin du texte",
