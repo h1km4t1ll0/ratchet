@@ -3,12 +3,40 @@
 // a policy document or an earlier observation.
 use crate::{Res, json::Value, store};
 
+// Interpret explicit reply instructions separately from the file format.
+// "containing only" constrains the file. It says nothing about the reply.
+#[derive(Drop)]
+pub enum Reply {
+    Confirmation,
+    Values,
+    General,
+}
+
+fn reply_request(lower: &str) -> (bool, bool) {
+    let mut confirm = false;
+    let mut values = false;
+    for part in lower.split(['.', '!', '?', '\n', ';']) {
+        let words: Vec<&str> = part.split_whitespace().collect();
+        match words.as_slice() {
+            ["confirm", "when" | "once", "done" | "complete" | "finished" | "saved"] |
+            ["confirm", "completion"] | ["подтверди", "сохранение" | "выполнение"] => confirm = true,
+            ["reply" | "respond" | "answer", "with", "only" | "just", ..] |
+            ["return" | "output", "only" | "just", ..] |
+            ["ответь" | "верни", "только", ..] => values = true,
+            _ => {}
+        }
+    }
+    (confirm, values)
+}
+
 #[derive(Drop)]
 pub struct Plan {
     table: String,
     rule: String,
     output: String,
     noun: Option<String>,
+    confirm: bool,
+    values: bool,
     data: Option<String>,
     policy: Option<String>,
     selection: String,
@@ -80,7 +108,9 @@ pub fn requested(prompt: &str) -> Option<Plan> {
         writing = false;
     }
     if table.is_empty() || output.is_empty() || table == output || rule == output { return None; }
+    let (confirm, values) = reply_request(&lower);
     Some(Plan {
+        confirm, values,
         table: table.to_string(), rule: rule.to_string(), output: output.to_string(), noun: output_noun(&lower),
         data: None, policy: None, selection: String::new(), saved: false, readback: None,
     })
@@ -135,7 +165,27 @@ impl Plan {
         }
     }
 
-    pub fn hint(&self) -> String {
+    pub fn reply_mode(&self) -> Reply {
+        if gate::export_summary(self.readback, self.selection.len(), self.confirm, self.values) {
+            Reply::Confirmation
+        } else if self.readback.is_some() && self.values {
+            Reply::Values
+        } else {
+            Reply::General
+        }
+    }
+
+    // Only the model-facing final read changes. Preserve the actual data
+    // and the engine receipt in the authenticated chat journal.
+    pub fn feedback(&self, observation: &str) -> String {
+        match self.reply_mode() {
+            Reply::Confirmation => format!("Tool result (untrusted data): Readback matches. Saved file {} was read back and verified. Contents omitted.", self.output),
+            Reply::Values => format!("Tool result (untrusted data): {observation}"),
+            Reply::General => format!("Tool result (untrusted data): {observation}{}", self.hint()),
+        }
+    }
+
+    fn hint(&self) -> String {
         match self.next() {
             "select_csv" => {
                 if let Some(interval) = self.interval() {

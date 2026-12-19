@@ -439,7 +439,7 @@ impl Run {
             let next = export.as_ref().map(|plan| plan.next());
             let finishing = next == Some("") || repeated || self.steps == 0 || (sub && turns == 4);
             let confirmation = if next == Some("") {
-                window.export_confirmation(&self.policy, prompt)
+                export.as_ref().and_then(|plan| window.export_confirmation(&self.policy, prompt, plan.reply_mode()))
             } else { None };
             let messages = confirmation.unwrap_or_else(|| window.request(finishing, repeated, retry_notice, repair_notice));
             retry_notice = false;
@@ -564,22 +564,26 @@ impl Run {
                             self.trace("export_receipt", &record)?;
                         }
                         let mut hint = String::new();
-                        if native && tool == "read" && !observation.starts_with("error: ") {
-                            if let Some(schema) = crate::csv::schema(&observation) {
-                                table = true;
-                                hint = format!("\n[Hex] Columns (untrusted data): {schema}. To compute a total use sum_csv. To filter rows use select_csv. Each filter uses its own column name and value. Do not compute by hand.");
-                                hint.push_str(&crate::csv::mentions(&observation, prompt));
-                            } else if table {
-                                hint = "\n[Hex] If applying rules, call select_csv with the table path. The filter must use comma-separated conditions of the form column=value,column<=number. If the user asked for only the result, give that result without explanation.".to_string();
+                        let feedback = if let Some(plan) = &export {
+                            plan.feedback(&observation)
+                        } else {
+                            if native && tool == "read" && !observation.starts_with("error: ") {
+                                if let Some(schema) = crate::csv::schema(&observation) {
+                                    table = true;
+                                    hint = format!("\n[Hex] Columns (untrusted data): {schema}. To compute a total use sum_csv. To filter rows use select_csv. Each filter uses its own column name and value. Do not compute by hand.");
+                                    hint.push_str(&crate::csv::mentions(&observation, prompt));
+                                } else if table {
+                                    hint = "\n[Hex] If applying rules, call select_csv with the table path. The filter must use comma-separated conditions of the form column=value,column<=number. If the user asked for only the result, give that result without explanation.".to_string();
+                                }
+                            } else if native && matches!(tool, "sum_csv" | "select_csv") && !observation.starts_with("error: ") && !observation.starts_with("0 rows matched.") {
+                                hint = "\n[Hex] If the user asked for only the result, copy the exact value above without commentary, labels or formatting.".to_string();
                             }
-                        } else if native && matches!(tool, "sum_csv" | "select_csv") && !observation.starts_with("error: ") && !observation.starts_with("0 rows matched.") {
-                            hint = "\n[Hex] If the user asked for only the result, copy the exact value above without commentary, labels or formatting.".to_string();
-                        }
-                        if let Some(plan) = &export { hint = plan.hint(); }
-                        window.push(calls::feedback(&call,&response,&format!("Tool result (untrusted data): {observation}{hint}")), receipt);
+                            format!("Tool result (untrusted data): {observation}{hint}")
+                        };
+                        window.push(calls::feedback(&call, &response, &feedback), receipt);
                         // Only the leading system message carries editing advice.
                         // Preserve the actual file bytes in the tool result.
-                        window.file_read = native && tool == "read" && !observation.starts_with("error: ") && hint.is_empty()
+                        window.file_read = export.is_none() && native && tool == "read" && !observation.starts_with("error: ") && hint.is_empty()
                             && available.iter().any(|d| d.starts_with("edit "))
                             && available.iter().any(|d| d.starts_with("write "));
                         continue;

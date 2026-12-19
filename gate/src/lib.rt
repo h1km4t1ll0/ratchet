@@ -264,3 +264,17 @@ pub fn csv_projection(target: usize, expected: Option<usize>, width: usize) -> b
         None => target < width,
     }
 }
+
+/// A confirmation can omit the selected data only after the matching
+/// readback and only if the user did not request a literal result.
+#[total]
+pub fn export_summary(readback: Option<usize>, selected: usize, confirm: bool, values: bool) -> bool
+    ensures { result ≡ elim readback [ Some n ↦ ((((confirm && not values) && eqb n selected) && ltb 0 n) && not (ltb 8192 n)) | None ↦ false ] }
+    ensures requested { result ≡ true → confirm ≡ true }
+    ensures literal { result ≡ true → values ≡ false }
+{
+    match readback {
+        Some(n) => confirm && !values && n == selected && n > 0 && n <= 8192,
+        None => false,
+    }
+}
