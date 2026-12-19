@@ -121,7 +121,7 @@ The `model_call` contract in [the gate](../gate/src/lib.rt) requires the request
 
 [CSV queries](../src/csv.rt) use the tenant's read permission and parse the complete local file before returning an answer. The engine can supply a column type summary for a small table already visible to the model. For a table it can label, it also highlights up to six whole words from the request that occur as exact cells in a single column. These hints come from untrusted data and cannot change a query. If an equality filter misses every row, it can report a column that actually contains the value. The model must issue a new call to change the filter. A direct sum over zero matching rows returns zero.
 
-The `csv_step` contract covers one addition or skipped row and rejects unsigned overflow. The `csv_range` contract checks both inclusive bounds. These proofs depend on the parsed numbers and the selection flag. They do not establish that the parser, filter choice or final prose correctly represents a user's request. [Integration tests](../tests/integration.mjs) exercise complete inputs, exact results and denial paths.
+The `csv_step` contract covers one addition or skipped row and rejects unsigned overflow. The `csv_range` contract checks both inclusive bounds. The `csv_strict` contract specifies each direction and excludes equality. Comparing the two unsigned operands directly avoids underflow at zero and overflow at the machine maximum. These proofs depend on the parsed numbers and the selection flag. They do not establish that the parser, filter choice or final prose correctly represents a user's request. [Integration tests](../tests/integration.mjs) exercise complete inputs, exact results and denial paths.
 
 ### Saving a column as a new file
 

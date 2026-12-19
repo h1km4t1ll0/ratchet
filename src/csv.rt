@@ -42,7 +42,7 @@ pub fn schema(text: &str) -> Option<String> {
 // of guessing a column. Explicit column=value always takes precedence.
 fn unique_column(source: &str, value: &str) -> Res<usize> {
     if value.is_empty() || value.contains('<') || value.contains('>') {
-        return Err("Expected column=value, column<=n or column>=n".to_string());
+        return Err("Expected column=value or a numeric comparison using <, <=, > or >=".to_string());
     }
     let mut found = None;
     for line in source.lines().skip(1) {
@@ -75,6 +75,39 @@ pub fn mentions(text: &str, request: &str) -> String {
     format!(" Exact cell matches in the request (untrusted data): {}.", hints.join(", "))
 }
 
+#[derive(Drop)]
+enum Comparison {
+    Exact,
+    Closed(usize, usize),
+    Strict(usize, bool),
+}
+
+// Preserve equality values verbatim, even if a cell contains an operator.
+// A strict inequality must have a complete unsigned operand.
+fn condition<'a>(source: &str, headers: &[&str], clause: &'a str) -> Res<(usize, Comparison, &'a str)> {
+    if let Some((left, right)) = clause.split_once('=') {
+        let key = left.trim();
+        let value = right.trim();
+        let (name, comparison) = if let Some(k) = key.strip_suffix('<') {
+            (k, Comparison::Closed(0, integer(value)?))
+        } else if let Some(k) = key.strip_suffix('>') {
+            (k, Comparison::Closed(integer(value)?, usize::MAX))
+        } else { (key, Comparison::Exact) };
+        return Ok((column(headers, name.trim())?, comparison, value));
+    }
+    for (symbol, below) in [('<', true), ('>', false)] {
+        if let Some((left, right)) = clause.split_once(symbol) {
+            let key = column(headers, left.trim())?;
+            let value = right.trim();
+            return Ok((key, Comparison::Strict(integer(value)?, below), value));
+        }
+    }
+    let value = clause.trim();
+    let key = unique_column(source, value)?;
+    if key >= headers.len() { return Err("Wrong CSV field count".to_string()); }
+    Ok((key, Comparison::Exact, value))
+}
+
 #[unconfined]
 pub fn query(action: &Value, sum: bool, model: bool, expected: Option<&str>) -> Res<String> {
     let path = store::path(action.field("path")?, false)?;
@@ -96,21 +129,7 @@ pub fn query(action: &Value, sum: bool, model: bool, expected: Option<&str>) -> 
         let delimiter = if filter.contains(',') { "," } else { " AND " };
         for clause in filter.split(delimiter) {
             if conditions.len() >= 16 { return Err("Use up to 16 CSV conditions.".to_string()); }
-            let Some((left, right)) = clause.split_once('=') else {
-                let value = clause.trim();
-                let key = unique_column(&source, value)?;
-                if key >= headers.len() { return Err("Wrong CSV field count".to_string()); }
-                conditions.push((key, None, value));
-                continue;
-            };
-            let key = left.trim();
-            let value = right.trim();
-            let (name, range) = if let Some(k) = key.strip_suffix('<') {
-                (k, Some((0, integer(value)?)))
-            } else if let Some(k) = key.strip_suffix('>') {
-                (k, Some((integer(value)?, usize::MAX)))
-            } else { (key, None) };
-            conditions.push((column(&headers, name.trim())?, range, value));
+            conditions.push(condition(&source, &headers, clause)?);
         }
     }
     let mut total = 0;
@@ -122,15 +141,16 @@ pub fn query(action: &Value, sum: bool, model: bool, expected: Option<&str>) -> 
         let row: Vec<&str> = line.split(',').map(str::trim).collect();
         if row.len() != headers.len() { return Err(format!("Wrong field count on line {}", index + 2)); }
         let mut selected = true;
-        for (i, &(key, range, value)) in conditions.iter().enumerate() {
-            let matches = match range {
-                Some((low, high)) => gate::csv_range(integer(row[key])?, low, high),
-                None => row[key] == value,
+        for (i, (key, comparison, value)) in conditions.iter().enumerate() {
+            let matches = match comparison {
+                Comparison::Closed(low, high) => gate::csv_range(integer(row[*key])?, *low, *high),
+                Comparison::Strict(bound, below) => gate::csv_strict(integer(row[*key])?, *bound, *below),
+                Comparison::Exact => row[*key] == *value,
             };
-            if model && range.is_none() && !seen[i] {
+            if model && matches!(comparison, Comparison::Exact) && !seen[i] {
                 seen[i] = matches;
                 if !matches && other[i].is_none() {
-                    other[i] = row.iter().position(|v| *v == value);
+                    other[i] = row.iter().position(|v| *v == *value);
                 }
             }
             selected = selected && matches;

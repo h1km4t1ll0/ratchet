@@ -40,6 +40,10 @@ printf '%s\n' 'sku,category,price' 'A,books,20' 'B,food,7' 'C,books,9' > workspa
 | --- | --- |
 | `/sum_csv catalog.csv price category=books` | `29` |
 | `/select_csv catalog.csv sku category=books,price<=10` | `C` |
+| `/select_csv catalog.csv sku price<20` | `B,C` |
+| `/sum_csv catalog.csv price price>7,price<20` | `9` |
+
+Use `<` for fewer than and `>` for more than. Use `<=` or `>=` to include the threshold.
 
 Use a simple UTF-8 table of at most 64 KiB with commas, unique column names, an equal field count on each row and no quoted fields. Paths and result column names in slash commands cannot contain spaces. Surrounding whitespace is ignored. Totals and ordered comparisons require nonnegative integers. Invalid rows and overflow abort a calculation. Combine up to 16 conditions with commas or use uppercase ` AND ` throughout. Equality is case-sensitive. A bare value must occur in exactly one column. Prefer explicit names such as `category=books`. Expand the action in chat to compare the command and its raw result with the answer. Administrators can click the table icon beside the command, adjust a filter and insert the revised command into an empty composer. Sending it runs the calculation directly.
 

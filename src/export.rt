@@ -90,7 +90,7 @@ impl Plan {
 
     pub fn hint(&self) -> String {
         match self.next() {
-            "select_csv" => format!("\n[Hex] Call select_csv on {} now. Return the requested column. Use all conditions together. At least means >= and at most means <=. Separate filters with commas.", self.table),
+            "select_csv" => format!("\n[Hex] Call select_csv on {} now. Return the requested column. Use all conditions together. At least means >= and at most means <=. Fewer than means < and more than means >. Separate filters with commas.", self.table),
             "write" => format!("\n[Hex] Call write with path {} and input exactly equal to the result above. Do not recalculate it.", self.output),
             "read" if self.saved => format!("\n[Hex] Call read on {} to verify the saved file.", self.output),
             "read" if self.policy.is_none() && !self.rule.is_empty() => format!("\n[Hex] Read the rule in {}.", self.rule),

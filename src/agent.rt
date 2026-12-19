@@ -320,7 +320,7 @@ impl Run {
         if cfg.enabled("read") {
             available.push("sum_csv (path, column, filter) calculate the exact sum of a nonnegative integer column in a comma-separated text file.");
             available.push("select_csv (path, column, filter) list values of a column for rows matching all conditions, in file order, in a comma-separated text file.");
-            system.push_str(" For tabular data, read column names first. Use sum_csv for totals and select_csv to filter rows by rules. Filters use column=value, column<=number or column>=number, separated by commas. Do not calculate by hand. Follow the requested output format exactly.");
+            system.push_str(" For tabular data, read column names first. Use sum_csv for totals and select_csv to filter rows by rules. Filters use column=value for exact matches or <, <=, > and >= for numbers. Separate conditions with commas. Do not calculate by hand. Follow the requested output format exactly.");
         }
         let admin=live && crate::scope::admin();
         if admin {

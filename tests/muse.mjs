@@ -280,6 +280,15 @@ export async function testMuse(root, drive) {
       assert.equal(readFileSync(file(inventory), 'utf8'), data)
       assert.equal(readFileSync(file(rules), 'utf8'), criteria)
       unlinkSync(file(shipment))
+      writeFileSync(file(rules), 'Ship east bins with more than 9 and fewer than 32 units.')
+      local.push(readItems, readRules, pick(inventory, 'zone=east,units>9,units<32'), save('S2'), readSaved, { content: 'Checked.' })
+      assert.equal(await exportRun('strict'), 'Checked.')
+      assert.equal(readFileSync(file(shipment), 'utf8'), 'S2')
+      const select = requests.at(-4)
+      assert.match(select.tools[0].function.parameters.properties.filter.description, /<, <=, > and >=/)
+      assert.match(select.messages.at(-1).content, /Fewer than means < and more than means >/)
+      unlinkSync(file(shipment))
+      writeFileSync(file(rules), criteria)
       for (const mode of ['deny', 'revise', 'approve']) {
         const id = 'export-review-' + mode
         let approvals = 0

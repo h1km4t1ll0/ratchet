@@ -95,6 +95,17 @@ pub fn csv_range(value: usize, low: usize, high: usize) -> bool
     low <= value && value <= high
 }
 
+/// Strict upper and lower bounds exclude the threshold itself. Compare
+/// directly so zero and the largest machine integer need no adjustment.
+#[total]
+pub fn csv_strict(value: usize, bound: usize, below: bool) -> bool
+    ensures upper { below ≡ true → result ≡ ltb value bound }
+    ensures lower { below ≡ false → result ≡ ltb bound value }
+    ensures excluded { value ≡ bound → result ≡ false }
+{
+    if below { value < bound } else { value > bound }
+}
+
 /// A nonempty excerpt must have exactly one start position, even when
 /// occurrences overlap. The caller supplies forward and reverse searches.
 #[total]

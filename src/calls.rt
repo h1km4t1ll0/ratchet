@@ -42,7 +42,7 @@ pub fn definitions(available: &[&str], bound_path: Option<&str>) -> String {
                 "input" if name=="skill"=>"Exact name of a saved skill.",
                 "input" if name=="move"=>"Destination path including the new filename, relative to workspace.",
                 "column" => "Exact CSV column to return or sum.",
-                "filter" => "Comma-separated conditions on exact header names using = for text or <= and >= for integers. Empty string matches all rows.",
+                "filter" => "Comma-separated conditions on exact header names using = for text or <, <=, > and >= for integers. Empty string matches all rows.",
                 "old" => "Copy an exact excerpt from the read result. Include adjacent lines if needed to identify one occurrence.",
                 _ => "Text argument for this function",
             };
