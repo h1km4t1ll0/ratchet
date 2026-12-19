@@ -102,6 +102,10 @@ Try `/use word_count one two three` in another chat. The direct command runs wit
 
 To inspect an installed tool, open **Tools → Rattle tools** and click its shield. Review the stored source, then choose **Verify without running** or enter text and choose **Test run**. If the stored code changed while the panel was open, reopen the tool and review it again. A test does not send the input to a model or append it to the conversation.
 
+For a set of examples, expand **Test cases**. Enter the input and the exact expected output. Choose **Add** for another row, up to six, then **Run tests**. For a word counter, try `one two` → `2` and `one two three` → `3`. Whitespace matters. A mismatch shows the actual output as a quoted string so trailing spaces and line breaks are visible. The examples stay in the open panel and disappear when you close it.
+
+Each test uses the installed source. The panel checks that all returned executable SHA-256 values match the first one it received. If a binary changes, reopen the tool and review it again. A Rattle verdict covers program safety and declared contracts. The separate pass count measures only the examples you entered.
+
 These tools transform text and perform calculations. They cannot read workspace files, access the network, call models or run other tools. Only administrators outside read-only mode can create or invoke them. Each tenant can keep up to 32 tools. For a recurring file report, [schedule a script](#schedule-a-script). For changes to the engine itself, request a source patch and review it separately.
 
 ## Check a Rattle program

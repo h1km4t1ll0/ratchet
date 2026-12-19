@@ -516,5 +516,12 @@
   "Filter rows": "Відібрати рядки",
   "Workspace file": "Файл у робочій теці",
   "Column": "Стовпець",
-  "Filter (optional)": "Фільтр (необов’язково)"
+  "Filter (optional)": "Фільтр (необов’язково)",
+  "The executable changed. Reopen this tool.": "Виконуваний файл змінився. Відкрийте інструмент знову.",
+  "Input": "Вхідні дані",
+  "Expected output": "Очікуваний результат",
+  "Actual output": "Фактичний результат",
+  "Test cases": "Тестові приклади",
+  "Run tests": "Запустити тести",
+  "Passed": "Пройдено"
 }

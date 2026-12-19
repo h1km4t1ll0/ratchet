@@ -516,5 +516,12 @@
   "Filter rows": "筛选行",
   "Workspace file": "工作区文件",
   "Column": "列",
-  "Filter (optional)": "筛选条件（可选）"
+  "Filter (optional)": "筛选条件（可选）",
+  "The executable changed. Reopen this tool.": "可执行文件已更改。请重新打开此工具。",
+  "Input": "输入",
+  "Expected output": "预期输出",
+  "Actual output": "实际输出",
+  "Test cases": "测试用例",
+  "Run tests": "运行测试",
+  "Passed": "已通过"
 }

@@ -516,5 +516,12 @@
   "Filter rows": "Filtruj wiersze",
   "Workspace file": "Plik w obszarze roboczym",
   "Column": "Kolumna",
-  "Filter (optional)": "Filtr (opcjonalny)"
+  "Filter (optional)": "Filtr (opcjonalny)",
+  "The executable changed. Reopen this tool.": "Plik wykonywalny uległ zmianie. Otwórz narzędzie ponownie.",
+  "Input": "Dane wejściowe",
+  "Expected output": "Oczekiwany wynik",
+  "Actual output": "Uzyskany wynik",
+  "Test cases": "Przypadki testowe",
+  "Run tests": "Uruchom testy",
+  "Passed": "Zaliczone"
 }

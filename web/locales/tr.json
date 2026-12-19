@@ -516,5 +516,12 @@
   "Filter rows": "Satırları filtrele",
   "Workspace file": "Çalışma alanı dosyası",
   "Column": "Sütun",
-  "Filter (optional)": "Filtre (isteğe bağlı)"
+  "Filter (optional)": "Filtre (isteğe bağlı)",
+  "The executable changed. Reopen this tool.": "Çalıştırılabilir dosya değişti. Aracı yeniden açın.",
+  "Input": "Girdi",
+  "Expected output": "Beklenen çıktı",
+  "Actual output": "Gerçek çıktı",
+  "Test cases": "Test senaryoları",
+  "Run tests": "Testleri çalıştır",
+  "Passed": "Başarılı"
 }

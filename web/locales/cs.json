@@ -516,5 +516,12 @@
   "Filter rows": "Filtrovat řádky",
   "Workspace file": "Soubor v pracovním prostoru",
   "Column": "Sloupec",
-  "Filter (optional)": "Filtr (volitelný)"
+  "Filter (optional)": "Filtr (volitelný)",
+  "The executable changed. Reopen this tool.": "Spustitelný soubor se změnil. Otevřete nástroj znovu.",
+  "Input": "Vstup",
+  "Expected output": "Očekávaný výstup",
+  "Actual output": "Skutečný výstup",
+  "Test cases": "Testovací případy",
+  "Run tests": "Spustit testy",
+  "Passed": "Úspěšné"
 }

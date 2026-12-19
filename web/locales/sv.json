@@ -516,5 +516,12 @@
   "Filter rows": "Filtrera rader",
   "Workspace file": "Fil i arbetsytan",
   "Column": "Kolumn",
-  "Filter (optional)": "Filter (valfritt)"
+  "Filter (optional)": "Filter (valfritt)",
+  "The executable changed. Reopen this tool.": "Den körbara filen har ändrats. Öppna verktyget igen.",
+  "Input": "Indata",
+  "Expected output": "Förväntat resultat",
+  "Actual output": "Faktiskt resultat",
+  "Test cases": "Testfall",
+  "Run tests": "Kör tester",
+  "Passed": "Godkända"
 }

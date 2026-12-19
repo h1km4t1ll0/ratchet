@@ -1,3 +1,4 @@
+import { toolCases } from './toolcases.js'
 import { tr } from './i18n.js'
 import { button, h } from './controls.js'
 import { icon } from './art.js'
@@ -73,6 +74,6 @@ export function codeEditor(tool?: { name: string; script: string }) {
     <div id="jobSummary" aria-live="polite"></div>
     <div class="hex-error" role="alert"></div>
     <div class="dry-run pre" hidden></div>
-    ${tool ? '' : button('scheduleCode', 'clock', tr('Schedule a task'), '', 'quiet')}
+    ${tool ? toolCases() : button('scheduleCode', 'clock', tr('Schedule a task'), '', 'quiet')}
   </form>`
 }

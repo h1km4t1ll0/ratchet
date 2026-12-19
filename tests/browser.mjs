@@ -73,7 +73,7 @@ function respond(req) {
     case 'patch': return { module: 'jobs', id: '1', old: 'old', input: 'changed', test: 'Run tests' }
     case 'toolSource': return 'fn transform(input: &str) -> String { input.to_string() }'
     case 'verifyTool': return { proof, output: '' }
-    case 'previewTool': return { proof, output: req.input }
+    case 'previewTool': return { proof: req.input === 'changed-binary' ? 'a'.repeat(64) : proof, output: req.input }
     case 'skill': return req.id === 'repeat' ? 'Analyze the file' : 'Example instruction'
     case 'saveSkill':
       assert.equal(req.id, 'repeat')
@@ -229,6 +229,47 @@ async function check(page, click) {
   await page.waitForSelector('#jobPlan .dry-run:visible')
   assert.equal(await page.innerText('#jobPlan .dry-run'), '<img> hello')
   assert.equal(await page.locator('#jobPlan .dry-run img').count(), 0)
+  await page.setViewportSize({ width: 320, height: 550 })
+  await click('.tool-cases summary')
+  const rows = page.locator('.tool-case')
+  const run = page.locator('[data-act=runToolCases]')
+  assert.ok(await run.isDisabled())
+  await rows.first().locator('.given').fill('雪')
+  await rows.first().locator('.expected').fill('雪')
+  await click('[data-act=addToolCase]')
+  assert.ok(await run.isDisabled())
+  await rows.last().locator('.given').fill('<img> wrong')
+  await rows.last().locator('.expected').fill('good')
+  const beforeCases = requests.length
+  await run.click()
+  await page.waitForSelector('.case-total:not(:empty)')
+  assert.deepEqual(requests.slice(beforeCases), ['previewTool', 'previewTool'])
+  assert.match(await page.innerText('.case-total'), /1 \/ 2/)
+  assert.ok(await rows.first().locator('.matched').isVisible())
+  assert.equal(await rows.last().locator('.mismatch code').textContent(), '"<img> wrong"')
+  assert.equal(await rows.locator('img').count(), 0)
+  assert.ok(await page.locator('#modal').evaluate(d => d.scrollWidth <= d.clientWidth))
+  assert.equal(await page.locator('#jobSummary code').textContent(), proof)
+  await rows.last().locator('.expected').fill('<img> wrong')
+  assert.equal(await rows.locator('output:visible').count(), 0)
+  assert.equal(await page.locator('#jobSummary .proof').count(), 0)
+  await run.click()
+  await page.waitForSelector('.case-total:not(:empty)')
+  assert.match(await page.innerText('.case-total'), /2 \/ 2/)
+  await rows.first().locator('.given').fill('changed-binary')
+  const beforeMismatch = requests.length
+  await run.click()
+  await page.waitForSelector('#jobPlan .hex-error:not(:empty)')
+  assert.match(await page.innerText('#jobPlan .hex-error'), /executable changed/)
+  assert.deepEqual(requests.slice(beforeMismatch), ['previewTool'])
+  assert.equal(await rows.locator('output:visible').count(), 0)
+  assert.equal(await page.locator('#jobSummary .proof').count(), 0)
+  await rows.last().locator('[data-act=removeToolCase]').click()
+  assert.equal(await rows.count(), 1)
+  for (let i = 0; i < 5; i++) await click('[data-act=addToolCase]')
+  assert.ok(await page.locator('[data-act=addToolCase]').isDisabled())
+  await page.setViewportSize({ width: 1280, height: 800 })
+  console.log('PASS  installed tool examples, exact outputs, binary change and mobile layout')
   await page.keyboard.press('Escape')
   await click('[data-tool=read]')
   await page.waitForFunction(() => !document.querySelector('[data-tool=read]').checked)

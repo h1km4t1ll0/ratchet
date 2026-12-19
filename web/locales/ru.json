@@ -516,5 +516,12 @@
   "Filter rows": "Отобрать строки",
   "Workspace file": "Файл в рабочей папке",
   "Column": "Столбец",
-  "Filter (optional)": "Фильтр (необязательно)"
+  "Filter (optional)": "Фильтр (необязательно)",
+  "The executable changed. Reopen this tool.": "Исполняемый файл изменился. Откройте инструмент заново.",
+  "Input": "Входные данные",
+  "Expected output": "Ожидаемый результат",
+  "Actual output": "Фактический результат",
+  "Test cases": "Тестовые примеры",
+  "Run tests": "Запустить тесты",
+  "Passed": "Пройдено"
 }

@@ -516,5 +516,12 @@
   "Filter rows": "Zeilen filtern",
   "Workspace file": "Datei im Arbeitsbereich",
   "Column": "Spalte",
-  "Filter (optional)": "Filter (optional)"
+  "Filter (optional)": "Filter (optional)",
+  "The executable changed. Reopen this tool.": "Die ausführbare Datei hat sich geändert. Öffne das Werkzeug erneut.",
+  "Input": "Eingabe",
+  "Expected output": "Erwartete Ausgabe",
+  "Actual output": "Tatsächliche Ausgabe",
+  "Test cases": "Testfälle",
+  "Run tests": "Tests ausführen",
+  "Passed": "Bestanden"
 }

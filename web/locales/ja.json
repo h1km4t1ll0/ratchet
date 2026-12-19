@@ -516,5 +516,12 @@
   "Filter rows": "行を絞り込む",
   "Workspace file": "ワークスペースのファイル",
   "Column": "列",
-  "Filter (optional)": "フィルター（任意）"
+  "Filter (optional)": "フィルター（任意）",
+  "The executable changed. Reopen this tool.": "実行ファイルが変更されました。ツールを開き直してください。",
+  "Input": "入力",
+  "Expected output": "期待する出力",
+  "Actual output": "実際の出力",
+  "Test cases": "テストケース",
+  "Run tests": "テストを実行",
+  "Passed": "合格"
 }

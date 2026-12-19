@@ -516,5 +516,12 @@
   "Filter rows": "पंक्तियाँ फ़िल्टर करें",
   "Workspace file": "वर्कस्पेस की फ़ाइल",
   "Column": "कॉलम",
-  "Filter (optional)": "फ़िल्टर (वैकल्पिक)"
+  "Filter (optional)": "फ़िल्टर (वैकल्पिक)",
+  "The executable changed. Reopen this tool.": "निष्पादन योग्य फ़ाइल बदल गई है। इस टूल को फिर से खोलें।",
+  "Input": "इनपुट",
+  "Expected output": "अपेक्षित आउटपुट",
+  "Actual output": "वास्तविक आउटपुट",
+  "Test cases": "परीक्षण के उदाहरण",
+  "Run tests": "परीक्षण चलाएँ",
+  "Passed": "सफल"
 }

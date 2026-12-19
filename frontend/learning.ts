@@ -1,3 +1,5 @@
+import { changeCases, checkInspection, resetCases, runCases } from './toolcases.js'
+import type { InstalledTool } from './toolcases.js'
 import { proofBadge, proofError, alternateExample, exampleGuide, codeEditor } from './proof.js'
 import { required, errorMessage } from './dom.js'
 import type { State, Plan, Job, Review, Message, Feedback, Proposal, Context, Actions } from './types.js'
@@ -194,7 +196,7 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
     origin: string | null = null,
     version = 0
   // A receipt belongs to one editor and one exact source. It is never a form field.
-  const installed = new WeakMap<HTMLFormElement, { name: string; script: string }>()
+  const installed = new WeakMap<HTMLFormElement, InstalledTool>()
   const verified = new WeakMap<HTMLFormElement, { script: string; proof: string }>()
   const active = (f: HTMLFormElement) => f.isConnected && (!f.closest('dialog') || modal.open)
   async function wait(f: HTMLFormElement, btn: HTMLButtonElement, text: string, fn: () => Promise<void>) {
@@ -333,6 +335,7 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
     const summary = required('#jobSummary', f)
     const output = required('.dry-run', f)
     verified.delete(f)
+    if (tool) resetCases(f)
     summary.replaceChildren()
     output.hidden = true
     output.replaceChildren()
@@ -342,8 +345,7 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
         : await api(preview ? 'previewScript' : 'verifyScript', { id: f.dataset.job, script })
       if (!active(f) || source.value !== script) return
       if (tool && required<HTMLTextAreaElement>('[name=input]', f).value !== input) return
-      if (typeof result?.output !== 'string' || (!preview && result.output !== ''))
-        throw Error(tr('Ratchet server unavailable'))
+      checkInspection(result, preview, tool)
       const badge = proofBadge(result.proof, preview ? 'preview' : 'verify')
       if (!badge) throw Error(tr('Ratchet server unavailable'))
       if (!tool && f.classList.contains('code-check')) verified.set(f, { script, proof: result.proof })
@@ -438,12 +440,31 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
       dialog(tr('Verify Rattle code'), codeEditor(tool))
       const form = required<HTMLFormElement>('.code-check', modal)
       installed.set(form, tool)
-      const input = required<HTMLTextAreaElement>('[name=input]', form)
-      input.oninput = () => {
+      resetCases(form)
+      form.oninput = () => {
+        resetCases(form)
         required('#jobSummary', form).replaceChildren()
         required('.hex-error', form).replaceChildren()
         required('.dry-run', form).hidden = true
       }
+    },
+    addToolCase: (_, b) => changeCases(b, true),
+    removeToolCase: (_, b) => changeCases(b, false),
+    runToolCases: async (_, b) => {
+      const f = b.form
+      if (!f || f.ariaBusy === 'true') return
+      const tool = installed.get(f)
+      if (!tool) return
+      const summary = required('#jobSummary', f)
+      summary.replaceChildren()
+      required('.dry-run', f).hidden = true
+      resetCases(f)
+      await wait(f, b, tr('Executing'), async () => {
+        const done = await runCases(f, tool,
+          input => api('previewTool', { id: tool.name, script: tool.script, input }),
+          () => active(f))
+        if (done) summary.innerHTML = proofBadge(tool.proof, 'preview')
+      })
     },
     verifyJob: (_, b) => inspect(b, false),
     testJob: (_, b) => inspect(b, true),

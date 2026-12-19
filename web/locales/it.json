@@ -516,5 +516,12 @@
   "Filter rows": "Filtra righe",
   "Workspace file": "File dello spazio di lavoro",
   "Column": "Colonna",
-  "Filter (optional)": "Filtro (facoltativo)"
+  "Filter (optional)": "Filtro (facoltativo)",
+  "The executable changed. Reopen this tool.": "Il file eseguibile è cambiato. Riapri lo strumento.",
+  "Input": "Input",
+  "Expected output": "Risultato atteso",
+  "Actual output": "Risultato effettivo",
+  "Test cases": "Casi di test",
+  "Run tests": "Esegui i test",
+  "Passed": "Superati"
 }

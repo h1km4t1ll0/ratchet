@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { checkInspection, compareCases } from '../web/toolcases.js'
 import { commandMatches, skillDraft } from '../web/composer.js'
 import { markdown, preview } from '../web/chat.js'
 import { route, locationFor } from '../web/inside.js'
@@ -168,4 +169,37 @@ test('CSV review uses structured actions and escapes filters and results', () =>
   assert.match(html, /&lt;svg&gt;/)
   assert.doesNotMatch(html, /data-act="editCsv"/)
   assert.match(feed({ ...state, config: { tools: 'read' } }, messages, false, true, 'chat'), /data-act="editCsv"/)
+})
+
+test('installed tools pin one binary and compare exact outputs independently of its proof', async () => {
+  const instance = { name: 'echo', script: 'source' }
+  const active = () => true
+  const examples = [{ input: '雪', expected: '雪' }, { input: 'A\n', expected: 'A' }]
+  const preview = async input => ({ proof, output: input })
+  checkInspection({ proof, output: '' }, false, instance)
+  assert.equal(instance.proof, proof)
+  assert.deepEqual(await compareCases(examples, instance, preview, active), [
+    { output: '雪', match: true }, { output: 'A\n', match: false },
+  ])
+  const other = { proof: 'a'.repeat(64), output: 'wrong executable' }
+  await assert.rejects(compareCases(examples, instance, async () => other, active), /executable changed/)
+  assert.equal(instance.proof, proof)
+  assert.throws(() => checkInspection({ proof, output: 'unexpected' }, false, instance))
+  assert.throws(() => checkInspection({ proof: 'bad', output: '' }, true, instance))
+  assert.throws(() => checkInspection(null, false))
+})
+
+test('tool cases stop if the editor closes and reject invalid batches before execution', async () => {
+  const instance = { name: 'echo', script: 'source' }
+  const sample = { input: 'A', expected: 'A' }
+  let calls = 0
+  const preview = async input => { calls++; return { proof, output: input } }
+  for (const invalid of [[], [sample, { input: 'a', expected: '' }], Array(7).fill(sample)]) {
+    assert.equal(await compareCases(invalid, instance, preview, () => true), undefined)
+  }
+  await assert.rejects(compareCases([sample, { input: '雪'.repeat(5500), expected: 'x' }], instance, preview, () => true), /16 KB/)
+  assert.equal(calls, 0)
+  assert.equal(await compareCases([sample, sample], instance, preview, () => calls === 0), undefined)
+  assert.equal(calls, 1)
+  assert.equal(instance.proof, undefined)
 })

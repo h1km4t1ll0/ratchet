@@ -9,6 +9,7 @@ configMapGenerator:
       - web/app.js
       - web/dom.js
       - web/proof.js
+      - web/toolcases.js
       - web/inside.js
       - web/inside.css
       - web/i18n.js

@@ -516,5 +516,12 @@
   "Filter rows": "Rijen filteren",
   "Workspace file": "Bestand in werkruimte",
   "Column": "Kolom",
-  "Filter (optional)": "Filter (optioneel)"
+  "Filter (optional)": "Filter (optioneel)",
+  "The executable changed. Reopen this tool.": "Het uitvoerbare bestand is gewijzigd. Open deze tool opnieuw.",
+  "Input": "Invoer",
+  "Expected output": "Verwachte uitvoer",
+  "Actual output": "Werkelijke uitvoer",
+  "Test cases": "Testgevallen",
+  "Run tests": "Tests uitvoeren",
+  "Passed": "Geslaagd"
 }
