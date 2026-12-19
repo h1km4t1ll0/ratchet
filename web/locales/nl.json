@@ -491,5 +491,11 @@
   "Rattle tools": "Rattle-tools",
   "Create tool": "Tool maken",
   "Text and calculations only. No file or network access.": "Alleen tekst en berekeningen. Geen toegang tot bestanden of het netwerk.",
-  "Try your own input": "Test met eigen invoer"
+  "Try your own input": "Test met eigen invoer",
+  "Verify Rattle code": "Rattle-code controleren",
+  "Verify without running": "Controleren zonder uitvoeren",
+  "Verifying…": "Controleren…",
+  "Verified by Rattle": "Gecontroleerd door Rattle",
+  "Executable": "Uitvoerbaar bestand",
+  "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle controleert de veiligheid van het programma en de opgegeven contracten. Beoordeel het resultaat afzonderlijk."
 }

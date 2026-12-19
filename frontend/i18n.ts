@@ -1,6 +1,7 @@
+import type { Notice } from './types.js'
 import { icon } from './art.js'
 
-const languages = {
+const languages: Record<string, [string, string]> = {
   en: ['🇬🇧', 'English'],
   ru: ['🇷🇺', 'Русский'],
   zh: ['🇨🇳', '简体中文'],
@@ -20,22 +21,22 @@ const languages = {
 }
 const storageKey = 'ratchet.language'
 export let locale = 'en'
-let dictionary = {}
-const refresh = []
+let dictionary: Record<string, string> = {}
+const refresh: (() => void)[] = []
 
 // Only literal interface labels and known server errors are translated.
-export const tr = (key) => (Object.hasOwn(dictionary, key) ? dictionary[key] : key)
+export const tr = (key: string) => (Object.hasOwn(dictionary, key) ? dictionary[key] : key)
 
 // Keep references held by the composer when updating shared lists of labels.
-export function localized(build) {
+export function localized<T extends object>(build: () => T) {
   const values = build()
   refresh.push(() => Object.assign(values, build()))
   return values
 }
 
-async function change(code) {
+async function change(code: string) {
   if (!Object.hasOwn(languages, code) || code === locale) return
-  let next = {}
+  let next: typeof dictionary = {}
   if (code !== 'en') {
     const res = await fetch('/locales/' + code + '.json')
     if (!res.ok) throw Error()
@@ -46,7 +47,7 @@ async function change(code) {
   }
   dictionary = next
   document.documentElement.lang = locale = code
-  document.getElementById('veil').ariaLabel = tr('Close menu')
+  document.getElementById('veil')!.ariaLabel = tr('Close menu')
   refresh.forEach((update) => update())
   try {
     localStorage.setItem(storageKey, code)
@@ -60,9 +61,9 @@ export function languageButton() {
   return `<button class="language" type="button" popovertarget="languages" title="${tr('Language')} · ${name}" aria-label="${tr('Select language')} · ${name}"><span aria-hidden="true">${flag}</span><b>${locale.toUpperCase()}</b>${icon('down', 13)}</button>`
 }
 
-export async function setupLanguages(redraw, notice) {
-  const menu = document.getElementById('languages')
-  const trigger = () => document.querySelector('.language')
+export async function setupLanguages(redraw: () => void, notice: Notice) {
+  const menu = document.getElementById('languages')!
+  const trigger = () => document.querySelector<HTMLElement>('.language')
   let saved
   try {
     saved = localStorage.getItem(storageKey)
@@ -80,7 +81,7 @@ export async function setupLanguages(redraw, notice) {
     menu.style.maxHeight = Math.max(100, (above ? rect.top : innerHeight - rect.bottom) - 20) + 'px'
   }
   menu.addEventListener('beforetoggle', (e) => {
-    if (e.newState !== 'open') return
+    if ((e as ToggleEvent).newState !== 'open') return
     menu.ariaLabel = tr('Language')
     menu.innerHTML = Object.entries(languages)
       .map(
@@ -98,9 +99,10 @@ export async function setupLanguages(redraw, notice) {
     const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 2, ArrowUp: -2 }[e.key]
     if (!step) return
     e.preventDefault()
-    buttons[(buttons.indexOf(e.target) + step + buttons.length) % buttons.length].focus()
+    buttons[(buttons.indexOf(e.target as HTMLButtonElement) + step + buttons.length) % buttons.length].focus()
   })
   menu.addEventListener('click', async (e) => {
+    if (!(e.target instanceof Element)) return
     const code = e.target.closest('button')?.dataset.language
     if (!code || menu.ariaBusy === 'true') return
     if (code !== locale) {

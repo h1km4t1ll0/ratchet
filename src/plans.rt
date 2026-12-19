@@ -32,7 +32,7 @@ pub fn draft(chat:&str, prompt:&str, offset:&str, revision:&str)->Res<String>{
     let fields=json::parse(&raw)?;
     let token=format!("task-{}",now_ms());
     let summary=prompt;
-    let text=format!("{{\"token\":{},\"offset\":{},\"prompt\":{},\"title\":{},\"cron\":{},\"script\":{},\"checked\":{},\"sample\":{}}}",q(&token),q(&shift),q(summary),q(fields.field("title")?),q(fields.field("cron")?),q(fields.field("script")?),q(fields.field("checked")?),q(fields.field("sample")?));
+    let text=format!("{{\"token\":{},\"offset\":{},\"prompt\":{},\"title\":{},\"cron\":{},\"script\":{},\"checked\":{},\"sample\":{},\"proof\":{}}}",q(&token),q(&shift),q(summary),q(fields.field("title")?),q(fields.field("cron")?),q(fields.field("script")?),q(fields.field("checked")?),q(fields.field("sample")?),q(fields.field("proof")?));
     store::log(chat,"plan",&text)?;
     Ok(text)
 }

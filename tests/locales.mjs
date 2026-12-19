@@ -6,12 +6,12 @@ const read = (file) => readFileSync(new URL(file, web), 'utf8')
 const locales = readdirSync(new URL('locales/', web)).filter((file) => file.endsWith('.json'))
 const reference = JSON.parse(read('locales/ru.json'))
 const labels = new Set()
-for (const file of readdirSync(web).filter((file) => file.endsWith('.js'))) {
-  for (const [, key] of read(file).matchAll(/\btr\(\s*'([^']+)'/g)) labels.add(key)
+for (const file of readdirSync(new URL('../frontend/', web)).filter((file) => file.endsWith('.ts'))) {
+  for (const [, key] of read('../frontend/' + file).matchAll(/\btr\(\s*'([^']+)'/g)) labels.add(key)
 }
 assert.ok(labels.size > 0)
 for (const key of labels) assert.ok(reference[key], 'Missing label: ' + key)
-const codes = Array.from(read('i18n.js').matchAll(/^  ([a-z]{2}): \[/gm), (match) => match[1])
+const codes = Array.from(read('../frontend/i18n.ts').matchAll(/^  ([a-z]{2}): \[/gm), (match) => match[1])
 assert.deepEqual(codes.sort(), ['en', ...locales.map((file) => file.slice(0, -5))].sort())
 for (const file of locales) {
   const values = JSON.parse(read('locales/' + file))

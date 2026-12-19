@@ -12,7 +12,7 @@ const suffix = randomBytes(4).toString('hex')
 // A single draft can make three attempts, each with a fresh Rattle proof.
 function timeout(op) {
   if (op === 'chat' || op === 'plan') return 3 * proofTimeout
-  return ['testScript', 'tryTool', 'createJob', 'editJob', 'decidePlan', 'runJob'].includes(op) ? proofTimeout : 45000
+  return ['verifyScript', 'previewScript', 'testScript', 'tryTool', 'createJob', 'editJob', 'decidePlan', 'runJob'].includes(op) ? proofTimeout : 45000
 }
 function client() {
   let session = ''
@@ -164,6 +164,8 @@ const leaps = await root('cronPreview', { ...job, cron: '0 0 29 2 *', offset: '-
 assert.ok(leaps.every((t) => new Date(t).toISOString().slice(5, 16) === '02-29T01:00'))
 for (const op of [
   'plan',
+  'verifyScript',
+  'previewScript',
   'testScript',
   'createJob',
   'editJob',
@@ -190,11 +192,19 @@ fn deny() -> bool
 { false }
 fn run() { if deny() { hex::post("unexpected"); } else { hex::post("ok"); } }`
 assert.equal(await root('testScript', { script: contract }), 'ok')
+const forged = 'f'.repeat(64)
+const verified = await root('verifyScript', { script: contract, proof: forged })
+assert.match(verified.proof, /^[a-f0-9]{64}$/)
+assert.notEqual(verified.proof, forged)
+assert.equal(verified.output, '')
+assert.deepEqual(await root('previewScript', { script: contract }), { ...verified, output: 'ok' })
 const broken = contract.replace('{ false }', '{ true }')
+await assert.rejects(root('verifyScript', { script: broken, proof: verified.proof }), /rattle build: theorem/)
 await assert.rejects(root('testScript', { script: broken }), /rattle build: theorem[\s\S]*error: `deny` has goals/)
 assert.equal(await root('testScript', { script: contract }), 'ok')
 console.log('PASS  Rattle rejects a false contract before execution and preserves the verified program')
 assert.equal(await root('testScript', job), 'Check')
+assert.notEqual((await root('previewScript', job)).proof, verified.proof)
 const compiled = `fn sum(n: u64) -> u64 {
   let mut total = 0;
   for i in 1..=n { total += i; }
@@ -209,7 +219,10 @@ fn run() {
 }`
 assert.equal(await root('testScript', { script: compiled }), 'Result 55')
 await assert.rejects(other('testScript', { script: compiled }))
-await assert.rejects(root('testScript', { script: 'fn run() { loop {} }' }), /Rattle execution failed/)
+const infinite = { script: 'fn run() { loop {} }' }
+assert.equal((await root('verifyScript', infinite)).output, '')
+await assert.rejects(root('previewScript', infinite), /Rattle execution failed/)
+console.log('PASS  verification skips execution, rejects forged proof fields and identifies cached binaries')
 const sandbox = `#[unconfined]
 fn run() {
   assert!(std::env::var("RATCHET_KEY").is_err());
@@ -313,6 +326,8 @@ const proposed = JSON.parse(
 assert.equal(proposed.offset, '420')
 assert.equal(proposed.checked, 'post')
 assert.equal(proposed.sample, 'Tea time')
+assert.match(proposed.proof, /^[a-f0-9]{64}$/)
+assert.equal((await root('verifyScript', { script: proposed.script })).proof, proposed.proof)
 assert.equal((await root('state')).jobs.length, 0)
 const updated = JSON.parse(
   await drive('chat', { ...planCommand, intent: 'schedule', revision: proposed.token }, (m, i) => {
@@ -348,6 +363,7 @@ if (process.env.RATCHET_TEST_CRON === '1') {
   const draft = JSON.parse(await drive('chat', { id: 'clock', input: '/cron Every minute add the numbers 1 to 10' },
     () => JSON.stringify({ title: 'Sum', cron: '* * * * *', script })))
   assert.equal(draft.sample, '55')
+  assert.match(draft.proof, /^[a-f0-9]{64}$/)
   await root('decidePlan', { ...draft, id: 'clock', decision: 'save' })
   const due = (await nextJob()).next
   const report = { id: 'job-' + draft.token }

@@ -491,5 +491,11 @@
   "Rattle tools": "Rattle-verktyg",
   "Create tool": "Skapa verktyg",
   "Text and calculations only. No file or network access.": "Endast text och beräkningar. Ingen åtkomst till filer eller nätverk.",
-  "Try your own input": "Testa med egen text"
+  "Try your own input": "Testa med egen text",
+  "Verify Rattle code": "Verifiera Rattle-kod",
+  "Verify without running": "Verifiera utan att köra",
+  "Verifying…": "Verifierar…",
+  "Verified by Rattle": "Verifierad av Rattle",
+  "Executable": "Körbar fil",
+  "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle kontrollerar programmets säkerhet och deklarerade kontrakt. Granska resultatet separat."
 }

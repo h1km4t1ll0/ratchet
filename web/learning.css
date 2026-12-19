@@ -432,3 +432,118 @@ dialog:has(.hex-panel, .hex-request) {
     display: none;
   }
 }
+
+.hex-panel details.proof {
+  border: 1px solid #335347;
+  background: #192b25;
+  border-radius: 12px;
+}
+.proof .build-ok {
+  padding: 11px 13px;
+  margin: 0;
+  color: #87dcba;
+  cursor: pointer;
+  list-style: none;
+}
+.proof summary::-webkit-details-marker {
+  display: none;
+}
+.proof .build-ok svg:last-child {
+  margin-left: auto;
+}
+.proof[open] .build-ok svg:last-child {
+  transform: rotate(180deg);
+}
+.proof-info {
+  padding: 0 14px 14px;
+  font-size: 13px;
+  color: #cee3d9;
+}
+.proof-info p {
+  margin: 10px 0;
+  font-size: inherit;
+  color: inherit;
+}
+.proof-info code {
+  display: block;
+  background: transparent;
+  color: #a4c7b9;
+  overflow-wrap: anywhere;
+  max-width: 32ch;
+  white-space: normal;
+  padding: 0;
+  font-size: 12px;
+}
+.proof-steps {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: ui-monospace, Menlo, monospace;
+  color: var(--green);
+}
+.verify-row {
+  margin: 4px 0 12px;
+}
+.verify-row svg,
+.suggestions .verify-link svg {
+  color: var(--green);
+}
+.suggestions .verify-link {
+  border-color: #3a564d;
+}
+.code-check .proof-info p {
+  display: none;
+}
+.code-check > p {
+  margin: 0 0 16px;
+  color: #bdc0c8;
+}
+.code-source {
+  border: 1px solid #3c4047;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #161719;
+}
+.code-source:focus-within {
+  border-color: var(--hot);
+}
+.code-source label {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  margin: 0;
+  padding: 8px 13px;
+  color: #c5c8ce;
+  background: #282a2e;
+  font: 13px ui-monospace, Menlo, monospace;
+}
+.code-source label svg {
+  color: var(--hot);
+}
+.code-source #codeSource {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 12px 14px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #ebedf0;
+  font-size: 13px;
+  line-height: 1.55;
+  resize: vertical;
+}
+.code-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+}
+.code-actions button {
+  justify-content: center;
+  flex: auto;
+}
+.code-check > .quiet,
+.code-check .dry-run {
+  margin: 12px 0 0;
+}

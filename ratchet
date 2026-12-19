@@ -10,13 +10,14 @@ mkdir -p "${RATCHET_TENANTS:-.tenants}" "${RATCHET_WORK:-workspace}"
 case "${1:-up}" in
   down) exec docker compose --profile project down ;;
   logs) exec docker compose --profile project logs --tail 100 ;;
-  build) scripts/compile; exec scripts/runner ;;
+  build) scripts/web; scripts/compile; exec scripts/runner ;;
   computer) shift; exec scripts/computer "$@" ;;
   mlx) exec scripts/mlx ;;
   test) exec scripts/test ;;
   prove) exec scripts/prove ;;
   review) shift; exec scripts/review "$@" ;;
   up|serve)
+    scripts/web
     if [ ! -x build/runtime/ratchet ] || [ -n "$(find src gate scripts/compile scripts/prove scripts/setup scripts/hashes scripts/logic scripts/verify-engine scripts/proof-kit scripts/library-archives -newer build/runtime/ratchet -print -quit)" ]; then scripts/compile; fi
     if [ -z "${RATCHET_DB_URL:-}" ] && ! grep -q '^RATCHET_DB_URL=.' .env; then scripts/db; fi
     scripts/runner

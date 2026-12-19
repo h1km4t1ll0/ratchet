@@ -11,4 +11,6 @@ jobs:
         with:
           persist-credentials: false
       - run: node tests/checks.mjs
+      - run: npm install --prefix .toolchain/ui --ignore-scripts --no-audit --no-fund playwright@1.56.1
+      - run: node tests/browser.mjs
       - run: kubectl kustomize . > /dev/null

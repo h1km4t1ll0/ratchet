@@ -2,7 +2,7 @@ import { icon } from './art.js'
 import { h } from './controls.js'
 import { tr } from './i18n.js'
 
-const symbols = {
+const symbols: Record<string, Record<string, string>> = {
   provider: {
     mlx: 'chip',
     local: 'server',
@@ -19,28 +19,28 @@ let serial = 0
 
 // A chat redraw may remove the entire picker without firing a close event.
 // Viewport listeners must not keep a detached form or its credentials alive.
-const anchors = new WeakMap()
-function alignMenu(event) {
+const anchors = new WeakMap<Element, (e: Event) => void>()
+function alignMenu(event: Event) {
   const popup = document.querySelector('.choice-menu:popover-open')
   if (popup) anchors.get(popup)?.(event)
 }
 
-if (HTMLElement.prototype.showPopover) {
+if (typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype) {
   window.addEventListener('resize', alignMenu)
   window.visualViewport?.addEventListener('resize', alignMenu)
   document.addEventListener('scroll', alignMenu, true)
 }
 
 // The select remains the source of truth for forms, validation and async catalog updates.
-export function styleChoices(root) {
+export function styleChoices(root: ParentNode) {
   if (!HTMLElement.prototype.showPopover) return
-  for (const select of root.querySelectorAll('select:not(.choice-source):not([multiple])')) enhance(select)
+  for (const select of root.querySelectorAll<HTMLSelectElement>('select:not(.choice-source):not([multiple])')) enhance(select)
 }
 
-function enhance(select) {
+function enhance(select: HTMLSelectElement) {
   const id = 'choice-' + ++serial
   const label = select.labels[0]
-  const name = label?.firstChild?.textContent.trim() || select.ariaLabel || select.name
+  const name = label?.firstChild?.textContent?.trim() || select.ariaLabel || select.name
   const field = document.createElement('button')
   field.id = id
   field.type = 'button'
@@ -55,7 +55,7 @@ function enhance(select) {
   popup.className = 'choice-menu'
   popup.dataset.choice = select.name
   popup.innerHTML = `<div role="listbox" class="choice-list" id="${id}-list" aria-label="${h(name)}"></div>`
-  const list = popup.firstElementChild
+  const list = popup.firstElementChild!
   // Keep the popup within its dialog for focus containment, outside the label.
   ;(select.form || select.closest('dialog') || document.body).append(popup)
   field.popoverTargetElement = popup
@@ -63,7 +63,7 @@ function enhance(select) {
   select.classList.add('choice-source')
   if (label) label.htmlFor = id
 
-  function caption(option) {
+  function caption(option: HTMLOptionElement) {
     const symbol = symbols[select.name]?.[option?.value] || 'model'
     return icon(symbol, 18) + '<span>' + h(option?.label) + '</span>'
   }
@@ -83,11 +83,11 @@ function enhance(select) {
   select.addEventListener('change', sync)
   sync()
 
-  let active,
-    search,
+  let active: Element | null,
+    search: HTMLInputElement | null,
     prefix = '',
     typedAt = 0
-  function highlight(row) {
+  function highlight(row: Element | null) {
     active?.classList.remove('current')
     active = row
     const focus = search || field
@@ -130,7 +130,7 @@ function enhance(select) {
     field.ariaExpanded = String(open)
     if (!open) {
       field.removeAttribute('aria-activedescendant')
-      search?.parentElement.remove()
+      search?.parentElement?.remove()
       search = active = null
       list.replaceChildren()
       return
@@ -144,7 +144,7 @@ function enhance(select) {
         'beforebegin',
         `<div class="choice-filter">${icon('search', 17)}<input type="text" role="combobox" aria-controls="${list.id}" aria-expanded="true" aria-autocomplete="list" aria-label="${hint}" placeholder="${hint}" spellcheck="false" autocomplete="off"></div>`,
       )
-      search = popup.querySelector('input')
+      search = popup.querySelector('input')!
       search.oninput = filter
       if (matchMedia('(pointer: fine)').matches) search.autofocus = true
     }
@@ -161,7 +161,7 @@ function enhance(select) {
     }
   })
   anchors.set(popup, (e) => {
-    if (e.type === 'scroll' && !e.target.contains(field)) return
+    if (e.type === 'scroll' && (!(e.target instanceof Node) || !e.target.contains(field))) return
     if (e.target instanceof Element) {
       const bounds = e.target.getBoundingClientRect()
       const button = field.getBoundingClientRect()
@@ -172,8 +172,8 @@ function enhance(select) {
   popup.addEventListener('toggle', () => {
     if (popup.matches(':popover-open')) active?.scrollIntoView({ block: 'nearest' })
   })
-  function choose(row) {
-    const index = Number(row.dataset.index)
+  function choose(row: Element) {
+    const index = Number(row.getAttribute('data-index'))
     popup.hidePopover()
     field.focus({ preventScroll: true })
     if (select.selectedIndex === index) return
@@ -183,10 +183,11 @@ function enhance(select) {
   }
   list.addEventListener('pointermove', () => list.classList.remove('keyboard'))
   list.addEventListener('click', (e) => {
+    if (!(e.target instanceof Element)) return
     const row = e.target.closest('[role=option]')
     if (row) choose(row)
   })
-  function navigate(e) {
+  function navigate(e: KeyboardEvent) {
     if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
     const key = e.key
     const open = popup.matches(':popover-open')
@@ -218,7 +219,7 @@ function enhance(select) {
     } else if (typing) {
       prefix = (e.timeStamp - typedAt < 700 ? prefix : '') + key.toLowerCase()
       typedAt = e.timeStamp
-      const match = [...list.children].find((row) => row.textContent.toLowerCase().startsWith(prefix))
+      const match = [...list.children].find((row) => row.textContent?.toLowerCase().startsWith(prefix))
       if (match) highlight(match)
     } else if (key === 'Home') highlight(list.querySelector('[role=option]'))
     else if (key === 'End') highlight(list.querySelector('[role=option]:last-child'))

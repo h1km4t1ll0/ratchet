@@ -491,5 +491,11 @@
   "Rattle tools": "Инструменты на Rattle",
   "Create tool": "Создать инструмент",
   "Text and calculations only. No file or network access.": "Только текст и вычисления. Без доступа к файлам и сети.",
-  "Try your own input": "Проверить на своём примере"
+  "Try your own input": "Проверить на своём примере",
+  "Verify Rattle code": "Проверить код Rattle",
+  "Verify without running": "Проверить без запуска",
+  "Verifying…": "Проверяем…",
+  "Verified by Rattle": "Проверено Rattle",
+  "Executable": "Исполняемый файл",
+  "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle проверяет безопасность программы и заявленные контракты. Оцените результат отдельно."
 }

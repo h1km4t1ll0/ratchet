@@ -12,6 +12,8 @@ docker build --platform linux/amd64 -t ratchet:local .
 kubectl kustomize . > build/deployment.yml
 ```
 
+Run `scripts/web` before regenerating the manifest from a fresh checkout if you built the images elsewhere. It produces the ES modules required by Kustomize. Roll out the Rattle engine and runner together so they agree on the verdict protocol.
+
 Load both `ratchet:local` and `ratchet-runner:bundled` into your cluster nodes or adjust the image references. The bundled runner includes about 3 GiB of checked Rattle inputs in its read-only filesystem. The smaller Compose image expects a host mount at `/jail/proof`. Rebuild and redeploy the bundled image when the toolchain or proof kit changes.
 
 The manifest allows 6 GiB of memory for the runner, including a 256 MiB memory-backed volume for disposable compiler files. The runner listens on pod loopback. It requires executable tmpfs and SYS_CHROOT, which conflict with the Restricted Pod Security Standard. Review [the manifest](ratchet.yaml) before deploying.

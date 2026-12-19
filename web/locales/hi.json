@@ -491,5 +491,11 @@
   "Rattle tools": "Rattle टूल",
   "Create tool": "टूल बनाएँ",
   "Text and calculations only. No file or network access.": "केवल टेक्स्ट और गणना। फ़ाइल या नेटवर्क का ऐक्सेस नहीं है।",
-  "Try your own input": "अपने टेक्स्ट से आज़माएँ"
+  "Try your own input": "अपने टेक्स्ट से आज़माएँ",
+  "Verify Rattle code": "Rattle कोड सत्यापित करें",
+  "Verify without running": "बिना चलाए सत्यापित करें",
+  "Verifying…": "सत्यापन जारी है…",
+  "Verified by Rattle": "Rattle से सत्यापित",
+  "Executable": "निष्पादन योग्य फ़ाइल",
+  "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle प्रोग्राम की सुरक्षा और घोषित अनुबंधों की जाँच करता है। परिणाम की समीक्षा अलग से करें।"
 }

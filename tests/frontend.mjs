@@ -1,0 +1,100 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { markdown, preview } from '../web/chat.js'
+import { route, locationFor } from '../web/inside.js'
+import { proofBadge } from '../web/proof.js'
+import { readReasoning, reasoningSlot } from '../web/reasoning.js'
+import { reviewResult, workflow } from '../web/learning.js'
+import { feed, memoryHistory } from '../web/ui.js'
+import { access, login } from '../web/access.js'
+
+const proof = 'abcdef01'.repeat(8)
+const state = { config: { provider: 'offline', tools: 'list' }, jobs: [], history: [] }
+const render = (messages, admin = true) => feed(state, messages, false, admin, 'chat')
+const tool = { kind: 'tool', token: 't', title: 'uppercase', script: '<script>', example: '</textarea>', sample: 'A' }
+const plan = value => ({ role: 'plan', content: JSON.stringify(value) })
+
+test('proof display rejects absent, truncated and untrusted markup', () => {
+  for (const digest of [null, 1, [], {}, '', proof.slice(1), proof + 'a', 'g'.repeat(64), '<img src=x>', proof + '\n'])
+    assert.equal(proofBadge(digest), '')
+  assert.match(proofBadge(proof), /theorem.*verdict/s)
+  assert.ok(proofBadge(proof).includes(proof))
+})
+
+test('legacy SDK traces and legacy tool drafts have no proof badge', () => {
+  const legacy = reviewResult({ checked: 'files,diff,files,post' })
+  assert.match(legacy, /List files → Find changes → Message/)
+  assert.doesNotMatch(legacy, /build-ok/)
+  assert.doesNotMatch(render([plan(tool)]), /build-ok/)
+  assert.match(reviewResult({ proof, sample: '<img>', checked: '' }), /&lt;img&gt;/)
+})
+
+test('only the current admin tool draft offers approval, with escaped code and input', () => {
+  const current = plan({ ...tool, proof })
+  const html = render([current])
+  assert.match(html, /build-ok/)
+  assert.match(html, /&lt;script&gt;/)
+  assert.match(html, /&lt;\/textarea&gt;/)
+  assert.doesNotMatch(render([current], false), /id="toolPlan"/)
+  assert.doesNotMatch(render([current, { role: 'assistant', content: 'Done', time: 1, decision: 't' }]), /id="toolPlan"/)
+})
+
+test('verification is discoverable offline, without exposing admin actions to observers', () => {
+  assert.match(render([]), /Verify Rattle code/)
+  assert.doesNotMatch(render([], false), /writeScript/)
+  assert.match(workflow(state, 'clock'), /writeScript/)
+})
+
+test('internal links accept bounded item keys and reject traversal and unknown pages', () => {
+  assert.deepEqual(route(locationFor('chat', 't-1')), { page: 'chat', key: 't-1' })
+  assert.equal(route('#/scripts/' + 'a'.repeat(64)).page, 'clock')
+  for (const hash of ['#/scripts/' + 'b'.repeat(65), '#/tools/../x', '#/skills/%2f', '#/stats/key', '#/constructor', 'https://example.org'])
+    assert.equal(route(hash), null)
+})
+
+test('markdown, approvals, history and failed tool observations never execute HTML', () => {
+  const html = markdown('## Report\n- **ok** [task](#/scripts/one) [bad](javascript:x)\n`<img>`\n```rt\n<script>\n```')
+  assert.match(html, /href="#\/scripts\/one"/)
+  assert.match(html, /<strong>ok<\/strong>/)
+  assert.match(html, /<code>&lt;img&gt;<\/code>/)
+  assert.doesNotMatch(html, /<img>|<script>|href="javascript/)
+  assert.doesNotMatch(preview({ tool: 'edit', old: '<b>', path: '<a>', input: '<img>' }), /<img>|<b>|<a>/)
+  assert.doesNotMatch(memoryHistory([{ id: '1', time: 1, text: '<img>' }]), /<img>/)
+  const error = render([{ role: 'tool', content: '{"tool":"read","path":"/tmp"}' },
+    { role: 'observation', content: 'error: <img>' }])
+  assert.match(error, /danger pre.*&lt;img&gt;/)
+})
+
+test('login, initial setup and tenant access expose distinct controls', () => {
+  assert.match(login(true), /id="bootstrap"/)
+  assert.match(login(false), /id="login"/)
+  const user = { role: 'viewer', username: 'test', tenant: 'default' }
+  assert.doesNotMatch(access(user, {}), /addMember|createTenant/)
+  assert.match(access({ ...user, role: 'admin' }, { members: [] }), /createTenant/)
+})
+
+test('stream reader handles UTF-8 and JSON split at every byte', async () => {
+  const encoded = new TextEncoder().encode('{"turn":42,"reasoning":"∑ 🌐"}\n{"reasoningDone":true}\n{"data":"ok"}\n')
+  const response = new Response(new ReadableStream({
+    start(controller) {
+      for (const byte of encoded) controller.enqueue(Uint8Array.of(byte))
+      controller.close()
+    },
+  }))
+  const question = {}
+  let draws = 0
+  assert.deepEqual(await readReasoning(response, 's', question, () => draws++), { data: 'ok' })
+  assert.equal(question.time, 42)
+  assert.equal(draws, 1)
+  assert.equal(reasoningSlot('another', 42), '')
+  assert.match(reasoningSlot('s', 42), /data-thought="42"/)
+  assert.equal(response.body.locked, false)
+})
+
+test('truncated, malformed and empty model streams fail and release the reader', async () => {
+  for (const body of [null, '', '{"data":1}', 'not-json\n', '{"turn":2,"reasoning":"x"}\n']) {
+    const response = new Response(body)
+    await assert.rejects(readReasoning(response, 'bad', {}, () => {}))
+    if (response.body) assert.equal(response.body.locked, false)
+  }
+})

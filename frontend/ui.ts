@@ -1,3 +1,5 @@
+import { proofBadge } from './proof.js'
+import type { User, State, Message, Version, ToolPlan, Plan } from './types.js'
 import { tr, localized, languageButton } from './i18n.js'
 import { connection } from './models.js'
 import { copyLink } from './inside.js'
@@ -7,7 +9,7 @@ import { reasoningSlot } from './reasoning.js'
 import { icon as i } from './art.js'
 import { h, button, ib, date } from './controls.js'
 export { h, button, ib, date } from './controls.js'
-export const nav = localized(() => ({
+export const nav: Record<string, string> = localized(() => ({
   history: tr('All chats'),
   tool: tr('Tools'),
   skill: tr('Skills'),
@@ -18,7 +20,7 @@ export const nav = localized(() => ({
   stats: tr('Statistics'),
   access: tr('Access'),
 }))
-export const tools = localized(() => ({
+export const tools: Record<string, string[]> = localized(() => ({
   list: ['folder', tr('List files'), tr('Displays the contents of the workspace folder.')],
   read: ['copy', tr('Read a file'), tr('Reads text files up to 64 KB.')],
   search: ['search', tr('Search a file'), tr('Returns matches with line numbers.')],
@@ -40,8 +42,8 @@ export const tools = localized(() => ({
   ],
   plugin: ['bolt', tr('External tool'), tr('Invokes the HTTP handler from RATCHET_PLUGIN_URL.')],
 }))
-export function rail(s, page, id, me) {
-  const link = (k) => button('page', k, nav[k], k, k === page ? 'active' : '')
+export function rail(s: State, page: string, id: string, me: User) {
+  const link = (k: string) => button('page', k, nav[k], k, k === page ? 'active' : '')
   const pages = ['tool', 'skill', 'memory', 'evolve', 'stats']
   const admin = me.role === 'admin'
   return `<div class="brand"><img src="/mark.svg" alt="">Ratchet<button class="icon mobile" data-act="menu" aria-label="${tr('Close')}">${i('close')}</button></div>
@@ -59,7 +61,7 @@ export function rail(s, page, id, me) {
      ${admin ? `${link('clock')}<details class="agent-nav" ${pages.includes(page) ? 'open' : ''}><summary>${i('model')}<span class="grow">${tr('Agent')}</span>${i('down', 16)}</summary><div>${pages.map(link).join('')}</div></details>${link('settings')}` : link('stats')}
      <button class="account" data-act="page" data-id="access"><span class="avatar">${h(me.username[0].toUpperCase())}</span><span class="grow"><b>${h(me.username)}</b><small>${h(me.tenant)} · ${tr('Access')}</small></span>${i('shield', 16)}</button></div>`
 }
-export function top(s, page, id) {
+export function top(s: State, page: string, id: string) {
   const chat = s.sessions.find((x) => x.id === id)
   return `${ib('menu', 'panel', tr('Menu'))}${page !== 'chat' ? ib('backChat', 'left', tr('Return to chat')) : ''}<span class="clip">${h(nav[page] || chat?.title || tr('New chat'))}</span>
     ${page === 'chat' && chat ? ib('rename', 'edit', tr('Rename'), id) : ''}<div class="grow"></div>
@@ -82,18 +84,18 @@ export function chat() {
     </div></div>
   </form><div id="quick" class="quick" role="dialog" hidden></div>`
 }
-export function feed(s, messages, waiting, admin, session, checkingScript = false) {
+export function feed(s: State, messages: Message[], waiting: boolean, admin: boolean, session: string, checkingScript = false) {
   if (!messages.length && !waiting)
     return `<div class="empty">
    <button type="button" class="hex-play" data-act="hex" title="${tr('Hex · Ferret mechanic')}" aria-label="${tr('Change Hex’s pose')}"><span class="hex" data-pose="ready" aria-hidden="true"></span></button>
    <h1>${tr('What can Hex do for you?')}</h1>
    <p>${s.config.provider === 'offline' ? tr('Start with tools or connect a model.') : tr('Ask a question or schedule a recurring task.')}</p>
-   <div class="suggestions">${button('chatSchedule', 'clock', tr('Schedule a task'))}${s.config.tools.split(',').includes('list') ? (s.project ? button('run', 'folder', tr('Project root'), '/project') : button('run', 'folder', tr('Show files'), '/list')) : ''}${s.config.provider === 'offline' ? button('picker', 'model', tr('Connect model')) : button('commands', 'terminal', tr('All commands'))}</div></div>`
+   <div class="suggestions">${admin ? button('writeScript', 'shield', tr('Verify Rattle code'), 'verify', 'verify-link') : ''}${button('chatSchedule', 'clock', tr('Schedule a task'))}${s.config.tools.split(',').includes('list') ? (s.project ? button('run', 'folder', tr('Project root'), '/project') : button('run', 'folder', tr('Show files'), '/list')) : ''}${s.config.provider === 'offline' ? button('picker', 'model', tr('Connect model')) : button('commands', 'terminal', tr('All commands'))}</div></div>`
   return `<div class="thread">${messages
     .map((m, n) => {
       const text = h(m.content)
       if (m.role === 'plan') {
-        const plan = JSON.parse(m.content)
+        const plan: ToolPlan | (Plan & { kind?: 'schedule' }) = JSON.parse(m.content)
         const { token } = plan
         const active = admin && n === messages.findLastIndex((row) => row.role === 'plan' || row.decision)
         if (plan.kind === 'tool') return toolPlan(plan, active)
@@ -127,15 +129,15 @@ export function feed(s, messages, waiting, admin, session, checkingScript = fals
       '',
     )}${waiting ? `<p class="row" role="status"><span class="hex" data-pose="dive" aria-hidden="true"></span>${checkingScript ? tr('Writing and checking the script') : tr('Working on it…')}</p>` : ''}</div>`
 }
-export const field = (title, key, value = '', type = 'text', extra = '') =>
+export const field = (title: string, key: string, value = '', type = 'text', extra = '') =>
   `<label>${title}${type === 'area' ? `<textarea rows="4" name="${key}" ${extra}>${h(value)}</textarea>` : `<input type="${type}" name="${key}" value="${h(value)}" ${extra}>`}</label>`
-export const submit = (text) => `<button class="primary">${text}</button>`
-export const item = (icon, title, desc, actions = '') =>
+export const submit = (text: string) => `<button class="primary">${text}</button>`
+export const item = (icon: string, title: string, desc: string | null, actions = '') =>
   `<div class="item"><div class="symbol">${i(icon)}</div><div class="grow"><h3>${h(title)}</h3>${desc ? `<p>${h(desc)}</p>` : ''}</div>${actions}</div>`
-const form = (op, inside, label) => `<form class="card" id="${op}">${inside}${submit(label)}</form>`
-export function page(s, key) {
+const form = (op: string, inside: string, label: string) => `<form class="card" id="${op}">${inside}${submit(label)}</form>`
+export function page(s: State, key: string) {
   const c = s.config
-  const layout = (desc, body) =>
+  const layout = (desc: string, body: string) =>
     `<div class="scroll"><div class="page"><h1>${nav[key]}</h1><p>${desc}</p>${body}</div></div>`
   switch (key) {
     case 'history':
@@ -194,9 +196,10 @@ export function page(s, key) {
       }
       </div></div>`
   }
+  throw Error('Unknown page ' + key)
 }
 
-export function memoryHistory(rows) {
+export function memoryHistory(rows: Version[]) {
   if (!rows.length) return `<p>${tr('No previous versions.')}</p>`
   return `<div class="versions">${rows.map(({ id, time, text }) =>
     `<details name="version">
@@ -207,13 +210,13 @@ export function memoryHistory(rows) {
     ${button('clearMemoryHistory', 'trash', tr('Clear history'), '', 'quiet danger')}`
 }
 
-function toolPlan(plan, active) {
+function toolPlan(plan: ToolPlan, active: boolean) {
   const title = h(plan.title)
-  const code = `<details><summary>${tr('Code')} · Rattle</summary><pre>${h(plan.script)}</pre></details>`
+  const code = `<details class="tool-code"><summary>${tr('Code')} · Rattle</summary><pre>${h(plan.script)}</pre></details>`
   if (!active) return `<details><summary>${tr('Tool')} · ${title}</summary><pre>${h(plan.script)}</pre></details>`
   return `<form id="toolPlan" class="hex-panel in-plan" data-token="${h(plan.token)}">
     <div class="row"><span class="job-icon">${i('tool', 18)}</span><strong class="grow clip">${title}</strong></div>
-    <div class="build-ok">${i('check', 16)}${tr('Script compiled and checked')}</div>
+    ${proofBadge(plan.proof)}
     <div class="build-preview pre">/use ${title} ${h(plan.example)}<br>→ ${h(plan.sample)}</div>
     ${code}
     <details class="tool-test"><summary>${tr('Try your own input')}</summary>

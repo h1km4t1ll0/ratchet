@@ -3,7 +3,7 @@
 use crate::{Res, db, http, json, store, scope, hex};
 use crate::json::{Value, quote as q};
 
-const RULE: &str = "Write a reusable Rattle text tool. Return ONLY JSON with fields name (short lowercase ASCII identifier), example (one realistic input), script (complete Rattle source). Define fn transform(input: &str) -> String. No main, imports, SDK, files, network or printing. Rattle syntax is similar to Rust. Example: {\"name\":\"word_count\",\"example\":\"two words\",\"script\":\"fn transform(input: &str) -> String { input.split_whitespace().count().to_string() }\"}. If the task requires external access, return an error field explaining the limitation. Never simulate external results.";
+const RULE: &str = "Write a reusable Rattle text tool. Return ONLY JSON with fields name (short lowercase ASCII identifier), example (one realistic input), script (complete Rattle source). Define fn transform(input: &str) -> String. No main, imports, SDK, files, network or printing. Rattle syntax is similar to Rust. For testable logic, specify a meaningful postcondition on a pure helper and call it. Rattle example: #[total] fn empty(n: usize) -> bool ensures { result ≡ eqb n 0 } { n == 0 }. Keep contracts intact when fixing proof failures. Example: {\"name\":\"word_count\",\"example\":\"two words\",\"script\":\"fn transform(input: &str) -> String { input.split_whitespace().count().to_string() }\"}. If the task requires external access, return an error field explaining the limitation. Never simulate external results.";
 
 fn name(id: &str) -> Res<&str> {
     let key = store::name(id)?;
@@ -45,11 +45,11 @@ fn preview(data: &Value) -> Res<String> {
     let script = data.field("script")?;
     let example = data.field("example")?;
     if example.len() > 1024 { return Err("Use a shorter example.".to_string()); }
-    let result = hex::transform(script, example)?;
+    let (result, proof) = hex::transform_with_proof(script, example)?;
     if result.len() > 4096 { return Err("Use a shorter sample output.".to_string()); }
     let token = format!("tool-{}", crate::now_ms());
-    Ok(format!("{{\"kind\":\"tool\",\"token\":{},\"title\":{},\"script\":{},\"example\":{},\"sample\":{}}}",
-        q(&token), q(id), q(script), q(example), q(&result)))
+    Ok(format!("{{\"kind\":\"tool\",\"token\":{},\"title\":{},\"script\":{},\"example\":{},\"sample\":{},\"proof\":{}}}",
+        q(&token), q(id), q(script), q(example), q(&result), q(&proof)))
 }
 
 #[unconfined]

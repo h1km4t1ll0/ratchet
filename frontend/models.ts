@@ -1,8 +1,10 @@
+import { errorMessage, required } from './dom.js'
+import type { Config, State, Api, Dialog } from './types.js'
 import { tr, localized } from './i18n.js'
 import { h, button, ib } from './controls.js'
 import { icon } from './art.js'
 
-export const providers = localized(() => ({
+export const providers: Record<string, string> = localized(() => ({
   mlx: tr('MLX on this Mac'),
   local: tr('Local API'),
   openai: 'OpenAI',
@@ -11,16 +13,16 @@ export const providers = localized(() => ({
   relay: tr('Operator'),
   offline: tr('No model'),
 }))
-const cloud = (p) => ['openai', 'deepseek', 'openrouter'].includes(p)
-const noModel = (p) => p === 'relay' || p === 'offline'
-export const label = (c) => (c.provider === 'mlx' ? 'Qwen3.8-27B' : c.model || providers[c.provider])
-const description = localized(() => ({
+const cloud = (p: string) => ['openai', 'deepseek', 'openrouter'].includes(p)
+const noModel = (p: string) => p === 'relay' || p === 'offline'
+export const label = (c: Config) => (c.provider === 'mlx' ? 'Qwen3.8-27B' : c.model || providers[c.provider])
+const description: Record<string, string> = localized(() => ({
   mlx: tr('On this Mac · MLX · 4-bit'),
   local: tr('Local server'),
   offline: tr('Commands available via /'),
   relay: tr('Responses entered manually'),
 }))
-export function connection(s) {
+export function connection(s: State & { totalTools: number }) {
   const c = s.config
   const canTest = !noModel(c.provider)
   return `<section class="connection">
@@ -36,7 +38,7 @@ export function connection(s) {
   <div class="pref-line storage">${icon('memory', 19)}<div class="grow">${h(s.database === 'postgresql' ? 'PostgreSQL' : s.database)}</div><span class="live">${tr('Connected')}</span></div>`
 }
 
-function preferred(p, ids) {
+function preferred(p: string, ids: string[]) {
   const preferred =
     p === 'openai'
       ? ['gpt-4.1-mini', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4o']
@@ -50,7 +52,7 @@ function preferred(p, ids) {
 
 // One dialog for the composer and settings. The saved model stays active until
 // the user commits a valid selection. Ignore late replies from previous keys.
-export function pick(c, api, dialog, save) {
+export function pick(c: Config, api: Api, dialog: Dialog, save: (values: Record<string, string>) => Promise<void>) {
   const options = Object.entries(providers)
     .map(([v, n]) => `<option value="${v}" ${v === c.provider ? 'selected' : ''}>${n}</option>`)
     .join('')
@@ -70,15 +72,18 @@ export function pick(c, api, dialog, save) {
   <div class="save-row">${button('close', null, tr('Cancel'))}<button class="primary" type="submit">${tr('Select')}</button></div>
  </form>`,
   )
-  const f = document.getElementById('picker'),
-    { provider, model, custom, token } = f.elements
-  const el = (sel) => f.querySelector(sel)
+  const f = required<HTMLFormElement>('#picker')
+  const el = <T extends HTMLElement = HTMLElement>(sel: string) => required<T>(sel, f)
+  const provider = el<HTMLSelectElement>('[name=provider]')
+  const model = el<HTMLSelectElement>('[name=model]')
+  const custom = el<HTMLInputElement>('[name=custom]')
+  const token = el<HTMLInputElement>('[name=token]')
   const manual = el('[data-act=manual]'),
     reload = el('[data-act=reloadModels]'),
     status = el('#lookup'),
-    submit = el('[type=submit]')
+    submit = el<HTMLButtonElement>('[type=submit]')
   let seq = 0,
-    timer,
+    timer: number | undefined,
     customMode = false,
     loaded = false
   const modal = f.closest('dialog')
@@ -89,7 +94,7 @@ export function pick(c, api, dialog, save) {
     token.value = ''
     modal.removeEventListener('close', clearPicker)
   })
-  function say(msg, error = false) {
+  function say(msg: string, error = false) {
     status.classList.toggle('danger', error)
     status.textContent = msg
   }
@@ -100,7 +105,7 @@ export function pick(c, api, dialog, save) {
     const chosen = customMode ? custom.value.trim() : loaded && model.value
     submit.disabled = !hasKey || (!noModel(p) && !chosen)
   }
-  function resetList(msg) {
+  function resetList(msg: string) {
     loaded = false
     model.replaceChildren(new Option(msg, ''))
     model.disabled = true
@@ -145,7 +150,7 @@ export function pick(c, api, dialog, save) {
     } catch (e) {
       if (ticket !== seq || !f.isConnected) return
       resetList(tr('No model list'))
-      say(e.message, true)
+      say(errorMessage(e), true)
     }
   }
   function changeProvider() {
@@ -218,7 +223,7 @@ export function pick(c, api, dialog, save) {
     } catch (err) {
       provider.disabled = false
       valid()
-      say(err.message, true)
+      say(errorMessage(err), true)
     }
   }
   changeProvider()

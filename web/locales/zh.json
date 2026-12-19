@@ -491,5 +491,11 @@
   "Rattle tools": "Rattle 工具",
   "Create tool": "创建工具",
   "Text and calculations only. No file or network access.": "仅支持文本和计算。无法访问文件或网络。",
-  "Try your own input": "用自己的输入测试"
+  "Try your own input": "用自己的输入测试",
+  "Verify Rattle code": "验证 Rattle 代码",
+  "Verify without running": "仅验证，不运行",
+  "Verifying…": "正在验证…",
+  "Verified by Rattle": "已通过 Rattle 验证",
+  "Executable": "可执行文件",
+  "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle 检查程序安全性和已声明的契约。请单独审核运行结果。"
 }

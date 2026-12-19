@@ -491,5 +491,11 @@
   "Rattle tools": "Nástroje Rattle",
   "Create tool": "Vytvořit nástroj",
   "Text and calculations only. No file or network access.": "Pouze text a výpočty. Bez přístupu k souborům a síti.",
-  "Try your own input": "Vyzkoušet vlastní vstup"
+  "Try your own input": "Vyzkoušet vlastní vstup",
+  "Verify Rattle code": "Ověřit kód Rattle",
+  "Verify without running": "Ověřit bez spuštění",
+  "Verifying…": "Ověřování…",
+  "Verified by Rattle": "Ověřeno pomocí Rattle",
+  "Executable": "Spustitelný soubor",
+  "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle kontroluje bezpečnost programu a deklarované kontrakty. Výsledek posuďte zvlášť."
 }

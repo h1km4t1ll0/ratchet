@@ -1,0 +1,200 @@
+// Exercise the shipped application with deterministic responses, including offline CI.
+// The separate integration suite runs the actual Rattle engine and isolated runner.
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import { testComposer } from './composer.mjs'
+
+const base = 'http://127.0.0.1:7341'
+const proof = 'abcdef01'.repeat(8)
+const account = { username: 'admin', password: 'test-password' }
+const admin = { username: account.username, tenant: 'default', role: 'admin', authenticated: false }
+const state = {
+  database: 'postgresql', skills: ['sample'], jobs: [], history: [], custom: ['word_count'],
+  config: { provider: 'mlx', model: 'local', tools: 'read,list,skill,recall', steps: '12' },
+  memory: '', memoryRevision: '0', policy: '', previous: false, sessions: [],
+}
+const draft = { token: 'task-1', title: 'Check email', prompt: 'A reminder', cron: '0 9 * * 1-5',
+  offset: '0', checked: 'post', proof, sample: 'Email', script: 'fn run() { hex::post("Email"); }' }
+const messages = []
+const versions = []
+const requests = []
+
+function respond(req) {
+  switch (req.op) {
+    case 'me': return admin
+    case 'login': admin.authenticated = true; return true
+    case 'autoLocal': return true
+    case 'state': return state
+    case 'messages': return messages
+    case 'models': return ['local', ...Array.from({ length: 10 }, (_, n) => 'm' + n)]
+    case 'approval': return null
+    case 'devices': return [{ device: 'browser', label: 'Chromium' }]
+    case 'cronPreview': return [1, 2, 3].map(d => Date.now() + d * 86400000)
+    case 'verifyScript': return { proof, output: '' }
+    case 'previewScript': return { proof, output: '<em>preview</em>' }
+    case 'chat': {
+      messages.push({ role: 'user', content: req.input, time: messages.length + 1 })
+      state.sessions = [{ id: req.id, title: 'Example' }]
+      if (req.intent === 'schedule')
+        messages.push({ role: 'plan', content: JSON.stringify(draft) })
+      else messages.push({ role: 'assistant', time: messages.length + 1,
+        content: req.intent === 'links' ? '[Notes](#/knowledge)' : '**OK** <b>safe</b>' })
+      return true
+    }
+    case 'suggestRule': return { rule: req.input, question: req.question, answer: 'OK', base: '' }
+    case 'addRule': state.policy = req.input; state.previous = true; return true
+    case 'rollback': state.policy = ''; return true
+    case 'decidePlan':
+      assert.equal(req.token, draft.token)
+      state.jobs = [{ ...draft, id: draft.token, next: Date.now() + 86400000 }]
+      messages.push({ role: 'assistant', decision: draft.token, content: '[Job](#/scripts/task-1)', time: 5 })
+      return true
+    case 'pauseJob': state.jobs[0].paused = true; return true
+    case 'editJob': Object.assign(state.jobs[0], req); return true
+    case 'saveNote': state.memory = req.input.replace(/\s+/gu, ' '); return true
+    case 'memory':
+      versions.push({ id: '1', time: Date.now(), text: state.memory })
+      state.memory = req.input
+      return true
+    case 'memoryHistory': return versions
+    case 'restoreMemory': state.memory = versions[0].text; return true
+    case 'clearMemoryHistory': versions.length = 0; return true
+    case 'members': return { members: [admin, { username: 'reader', role: 'viewer', sessions: 1 }] }
+    case 'stats': return { days: [{ day: '2026-02-01', runs: 1 }], runs: 1, tools: 1, replies: 1, errors: 0,
+      usage: { count: 1, tokens: 10, failed: 0, latency: 1100 }, top: [{ tool: 'read', n: 1 }] }
+    case 'patches': return [{ module: 'jobs', id: '1', status: 'ready' }]
+    case 'patch': return { module: 'jobs', id: '1', old: 'old', input: 'changed', test: 'Run tests' }
+    case 'skill': return 'Example instruction'
+    case 'permissions': state.config.tools = req.tools; return true
+    case 'probe': return 250
+    default: throw Error('Unexpected request ' + req.op)
+  }
+}
+
+const coverage = []
+async function checkpoint(page) {
+  coverage.push(...await page.coverage.stopJSCoverage())
+  await page.coverage.startJSCoverage()
+}
+
+async function setup(page) {
+  await page.coverage.startJSCoverage()
+  await page.route(base + '/api', async route => {
+    const req = route.request().postDataJSON()
+    requests.push(req.op)
+    if (req.op === 'verifyScript' && req.script === 'invalid')
+      return route.fulfill({ json: { error: 'rattle build: theorem <script>invalid</script>' } })
+    if (req.op === 'previewScript' && req.script === 'malformed')
+      return route.fulfill({ json: { data: { proof: 'broken', output: 'unverified' } } })
+    const data = respond(req)
+    if (req.op === 'chat' && req.intent == null) {
+      const events = [{ turn: 1, reasoning: 'Reading <img>…' }, { reasoningDone: true }, { data }]
+      return route.fulfill({ contentType: 'application/x-ndjson', body: events.map(x => JSON.stringify(x) + '\n').join('') })
+    }
+    return route.fulfill({ json: { data } })
+  })
+}
+
+async function check(page, click) {
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await click('[data-act=backChat]')
+  await page.waitForSelector('.author')
+  assert.equal(await page.locator('.thought-toggle').count(), 0, 'reasoning is ephemeral')
+  await click('#rail [data-id=access]')
+  await click('[data-act=manageMember]')
+  assert.equal(await page.inputValue('#changeRole [name=username]'), 'reader')
+  await page.keyboard.press('Escape')
+  await click('[data-act=addMember]')
+  await page.waitForSelector('#addMember')
+  await page.keyboard.press('Escape')
+  await click('[data-act=changePass]')
+  await page.waitForSelector('#password')
+  await page.keyboard.press('Escape')
+  await click('.agent-nav summary')
+  await click('#rail [data-id=stats]')
+  await page.waitForSelector('.metrics')
+  await click('#rail [data-id=skill]')
+  await click('[data-act=skillForm][data-id=sample]')
+  assert.equal(await page.inputValue('#saveSkill textarea'), 'Example instruction')
+  await page.keyboard.press('Escape')
+  await click('#rail [data-id=tool]')
+  await click('[data-tool=read]')
+  await page.waitForFunction(() => !document.querySelector('[data-tool=read]').checked)
+  await click('#rail [data-id=settings]')
+  await click('[data-act=probe]')
+  await click('[data-id=extensions]')
+  await click('[data-act=patch]')
+  await page.getByText('Run tests', { exact: true }).waitFor()
+  await page.keyboard.press('Escape')
+
+  messages.length = 0
+  await click('#rail [data-act=new]')
+  await click('.suggestions [data-act=writeScript]')
+  const code = page.locator('#jobPlan [name=script]')
+  const badge = page.locator('#jobPlan .build-ok')
+  const output = page.locator('#jobPlan .dry-run')
+  assert.match(await code.inputValue(), /ensures \{ result ≡ eqb n 0 \}/)
+  await code.fill('invalid')
+  await click('[data-act=verifyJob]')
+  await page.locator('#jobPlan .hex-error:not(:empty)').waitFor()
+  assert.equal(await page.locator('#jobPlan .hex-error script').count(), 0)
+  assert.equal(await badge.count(), 0)
+  await code.fill('malformed')
+  await click('[data-act=testJob]')
+  await page.locator('#jobPlan .hex-error:not(:empty)').waitFor()
+  assert.equal(await badge.count(), 0)
+  assert.equal(await output.isVisible(), false)
+  await code.fill(draft.script)
+  const before = requests.length
+  await click('[data-act=verifyJob]')
+  await badge.waitFor()
+  assert.deepEqual(requests.slice(before).filter(op => op.endsWith('Script')), ['verifyScript'])
+  assert.equal(await output.isVisible(), false)
+  await click('#jobPlan .build-ok')
+  assert.equal(await page.innerText('.proof-info code'), proof)
+  await click('[data-act=testJob]')
+  await output.waitFor()
+  assert.equal(await output.innerText(), '<em>preview</em>')
+  assert.equal(await output.locator('em').count(), 0)
+  await code.fill('changed')
+  assert.equal(await badge.count(), 0)
+  assert.equal(await output.isVisible(), false)
+  await click('[data-act=scheduleCode]')
+  await page.waitForSelector('#nextDates')
+  assert.equal(await code.inputValue(), 'changed')
+  assert.equal(await badge.count(), 0)
+  await page.keyboard.press('Escape')
+  console.log('PASS  settings, roles, stats, skills, proof, separate preview, safe diagnostics and edits')
+  report([...coverage, ...await page.coverage.stopJSCoverage()])
+}
+
+// V8 gives offsets in UTF-16 code units. Count the union across navigations,
+// including application modules that did not load at all in the denominator.
+function report(entries) {
+  let total = 0, used = 0
+  for (const file of readdirSync('frontend').filter(f => /^\w+\.ts$/.test(f))) {
+    const name = file.replace(/\.ts$/, '.js')
+    const source = readFileSync('web/' + name, 'utf8')
+    const hits = new Uint8Array(source.length)
+    for (const entry of entries.filter(e => e.url === base + '/' + name)) {
+      assert.equal(entry.source, source)
+      // A loaded module covers the outer range. Nested functions and untaken
+      // branches override that range, including when their count is zero.
+      const runs = new Uint8Array(source.length)
+      const ranges = entry.functions.flatMap(f => f.ranges)
+        .sort((a, b) => a.startOffset - b.startOffset || b.endOffset - a.endOffset)
+      for (const { startOffset, endOffset, count } of ranges)
+        runs.fill(Number(count > 0), startOffset, endOffset)
+      for (let i = 0; i < runs.length; ++i) hits[i] |= runs[i]
+    }
+    const covered = hits.reduce((n, hit) => n + hit, 0)
+    total += hits.length
+    used += covered
+    console.log(file.padEnd(16), (100 * covered / hits.length).toFixed(1) + '%')
+  }
+  console.log('Browser coverage', (100 * used / total).toFixed(1) + '%')
+  assert.ok(used / total >= 0.80)
+}
+
+await testComposer(base, account, { setup, check, checkpoint })

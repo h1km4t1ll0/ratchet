@@ -1,15 +1,19 @@
-// Fast, offline repository checks. Run from the repository root.
+// Fast repository checks. Run from the repository root.
 import './locales.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 
+execFileSync('scripts/web', { stdio: 'inherit' })
 const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0').filter(Boolean)
 const read = file => readFileSync(file, 'utf8')
 const manifest = read('kustomization.yaml')
 assert.ok(files.includes('web/hex.webp'))
-for (const path of files) {
+const modules = files.filter(path => path.startsWith('frontend/') && path.endsWith('.ts') && !path.endsWith('.d.ts'))
+  .map(path => path.replace('frontend/', 'web/').replace(/\.ts$/, '.js'))
+assert.ok(modules.includes('web/app.js'))
+for (const path of [...files, ...modules]) {
   assert.doesNotMatch(path, /^(?:\.env$|(?:\.pgdata|\.tenants|\.toolchain|\.rattle|\.ratchet|build|workspace)\/)/)
   if (path.startsWith('web/')) {
     assert.ok(manifest.split(/\s+/).includes(path), 'Missing Kubernetes asset: ' + path)
@@ -32,4 +36,5 @@ for (const path of files) {
     if (shell === '#!/bin/sh' || shell === '#!/bin/bash') execFileSync(shell.slice(2), ['-n', path])
   }
 }
+execFileSync(process.execPath, ['--test', 'tests/frontend.mjs'], { stdio: 'inherit' })
 console.log('PASS  repository layout, browser modules, Kubernetes assets, shell syntax and documentation links')

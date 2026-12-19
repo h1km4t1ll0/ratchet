@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -86,34 +87,31 @@ type builder struct {
 	images map[string][]byte
 }
 
-func (b *builder) compile(src string) error {
+func (b *builder) compile(src string) ([]byte, error) {
 	if image, ok := b.images[src]; ok {
-		return os.WriteFile(work+"bin", image, 0500)
+		return image, nil
 	}
 	if err := os.WriteFile(work+"main.rt", []byte(src), 0400); err != nil {
-		return err
+		return nil, err
 	}
 	if err := os.WriteFile(work+"hex.rt", b.sdk, 0400); err != nil {
-		return err
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), proofTimeout)
 	defer cancel()
 	if err := verify(ctx, b.roots); err != nil {
-		return err
+		return nil, err
 	}
 	image, err := os.ReadFile(work + "bin")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(image) == 0 {
-		return fmt.Errorf("rattle build: verdict produced an empty executable")
+		return nil, fmt.Errorf("rattle build: verdict produced an empty executable")
 	}
-	// Leave only the executable in the smaller runtime chroot, even on a miss.
+	// Never launch the compiler output directly. Only install the verified bytes on a run request.
 	if err := clean(); err != nil {
-		return err
-	}
-	if err := os.WriteFile(work+"bin", image, 0500); err != nil {
-		return err
+		return nil, err
 	}
 	if len(image) < 512<<10 {
 		if len(b.images) >= 64 {
@@ -121,7 +119,7 @@ func (b *builder) compile(src string) error {
 		}
 		b.images[src] = image
 	}
-	return nil
+	return image, nil
 }
 
 func run(client *bufio.Reader, out *json.Encoder) error {
@@ -191,8 +189,12 @@ func (b *builder) serve(c net.Conn) {
 	}
 	in := bufio.NewReaderSize(c, 512<<10)
 	data, err := in.ReadSlice('\n')
-	var src string
-	if err != nil || json.Unmarshal(data, &src) != nil || len(src) > 20000 {
+	var request struct {
+		Source string
+		Mode   string
+	}
+	if err != nil || json.Unmarshal(data, &request) != nil || len(request.Source) > 20000 ||
+		(request.Mode != "verify" && request.Mode != "run") {
 		return
 	}
 	if err := c.SetDeadline(time.Now().Add(proofTimeout + 5*time.Second)); err != nil {
@@ -202,8 +204,18 @@ func (b *builder) serve(c net.Conn) {
 	check(clean())
 	out := json.NewEncoder(c)
 	out.SetEscapeHTML(false)
-	if err := b.compile(src); err != nil {
+	image, err := b.compile(request.Source)
+	if err != nil {
 		_ = out.Encode(map[string]string{"build": err.Error()})
+		return
+	}
+	// Only the runner writes the first frame. Program stdout is always a "line" frame.
+	receipt := map[string]string{"verdict": "passed", "sha256": fmt.Sprintf("%x", sha256.Sum256(image))}
+	if out.Encode(receipt) != nil || request.Mode == "verify" {
+		return
+	}
+	if err := os.WriteFile(work+"bin", image, 0500); err != nil {
+		_ = out.Encode(map[string]string{"error": err.Error()})
 		return
 	}
 	if err := c.SetDeadline(time.Now().Add(9 * time.Second)); err != nil {

@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+scripts/web
 node tests/locales.mjs
 scripts/compile
 scripts/runner

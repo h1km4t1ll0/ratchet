@@ -4,7 +4,7 @@
 
 # Ratchet · Built with Rattle
 
-**A self-hosted AI agent that builds reusable tools and scheduled scripts in Rattle.**
+**A self-hosted agent written in Rattle. The engine and every generated tool and script must pass Rattle verification before they can run.**
 
 [![Checks](https://github.com/h1km4t1ll0/ratchet/actions/workflows/checks.yml/badge.svg)](https://github.com/h1km4t1ll0/ratchet/actions/workflows/checks.yml)
 [![Core](https://img.shields.io/badge/core-Rattle-FF884D?style=flat-square&labelColor=25282D)](https://github.com/anthropics/rattle)
@@ -32,9 +32,13 @@ fn run() {
 
 Hex can also build a tool you can call from any chat in the same workspace. Try `/tool Count words in text. Call it word_count.` Review the Rattle code and sample result, click **Enable**, then send `/use word_count one two three`. The answer is `3`. [How custom tools work](docs/GUIDE.md#build-a-tool-in-chat)
 
+## Try a proof without a model
+
+Open **Verify Rattle code** in a new chat. The example promises that `empty(n)` returns true exactly when `n` is zero. Choose **Verify without running**, then expand **Verified by Rattle** to see the executable’s SHA-256 digest. Change `n == 0` in the body to `n != 0` and verify again. The same contract now fails and blocks execution. Restore the original code and choose **Test run** to see `true`.
+
 ## Quick start
 
-Install Git, Docker with Compose v2, curl, OpenSSL and shasum. The compiler runs on Linux amd64 with AVX2. On Apple Silicon, enable compatible amd64 emulation in Docker Desktop. The first build downloads a pinned toolchain, checked proof artifacts and container images. Allow about 3 GiB for the unpacked proof kit alone. Compose shares one read-only copy with the Rattle compiler.
+Install Git, Docker with Compose v2, curl, OpenSSL and shasum. The compiler runs on Linux amd64 with AVX2. On Apple Silicon, enable compatible amd64 emulation in Docker Desktop. The first build downloads a pinned toolchain, checked proof artifacts, TypeScript and container images. The UI builds automatically with npm or a Node.js container. Allow about 3 GiB for the unpacked proof kit alone. Compose shares one read-only copy with the Rattle compiler.
 
 ```sh
 git clone https://github.com/h1km4t1ll0/ratchet.git
@@ -83,7 +87,7 @@ Remove the confirmation check from the implementation and keep this contract. Th
 | [src](src) | Rattle HTTP server, agent loop, memory, scheduling and change proposals |
 | [gate](gate) | Access and regression checks with separate proof contracts |
 | [runtime](runtime) | Isolated Linux script runner and optional browser and macOS adapters |
-| [web](web) | Browser interface with 16 languages and no frontend build step |
+| [frontend](frontend) · [web](web) | Strict TypeScript, browser assets and 16 interface languages |
 | [deploy](deploy) | PostgreSQL schema, nginx configuration and Kubernetes manifests |
 | [scripts](scripts) · [tests](tests) | Toolchain setup, builds, review commands and isolated tests |
 

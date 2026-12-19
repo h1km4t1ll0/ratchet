@@ -1,8 +1,9 @@
+import type { Context, User, Intent } from './types.js'
 import { h, button, ib } from './controls.js'
 import { tr } from './i18n.js'
 import { icon } from './art.js'
 
-const pages = {
+const pages: Record<string, string> = {
   knowledge: 'memory',
   skills: 'skill',
   scripts: 'clock',
@@ -13,21 +14,21 @@ const pages = {
   settings: 'settings',
   access: 'access',
 }
-export function route(hash) {
+export function route(hash: string) {
   const match = hash.match(/^#\/([a-z]+)(?:\/([A-Za-z0-9_-]{1,64}))?$/)
   if (!match || !Object.hasOwn(pages, match[1])) return null
   const [, section, key] = match
   if (key && !['skills', 'scripts', 'tools', 'chats'].includes(section)) return null
   return { page: key && section === 'chats' ? 'chat' : pages[section], key }
 }
-export function locationFor(page, id) {
+export function locationFor(page: string, id: string) {
   if (page === 'chat') return '#/chats/' + id
   return '#/' + Object.keys(pages).find((key) => pages[key] === page)
 }
-export function copyLink(fragment) {
+export function copyLink(fragment: string) {
   return ib('copyLink', 'link', tr('Copy link'), fragment)
 }
-export function linksMarkdown(text) {
+export function linksMarkdown(text: string) {
   return text.replace(
     /(?:\x60([^\x60\n]+)\x60)|\[([^\[\]\n]{1,150})\]\((#\/[a-z]+(?:\/[A-Za-z0-9_-]+)?)\)/g,
     (all, code, title, hash) => {
@@ -37,25 +38,25 @@ export function linksMarkdown(text) {
     },
   )
 }
-export function controls({ api, modal, dialog, notice, user, readOnly }) {
-  let mode = null,
-    devices = []
+export function controls({ api, modal, dialog, notice, user, readOnly }: Context & { user: () => User; readOnly: () => boolean }) {
+  let mode: Intent | null = null,
+    devices: Intent[] = []
   function paint() {
-    const node = document.querySelector('#intent')
+    const node = document.querySelector<HTMLElement>('#intent')
     if (!node) return
     node.hidden = !mode
     node.innerHTML = mode
       ? button('unsetMode', mode.device ? 'monitor' : 'clock', mode.label, '', 'intent-pill')
       : ''
-    const t = document.querySelector('#compose textarea')
-    t.placeholder = mode?.placeholder || tr('Type a message')
+    const t = document.querySelector<HTMLTextAreaElement>('#compose textarea')
+    if (t) t.placeholder = mode?.placeholder || tr('Type a message')
   }
-  function choose(value) {
+  function choose(value: Intent | null) {
     mode = value
     paint()
-    if (value) document.querySelector('#compose textarea')?.focus()
+    if (value) document.querySelector<HTMLTextAreaElement>('#compose textarea')?.focus()
   }
-  const actions = {
+  const actions: Record<string, (key: string) => unknown> = {
     unsetMode: () => choose(null),
     chatSchedule: () =>
       choose({
@@ -75,7 +76,7 @@ export function controls({ api, modal, dialog, notice, user, readOnly }) {
       devices = await api('devices')
       const tenant = user().tenant
       const cmd = (tenant === 'default' ? '' : 'RATCHET_TENANT=' + tenant + ' ') + './ratchet computer '
-      const help = (title, code) =>
+      const help = (title: string, code: string) =>
         `<h3>${title}</h3><section class="snippet"><div class="row"><small class="grow">${tr('Terminal')}</small>${ib('snippet', 'copy', tr('Copy command'))}</div><pre>${h(cmd + code)}</pre></section>`
       dialog(
         tr('Computer'),
@@ -90,7 +91,7 @@ export function controls({ api, modal, dialog, notice, user, readOnly }) {
       )
     },
     chooseDevice: (index) => {
-      const device = devices[index]
+      const device = devices[+index]
       if (!device) return
       modal.close()
       choose(device)

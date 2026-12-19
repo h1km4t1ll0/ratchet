@@ -73,6 +73,12 @@ Try `/use word_count one two three` in another chat. The direct command runs wit
 
 These tools transform text and perform calculations. They cannot read workspace files, access the network, call models or run other tools. Only administrators outside read-only mode can create or invoke them. Each tenant can keep up to 32 tools. For a recurring file report, [schedule a script](#schedule-a-script). For changes to the engine itself, request a source patch and review it separately.
 
+## Check a Rattle program
+
+As an administrator, choose **Verify Rattle code** in a new chat. Paste a script with `fn run()` or try the included example. **Verify without running** checks the program without executing the script, reading workspace files or calling a model. **Test run** checks the same source and executes it in isolation. **Schedule a task** copies your code into the schedule editor for review.
+
+Expand **Verified by Rattle** on a script or tool draft to see the proof stages and the SHA-256 digest of the resulting executable. Editing a script clears the result. A failed proof shows the compiler diagnostic. Older drafts may lack a recorded digest. Every execution still requires a successful Rattle verdict. The Rust dialect allows runtime errors and nontermination. Check that the declared contracts and examples cover what you need.
+
 ## Schedule a script
 
 Send `/cron Every weekday at 9, report changes in my workspace`. Hex proposes a title, cron expression and source. Review the preview and next runs. Request a revision, use **Test run**, or click **Enable**. Rattle checks every edited script before it runs. If a proof fails, the script cannot run. A preview can consume model tokens. It does not activate a job or advance the saved snapshot.

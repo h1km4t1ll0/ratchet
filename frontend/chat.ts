@@ -1,13 +1,14 @@
+import type { Approval } from './types.js'
 import { linksMarkdown } from './inside.js'
 import { tr } from './i18n.js'
 import { h, button } from './controls.js'
 
-function inline(text) {
+function inline(text: string) {
   return linksMarkdown(h(text).replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>'))
 }
 
 // Only emit our own fixed HTML tags. File content and model HTML stay inert.
-export function markdown(text) {
+export function markdown(text: string) {
   const parts = text.split('```')
   return parts
     .map((part, n) => {
@@ -38,9 +39,9 @@ export function markdown(text) {
     .join('')
 }
 
-export function preview(action) {
+export function preview(action: Approval) {
   const { tool, path, old, input } = action
-  const desc = {
+  const desc: Record<string, string> = {
     computer: tr('The selected model receives interface text.'),
     propose: tr('Pass module to provider and prepare edit without installation'),
     remember: tr('Add to memory'),

@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 export const proofTimeout = 300_000
 const script = 'fn transform(input: &str) -> String { input.split_whitespace().count().to_string() }'
 const example = 'two words'
-const spec = { name: 'word_count', script, example }
+const spec = { name: 'word_count', script, example, proof: '0'.repeat(64) }
 
 export async function testToolRepair(root, drive) {
   const task = { id: 'tool-repair', input: '/tool Count words in a sentence' }
@@ -45,6 +45,7 @@ fn transform(input: &str) -> String { empty(input.len()).to_string() }`
   }))
   assert.equal(repaired.script, check)
   assert.equal(repaired.sample, 'false')
+  assert.match(repaired.proof, /^[a-f0-9]{64}$/)
   assert.deepEqual((await root('messages', { id: proofTask.id })).map(x => x.role), ['user', 'plan'])
   await root('decidePlan', { id: proofTask.id, token: repaired.token, decision: 'cancel' })
   console.log('PASS  Hex repairs a failed Rattle proof before previewing a tool')
@@ -79,6 +80,8 @@ export async function testCustom(root, other, operator, drive) {
     return JSON.stringify(spec)
   }))
   assert.equal(card.kind, 'tool')
+  assert.match(card.proof, /^[a-f0-9]{64}$/)
+  assert.notEqual(card.proof, spec.proof)
   assert.equal(card.example, example)
   assert.equal(card.sample, '2')
   const accept = { id: task.id, token: card.token, decision: 'save', script: 'forged' }
@@ -151,6 +154,33 @@ export async function testCustom(root, other, operator, drive) {
 export async function testCustomUI(page, click, root) {
   await page.setViewportSize({ width: 320, height: 680 })
   const text = page.locator('#compose textarea')
+  await click('.suggestions [data-act=writeScript]')
+  const editor = page.locator('#jobPlan [name=script]')
+  const proof = page.locator('#jobPlan .proof')
+  const output = page.locator('#jobPlan .dry-run')
+  assert.match(await editor.inputValue(), /ensures \{ result ≡ eqb n 0 \}/)
+  await click('[data-act=verifyJob]')
+  await proof.waitFor({ timeout: proofTimeout })
+  assert.equal(await output.isVisible(), false)
+  await click('#jobPlan .build-ok')
+  const digest = await proof.locator('code').innerText()
+  assert.match(digest, /^[a-f0-9]{64}$/)
+  assert.ok(await proof.evaluate(node => node.scrollWidth <= node.clientWidth))
+  await click('[data-act=testJob]')
+  await output.waitFor({ timeout: proofTimeout })
+  assert.equal(await output.innerText(), 'true')
+  assert.equal(await proof.locator('code').textContent(), digest)
+  await editor.fill('#[total]\nfn deny() -> bool ensures { result ≡ false } { true }\nfn run() { println!("no"); }')
+  assert.equal(await proof.count(), 0)
+  assert.equal(await output.isVisible(), false)
+  await click('[data-act=verifyJob]')
+  const failure = page.locator('#jobPlan .hex-error')
+  await page.locator('#jobPlan .hex-error:not(:empty)').waitFor({ timeout: proofTimeout })
+  assert.match(await failure.innerText(), /rattle build: theorem/)
+  assert.equal(await proof.count(), 0)
+  assert.equal(await output.isVisible(), false)
+  await page.keyboard.press('Escape')
+  console.log('PASS  proof without execution, matching preview, edit invalidation and proof failure on mobile')
   await click('[data-act=quickCommands]')
   await click('[data-act=insert][data-id="tool"]')
   assert.equal(await text.inputValue(), '/tool ')
@@ -165,7 +195,9 @@ export async function testCustomUI(page, click, root) {
   await root('answer', { id: req.id, input: JSON.stringify(spec) })
   await page.waitForSelector('#toolPlan .build-ok', { timeout: proofTimeout })
   assert.match(await page.innerText('#toolPlan'), /→ 2/)
-  await click('#toolPlan details:not(.tool-test) summary')
+  await click('#toolPlan .build-ok')
+  assert.match(await page.innerText('#toolPlan .proof-info code'), /^[a-f0-9]{64}$/)
+  await click('#toolPlan .tool-code summary')
   await click('#toolPlan .tool-test summary')
   const sample = page.locator('#toolPlan textarea')
   assert.equal(await sample.inputValue(), example)
@@ -192,6 +224,8 @@ export async function testCustomUI(page, click, root) {
     () => [...document.querySelectorAll('.msg .pre')].at(-1)?.innerText.trim() === '3',
     undefined, { timeout: proofTimeout },
   )
+  // A poll can show the answer before the chat request releases the navigation lock.
+  await page.waitForSelector('#compose .send[type=submit]', { timeout: proofTimeout })
   await page.goto(new URL('/#/tools', page.url()).href)
   page.once('dialog', dialog => dialog.accept())
   await click('[data-act=deleteTool]')

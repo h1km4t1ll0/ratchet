@@ -1,0 +1,124 @@
+// Wire types for the Hex API. The browser never supplies a proof to the engine.
+export type Role = 'admin' | 'operator' | 'viewer'
+export interface User {
+  username: string
+  role: Role
+  tenant: string
+  authenticated: true
+}
+export interface Member { username: string; role: Role; sessions: number }
+export interface Members {
+  members: Member[]
+  audit?: { actor: string; target: string; action: string; at: string }[] | null
+}
+export interface Stats {
+  days: { day: string; runs: number }[]
+  runs: number
+  replies: number
+  tools: number
+  errors: number
+  top: { tool: string; n: number }[] | null
+  usage: { count: number; latency: number | null; tokens: number | null; failed: number }
+}
+export interface Config {
+  provider: string
+  model: string
+  key: boolean
+  efforts?: string[]
+  steps: string
+  tools: string
+  canPropose: boolean
+}
+export interface Message { role: string; content: string; time: number; decision?: string; job?: string }
+export interface Review { checked?: string; sample?: string; proof?: string }
+export interface Plan extends Review {
+  title: string
+  script: string
+  cron: string
+  prompt?: string
+  offset?: string
+  id?: string
+  token?: string
+}
+export interface Job extends Plan {
+  id: string
+  offset: string
+  next: number
+  minutes?: number
+  paused: boolean
+}
+export interface ToolPlan extends Review {
+  kind: 'tool'
+  title: string
+  token: string
+  script: string
+  example: string
+}
+export interface Patch { module: string; id: string; status: 'ready' | 'present' | 'stale' }
+export interface Change { id: string; module: string; task?: string; old: string; input: string; test: string }
+export interface State {
+  config: Config
+  sessions: { id: string; title: string }[]
+  busy: boolean
+  project: string
+  database: string
+  plugin: boolean
+  skills: string[]
+  custom?: string[]
+  memory: string
+  memoryRevision: string
+  policy: string
+  previous: boolean
+  history: { id: string; ok: boolean; time: number; title: string; result: string }[]
+  jobs: Job[]
+  extensions?: boolean
+  patches?: Patch[]
+}
+export interface Intent {
+  label: string
+  placeholder?: string
+  device?: string
+  intent?: string
+  revision?: string
+}
+export interface Approval { id: string; tool: string; input?: string; path?: string; old?: string }
+export interface Feedback { previous?: string; question?: string }
+export interface Proposal { base: string; answer: string; question: string; rule: string }
+export interface Version { id: string; time: number; text: string }
+export interface Inspection { proof: string; output: string }
+export interface Results {
+  me: User | { authenticated: false; setup: boolean }
+  members: Members
+  stats: Stats
+  state: State
+  messages: Message[]
+  chat: string
+  patches: Patch[]
+  patch: Change
+  memoryHistory: Version[]
+  request: { id: string; messages: unknown[] } | null
+  approval: Approval | null
+  models: string[]
+  probe: number
+  skill: string
+  generate: Change | string
+  recall: string
+  devices: Intent[]
+  plan: Plan
+  cronPreview: number[]
+  previewScript: Inspection
+  verifyScript: Inspection
+  tryTool: string
+  suggestRule: Proposal
+}
+export type Result<K extends string> = K extends keyof Results ? Results[K] : unknown
+export type Api = <K extends string>(op: K, args?: Record<string, unknown>, question?: Message) => Promise<Result<K>>
+export type Dialog = (title: string, content: string) => void
+export type Notice = (text: string) => void
+export type Actions = Record<string, (key: string, button: HTMLButtonElement) => unknown>
+export interface Context {
+  api: Api
+  notice: Notice
+  dialog: Dialog
+  modal: HTMLDialogElement
+}

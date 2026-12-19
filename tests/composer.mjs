@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 
 // The isolated engine serves only /api. Fulfil static requests from this checkout.
-export async function withChat(url, credentials, test) {
+export async function withChat(url, credentials, test, setup) {
   const require = createRequire(new URL('../.toolchain/ui/package.json', import.meta.url))
   const { chromium } = require('playwright')
   const executablePath = process.env.RATCHET_TEST_CHROME
@@ -21,6 +21,7 @@ export async function withChat(url, credentials, test) {
         path: fileURLToPath(new URL('../web' + (path === '/' ? '/index.html' : path), import.meta.url)),
       })
     })
+    if (setup) await setup(page)
     page.setDefaultTimeout(7500)
     await page.goto(base)
     const click = (selector) => page.locator(selector).click()
@@ -31,14 +32,14 @@ export async function withChat(url, credentials, test) {
     assert.deepEqual(errors, [])
   } catch (e) {
     const page = browser.contexts()[0]?.pages()[0]
-    if (page) console.error(await page.locator('.hex-error,#toast').allTextContents())
+    if (page) console.error(new URL(page.url()).hash, await page.locator('.hex-error:visible,#toast').allTextContents())
     throw e
   } finally {
     await browser.close()
   }
 }
 
-export async function testComposer(url, credentials) {
+export async function testComposer(url, credentials, fixture) {
   await withChat(url, credentials, async (page, click) => {
     const text = page.locator('#compose textarea')
     await text.fill('Draft')
@@ -109,11 +110,13 @@ export async function testComposer(url, credentials) {
     assert.equal(payload.access, 'full')
     await page.waitForSelector('.author', { timeout: 45000 })
     const thought = page.locator('.thought-toggle')
+    if (fixture) assert.equal(await thought.count(), 1)
     if (await thought.count()) {
       await page.waitForSelector('.thought:not(.is-thinking)')
       assert.equal(await thought.getAttribute('aria-expanded'), 'false')
       await thought.click()
       assert.ok((await page.innerText('.thought-body')).trim())
+      assert.equal(await page.locator('.thought-body img, .msg .pre b').count(), 0)
       await thought.press('Enter')
       assert.equal(await thought.getAttribute('aria-expanded'), 'false')
     }
@@ -147,6 +150,7 @@ export async function testComposer(url, credentials) {
     const originalChat = page.url()
     await page.waitForSelector('#chatPlan', { timeout: 60000 })
     assert.equal(await page.locator('dialog[open]').count(), 0)
+    await fixture?.checkpoint(page)
     await page.reload()
     await page.getByText(/Upcoming runs/).waitFor()
     await click('#chatPlan .primary')
@@ -174,11 +178,13 @@ export async function testComposer(url, credentials) {
     await click('[data-act=computer]')
     await page.waitForSelector('.devices')
     await page.keyboard.press('Escape')
+    await fixture?.checkpoint(page)
     await testKnowledge(page)
     console.log('PASS  links, browser history, inline jobs and opt-in device picker')
     console.log('PASS  chat feedback, preview, adoption, rollback, mobile schedule and paused edits')
-    console.log('PASS  composer, responsive layout, in-chat controls, real MLX request, draft')
-  })
+    console.log('PASS  composer, responsive layout, in-chat controls, draft')
+    if (fixture) await fixture.check(page, click)
+  }, fixture?.setup)
 }
 
 // Requires an authenticated chat with at least one assistant message.

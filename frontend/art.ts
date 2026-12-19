@@ -1,4 +1,4 @@
-const paths = {
+const paths: Record<string, string> = {
   monitor: 'M3 4h18v13H3zM12 17v4M8 21h8',
   link: 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',
   chip: 'M6 5h12q1 0 1 1v12q0 1-1 1H6q-1 0-1-1V6q0-1 1-1ZM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
@@ -50,5 +50,5 @@ const paths = {
   send: 'M4 4l17 8-17 8 3-8zM7 12h14',
   history: 'M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l4 2',
 }
-export const icon = (name, size = 18) =>
+export const icon = (name: string, size = 18) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`

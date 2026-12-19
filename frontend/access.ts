@@ -1,3 +1,4 @@
+import type { User, Member, Members, Stats, State } from './types.js'
 import { tr, localized, languageButton, locale } from './i18n.js'
 import { h, button, ib, field, submit, item } from './ui.js'
 import { icon } from './art.js'
@@ -16,7 +17,7 @@ const user = () =>
   )
 const password = (title = tr('Password'), key = 'password', current = false) =>
   `<label>${title}<div class="password"><input type="password" name="${key}" required minlength="12" maxlength="72" autocomplete="${current ? 'current-password' : 'new-password'}" placeholder="${current ? tr('Enter password') : tr('At least 12 characters')}">${ib('reveal', 'eye', tr('Show password'))}</div></label>`
-const tenant = (v) =>
+const tenant = (v: string) =>
   field(
     tr('Tenant'),
     'tenant',
@@ -24,9 +25,9 @@ const tenant = (v) =>
     'text',
     `required maxlength="32" pattern="[a-z0-9_\\-]+" autocomplete="organization" placeholder="${tr('E.g., studio')}"`,
   )
-const layout = (title, desc, body) =>
+const layout = (title: string, desc: string, body: string) =>
   `<div class="scroll"><div class="page"><h1>${title}</h1><p>${desc}</p>${body}</div></div>`
-export function login(setup) {
+export function login(setup: boolean) {
   return `<div class="auth-wrap">${languageButton()}<div class="auth-panel">
  <div class="brand"><img src="/mark.svg" alt="">Ratchet<span class="hex" aria-hidden="true"></span></div>
  <form id="${setup ? 'bootstrap' : 'login'}">
@@ -38,7 +39,7 @@ export function login(setup) {
  ${submit(setup ? tr('Create account') : tr('Sign in'))}
  </form></div></div>`
 }
-export function access(me, data) {
+export function access(me: User, data: Members) {
   const admin = me.role === 'admin'
   return layout(
     tr('Access'),
@@ -52,11 +53,11 @@ export function access(me, data) {
  ${data.members.map((u) => item('user', u.username, roles[u.role] + ` · ${tr('Sessions')} ` + u.sessions, u.username === me.username ? `<small>${tr('You')}</small>` : ib('manageMember', 'settings', `${tr('Access management')} ` + u.username, u.username))).join('')}
  <h2>${tr('Role permissions')}</h2><p>${tr('Observer views team data and statistics. Operator also chats with the agent and runs read tools. Administrator manages members, recording, settings, and upgrades.')}</p>
  ${me.tenant === 'default' ? button('createTenant', 'plus', tr('Create tenant')) : ''}
- <h2>${tr('Access log')}</h2>${(data.audit || []).map((x) => item('clock', x.actor + ' · ' + ({ login: tr('Sign-in'), logout: tr('Sign out'), locked: tr('Locked for 5 minutes'), loginFailed: tr('Incorrect password'), changeRole: tr('Role change'), revokeSessions: tr('Sessions closed'), bootstrap: tr('Creating administrator'), password: tr('Password change'), createTenant: tr('Creating tenant'), addMember: tr('Adding member'), removeMember: tr('Access revocation') }[x.action] || x.action) + ' ' + x.target, new Date(x.at).toLocaleString(locale))).join('')}`
+ <h2>${tr('Access log')}</h2>${(data.audit || []).map((x) => item('clock', x.actor + ' · ' + (({ login: tr('Sign-in'), logout: tr('Sign out'), locked: tr('Locked for 5 minutes'), loginFailed: tr('Incorrect password'), changeRole: tr('Role change'), revokeSessions: tr('Sessions closed'), bootstrap: tr('Creating administrator'), password: tr('Password change'), createTenant: tr('Creating tenant'), addMember: tr('Adding member'), removeMember: tr('Access revocation') } as Record<string, string>)[x.action] || x.action) + ' ' + x.target, new Date(x.at).toLocaleString(locale))).join('')}`
  }`,
   )
 }
-export function manage(u) {
+export function manage(u: Member) {
   return `<form id="changeRole">
     <input type="hidden" name="username" value="${h(u.username)}">
     <label>${tr('Role')}<select name="role">${Object.entries(roles)
@@ -66,17 +67,17 @@ export function manage(u) {
     ${submit(tr('Change role'))}</form>
     <div class="row">${u.sessions ? button('revokeSessions', 'logout', tr('End sessions'), u.username) : ''}${button('removeMember', 'trash', tr('Revoke access'), u.username)}</div>`
 }
-export function invite(action) {
+export function invite(action: string) {
   if (action === 'changePass')
     return `<form id="password">${password(tr('Current password'), 'current', true) + password(tr('New password'))}<p>${tr('You will need to sign in again on all devices.')}</p>${submit(tr('Change password'))}</form>`
   const create = action === 'createTenant'
   return `<form id="${action}">${create ? tenant('') + `<p>${tr('The first user will get admin rights for the new tenant.')}</p>` : `<label>${tr('Role')}<select name="role"><option value="viewer">${tr('Observer')}</option><option value="operator">${tr('Operator')}</option><option value="admin">${tr('Administrator')}</option></select></label>`}
  ${user() + password(tr('Account password')) + submit(create ? tr('Create tenant') : tr('Add member'))}</form>`
 }
-export function stats(data, s) {
+export function stats(data: Stats, s: State) {
   const max = Math.max(1, ...data.days.map((d) => d.runs))
   const total = data.days.reduce((n, d) => n + d.runs, 0)
-  const cards = [
+  const cards: [string, number, string][] = [
     [tr('Requests'), data.runs, 'chat'],
     [tr('Responses'), data.replies, 'send'],
     [tr('Tools'), data.tools, 'tool'],

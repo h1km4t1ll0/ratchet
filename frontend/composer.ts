@@ -1,3 +1,5 @@
+import { required, errorMessage } from './dom.js'
+import type { Api, State, Dialog, User, Notice } from './types.js'
 import { tr, localized } from './i18n.js'
 import { h, button, ib } from './controls.js'
 import { icon } from './art.js'
@@ -10,7 +12,7 @@ const modes = localized(() => [
   ['auto', tr('Auto'), tr('Allow notes to be saved for one request.')],
   ['full', tr('Full access'), tr('Allow file and note changes in the workspace for one request.')],
 ])
-const levelInfo = localized(() => ({
+const levelInfo: Record<string, string[]> = localized(() => ({
   off: [tr('Fast'), tr('Answer without extra reasoning')],
   low: [tr('Low'), tr('Short reasoning')],
   medium: [tr('Medium'), tr('More detailed reasoning')],
@@ -18,18 +20,27 @@ const levelInfo = localized(() => ({
   xhigh: [tr('Maximum'), tr('Maximum reasoning depth')],
 }))
 const mlxLevels = ['off', 'low', 'medium', 'xhigh']
-const $ = (s) => document.querySelector(s)
-export function composer({ state, user, api, notice, tools, allowed, picker }) {
+interface ComposerOptions {
+  state: () => State
+  user: () => User
+  api: Api
+  notice: Notice
+  tools: Record<string, string[]>
+  allowed: (key: string) => boolean
+  picker: (show: Dialog, dismiss: () => void) => void
+}
+const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)
+export function composer({ state, user, api, notice, tools, allowed, picker }: ComposerOptions) {
   let mode = 'ask',
     depth = 0,
     kind = '',
-    anchor
+    anchor: HTMLButtonElement | null = null
   const admin = () => user().role === 'admin'
   function efforts() {
     const config = state().config
     return config.efforts ?? (config.provider === 'mlx' ? mlxLevels : [])
   }
-  function levelText(index) {
+  function levelText(index: number) {
     const ids = efforts()
     const value = ids[index]
     // MLX has no separate high step, so keep its existing top label.
@@ -40,10 +51,10 @@ export function composer({ state, user, api, notice, tools, allowed, picker }) {
   function refresh() {
     if (!$('#compose')) return
     const access = $('.mode-btn'),
-      model = $('.provider')
+      model = $<HTMLButtonElement>('.provider')
     if (!access || !model) return
     access.hidden = !admin()
-    access.innerHTML = `${icon('shield', 16)}<span>${modes.find((x) => x[0] === mode)[1]}</span>`
+    access.innerHTML = `${icon('shield', 16)}<span>${modes.find((x) => x[0] === mode)![1]}</span>`
     access.dataset.mode = mode
     access.ariaLabel = `${tr('Permissions')} · ` + access.innerText
     const name = label(state().config)
@@ -69,19 +80,19 @@ export function composer({ state, user, api, notice, tools, allowed, picker }) {
     const el = popup()
     if (!kind || !el || !anchor?.isConnected) return
     const b = anchor.getBoundingClientRect()
-    const dock = $('#compose').getBoundingClientRect()
+    const dock = required('#compose').getBoundingClientRect()
     const right = kind === 'depth' || kind === 'catalog-pop'
     el.style.maxHeight = Math.max(94, b.top - 22) + 'px'
     const left = right ? b.right - el.offsetWidth : Math.max(dock.left, b.left - 5)
     el.style.left = Math.max(10, Math.min(innerWidth - el.offsetWidth - 10, left)) + 'px'
     el.style.bottom = innerHeight - b.top + 8 + 'px'
   }
-  function open(name, btn, body, title) {
+  function open(name: string, btn: HTMLButtonElement, body: string, title: string) {
     close()
-    $('.tools').replaceChildren()
+    required('.tools').replaceChildren()
     kind = name
     anchor = btn
-    const el = popup()
+    const el = required('#quick')
     el.className = 'quick ' + name
     el.innerHTML = body
     styleChoices(el)
@@ -90,10 +101,10 @@ export function composer({ state, user, api, notice, tools, allowed, picker }) {
     btn.setAttribute('aria-expanded', 'true')
     el.scrollTop = 0
     position()
-    const first = el.querySelector('input[type=range], [aria-pressed=true]') || el.querySelector('button')
+    const first = el.querySelector<HTMLElement>('input[type=range], [aria-pressed=true]') || el.querySelector('button')
     first?.focus({ preventScroll: true })
   }
-  function permission(btn) {
+  function permission(btn: HTMLButtonElement) {
     const enabled = state().config.tools.split(',').filter(Boolean)
     const rows = modes
       .map(
@@ -110,7 +121,7 @@ export function composer({ state, user, api, notice, tools, allowed, picker }) {
       tr('Agent permissions'),
     )
   }
-  function toolList(btn) {
+  function toolList(btn: HTMLButtonElement) {
     const c = state().config
     const rows = Object.entries(tools).filter(([k]) => k !== 'organize' || state().project).map(([k, [ic, title]]) => {
       const disabled =
@@ -124,7 +135,7 @@ export function composer({ state, user, api, notice, tools, allowed, picker }) {
       tr('Tools'),
     )
   }
-  function model(btn) {
+  function model(btn: HTMLButtonElement) {
     if (!efforts().length) return catalog(btn)
     const [title] = levelText(depth)
     open(
@@ -137,18 +148,18 @@ export function composer({ state, user, api, notice, tools, allowed, picker }) {
     )
     level(depth)
   }
-  function level(n) {
+  function level(n: number) {
     const [title, hint] = levelText(n)
     depth = n
-    const range = $('.range-track input')
-    range.value = n
+    const range = required<HTMLInputElement>('.range-track input')
+    range.value = String(n)
     range.setAttribute('aria-valuetext', title)
-    $('.range-track').style.setProperty('--amount', (n * 100) / 3 + '%')
-    $('#levelName').textContent = title
-    $('#levelHint').textContent = hint
+    required('.range-track').style.setProperty('--amount', (n * 100) / 3 + '%')
+    required('#levelName').textContent = title
+    required('#levelHint').textContent = hint
     refresh()
   }
-  function catalog(btn) {
+  function catalog(btn: HTMLButtonElement) {
     if (!admin()) return
     picker(
       (title, html) =>
@@ -162,7 +173,7 @@ export function composer({ state, user, api, notice, tools, allowed, picker }) {
     )
     position()
   }
-  function commands(btn) {
+  function commands(btn: HTMLButtonElement) {
     const links = Object.entries(tools)
       .filter(([key]) => allowed(key))
       .map(([k, [ic, t]]) => button('insert', ic, k === 'list' && state().project ? t + ' · workspace' : t, k, 'quick-link'))
@@ -179,7 +190,7 @@ export function composer({ state, user, api, notice, tools, allowed, picker }) {
       tr('Commands'),
     )
   }
-  function click(a, k, btn) {
+  function click(a: string, k: string, btn: HTMLButtonElement) {
     if (a === 'permissions' && admin()) {
       if (kind === 'permission') close()
       else permission(btn)
@@ -187,7 +198,7 @@ export function composer({ state, user, api, notice, tools, allowed, picker }) {
     }
     if (a === 'quickModel') {
       if (btn === anchor) close()
-      else model($('.provider'))
+      else model(required<HTMLButtonElement>('.provider'))
       return true
     }
     if (a === 'quickCommands') {
@@ -195,7 +206,7 @@ export function composer({ state, user, api, notice, tools, allowed, picker }) {
       else commands(btn)
       return true
     }
-    if (!kind) return false
+    if (!kind || !anchor) return false
     if (a === 'quickTools') toolList(anchor)
     else if (a === 'quickBack') permission(anchor)
     else if (a === 'setMode') {
@@ -212,10 +223,10 @@ export function composer({ state, user, api, notice, tools, allowed, picker }) {
     return true
   }
   document.addEventListener('pointerdown', (e) => {
-    if (kind && !e.target.closest('#quick,.bar')) close()
+    if (kind && e.target instanceof Element && !e.target.closest('#quick,.bar')) close()
   })
   document.addEventListener('focusin', (e) => {
-    if (kind && !e.target.closest('#quick,.bar')) close()
+    if (kind && e.target instanceof Element && !e.target.closest('#quick,.bar')) close()
   })
   document.addEventListener('keydown', (e) => {
     if (kind && e.key === 'Escape') {
@@ -224,25 +235,25 @@ export function composer({ state, user, api, notice, tools, allowed, picker }) {
     }
   })
   document.addEventListener('input', (e) => {
-    if (e.target.matches('.range-track input')) level(+e.target.value)
+    if (e.target instanceof HTMLInputElement && e.target.matches('.range-track input')) level(+e.target.value)
   })
   document.addEventListener('change', async (e) => {
     const el = e.target
-    if (!el.dataset.quick) return
+    if (!(el instanceof HTMLInputElement) || !el.dataset.quick) return
     const cfg = state().config
-    const updated = [...document.querySelectorAll('[data-quick]:checked')]
+    const updated = [...document.querySelectorAll<HTMLInputElement>('[data-quick]:checked')]
       .map((t) => t.dataset.quick)
       .join(',')
-    const toggles = document.querySelectorAll('[data-quick]:enabled')
+    const toggles = document.querySelectorAll<HTMLInputElement>('[data-quick]:enabled')
     toggles.forEach((t) => (t.disabled = true))
     try {
       await api('permissions', { tools: updated })
       cfg.tools = updated
       if (state().config !== cfg) state().config.tools = updated
-      if (kind === 'permission' && popup()?.querySelector('.mode-row')) permission(anchor)
+      if (anchor && kind === 'permission' && popup()?.querySelector('.mode-row')) permission(anchor)
     } catch (err) {
       el.checked = !el.checked
-      notice(err.message)
+      notice(errorMessage(err))
     } finally {
       toggles.forEach((t) => (t.disabled = false))
     }

@@ -491,5 +491,11 @@
   "Rattle tools": "Strumenti Rattle",
   "Create tool": "Crea strumento",
   "Text and calculations only. No file or network access.": "Solo testo e calcoli. Nessun accesso ai file o alla rete.",
-  "Try your own input": "Prova con il tuo testo"
+  "Try your own input": "Prova con il tuo testo",
+  "Verify Rattle code": "Verifica codice Rattle",
+  "Verify without running": "Verifica senza eseguire",
+  "Verifying…": "Verifica in corso…",
+  "Verified by Rattle": "Verificato da Rattle",
+  "Executable": "Eseguibile",
+  "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle verifica la sicurezza del programma e i contratti dichiarati. Controlla il risultato separatamente."
 }

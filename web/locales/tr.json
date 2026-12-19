@@ -491,5 +491,11 @@
   "Rattle tools": "Rattle araçları",
   "Create tool": "Araç oluştur",
   "Text and calculations only. No file or network access.": "Yalnızca metin ve hesaplamalar. Dosya ve ağ erişimi yok.",
-  "Try your own input": "Kendi metninle dene"
+  "Try your own input": "Kendi metninle dene",
+  "Verify Rattle code": "Rattle kodunu doğrula",
+  "Verify without running": "Çalıştırmadan doğrula",
+  "Verifying…": "Doğrulanıyor…",
+  "Verified by Rattle": "Rattle ile doğrulandı",
+  "Executable": "Yürütülebilir dosya",
+  "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle program güvenliğini ve tanımlanan sözleşmeleri kontrol eder. Sonucu ayrıca inceleyin."
 }

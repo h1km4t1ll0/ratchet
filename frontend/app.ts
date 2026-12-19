@@ -1,3 +1,5 @@
+import { required, errorMessage } from './dom.js'
+import type { User, State, Members, Stats, Patch, Change, Message, Result } from './types.js'
 import { controls, route, locationFor, copyLink } from './inside.js'
 import { tr, setupLanguages } from './i18n.js'
 import { styleChoices } from './choices.js'
@@ -10,19 +12,20 @@ import * as access from './access.js'
 import * as ui from './ui.js'
 import { icon } from './art.js'
 const { h, button, ib, field, submit } = ui
-const $ = (s) => document.querySelector(s)
-const modal = $('#modal')
-let me,
-  s,
+const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)
+const modal = required<HTMLDialogElement>('#modal')
+let setup = false,
+  me: User,
+  s: State,
   page = 'chat',
-  id = crypto.randomUUID(),
-  messages = [],
+  id: string = crypto.randomUUID(),
+  messages: Message[] = [],
   pending = false,
   checkingScript = false,
-  timer,
-  toastTimer,
+  timer: number,
+  toastTimer: number,
   draft = ''
-const drafts = new Map()
+const drafts = new Map<string, string>()
 const hex = flows({
   state: () => s,
   api,
@@ -35,7 +38,7 @@ const hex = flows({
     return send(text, true)
   },
   clearChat(original) {
-    const input = $('#compose textarea')
+    const input = $<HTMLTextAreaElement>('#compose textarea')
     if (input?.value === original) {
       input.value = ''
       input.style.height = ''
@@ -55,14 +58,14 @@ const quick = composer({
   picker: openPicker,
 })
 const modes = controls({ api, modal, dialog, notice, user: () => me, readOnly: quick.readOnly })
-async function api(op, args = {}, question) {
+async function api<K extends string>(op: K, args: Record<string, unknown> = {}, question?: Message): Promise<Result<K>> {
   const res = await fetch('/api', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Ratchet': '1' },
     body: JSON.stringify({ op, ...args }),
   })
   const result = question && res.headers.get('content-type')?.includes('application/x-ndjson')
-    ? await readReasoning(res, args.id, question, () => {
+    ? await readReasoning(res, String(args.id), question, () => {
         if (page === 'chat' && args.id === id) thread()
       })
     : await res.json().catch(() => ({ error: tr('Ratchet server unavailable') }))
@@ -73,18 +76,18 @@ async function api(op, args = {}, question) {
   if (result.error) throw Error(tr(result.error))
   return result.data
 }
-function notice(text) {
+function notice(text: string) {
   clearTimeout(toastTimer)
-  const toast = $('#toast')
+  const toast = required('#toast')
   if (modal.open) modal.append(toast)
   else document.body.append(toast)
   toast.textContent = text
   toastTimer = setTimeout(() => (toast.textContent = ''), 4500)
 }
-function dialog(title, content) {
+function dialog(title: string, content: string) {
   quick.close()
   if (modal.open) modal.close()
-  document.body.append($('#toast'))
+  document.body.append(required('#toast'))
   modal.innerHTML = `<div class="row"><h2 class="grow">${h(title)}</h2>${ib('close', 'close', tr('Close'))}</div>${content}`
   styleChoices(modal)
   modal.showModal()
@@ -96,34 +99,34 @@ modal.addEventListener('click', (e) => {
 })
 function chrome() {
   const top = $('.recent')?.scrollTop || 0
-  const railTop = $('#rail').scrollTop
+  const railTop = required('#rail').scrollTop
   const unsent = [...drafts]
     .filter(([key]) => !s.sessions.some((c) => c.id === key))
     .map(([key, text]) => ({ id: key, title: `${tr('Draft')} · ` + text.trim().slice(0, 64) }))
-  $('#rail').innerHTML = ui.rail({ ...s, sessions: [...unsent, ...s.sessions] }, page, id, me)
-  $('.recent').scrollTop = top
-  $('#rail').scrollTop = railTop
-  $('#top').innerHTML = ui.top(s, page, id)
+  required('#rail').innerHTML = ui.rail({ ...s, sessions: [...unsent, ...s.sessions] }, page, id, me)
+  required('.recent').scrollTop = top
+  required('#rail').scrollTop = railTop
+  required('#top').innerHTML = ui.top(s, page, id)
   if (page !== 'chat' || s.sessions.some((x) => x.id === id))
     $('#top .online')?.insertAdjacentHTML('beforebegin', copyLink(locationFor(page, id)))
   if (me.role !== 'admin') $('#top [data-act="operator"]')?.remove()
   if ((pending || s.busy) && page !== 'chat' && me.role !== 'viewer')
-    $('#top').insertAdjacentHTML('beforeend', button('stop', 'stop', tr('Stop task')))
+    required('#top').insertAdjacentHTML('beforeend', button('stop', 'stop', tr('Stop task')))
 }
-function commandAllowed(k) {
+function commandAllowed(k: string): boolean {
   return (
     Object.hasOwn(ui.tools, k) &&
     s.config.tools.split(',').includes(k) &&
     k !== 'edit' &&
-    (k !== 'organize' || (s.project && s.config.tools.split(',').includes('list'))) &&
+    (k !== 'organize' || (!!s.project && s.config.tools.split(',').includes('list'))) &&
     !(quick.readOnly() && ['write', 'move', 'mkdir', 'organize', 'remember', 'plugin', 'propose'].includes(k)) &&
     (k !== 'propose' || (me.role === 'admin' && s.config.canPropose)) &&
     (me.role === 'admin' || (me.role === 'operator' && !['write', 'move', 'mkdir', 'organize', 'remember', 'plugin'].includes(k)))
   )
 }
 function thread(force = false) {
-  if (!$('#feed')) return
   const feed = $('#feed')
+  if (!feed) return
   const pin = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 140
   const previousY = feed.scrollTop
   const expanded = Array.from(feed.querySelectorAll('details')).map((x) => x.open)
@@ -137,20 +140,20 @@ function thread(force = false) {
     for (let i = 0; i < Math.max(from.length, to.length); i++) {
       if (!to[i]) from[i].remove()
       else if (!from[i]) current.append(to[i])
-      else if (from[i].dataset.thought && from[i].dataset.thought === to[i].dataset.thought) continue
+      else if (from[i].getAttribute('data-thought') && from[i].getAttribute('data-thought') === to[i].getAttribute('data-thought')) continue
       else if (
         !from[i].isEqualNode(to[i]) &&
-        !(from[i].open && to[i].tagName === 'DETAILS' && from[i].innerHTML === to[i].innerHTML)
+        !(from[i].hasAttribute('open') && to[i].tagName === 'DETAILS' && from[i].innerHTML === to[i].innerHTML)
       )
         from[i].replaceWith(to[i])
     }
   } else feed.replaceChildren(fragment.content)
   if (!force) feed.querySelectorAll('details').forEach((el, i) => (el.open = !!expanded[i]))
   mountReasoning(feed, id)
-  hex.bind($('#chatPlan'))
+  hex.bind($<HTMLFormElement>('#chatPlan'))
   restrict()
   feed.scrollTop = pin || force ? feed.scrollHeight : previousY
-  const send = $('.send')
+  const send = $<HTMLButtonElement>('.send')
   if (!send) return
   const running = pending || s.busy
   send.innerHTML = icon(running ? 'stop' : 'arrow', 21)
@@ -166,12 +169,12 @@ function restrict() {
   ))
     x.remove()
   if (me.role === 'viewer') {
-    $('#compose')?.remove()
+    $<HTMLFormElement>('#compose')?.remove()
     document.querySelectorAll('[data-act="commands"]').forEach((x) => x.remove())
     document.querySelectorAll('[data-act="run"],[data-act="new"]').forEach((x) => x.remove())
   }
 }
-let pageData,
+let pageData: { messages?: Message[]; members?: Members; stats?: Stats; patches?: Patch[] },
   renderId = 0,
   settingsTab = 'model'
 async function render(next = page, reset = false) {
@@ -186,56 +189,56 @@ async function render(next = page, reset = false) {
   const [state, extra] = await Promise.all([
     api('state'),
     next === 'chat'
-      ? api('messages', { id: chatId })
+      ? api('messages', { id: chatId }).then(messages => ({ messages }))
       : next === 'stats'
-        ? api('stats')
+        ? api('stats').then(stats => ({ stats }))
         : next === 'access' && me.role === 'admin'
-          ? api('members')
+          ? api('members').then(members => ({ members }))
           : wasExtensions
-            ? api('patches')
-            : null,
+            ? api('patches').then(patches => ({ patches }))
+            : {},
   ])
   if (n !== renderId || chatId !== id) return
   const scroller = $('#view .scroll')
   const y = same ? scroller?.scrollTop || 0 : 0
-  if (!reset && $('#compose')) draft = $('#compose textarea').value
+  if (!reset && $<HTMLFormElement>('#compose')) draft = required<HTMLTextAreaElement>('#compose textarea').value
   if (page !== next) modes.choose(null)
   page = next
   s = state
   const hash = locationFor(page, id)
   if (!routing && !same && location.hash !== hash) history.pushState(null, '', hash)
   s.extensions = wasExtensions
-  if (wasExtensions) s.patches = extra
   pageData = extra
+  s.patches = pageData.patches
   paint(same, y)
   if (!same) enterPage()
 }
 
-function paint(same, y) {
+function paint(same: boolean, y: number) {
   const extra = pageData
   chrome()
   if (page === 'chat') {
-    const keep = same && $('#feed') && $('#compose')
+    const keep = same && $('#feed') && $<HTMLFormElement>('#compose')
     if (!keep) {
-      $('#view').innerHTML = ui.chat()
-      $('#compose textarea').value = draft
-      if (draft) $('#compose textarea').dispatchEvent(new Event('input', { bubbles: true }))
+      required('#view').innerHTML = ui.chat()
+      required<HTMLTextAreaElement>('#compose textarea').value = draft
+      if (draft) required<HTMLTextAreaElement>('#compose textarea').dispatchEvent(new Event('input', { bubbles: true }))
     }
-    messages = extra
+    messages = extra.messages ?? []
     thread(!keep)
     modes.paint()
     quick.refresh()
   } else {
-    $('#view').innerHTML =
+    required('#view').innerHTML =
       page === 'access'
-        ? access.access(me, extra)
+        ? access.access(me, extra.members ?? { members: [] })
         : page === 'stats'
-          ? access.stats(extra, s)
+          ? access.stats(extra.stats!, s)
           : ['evolve', 'clock'].includes(page)
             ? workflow(s, page)
             : ui.page(s, page)
-    styleChoices($('#view'))
-    $('#view .scroll').scrollTop = y
+    styleChoices(required('#view'))
+    required('#view .scroll').scrollTop = y
     if (page === 'settings' && !s.extensions) connectionStatus()
   }
   restrict()
@@ -251,11 +254,11 @@ async function connectionStatus() {
     target.textContent = ids.includes(model) ? tr('Model available') : tr('Server available, select a model')
     if (ids.includes(model)) target.classList.add('live')
   } catch (e) {
-    if (!target.dataset.probed) target.textContent = e.message
+    if (!target.dataset.probed) target.textContent = errorMessage(e)
   }
 }
-let stepTimer
-async function saveSteps(el = $('#steps')) {
+let stepTimer: number
+async function saveSteps(el = $<HTMLInputElement>('#steps')) {
   clearTimeout(stepTimer)
   if (!el || !el.reportValidity() || el.value === s.config.steps) return
   const steps = el.value
@@ -264,7 +267,7 @@ async function saveSteps(el = $('#steps')) {
     s.config.steps = steps
   } catch (e) {
     el.value = s.config.steps
-    notice(e.message)
+    notice(errorMessage(e))
   }
 }
 function openPicker(show = dialog, dismiss = () => modal.close()) {
@@ -281,7 +284,7 @@ function openPicker(show = dialog, dismiss = () => modal.close()) {
   })
 }
 
-async function long(task, schedule = false) {
+async function long<T>(task: () => Promise<T>, schedule = false) {
   if (pending) throw Error(tr('Wait for the current run to finish'))
   checkingScript = schedule
   pending = true
@@ -305,7 +308,7 @@ async function long(task, schedule = false) {
         thread()
       }
     } catch (e) {
-      notice(e.message)
+      notice(errorMessage(e))
     } finally {
       active = false
     }
@@ -324,7 +327,7 @@ async function long(task, schedule = false) {
     }
   }
 }
-async function send(input, ordinary = false) {
+async function send(input: string, ordinary = false) {
   if (!input.trim() || pending) return
   if (s.busy) {
     s.busy = (await api('state')).busy
@@ -332,7 +335,7 @@ async function send(input, ordinary = false) {
   }
   if (page !== 'chat') await render('chat')
   const admin = me.role === 'admin'
-  let intent
+  let intent: string | undefined
   if (admin && !ordinary && !modes.current()) {
     if (
       /^(?:хекс[,\s]+)?(?:дай|пришли|покажи|скинь|открой|где|найди|ссылк|show|give|link).{0,30}(?:ссылк|баз[ауые] знаний|список навыков|мои скрипты|(?:internal )?link|knowledge base)/i.test(
@@ -344,12 +347,12 @@ async function send(input, ordinary = false) {
     )
       intent = 'links'
     else if (
-      $('#chatPlan') &&
+      $<HTMLFormElement>('#chatPlan') &&
       /^(?:а |нет[,\s]+)?(?:давай|лучше|перенеси|измени|поменяй|сдвинь|сделай|добавь|убери|в \d|по будням|на \d|вместо|change |instead )/i.test(
         input,
       )
     )
-      modes.actions.revisePlan($('#chatPlan').dataset.token)
+      modes.actions.revisePlan(required('#chatPlan').dataset.token ?? '')
     else {
       const kind = hex.chat(input)
       if (kind === true) return
@@ -367,9 +370,9 @@ async function send(input, ordinary = false) {
     )
     return
   }
-  $('#compose textarea').value = ''
-  $('#compose textarea').style.height = '66px'
-  $('.tools').innerHTML = ''
+  required<HTMLTextAreaElement>('#compose textarea').value = ''
+  required<HTMLTextAreaElement>('#compose textarea').style.height = '66px'
+  required('.tools').innerHTML = ''
   draft = ''
   drafts.delete(id)
   const question = { role: 'user', content: input, time: Date.now() }
@@ -397,7 +400,7 @@ function skillForm(name = '', text = '') {
     `<form id="saveSkill">${field(tr('Name in Latin characters'), 'id', name, 'text', name ? 'readonly' : 'required pattern="[a-zA-Z0-9_\\-]{1,64}"') + field(tr('Instruction'), 'input', text, 'area', 'required style="min-height:180px"')}${submit(tr('Save skill'))}</form>`,
   )
 }
-function showPatch(text, status = 'ready') {
+function showPatch(text: Change, status = 'ready') {
   const cmd =
     (me.tenant === 'default' ? '' : 'RATCHET_TENANT=' + me.tenant + ' ') + './ratchet review ' + text.id
   const next =
@@ -409,8 +412,8 @@ function showPatch(text, status = 'ready') {
     `${text.task ? '<p>' + h(text.task) + '</p>' : ''}<p>${tr('Before')}</p><pre class="removed">${h(text.old)}</pre><p>${tr('Suggestion')}</p><pre class="added">${h(text.input)}</pre><p>${tr('How to verify')}</p><div class="pre">${h(text.test)}</div>${next}`,
   )
 }
-async function action(a, k, btn) {
-  if (quick.click(a, k, btn)) return
+async function action(a: string, k = '', btn?: HTMLButtonElement) {
+  if (btn && quick.click(a, k, btn)) return
   if (a === 'copyLink') {
     await navigator.clipboard.writeText(new URL(k, location.href).href)
     return notice(tr('Link copied'))
@@ -419,12 +422,12 @@ async function action(a, k, btn) {
     quick.close()
     return modes.actions[a](k)
   }
-  if (a === 'tryTool' && me.role === 'admin') {
+  if (btn?.form && a === 'tryTool' && me.role === 'admin') {
     const f = btn.form
-    const result = f.querySelector('.dry-run')
+    const result = required('.dry-run', f)
     result.hidden = true
     return hex.wait(f, btn, tr('Executing'), async () => {
-      const input = f.querySelector('textarea').value
+      const input = f.querySelector('textarea')!.value
       const output = await api('tryTool', { id, token: f.dataset.token, input })
       if (!f.isConnected) return
       result.textContent = output
@@ -432,14 +435,14 @@ async function action(a, k, btn) {
       result.scrollIntoView({ block: 'nearest' })
     })
   }
-  if (a === 'cancelTool' && me.role === 'admin') return decidePlan($('#toolPlan'), 'cancel')
-  if (a === 'cancelPlan' && me.role === 'admin') return decidePlan($('#chatPlan'), 'cancel')
-  if (Object.hasOwn(hex.actions, a) && me.role === 'admin') return hex.actions[a](k, btn)
+  if (a === 'cancelTool' && me.role === 'admin') return decidePlan($<HTMLFormElement>('#toolPlan'), 'cancel')
+  if (a === 'cancelPlan' && me.role === 'admin') return decidePlan($<HTMLFormElement>('#chatPlan'), 'cancel')
+  if (btn && Object.hasOwn(hex.actions, a) && me.role === 'admin') return hex.actions[a](k, btn)
   if (a === 'backChat') return render('chat')
   if (a === 'picker') {
-    if (page === 'chat' && $('.provider')) {
+    if (page === 'chat' && $<HTMLButtonElement>('.provider')) {
       modal.close()
-      return quick.click('quickModel', '', $('.provider'))
+      return quick.click('quickModel', '', required<HTMLButtonElement>('.provider'))
     }
     return openPicker()
   }
@@ -449,7 +452,7 @@ async function action(a, k, btn) {
     return render('settings', true)
   }
   if (a === 'minus' || a === 'plus') {
-    const el = $('#steps')
+    const el = required<HTMLInputElement>('#steps')
     if (a === 'minus') el.stepDown()
     else el.stepUp()
     clearTimeout(stepTimer)
@@ -457,12 +460,11 @@ async function action(a, k, btn) {
     return
   }
   if (a === 'patch')
-    return showPatch(await api('patch', { id: k }), s.patches.find((x) => x.id === k)?.status)
+    return showPatch(await api('patch', { id: k }), s.patches?.find((x) => x.id === k)?.status)
   if (a === 'reveal') {
-    const el = document.activeElement.closest('.password')?.querySelector('input')
-    if (el) {
+    const el = btn?.closest('.password')?.querySelector('input')
+    if (el && btn) {
       el.type = el.type === 'text' ? 'password' : 'text'
-      const btn = document.activeElement
       btn.title = btn.ariaLabel =
         el.name === 'token'
           ? el.type === 'text'
@@ -486,7 +488,7 @@ async function action(a, k, btn) {
         changePass: tr('Change password'),
         createTenant: tr('Create tenant'),
         addMember: tr('Add member'),
-      }[a],
+      }[a]!,
       access.invite(a),
     )
   if (a === 'manageMember') {
@@ -516,7 +518,7 @@ async function action(a, k, btn) {
   }
   if (a === 'menu') {
     quick.close()
-    $('#toast').textContent = ''
+    required('#toast').textContent = ''
     document.body.classList.toggle(innerWidth <= 800 ? 'open' : 'closed')
     return
   }
@@ -525,8 +527,8 @@ async function action(a, k, btn) {
   if (a === 'page' && k === 'settings') settingsTab = 'model'
   if (a === 'page' || a === 'refresh') return render(k || page)
   if (a === 'probe') {
-    const result = $('#probeResult')
-    const btn = $('[data-act=probe]')
+    const result = required('#probeResult')
+    const btn = required<HTMLButtonElement>('[data-act=probe]')
     result.dataset.probed = '1'
     result.className = 'model-status'
     btn.disabled = true
@@ -537,7 +539,7 @@ async function action(a, k, btn) {
       result.className = 'model-status live'
     } catch (e) {
       result.className = 'model-status danger'
-      result.textContent = e.message
+      result.textContent = errorMessage(e)
     } finally {
       btn.disabled = false
     }
@@ -546,7 +548,7 @@ async function action(a, k, btn) {
   if (a === 'new' || a === 'open') {
     if (pending) throw Error(tr('Finish the current task first'))
     const next = k || crypto.randomUUID()
-    const previous = $('#compose textarea')?.value ?? draft
+    const previous = $<HTMLTextAreaElement>('#compose textarea')?.value ?? draft
     if (previous) drafts.set(id, previous)
     else drafts.delete(id)
     if (id !== next) {
@@ -556,27 +558,27 @@ async function action(a, k, btn) {
     id = next
     draft = drafts.get(id) || ''
     await render('chat', true)
-    if (innerWidth > 800) return $('#compose textarea')?.focus({ preventScroll: true })
+    if (innerWidth > 800) return $<HTMLTextAreaElement>('#compose textarea')?.focus({ preventScroll: true })
     return
   }
   if (a === 'run') {
     modal.close()
-    const original = $('#compose textarea')?.value
+    const original = $<HTMLTextAreaElement>('#compose textarea')?.value
     if (original?.trim()) {
       notice(tr('Send a message or clear the field first'))
-      return $('#compose textarea').focus()
+      return required<HTMLTextAreaElement>('#compose textarea').focus()
     }
     return send(k)
   }
   if (a === 'commands') {
     modal.close()
     if (page !== 'chat') await render('chat')
-    return quick.click('quickCommands', '', $('[data-act=quickCommands]'))
+    return quick.click('quickCommands', '', required<HTMLButtonElement>('[data-act=quickCommands]'))
   }
   if (a === 'insert') {
     modal.close()
     if (page !== 'chat') await render('chat')
-    const t = $('#compose textarea')
+    const t = required<HTMLTextAreaElement>('#compose textarea')
     const existing = t.value.replace(/^\/[a-z]*$/, '')
     if (k === 'list' && !existing) return send('/list')
     if (k === 'organize' && !existing) return send('/organize')
@@ -584,7 +586,7 @@ async function action(a, k, btn) {
     t.value = '/' + k + ' ' + existing
     if (k === 'propose')
       notice(tr('/propose memory edit description · Modules agent, memory, jobs, api, evolve'))
-    $('.tools').innerHTML = ''
+    required('.tools').innerHTML = ''
     t.focus()
     return
   }
@@ -618,27 +620,28 @@ async function action(a, k, btn) {
     )
   if (a === 'skillForm') return skillForm(k, k ? await api('skill', { id: k }) : '')
   if (a === 'copy') {
-    await navigator.clipboard.writeText(messages[k].content)
+    await navigator.clipboard.writeText(messages[+k].content)
     return notice(tr('Response copied'))
   }
   if (a === 'noteDraft') {
-    const note = messages[k].content.replace(/\s+/gu, ' ').trim()
+    const note = messages[+k].content.replace(/\s+/gu, ' ').trim()
     dialog(tr('Add to memory'), `<form id="saveNote">
       ${field(tr('Knowledge base'), 'input', note, 'area', 'required')}
       <small>${tr('Members of a tenant share history, files, and memory.')}</small>
       <div class="row"><output class="grow"></output>${submit(tr('Save'))}</div></form>`)
-    const input = $('#saveNote textarea')
-    input.oninput = () => {
+    const input = required<HTMLTextAreaElement>('#saveNote textarea')
+    const countBytes = () => {
       const bytes = new TextEncoder().encode(input.value.replace(/\s+/gu, ' ').trim()).length
-      $('#saveNote output').textContent = bytes + ' / 4096 B'
-      $('#saveNote .primary').disabled = !bytes || bytes > 4096
+      required('#saveNote output').textContent = bytes + ' / 4096 B'
+      required<HTMLButtonElement>('#saveNote .primary').disabled = !bytes || bytes > 4096
     }
-    input.oninput()
+    input.oninput = countBytes
+    countBytes()
     return input.focus()
   }
   if (a === 'memoryHistory') {
     const rows = await api(a)
-    if (btn.isConnected) dialog(tr('Version history'), ui.memoryHistory(rows))
+    if (btn?.isConnected) dialog(tr('Version history'), ui.memoryHistory(rows))
     return
   }
   if (a === 'clearMemoryHistory') {
@@ -647,7 +650,7 @@ async function action(a, k, btn) {
     return modal.close()
   }
   if (a === 'restoreMemory') {
-    const editor = $('#memory textarea')
+    const editor = required<HTMLTextAreaElement>('#memory textarea')
     if (editor.value !== editor.defaultValue) return notice(tr('Save your changes first.'))
     await api(a, { id: k, base: s.memoryRevision })
     await render()
@@ -655,13 +658,13 @@ async function action(a, k, btn) {
   }
   if (a === 'feedback') {
     const question =
-      messages[k].job ||
+      messages[+k].job ||
       messages
         .slice(0, +k)
         .reverse()
         .find((x) => x.role === 'user')?.content ||
       ''
-    return hex.start('evolve', '', { feedback: { question, previous: messages[k].content } })
+    return hex.start('evolve', '', { feedback: { question, previous: messages[+k].content } })
   }
   if (a === 'stop') {
     await api('stop')
@@ -684,10 +687,10 @@ async function action(a, k, btn) {
     await render()
   }
 }
-async function decidePlan(f, decision, data = {}) {
+async function decidePlan(f: HTMLFormElement | null, decision: string, data = {}) {
   if (!f || pending) return
   const chatId = id
-  return hex.wait(f, f.querySelector('.primary'), tr('Saving'), async () => {
+  return hex.wait(f, required<HTMLButtonElement>('.primary', f), tr('Saving'), async () => {
     await api('decidePlan', { ...data, id: chatId, token: f.dataset.token, decision })
     if (id === chatId && page === 'chat') {
       modes.choose(null)
@@ -696,15 +699,16 @@ async function decidePlan(f, decision, data = {}) {
     }
   })
 }
-async function form(f) {
-  const data = Object.fromEntries(new FormData(f))
-  const op = f.getAttribute('id')
+async function form(f: HTMLFormElement) {
+  const data: Record<string, string> = {}
+  for (const [key, value] of new FormData(f)) if (typeof value === 'string') data[key] = value
+  const op = f.id
   if (['login', 'bootstrap'].includes(op)) {
     try {
       await api(op, data)
       await init()
     } catch (e) {
-      f.querySelector('.form-error').textContent = e.message
+      required('.form-error', f).textContent = errorMessage(e)
     }
     return
   }
@@ -722,7 +726,7 @@ async function form(f) {
   }
   if (op === 'chatPlan' || op === 'toolPlan') return decidePlan(f, 'save', data)
   if (op === 'recall') {
-    $('#results').textContent = (await api(op, data)) || tr('Nothing matched')
+    required('#results').textContent = (await api(op, data)) || tr('Nothing matched')
     return
   }
   if (op === 'limits') return saveSteps()
@@ -733,7 +737,7 @@ async function form(f) {
   }
   if (op === 'generate') {
     const text = await long(() => api('generate', data))
-    if (data.module) return showPatch(text)
+    if (typeof text !== 'string') return showPatch(text)
     return skillForm('', text)
   }
   if (f.matches('.hex-request,.hex-panel')) return hex.submit(f, data)
@@ -741,8 +745,8 @@ async function form(f) {
   await render()
   notice(tr('Saved'))
 }
-function playHex(hex) {
-  const next = { ready: 'dive', dive: 'found', found: 'ready' }[hex.dataset.pose]
+function playHex(hex: HTMLElement) {
+  const next = { ready: 'dive', dive: 'found', found: 'ready' }[hex.dataset.pose ?? 'ready']
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
     hex.dataset.pose = next
     return
@@ -762,44 +766,47 @@ function playHex(hex) {
   }
 }
 document.addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-act]')
-  if (b?.dataset.act === 'hex') return playHex(b.querySelector('.hex'))
+  if (!(e.target instanceof Element)) return
+  const b = e.target.closest<HTMLButtonElement>('button[data-act]')
+  if (b?.dataset.act === 'hex') return playHex(required('.hex', b))
   if (b?.dataset.act === 'snippet') {
     navigator.clipboard
-      .writeText(b.closest('.snippet').querySelector('pre').textContent)
+      .writeText(b.closest('.snippet')?.querySelector('pre')?.textContent ?? '')
       .then(() => notice(tr('Copied')))
     return
   }
   if (b?.dataset.act === 'reveal') b.focus()
-  if (b) action(b.dataset.act, b.dataset.id || '', b).catch((err) => notice(err.message))
+  if (b?.dataset.act) action(b.dataset.act, b.dataset.id || '', b).catch((err) => notice(errorMessage(err)))
 })
 document.addEventListener('submit', (e) => {
   e.preventDefault()
-  form(e.target).catch((err) => notice(err.message))
+  if (e.target instanceof HTMLFormElement) form(e.target).catch((err) => notice(errorMessage(err)))
 })
 document.addEventListener('change', async (e) => {
   const el = e.target
+  if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement)) return
   if (el.id === 'steps') return saveSteps()
   if (el.name === 'module')
-    $('#generate .primary').textContent = el.value ? tr('Prepare patch') : tr('Prepare skill')
-  if (!el.dataset.tool) return
-  const tools = [...document.querySelectorAll('[data-tool]:checked')].map((x) => x.dataset.tool).join(',')
+    required('#generate .primary').textContent = el.value ? tr('Prepare patch') : tr('Prepare skill')
+  if (!(el instanceof HTMLInputElement) || !el.dataset.tool) return
+  const tools = [...document.querySelectorAll<HTMLInputElement>('[data-tool]:checked')].map((x) => x.dataset.tool).join(',')
   try {
     await api('permissions', { tools })
     s.config.tools = tools
   } catch (err) {
     el.checked = !el.checked
-    notice(err.message)
+    notice(errorMessage(err))
   }
 })
 document.addEventListener('input', (e) => {
-  if (e.target.matches('#toolPlan textarea')) {
+  if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) return
+  if (e.target.form && e.target.matches('#toolPlan textarea')) {
     const f = e.target.form
-    f.querySelector('.dry-run').hidden = true
-    f.querySelector('.hex-error').textContent = ''
+    required('.dry-run', f).hidden = true
+    required('.hex-error', f).textContent = ''
   }
   if (e.target.name === 'tenant' && e.target.closest('.tenant'))
-    $('.tenant summary').textContent = `${tr('Workspace')} · ` + e.target.value
+    required('.tenant summary').textContent = `${tr('Workspace')} · ` + e.target.value
   if (e.target.id === 'filter')
     for (const x of document.querySelectorAll('.page .item'))
       x.classList.toggle('hide', !x.textContent.toLowerCase().includes(e.target.value.toLowerCase()))
@@ -810,7 +817,7 @@ document.addEventListener('input', (e) => {
     const hits = /^\/[a-z]*$/.test(term)
       ? s.config.tools.split(',').filter((k) => commandAllowed(k) && ('/' + k).startsWith(term))
       : []
-    $('.tools').innerHTML = hits
+    required('.tools').innerHTML = hits
       .map(
         (k, n) =>
           `<button role="option" aria-selected="${n === 0}" type="button" data-act="insert" data-id="${k}">${icon(ui.tools[k][0], 16)} <code>/${k}</code> ${h(ui.tools[k][1])}</button>`,
@@ -823,12 +830,13 @@ document.addEventListener('keydown', (e) => {
   if (!me?.authenticated || me.role === 'viewer' || modal.open) return
   if ((e.metaKey || e.ctrlKey) && e.code === 'KeyK') {
     e.preventDefault()
-    action('new').catch((err) => notice(err.message))
+    action('new').catch((err) => notice(errorMessage(err)))
   }
+  if (!(e.target instanceof Element)) return
   const selected = $('.tools [aria-selected=true]')
   if (selected && e.target.matches('#compose textarea')) {
     if (e.key === 'Escape') {
-      $('.tools').innerHTML = ''
+      required('.tools').innerHTML = ''
       return
     }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -849,7 +857,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.target.matches('#compose textarea') && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault()
-    $('#compose').requestSubmit()
+    required<HTMLFormElement>('#compose').requestSubmit()
   }
 })
 function enterPage() {
@@ -866,26 +874,26 @@ function enterPage() {
 // Repaint from memory. Don't resend chat requests or reset one-shot permissions.
 function redrawLanguage() {
   quick.close()
-  const view = $('#view')
+  const view = required('#view')
   const y = view.querySelector('.scroll')?.scrollTop || 0
   const fields = 'textarea, input:not([type=checkbox]), select'
-  const values = Array.from(view.querySelectorAll(fields), (field) => field.value)
+  const values = Array.from(view.querySelectorAll<HTMLTextAreaElement | HTMLInputElement | HTMLSelectElement>(fields), (field) => field.value)
   const open = [...view.querySelectorAll('details')].map((el) => el.open)
-  const agentOpen = $('.agent-nav')?.open
+  const agentOpen = $<HTMLDetailsElement>('.agent-nav')?.open
   const pose = $('.hex-play .hex')?.dataset.pose
   if (me?.authenticated) {
     if (page === 'chat') {
-      draft = $('#compose textarea')?.value || ''
-      pageData = messages
+      draft = $<HTMLTextAreaElement>('#compose textarea')?.value || ''
+      pageData = { messages }
     }
     paint(false, y)
-    if ($('.agent-nav')) $('.agent-nav').open = agentOpen
-    if (pose && $('.hex-play .hex')) $('.hex-play .hex').dataset.pose = pose
-  } else view.innerHTML = access.login(me.setup)
-  view.querySelectorAll(fields).forEach((field, i) => {
+    if ($<HTMLDetailsElement>('.agent-nav')) required<HTMLDetailsElement>('.agent-nav').open = !!agentOpen
+    if (pose && $('.hex-play .hex')) required('.hex-play .hex').dataset.pose = pose
+  } else view.innerHTML = access.login(setup)
+  view.querySelectorAll<HTMLTextAreaElement | HTMLInputElement | HTMLSelectElement>(fields).forEach((field, i) => {
     if (values[i] === undefined || field.value === values[i]) return
     field.value = values[i]
-    if (field.id === 'filter' || field.name === 'tenant')
+    if (field.id === 'filter' || field.name === 'tenant' || field.name === 'script' || field.name === 'cron')
       field.dispatchEvent(new Event('input', { bubbles: true }))
     if (field.name === 'module') field.dispatchEvent(new Event('change', { bubbles: true }))
   })
@@ -924,20 +932,21 @@ async function follow() {
     row.scrollIntoView({ block: 'center' })
     if (target === 'skill') return await action('skillForm', key)
     if (target === 'clock' && s.jobs.find((j) => j.id === key)?.script) {
-      hex.actions.editJob(key)
+      hex.editJob(key)
       const area = modal.querySelector('[name=script]')
-      if (area) area.closest('details').open = true
+      if (area) area.closest('details')!.open = true
     }
   } finally {
     routing = false
   }
 }
-window.addEventListener('hashchange', () => follow().catch((e) => notice(e.message)))
+window.addEventListener('hashchange', () => follow().catch((e) => notice(errorMessage(e))))
 document.addEventListener('click', (e) => {
-  const a = e.target.closest('a.deep-link')
+  if (!(e.target instanceof Element)) return
+  const a = e.target.closest<HTMLAnchorElement>('a.deep-link')
   if (a && a.hash === location.hash && !e.metaKey && !e.ctrlKey) {
     e.preventDefault()
-    follow().catch((e) => notice(e.message))
+    follow().catch((e) => notice(errorMessage(e)))
   }
 })
 modal.addEventListener('close', () => {
@@ -952,12 +961,14 @@ modal.addEventListener('close', () => {
 })
 
 async function init() {
-  me = await api('me')
-  if (!me.authenticated) {
+  const session = await api('me')
+  if (!session.authenticated) {
+    setup = session.setup
     document.body.classList.add('locked')
-    $('#view').innerHTML = access.login(me.setup)
+    required('#view').innerHTML = access.login(setup)
     return
   }
+  me = session
   if (me.role === 'admin') await api('autoLocal').catch(() => {})
   await follow()
   document.body.classList.remove('locked')
@@ -983,7 +994,7 @@ setInterval(async () => {
       `${preview(req)}<div class="row">${button('deny', 'close', tr('Deny'), id)}${button('approve', 'shield', tr('Allow once'), id, 'primary')}</div>`,
     )
   } catch (e) {
-    notice(e.message)
+    notice(errorMessage(e))
   } finally {
     polling = false
   }
@@ -991,8 +1002,8 @@ setInterval(async () => {
 setupLanguages(redrawLanguage, notice)
   .then(init)
   .catch((e) => {
-    $('#view').innerHTML =
-      `<div class="empty"><p>${h(e.message)}</p>${button('refresh', 'history', tr('Retry'))}</div>`
+    required('#view').innerHTML =
+      `<div class="empty"><p>${h(errorMessage(e))}</p>${button('refresh', 'history', tr('Retry'))}</div>`
   })
 
 // A scheduled report can arrive while a different conversation is open.
@@ -1018,6 +1029,6 @@ setInterval(async () => {
     chrome()
     restrict()
   } catch (e) {
-    notice(e.message)
+    notice(errorMessage(e))
   }
 }, 15000)
