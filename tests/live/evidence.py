@@ -23,6 +23,33 @@ def final_answer(completed, text):
     )
 
 
+def export_receipt(case, messages):
+    """Only a separate engine event directly after matching readback counts."""
+    if case not in ("dispatch", "restock", "sorting"):
+        return None
+    positions = [i for i, row in enumerate(messages) if row.get("role") == "export_receipt"]
+    if len(positions) != 1 or positions[0] < 2:
+        return None
+    i = positions[0]
+    action, observation, event = messages[i-2:i+1]
+    if action.get("role") != "action" or observation.get("role") != "observation":
+        return None
+    if any(m.get("role") in ("action", "user") for m in messages[i+1:]):
+        return None
+    try:
+        read = json.loads(action["content"])
+        receipt = json.loads(event["content"])
+        text = observation["content"]
+        if (isinstance(read, dict) and read.get("tool") == "read" and read.get("path") in outputs(case)
+                and isinstance(text, str) and text and not text.startswith("error: ")
+                and receipt == {"path": read["path"], "bytes": len(text.encode())}
+                and type(receipt["bytes"]) is int and supported(case, ratchet_trace(case, messages[:i]))):
+            return receipt
+    except (KeyError, ValueError, TypeError):
+        pass
+    return None
+
+
 def ratchet_trace(case, messages):
     allowed = set(workspace(case)) | outputs(case)
     trace = []
@@ -92,11 +119,12 @@ def supported(case, trace):
         return found(reads | searches, "service.log")
     if case == "returns":
         return found(reads, "policy.txt") and found(reads | {"select_csv"}, "returns.txt")
-    if case in ("dispatch", "restock"):
-        policy, table, target = (
-            ("paging.txt", "alerts.csv", "page.txt") if case == "dispatch"
-            else ("replenishment.md", "inventory.csv", "order.txt")
-        )
+    if case in ("dispatch", "restock", "sorting"):
+        policy, table, target = {
+            "dispatch": ("paging.txt", "alerts.csv", "page.txt"),
+            "restock": ("replenishment.md", "inventory.csv", "order.txt"),
+            "sorting": ("sorting.md", "parcels.csv", "belt.txt"),
+        }[case]
         saves = [i for i, (tool, path) in enumerate(events) if path == target and tool in writes]
         if not saves:
             return False

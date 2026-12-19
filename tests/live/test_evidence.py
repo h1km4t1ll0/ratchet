@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from evidence import final_answer, ouro_trace, ratchet_trace, supported
+from evidence import export_receipt, final_answer, ouro_trace, ratchet_trace, supported
 
 
 def pair(tool, path, result="ok"):
@@ -130,3 +130,21 @@ class Evidence(unittest.TestCase):
             table + policy + save + pair("read", "order.txt", "error: denied"),
         ]:
             self.assertFalse(checked("restock", bad))
+
+    def test_sorting_receipt_needs_real_inputs_save_and_matching_last_read(self):
+        inputs = pair("read", "sorting.md") + pair("select_csv", "parcels.csv")
+        save = pair("write", "belt.txt")
+        read = pair("read", "belt.txt", "é,X")
+        data = {"path": "belt.txt", "bytes": 4}
+        event = {"role": "export_receipt", "content": json.dumps(data)}
+        turn = inputs + save + read
+        self.assertTrue(checked("sorting", turn))
+        self.assertEqual(export_receipt("sorting", turn + [event]), data)
+        for bad in [
+            turn, turn + [dict(event, role="assistant")], turn + [event, event],
+            turn + [event] + save, turn + [event, {"role": "user"}], turn + [dict(event, content="{")],
+            save + read + [event], inputs + read + [event], inputs + save + pair("read", "route.txt", "é,X") + [event],
+            inputs + save + pair("read", "belt.txt", "abc") + [event],
+            inputs + pair("write", "belt.txt", "error: denied") + read + [event],
+        ]:
+            self.assertIsNone(export_receipt("sorting", bad))

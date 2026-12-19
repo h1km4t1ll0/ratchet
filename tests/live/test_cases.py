@@ -16,7 +16,7 @@ class Grading(unittest.TestCase):
 
     def test_exact_answers(self):
         answers = {"invoice": "3537", "incident": "JET-7K4", "returns": "R19,R36"}
-        self.assertEqual(set(cases), set(answers) | {"handoff", "maintenance", "release", "dispatch", "restock"})
+        self.assertEqual(set(cases), set(answers) | {"handoff", "maintenance", "release", "dispatch", "restock", "sorting"})
         for case, answer in answers.items():
             self.assertTrue(grade(case, answer + "\n", self.root))
             self.assertFalse(grade(case, "Result " + answer, self.root))
@@ -154,3 +154,20 @@ class Grading(unittest.TestCase):
                 self.assertTrue(grade("restock", "", root, changed))
             (root / "memo.txt").unlink()
             self.assertFalse(grade("restock", "Done", root, changed))
+
+    def test_sorting_range_changes_both_endpoints_and_column_order(self):
+        for changed, expected, excluded in [(False, b"M72,F11", [b"D95", b"C23", b"T09"]),
+                                            (True, b"T82,A10", [b"V51", b"Y30", b"K17"])]:
+            root = self.root.parent / str(changed)
+            seed(root, changed, "sorting")
+            target = root / "belt.txt"
+            first, last = expected.split(b",")
+            for wrong in [first, last, last + b"," + first, expected + b" ", expected + b"\n\n",
+                          *(expected + b"," + label for label in excluded)]:
+                target.write_bytes(wrong)
+                self.assertFalse(grade("sorting", "Verified", root, changed))
+            for ending in (b"", b"\n"):
+                target.write_bytes(expected + ending)
+                self.assertTrue(grade("sorting", "", root, changed))
+            (root / "route.txt").unlink()
+            self.assertFalse(grade("sorting", "Verified", root, changed))
