@@ -63,7 +63,9 @@ To organize a host directory, set `RATCHET_PROJECT` in the local `.env` to its a
 
 As an administrator, connect a model and ask Hex to build a reusable tool. For example, “Make a tool called word_count that counts words separated by whitespace.” To request a draft directly, use **+ → Create tool** or send `/tool` followed by your description.
 
-Hex compiles the Rattle code and runs an example in isolation. Inspect the input, output and **Code** in the chat. Open **Try your own input**, paste a few lines and click **Test run**. Ratchet uses the stored draft directly. The trial skips the model and leaves the chat history unchanged. You can try different inputs before you decide.
+Hex compiles the Rattle code and runs an example in isolation. An incomplete draft or a compiler error can trigger a repair within the remaining step budget. Hex makes at most three attempts in total. A refusal or a blocked operation ends the attempt immediately.
+
+Inspect the input, output and **Code** in the chat. Open **Try your own input**, paste a few lines and click **Test run**. Ratchet uses the stored draft directly. The trial skips the model and leaves the chat history unchanged. You can try different inputs before you decide.
 
 Choose **Cancel** to discard the draft or **Enable** to make it available across chats in the same tenant. Enabling repeats the original example and checks the result against the preview.
 

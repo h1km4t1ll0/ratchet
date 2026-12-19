@@ -5,6 +5,46 @@ const script = 'fn transform(input: &str) -> String { input.split_whitespace().c
 const example = 'two words'
 const spec = { name: 'word_count', script, example }
 
+export async function testToolRepair(root, drive) {
+  const task = { id: 'tool-repair', input: '/tool Count words in a sentence' }
+  const broken = '{"name":"bad_reply_without_closing_brace"'
+  let calls = 0
+  const result = await drive('chat', task, (m, i) => {
+    calls++
+    if (i === 0) return broken
+    assert.doesNotMatch(JSON.stringify(m), /bad_reply_without_closing_brace/)
+    if (i === 1) {
+      assert.match(m.at(-1).content, /Count words in a sentence/)
+      assert.match(m.at(-1).content, /complete JSON object/)
+      return JSON.stringify({ ...spec, script: 'fn transform(input: &str) -> String { unknown() }' })
+    }
+    assert.match(m.at(-1).content, /rattle build/)
+    return '```json\n' + JSON.stringify(spec) + '\n```'
+  })
+  assert.equal(calls, 3)
+  const card = JSON.parse(result)
+  assert.equal(card.sample, '2')
+  assert.deepEqual((await root('messages', { id: task.id })).map(x => x.role), ['user', 'plan'])
+  await root('decidePlan', { id: task.id, token: card.token, decision: 'cancel' })
+  calls = 0
+  await assert.rejects(drive('chat', task, () => {
+    calls++
+    return JSON.stringify({ error: 'rattle build: external access unavailable' })
+  }), /external access unavailable/)
+  assert.equal(calls, 1)
+  const steps = (await root('state')).config.steps
+  await root('limits', { steps: '2' })
+  calls = 0
+  await assert.rejects(drive('chat', task, () => {
+    calls++
+    return JSON.stringify({ name: 'incomplete', example: 123 })
+  }), /incomplete tool draft/)
+  assert.equal(calls, 2)
+  await root('limits', { steps })
+  assert.deepEqual((await root('state')).custom, [])
+  console.log('PASS  malformed tool draft, compiler retry, explicit refusal and shared step limit')
+}
+
 export async function testCustom(root, other, operator, drive) {
   const task = { id: 'tool-draft', input: 'Create a word counting tool' }
   const before = await root('state')
