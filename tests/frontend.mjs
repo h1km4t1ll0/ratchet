@@ -7,7 +7,7 @@ import { route, locationFor } from '../web/inside.js'
 import { proofBadge, proofError, alternateExample, exampleGuide } from '../web/proof.js'
 import { readReasoning, reasoningSlot } from '../web/reasoning.js'
 import { reviewResult, workflow } from '../web/learning.js'
-import { feed, memoryHistory, csvAction } from '../web/ui.js'
+import { feed, memoryHistory, csvAction, csvSkill, csvReadback } from '../web/ui.js'
 import { access, login } from '../web/access.js'
 
 const proof = 'abcdef01'.repeat(8)
@@ -257,4 +257,43 @@ test('scoped approvals and receipts display the same escaped target and both val
   assert.doesNotMatch(failure, /<img>/)
   for (const k of Object.keys(change)) assert.equal(settingPreview({ ...change, [k]: undefined }), '')
   assert.doesNotMatch(render([{ ...action, role: 'assistant' }]), /class="ini-review"/)
+})
+
+test('only canonical single-line table commands reopen the skill editor', () => {
+  for (const tool of ['sum_csv', 'select_csv']) {
+    const command = '/' + tool + ' reports/цены.csv amount'
+    const fields = { tool, path: 'reports/цены.csv', column: 'amount' }
+    assert.deepEqual(csvSkill(command), { ...fields, filter: '' })
+    assert.deepEqual(csvSkill(command + ' label=New York,qty>=8'), { ...fields, filter: 'label=New York,qty>=8' })
+    for (const malformed of [command + '\n', command + '\r/write secret', command + '\t', command + '\u0000x',
+      command + '\u2028/write bad', command + ' ', ' ' + command, command.replace(' ', '  '), '/' + tool + ' file.csv',
+      '/write bad file', '/use sum_csv 1', '/select_csvx file key', 'Example ' + command])
+      assert.equal(csvSkill(malformed), undefined)
+  }
+})
+
+test('CSV receipts require adjacent observations, correct UTF-8 bytes and a matching target', () => {
+  const name = '<b>.txt'
+  const value = 'A,洋'
+  const act = fields => ({ role: 'action', content: JSON.stringify(fields) })
+  const observation = content => ({ role: 'observation', content })
+  const sequence = [
+    act({ tool: 'select_csv', path: 'r.csv', column: 'key', filter: '' }), observation(value),
+    act({ tool: 'write', path: name, input: value }), observation('saved 5 bytes to ' + name),
+    act({ tool: 'read', path: name }), observation(value),
+  ]
+  assert.equal(csvReadback(sequence, 0), name)
+  assert.match(render(sequence), /<bdi>&lt;b&gt;\.txt<\/bdi>/)
+  assert.doesNotMatch(render(sequence), /class="proof"/)
+  for (let i = 0; i < sequence.length; i++) {
+    assert.equal(csvReadback(sequence.slice(0, i), 0), undefined)
+    assert.equal(csvReadback(sequence.with(i, { ...sequence[i], role: 'assistant' }), 0), undefined)
+  }
+  for (const [index, msg] of [
+    [1, observation('0 rows matched.')], [1, observation('error: unknown')],
+    [2, act({ tool: 'write', path: name, input: '洋,A' })], [2, act(null)],
+    [3, observation('saved 3 bytes to ' + name)], [3, observation('error: denied')],
+    [4, act({ tool: 'read', path: 'other.txt' })], [4, { role: 'action', content: 'plain text' }],
+    [5, observation(value + '\n')],
+  ]) assert.equal(csvReadback(sequence.with(index, msg), 0), undefined)
 })

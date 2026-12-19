@@ -48,6 +48,10 @@ function respond(req) {
         messages.push({ role: 'observation', content: 'saved 60 bytes to settings.ini' })
         messages.push({ role: 'action', content: JSON.stringify({ tool: 'sum_csv', path: 'inventory.csv', column: 'price', filter: 'price=10' }) })
         messages.push({ role: 'observation', content: '10' })
+        messages.push({ role: 'action', content: JSON.stringify({ tool: 'write', path: 'total.txt', input: '10' }) })
+        messages.push({ role: 'observation', content: 'saved 2 bytes to total.txt' })
+        messages.push({ role: 'action', content: JSON.stringify({ tool: 'read', path: 'total.txt' }) })
+        messages.push({ role: 'observation', content: '10' })
         messages.push({ role: 'assistant', content: fenced, time: messages.length + 1 })
       }
       else if (req.intent === 'schedule')
@@ -82,7 +86,7 @@ function respond(req) {
     case 'toolSource': return 'fn transform(input: &str) -> String { input.to_string() }'
     case 'verifyTool': return { proof, output: '' }
     case 'previewTool': return { proof: req.input === 'changed-binary' ? 'a'.repeat(64) : proof, output: req.input }
-    case 'skill': return req.id === 'repeat' ? 'Analyze the file' : 'Example instruction'
+    case 'skill': return req.id === 'stock_query' ? '/select_csv inventory.csv sku type=tools,qty>=2' : req.id === 'repeat' ? 'Analyze the file' : 'Example instruction'
     case 'deleteSkill':
       assert.equal(req.id, 'review_24')
       assert.equal(req.base, 'Example instruction')
@@ -90,8 +94,8 @@ function respond(req) {
       return true
     case 'saveSkill':
       assert.equal(req.base, '')
-      assert.equal(req.id, 'repeat')
-      assert.equal(req.input, 'Analyze the file')
+      assert.ok(['stock_query', 'repeat'].includes(req.id))
+      assert.equal(req.input, req.id === 'stock_query' ? '/select_csv inventory.csv sku type=tools,qty>=2' : 'Analyze the file')
       state.skills.push(req.id)
       return true
     case 'permissions': state.config.tools = req.tools; return true
@@ -274,6 +278,42 @@ async function check(page, click) {
     assert.equal(await composer.inputValue(), expected)
     assert.equal(requests.slice(noSend).includes('chat'), false)
   }
+  // Saving a query stores the reviewed command, never the result or a grant.
+  await page.setViewportSize({ width: 320, height: 640 })
+  await composer.fill('')
+  await click('[data-act=quickCommands]')
+  await click('[data-act=csvQuery][data-id=select_csv]')
+  await click('[data-act=saveCsvSkill]')
+  assert.equal(await page.locator('#saveSkill').count(), 0)
+  await page.fill('#csvQuery [name=column]', 'sku')
+  await page.fill('#csvQuery [name=filter]', 'type=tools,qty>=2')
+  await click('[data-act=saveCsvSkill]')
+  assert.equal(await page.inputValue('#saveSkill textarea'), '/select_csv inventory.csv sku type=tools,qty>=2')
+  await page.fill('#saveSkill [name=id]', 'stock_query')
+  await click('#saveSkill .primary')
+  await page.waitForSelector('#saveSkill', { state: 'hidden' })
+  for (const draft of ['Unsent text', '']) {
+    await composer.fill(draft)
+    await click('[data-act=quickCommands]')
+    await click('[data-act=applySkill][data-id=stock_query]')
+    if (draft) {
+      await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('clear the field'))
+      assert.equal(await composer.inputValue(), draft)
+      assert.equal(await page.locator('#csvQuery').count(), 0)
+    } else {
+      await page.waitForSelector('#csvQuery')
+      assert.equal(await page.inputValue('#csvQuery [name=path]'), 'inventory.csv')
+      assert.equal(await page.inputValue('#csvQuery [name=column]'), 'sku')
+      assert.equal(await page.inputValue('#csvQuery [name=filter]'), 'type=tools,qty>=2')
+      assert.equal(await composer.inputValue(), '')
+      assert.ok(await page.locator('#modal').evaluate(d => d.scrollWidth <= d.clientWidth))
+      await page.fill('#csvQuery [name=filter]', 'qty>=10')
+      await page.locator('#csvQuery .primary').press('Enter')
+      assert.equal(await composer.inputValue(), '/select_csv inventory.csv sku qty>=10')
+    }
+  }
+  assert.equal(requests.slice(noSend).includes('chat'), false)
+  console.log('PASS  mobile CSV skill save, query review, preserved draft and explicit insertion')
   await composer.fill('')
   console.log('PASS  CSV command preview, input validation, mobile layout and unsent drafts')
   await page.setViewportSize({ width: 1280, height: 800 })
@@ -520,6 +560,8 @@ async function check(page, click) {
   await heading.press('Enter')
   console.log('PASS  keyboard inspection of a scoped INI edit on mobile')
   await click('.csv-trace summary')
+  assert.equal(await page.textContent('.csv-receipt bdi'), 'total.txt')
+  assert.ok(await page.locator('.csv-trace').evaluate(d => d.scrollWidth <= d.clientWidth))
   await click('[data-act=editCsv]')
   assert.equal(await page.inputValue('#csvQuery [name=filter]'), 'price=10')
   await page.fill('#csvQuery [name=filter]', 'type=tools')

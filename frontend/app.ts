@@ -405,6 +405,47 @@ function skillSize(text: string) {
   meter.classList.toggle('danger', size > 8192)
 }
 
+function openCsv(k: string, previous?: ui.CsvQuery) {
+  if (pending || !['sum_csv', 'select_csv'].includes(k)) return
+  if (!commandAllowed('read')) return notice(tr('Enable file reading to use this query.'))
+  const t = required<HTMLTextAreaElement>('#compose textarea')
+  quick.close()
+  if (t.value.trim()) return notice(tr('Send a message or clear the field first'))
+  const files = (s.files || []).filter(name => !/\s/.test(name) && !name.endsWith('/'))
+  const csv = files.filter(name => /\.csv$/i.test(name))
+  dialog('CSV · ' + (k === 'sum_csv' ? tr('Sum a column') : tr('Filter rows')), `
+    <form id="csvQuery">
+      ${field(tr('Workspace file'), 'path', previous?.path ?? (csv.length === 1 ? csv[0] : ''), 'text', 'list="csvFiles" required pattern="\\S+" placeholder="data.csv"')}
+      <datalist id="csvFiles">${files.map(name => `<option value="${h(name)}"></option>`).join('')}</datalist>
+      ${field(tr('Column'), 'column', previous?.column, 'text', 'required pattern="\\S+" placeholder="' + (k === 'sum_csv' ? 'price' : 'id') + '"')}
+      ${field(tr('Filter (optional)'), 'filter', previous?.filter, 'text', 'placeholder="category=books,price&lt;=20"')}
+      <output class="pre" aria-live="polite"></output>
+      <div class="skill-actions">
+        ${me.role === 'admin' && commandAllowed('skill') ? button('saveCsvSkill', 'skill', tr('Save skill')) : ''}
+        ${submit(tr('Use in chat'))}
+      </div>
+    </form>`)
+  const f = required<HTMLFormElement>('#csvQuery')
+  const preview = required<HTMLOutputElement>('output', f)
+  const update = () => {
+    const data = new FormData(f)
+    preview.value = ['/' + k, data.get('path') || '…', data.get('column') || '…', String(data.get('filter') || '').trim()].join(' ').trim()
+  }
+  update()
+  f.oninput = update
+  f.onsubmit = event => {
+    event.preventDefault()
+    event.stopPropagation()
+    if (pending || !t.isConnected || !commandAllowed('read') || t.value.trim()) return
+    update()
+    if (new TextEncoder().encode(preview.value).length > 16384) return notice(tr('Enter a message up to 16 KB'))
+    t.value = preview.value
+    t.dispatchEvent(new Event('input', { bubbles: true }))
+    modal.close()
+    t.focus()
+  }
+}
+
 function skillForm(name = '', text = '', removing = false) {
   if (removing) {
     dialog(tr('Delete selected entry?'), `<form id="deleteSkill">
@@ -612,41 +653,15 @@ async function action(a: string, k = '', btn?: HTMLButtonElement) {
     const previous = a === 'editCsv' ? ui.csvAction(messages[Number(k)]) : undefined
     if (a === 'editCsv' && !previous) return
     if (previous) k = previous.tool
-    if (!commandAllowed('read') || pending || !['sum_csv', 'select_csv'].includes(k)) return
-    const t = required<HTMLTextAreaElement>('#compose textarea')
-    quick.close()
-    if (t.value.trim()) return notice(tr('Send a message or clear the field first'))
-    const files = (s.files || []).filter(name => !/\s/.test(name) && !name.endsWith('/'))
-    const csv = files.filter(name => /\.csv$/i.test(name))
-    dialog('CSV · ' + (k === 'sum_csv' ? tr('Sum a column') : tr('Filter rows')), `
-      <form id="csvQuery">
-        ${field(tr('Workspace file'), 'path', previous?.path ?? (csv.length === 1 ? csv[0] : ''), 'text', 'list="csvFiles" required pattern="\\S+" placeholder="data.csv"')}
-        <datalist id="csvFiles">${files.map(name => `<option value="${h(name)}"></option>`).join('')}</datalist>
-        ${field(tr('Column'), 'column', previous?.column, 'text', 'required pattern="\\S+" placeholder="' + (k === 'sum_csv' ? 'price' : 'id') + '"')}
-        ${field(tr('Filter (optional)'), 'filter', previous?.filter, 'text', 'placeholder="category=books,price&lt;=20"')}
-        <output class="pre" aria-live="polite"></output>
-        ${submit(tr('Use in chat'))}
-      </form>`)
-    const f = required<HTMLFormElement>('#csvQuery')
-    const preview = required<HTMLOutputElement>('output', f)
-    const update = () => {
-      const data = new FormData(f)
-      preview.value = ['/' + k, data.get('path') || '…', data.get('column') || '…', data.get('filter')].join(' ').trim()
-    }
-    update()
-    f.oninput = update
-    f.onsubmit = event => {
-      event.preventDefault()
-      event.stopPropagation()
-      if (pending || !t.isConnected || !commandAllowed('read') || t.value.trim()) return
-      update()
-      if (new TextEncoder().encode(preview.value).length > 16384) return notice(tr('Enter a message up to 16 KB'))
-      t.value = preview.value
-      t.dispatchEvent(new Event('input', { bubbles: true }))
-      modal.close()
-      t.focus()
-    }
-    return
+    return openCsv(k, previous)
+  }
+  if (a === 'saveCsvSkill' && btn?.form?.matches('#csvQuery')) {
+    if (me.role !== 'admin' || pending || !commandAllowed('skill') || !commandAllowed('read')) return
+    if (!btn.form.reportValidity()) return
+    const text = required<HTMLOutputElement>('output', btn.form).value
+    if (!ui.csvSkill(text)) return
+    if (new TextEncoder().encode(text).length > 8192) return notice(tr('Instruction exceeds 8 KB'))
+    return skillForm('', text)
   }
   if (a === 'applySkill') {
     if (!commandAllowed('skill') || !s.skills.includes(k) || pending) return
@@ -656,6 +671,8 @@ async function action(a: string, k = '', btn?: HTMLButtonElement) {
     const original = t.value
     const instruction = await api('skill', { id: k })
     if (!t.isConnected || t.value !== original || pending) return
+    const query = ui.csvSkill(instruction)
+    if (query) return openCsv(query.tool, query)
     const next = skillDraft(k, instruction, original)
     if (new TextEncoder().encode(next).length > 16384) return notice(tr('Enter a message up to 16 KB'))
     t.value = next

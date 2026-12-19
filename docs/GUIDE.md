@@ -43,11 +43,19 @@ printf '%s\n' 'sku,category,price' 'A,books,20' 'B,food,7' 'C,books,9' > workspa
 
 Use a simple UTF-8 table of at most 64 KiB with commas, unique column names, an equal field count on each row and no quoted fields. Paths and result column names in slash commands cannot contain spaces. Surrounding whitespace is ignored. Totals and ordered comparisons require nonnegative integers. Invalid rows and overflow abort a calculation. Combine up to 16 conditions with commas or use uppercase ` AND ` throughout. Equality is case-sensitive. A bare value must occur in exactly one column. Prefer explicit names such as `category=books`. Expand the action in chat to compare the command and its raw result with the answer. Administrators can click the table icon beside the command, adjust a filter and insert the revised command into an empty composer. Sending it runs the calculation directly.
 
+#### Save a query for next time
+
+An administrator can choose **Save skill** in the CSV editor. Check the command and give it a name. The skill stores the query text, including any filter values, so remove sensitive details before sharing it with the tenant. It contains no result rows or permissions.
+
+Select the name from **+** with an empty draft. A single `/sum_csv` or `/select_csv` line in the editor's format reopens the form with the saved path, column and filter. Adjust the fields for this run. **Use in chat** inserts the command for review. Send it to query the current file. Reopening the form requires permission to read files. An existing chat draft stays intact.
+
+When a query is immediately followed by a matching write and read, expand the query to see which file matched. This compares the recorded bytes at the time of the read. It says nothing about later edits or whether the filter reflects the intended rule.
+
 ### Reuse instructions
 
 Open **+** or press **Ctrl+/** (**⌘/** on macOS) in chat. Search by name, localized label or command, for example `/use word_count` or `sum_csv`. Search runs locally over the options available to you. It does not read skill contents. Use ↑ and ↓ to select, Enter to choose and Esc to clear the query or close the menu. Choosing a saved skill or Rattle tool leaves the draft unsent.
 
-An administrator can save instructions under **Skills** or click **Save skill** beside a question in chat. The latter opens an editable draft with the original prompt. Remove private details and choose a new name before sharing it with the tenant. With the skill tool enabled, pick a name from **+** or choose **Use in chat** on the skill. Hex inserts a labeled copy above your draft. Review the text and edit it before sending. A skill is a prompt. It has no Rattle verdict. The shield in the same menu identifies a Rattle tool.
+An administrator can save instructions under **Skills** or click **Save skill** beside a question in chat. The latter opens an editable draft with the original prompt. Remove private details and choose a new name before sharing it with the tenant. With the skill tool enabled, pick a name from **+** or choose **Use in chat** on the skill. For ordinary instructions Hex inserts a labeled copy above your draft. Review the text and edit it before sending. A skill is a prompt. It has no Rattle verdict. The shield in the same menu identifies a Rattle tool.
 
 Search by name in **Skills**. Choose **Edit** to see the saved instruction and the UTF-8 byte count. **Save a copy** opens a new draft containing your edits. Give the copy a new name before saving. Saving over an existing name requires the original text to still match. If someone edited the instruction in another tab, you can still save your draft as a copy. Deletion shows the current instruction for review and checks it again when you confirm.
 

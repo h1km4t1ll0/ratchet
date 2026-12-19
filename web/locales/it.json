@@ -530,5 +530,7 @@
   "Change INI setting": "Modifica impostazione INI",
   "New value": "Nuovo valore",
   "Section": "Sezione",
-  "Setting": "Impostazione"
+  "Setting": "Impostazione",
+  "Enable file reading to use this query.": "Abilita la lettura dei file per usare questa query.",
+  "File matched the result on readback": "Il file riletto corrispondeva al risultato"
 }

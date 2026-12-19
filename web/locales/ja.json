@@ -530,5 +530,7 @@
   "Change INI setting": "INI 設定を変更",
   "New value": "新しい値",
   "Section": "セクション",
-  "Setting": "設定"
+  "Setting": "設定",
+  "Enable file reading to use this query.": "このクエリを使用するにはファイルの読み取りを許可してください。",
+  "File matched the result on readback": "再読み込みしたファイルが結果と一致しました"
 }

@@ -530,5 +530,7 @@
   "Change INI setting": "Ändra INI-inställning",
   "New value": "Nytt värde",
   "Section": "Avsnitt",
-  "Setting": "Inställning"
+  "Setting": "Inställning",
+  "Enable file reading to use this query.": "Tillåt filläsning för att använda frågan.",
+  "File matched the result on readback": "Filen stämde med resultatet vid omläsning"
 }

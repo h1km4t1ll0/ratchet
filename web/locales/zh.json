@@ -530,5 +530,7 @@
   "Change INI setting": "修改 INI 设置",
   "New value": "新值",
   "Section": "节",
-  "Setting": "设置项"
+  "Setting": "设置项",
+  "Enable file reading to use this query.": "请允许读取文件以使用此查询。",
+  "File matched the result on readback": "重新读取的文件与结果一致"
 }

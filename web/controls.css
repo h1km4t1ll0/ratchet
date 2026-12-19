@@ -1242,3 +1242,35 @@ dialog:has(#picker) {
 .ini-values svg {
   color: #94979c;
 }
+
+#csvQuery .skill-actions {
+  margin-bottom: 0;
+  align-items: stretch;
+}
+#csvQuery .skill-actions > button {
+  flex: 1 1 130px;
+  min-height: 44px;
+  margin: 0;
+  white-space: normal;
+}
+#csvQuery .skill-actions .clip {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.csv-receipt {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.csv-receipt svg {
+  color: var(--hot);
+  flex: none;
+  margin-top: 2px;
+}
+.csv-receipt bdi {
+  display: block;
+  font-family: ui-monospace, monospace;
+}

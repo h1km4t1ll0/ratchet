@@ -530,5 +530,7 @@
   "Change INI setting": "Změnit nastavení INI",
   "New value": "Nová hodnota",
   "Section": "Sekce",
-  "Setting": "Nastavení"
+  "Setting": "Nastavení",
+  "Enable file reading to use this query.": "Pro tento dotaz povolte čtení souborů.",
+  "File matched the result on readback": "Po opětovném načtení soubor odpovídal výsledku"
 }

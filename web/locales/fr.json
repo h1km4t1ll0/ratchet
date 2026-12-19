@@ -530,5 +530,7 @@
   "Change INI setting": "Modifier un paramètre INI",
   "New value": "Nouvelle valeur",
   "Section": "Section",
-  "Setting": "Paramètre"
+  "Setting": "Paramètre",
+  "Enable file reading to use this query.": "Autorisez la lecture des fichiers pour utiliser cette requête.",
+  "File matched the result on readback": "Le fichier relu correspondait au résultat"
 }

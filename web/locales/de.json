@@ -530,5 +530,7 @@
   "Change INI setting": "INI-Einstellung ändern",
   "New value": "Neuer Wert",
   "Section": "Abschnitt",
-  "Setting": "Einstellung"
+  "Setting": "Einstellung",
+  "Enable file reading to use this query.": "Zum Verwenden dieser Abfrage den Dateizugriff zum Lesen erlauben.",
+  "File matched the result on readback": "Datei stimmte beim erneuten Lesen mit dem Ergebnis überein"
 }

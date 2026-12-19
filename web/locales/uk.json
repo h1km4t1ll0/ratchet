@@ -530,5 +530,7 @@
   "Change INI setting": "Змінити параметр INI",
   "New value": "Нове значення",
   "Section": "Секція",
-  "Setting": "Параметр"
+  "Setting": "Параметр",
+  "Enable file reading to use this query.": "Щоб виконати запит, дозвольте читання файлів.",
+  "File matched the result on readback": "Під час повторного читання файл збігся з результатом"
 }
