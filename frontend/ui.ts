@@ -153,22 +153,40 @@ export function csvReadback(messages: Message[], index: number, tenant = 'defaul
 
 // An export event is engine metadata. Bind it to the immediately preceding
 // selection, tenant-scoped save and read. Ordinary chat text is never a receipt.
-function exportCard(messages: Message[], index: number, tenant: string, canReuse: boolean) {
+export function exportRecord(messages: Message[], index: number, tenant: string) {
   const source = index - 6
   const query = csvAction(messages[source])
   const message = messages[index]
-  if (query?.tool !== 'select_csv' || message?.role !== 'export_receipt') return ''
+  if (query?.tool !== 'select_csv' || message?.role !== 'export_receipt') return
   const path = csvReadback(messages, source, tenant)
-  if (!path) return ''
+  if (!path) return
   const value = messages[index - 1].content
   const bytes = new TextEncoder().encode(value).length
   try {
     const record: unknown = JSON.parse(message.content)
     if (!record || typeof record !== 'object' || Object.keys(record).length !== 2 ||
-        !('path' in record) || record.path !== path || !('bytes' in record) || record.bytes !== bytes) return ''
+        !('path' in record) || record.path !== path || !('bytes' in record) || record.bytes !== bytes) return
   } catch {
-    return ''
+    return
   }
+  const command = queryInstruction(query)
+  return { source, query, path, bytes, value, command }
+}
+
+// A skill must round-trip as exactly one command. For example, a space in
+// a filename must never move part of the path into the column or filter.
+function queryInstruction(query: CsvQuery) {
+  const command = '/select_csv ' + query.path + ' ' + query.column + (query.filter ? ' ' + query.filter : '')
+  if (new TextEncoder().encode(command).length > 8192) return
+  const parsed = csvSkill(command)
+  if (parsed && parsed.path === query.path && parsed.column === query.column && parsed.filter === query.filter)
+    return command
+}
+
+function exportCard(messages: Message[], index: number, tenant: string, canReuse: boolean, canSave: boolean) {
+  const record = exportRecord(messages, index, tenant)
+  if (!record) return ''
+  const { source, query, path, bytes, value, command } = record
   const size = new Intl.NumberFormat(locale, { style: 'unit', unit: 'byte', unitDisplay: 'long' }).format(bytes)
   return `<details class="export-receipt">
     <summary>
@@ -180,7 +198,10 @@ function exportCard(messages: Message[], index: number, tenant: string, canReuse
       <div class="row"><span class="grow">${tr('File matched the result on readback')}</span>${ib('copy', 'copy', tr('Copy text'), index - 1)}</div>
       <pre dir="auto">${h(value)}</pre>
       <code dir="ltr">/select_csv ${h(query.path)} ${h(query.column)} ${h(query.filter)}</code>
-      ${canReuse ? button('editCsv', 'table', tr('Reuse query'), source) : ''}
+      ${canReuse ? `<div class="receipt-actions">
+        ${button('editCsv', 'table', tr('Reuse query'), source)}
+        ${canSave && command ? button('receiptSkill', 'skill', tr('Prepare skill'), index) : ''}
+      </div>` : ''}
     </div>
   </details>`
 }
@@ -215,7 +236,10 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
       if (m.role === 'assistant')
         return `<div class="msg"><div class="author"><img src="/mark.svg" alt="">Ratchet <small>${date(m.time)}</small><div class="grow"></div>${ib('copy', 'copy', tr('Copy'), n)}${admin ? ib('noteDraft', 'memory', tr('Add to memory'), n) : ''}${button('feedback', 'evolve', tr('Improve'), n, 'quiet feedback', tr('How should Hex respond differently?'))}</div><div class="pre">${markdown(m.content, admin)}</div></div>`
       if (m.role === 'error') return `<div class="msg danger pre">${proofError(tr(m.content))}</div>`
-      if (m.role === 'export_receipt') return exportCard(messages, n, tenant, admin && !waiting && s.config.tools.split(',').includes('read'))
+      if (m.role === 'export_receipt') {
+        const enabled = s.config.tools.split(',')
+        return exportCard(messages, n, tenant, admin && !waiting && enabled.includes('read'), enabled.includes('skill'))
+      }
       if (m.role === 'observation') return ''
       const observation = messages[n + 1]?.role === 'observation' ? messages[n + 1].content : ''
       const csv = csvAction(m)

@@ -1317,11 +1317,16 @@ dialog:has(#picker) {
   min-width: 42px;
   min-height: 42px;
 }
-.receipt-body > button {
+.receipt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 10px;
+}
+.receipt-actions button {
   max-width: 100%;
 }
-.receipt-body > button .clip {
+.receipt-actions .clip {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -1337,6 +1342,10 @@ dialog:has(#picker) {
   white-space: pre-wrap;
 }
 @media (max-width: 440px) {
+  .receipt-actions button {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
   .export-receipt summary {
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 3px 9px;

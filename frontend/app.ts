@@ -684,6 +684,12 @@ async function action(a: string, k = '', btn?: HTMLButtonElement) {
     if (previous) k = previous.tool
     return openCsv(k, previous)
   }
+  if (a === 'receiptSkill') {
+    if (me.role !== 'admin' || pending || page !== 'chat' || !commandAllowed('read') || !commandAllowed('skill')) return
+    const record = ui.exportRecord(messages, Number(k), me.tenant)
+    if (record?.command) return skillForm('', record.command)
+    return
+  }
   if (a === 'saveCsvSkill' && btn?.form?.matches('#csvQuery')) {
     if (me.role !== 'admin' || pending || !commandAllowed('skill') || !commandAllowed('read')) return
     if (!btn.form.reportValidity()) return

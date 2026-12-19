@@ -63,6 +63,8 @@ Look for **Saved and read back** in the chat. The card shows the destination and
 
 With file reading enabled, an administrator can choose **Reuse query** in the expanded card. Start with an empty message field. Review the columns and filter, then choose **Save skill** if enabled or **Use in chat** to prepare a draft. Only sending that draft runs the selection on current data. It does not repeat the earlier file write. If you stopped before readback, check the file before retrying a save.
 
+To save the selection while writing a message, expand the receipt and choose **Prepare skill**. Review the instruction, give it a name and save it. Your message stays in the composer. The skill contains the source path, column and filter. It omits the selected rows and destination file. This shortcut requires file reading and skills, and appears only for queries that fit into one unambiguous command. To rerun the query on the latest data, open **+**, select the skill and review the draft before sending.
+
 For a single output field, try `Create result.txt containing only product codes, comma-separated.` If the table has a unique `code` column, Hex can check that the tool returns codes even when the rule filters a different column. Review the query when a field name is ambiguous.
 
 For a two-sided integer range, name the column exactly in the policy file. For example, `Select a batch if count is at least 4 and less than 7.` Hex can check that both numeric limits are preserved. If the tool reports a mismatch, review the filter in the trace. In this example the matching integers are 4, 5 and 6. Review any other conditions separately.

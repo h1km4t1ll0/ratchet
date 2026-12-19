@@ -243,6 +243,16 @@ async function checkReceipt(page, click) {
     assert.equal(await page.locator('dialog[open] #csvQuery').count(), 0)
     assert.equal(await page.textContent('#toast'), 'Send a message or clear the field first')
     assert.equal(await compose.inputValue(), 'An unsent note')
+    const prepare = receipt.getByRole('button', { name: 'Prepare skill' })
+    await page.keyboard.press('Tab')
+    assert.ok(await prepare.evaluate(button => document.activeElement === button))
+    const first = requests.length
+    await prepare.press('Enter')
+    assert.equal(await page.inputValue('#saveSkill [name=id]'), '')
+    assert.equal(await page.inputValue('#saveSkill textarea'), '/select_csv stock.csv label count<8')
+    await page.keyboard.press('Escape')
+    assert.equal(await compose.inputValue(), 'An unsent note')
+    assert.ok(!requests.slice(first).some(op => ['chat', 'saveSkill', 'skill'].includes(op)))
     await compose.fill('')
     await reuse.click()
     const form = page.locator('#csvQuery')
@@ -265,6 +275,10 @@ async function checkReceipt(page, click) {
   await page.setViewportSize({ width: 1280, height: 800 })
   messages.length = 0
   await click('#rail [data-act=new]')
+  // The new chat fetches state and history before replacing the composer.
+  // Do not send the next scenario through the previous chat's textarea.
+  await receipt.waitFor({ state: 'detached' })
+  await page.locator('.suggestions').waitFor()
   console.log('PASS  visible export receipt, file bytes, filter and keyboard review on desktop and mobile')
 }
 

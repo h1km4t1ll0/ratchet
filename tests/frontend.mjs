@@ -8,7 +8,7 @@ import { route, locationFor } from '../web/inside.js'
 import { proofBadge, proofError, alternateExample, exampleGuide } from '../web/proof.js'
 import { readReasoning, reasoningSlot } from '../web/reasoning.js'
 import { reviewResult, workflow } from '../web/learning.js'
-import { feed, memoryHistory, csvAction, csvSkill, csvReadback } from '../web/ui.js'
+import { feed, memoryHistory, csvAction, csvSkill, csvReadback, exportRecord } from '../web/ui.js'
 import { access, login } from '../web/access.js'
 
 const proof = 'abcdef01'.repeat(8)
@@ -325,6 +325,22 @@ test('an export card binds an engine event to the last selection and its own wor
   assert.doesNotMatch(reuse(false, false, 'read'), /editCsv/)
   assert.doesNotMatch(reuse(true, true, 'read'), /editCsv/)
   assert.doesNotMatch(reuse(true, false, 'write'), /editCsv/)
+  assert.match(reuse(true, false, 'read,skill'), /data-act="receiptSkill" data-id="6"/)
+  for (const flags of [[true, true, 'read,skill'], [false, false, 'read,skill'], [true, false, 'read'], [true, false, 'skill']])
+    assert.doesNotMatch(reuse(...flags), /receiptSkill/)
+  assert.equal(exportRecord(full, 6, 'other'), undefined)
+  assert.equal(exportRecord(full, 5, 'default'), undefined)
+  assert.equal(exportRecord(full, 6, 'default').command, '/select_csv s.csv id qty<7')
+  const altered = (fields) => full.with(0, act({ tool: 'select_csv', path: 's.csv', column: 'id', filter: '', ...fields }))
+  for (const patch of [{ path: 'two words.csv' }, { column: 'item code' }, { filter: ' id=3' },
+    { filter: 'qty=2\tinvalid' }, { filter: 'x=' + '雪'.repeat(2800) }]) {
+    const rows = altered(patch)
+    assert.equal(exportRecord(rows, 6, 'default')?.command, undefined)
+    const rendered = feed({ ...state, config: { tools: 'read,skill' } }, rows, false, true, 'chat')
+    assert.match(rendered, /class="export-receipt"/)
+    assert.doesNotMatch(rendered, /receiptSkill/)
+  }
+  assert.equal(exportRecord(altered({}), 6, 'default').command, '/select_csv s.csv id')
   const result = render(full)
   assert.match(result, /<details class="export-receipt">/)
   assert.match(result, /Saved and read back/)

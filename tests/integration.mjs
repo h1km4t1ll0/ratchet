@@ -857,7 +857,7 @@ if (process.env.RATCHET_TEST_MUSE === '1') {
   await testMuse(root, drive)
   if (process.env.RATCHET_TEST_UI === '1') {
     const { withChat } = await import('./composer.mjs')
-    await withChat(url, credentials, testReceiptUI)
+    await withChat(url, credentials, page => testReceiptUI(page, root))
   }
 }
 await root('password', { current: password, password: password + suffix })

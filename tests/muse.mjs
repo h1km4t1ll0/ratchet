@@ -858,7 +858,7 @@ export async function testMuse(root, drive) {
 
 // Load the engine's stored events after the test files have been removed.
 // Reviewing a receipt must not trigger another tool or model request.
-export async function testReceiptUI(page) {
+export async function testReceiptUI(page, root) {
   await page.waitForSelector('#compose textarea')
   const open = async id => {
     await page.evaluate(key => { location.hash = '#/chats/' + key }, 'export-' + id)
@@ -871,6 +871,7 @@ export async function testReceiptUI(page) {
   assert.equal(await receipt.locator('bdi').innerText(), 'dispatch.txt')
   await receipt.locator('summary').press('Enter')
   assert.equal(await receipt.locator('pre').innerText(), '猫,雪')
+  assert.equal(await receipt.locator('[data-act=receiptSkill]').count(), 0)
   assert.ok(await receipt.evaluate(card => card.scrollWidth <= card.clientWidth))
   const calls = []
   page.on('request', request => {
@@ -894,4 +895,47 @@ export async function testReceiptUI(page) {
     assert.equal(await receipt.count(), 0)
   }
   console.log('PASS  real export receipt survives reload and stays absent for denial, mismatched or missing reads')
+
+  const tools = (await root('state')).config.tools
+  const id = 'reviewed_bins'
+  const base = '/select_csv inventory.csv bin zone=east,units>=10'
+  const file = process.env.RATCHET_WORK + '/inventory.csv'
+  assert.match(file, /\/build\/test_[0-9a-f]{16}\/workspace\/inventory\.csv$/)
+  const current = 'bin,zone,units\nN2,east,10\nN1,west,75\n'
+  writeFileSync(file, current, { flag: 'wx' })
+  try {
+    await root('permissions', { tools: 'read,write,skill' })
+    await open('utf8')
+    await receipt.waitFor()
+    await page.reload()
+    await receipt.waitFor()
+    await receipt.locator('summary').press('Enter')
+    const input = page.locator('#compose textarea')
+    await input.fill('Keep this unsent note')
+    await receipt.locator('[data-act=receiptSkill]').click()
+    assert.equal(await page.inputValue('#saveSkill textarea'), base)
+    await page.fill('#saveSkill [name=id]', id)
+    await page.locator('#saveSkill .primary').click()
+    await page.waitForSelector('#saveSkill', { state: 'hidden' })
+    assert.equal(await root('skill', { id }), base)
+    assert.equal(await input.inputValue(), 'Keep this unsent note')
+    await input.fill('')
+    await page.locator('[data-act=quickCommands]').click()
+    await page.locator('[data-act=applySkill][data-id=' + id + ']').click()
+    assert.equal(await page.textContent('#csvQuery output'), base)
+    await page.locator('#csvQuery .primary').click()
+    assert.equal(await input.inputValue(), base)
+    assert.equal(calls.includes('chat'), false)
+    await input.press('Enter')
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll('#feed .msg:not(.user) .pre')].at(-1)?.textContent.trim() === 'N2')
+    await page.waitForSelector('#compose .send[type=submit]')
+    assert.equal(readFileSync(file, 'utf8'), current)
+    assert.equal(await root('request'), null)
+    await root('deleteSkill', { id, base })
+    console.log('PASS  a saved receipt query preserves the draft and reads current rows only after sending')
+  } finally {
+    unlinkSync(file)
+    await root('permissions', { tools })
+  }
 }
