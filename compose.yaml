@@ -30,11 +30,18 @@ services:
     cap_drop: [ALL]
     cap_add: [SYS_CHROOT]
     security_opt: [no-new-privileges:true]
+    volumes:
+      - type: bind
+        source: ./build/proofkit
+        target: /jail/proof
+        read_only: true
+        bind:
+          create_host_path: false
     tmpfs:
-      - /jail/work:exec,nosuid,nodev,size=32m,mode=0700
+      - /jail/work:exec,nosuid,nodev,size=256m,mode=0700
     networks: [scripts]
     pids_limit: 64
-    mem_limit: 1g
+    mem_limit: 6g
     cpus: 2
     restart: on-failure:3
   project:

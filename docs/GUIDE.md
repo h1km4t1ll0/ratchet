@@ -63,7 +63,7 @@ To organize a host directory, set `RATCHET_PROJECT` in the local `.env` to its a
 
 As an administrator, connect a model and ask Hex to build a reusable tool. For example, “Make a tool called word_count that counts words separated by whitespace.” To request a draft directly, use **+ → Create tool** or send `/tool` followed by your description.
 
-Hex compiles the Rattle code and runs an example in isolation. An incomplete draft or a compiler error can trigger a repair within the remaining step budget. Hex makes at most three attempts in total. A refusal or a blocked operation ends the attempt immediately.
+Hex runs the example in isolation once Rattle has verified the program. A new tool can take longer to preview while Rattle checks its proofs. An incomplete draft, a compiler error or a failed proof can trigger a repair within the remaining step budget. Hex makes at most three attempts in total. A refusal or a blocked operation ends the attempt immediately.
 
 Inspect the input, output and **Code** in the chat. Open **Try your own input**, paste a few lines and click **Test run**. Ratchet uses the stored draft directly. The trial skips the model and leaves the chat history unchanged. You can try different inputs before you decide.
 
@@ -75,7 +75,7 @@ These tools transform text and perform calculations. They cannot read workspace 
 
 ## Schedule a script
 
-Send `/cron Every weekday at 9, report changes in my workspace`. Hex proposes a title, cron expression and source. Review the preview and next runs. Request a revision, use **Test run**, or click **Enable**. A preview can consume model tokens. It does not activate a job or advance the saved snapshot.
+Send `/cron Every weekday at 9, report changes in my workspace`. Hex proposes a title, cron expression and source. Review the preview and next runs. Request a revision, use **Test run**, or click **Enable**. Rattle checks every edited script before it runs. If a proof fails, the script cannot run. A preview can consume model tokens. It does not activate a job or advance the saved snapshot.
 
 For a deterministic report, open the schedule editor, choose Rattle and try this script with `0 9 * * 1-5`.
 

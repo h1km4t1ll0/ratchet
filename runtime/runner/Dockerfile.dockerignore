@@ -5,7 +5,7 @@
 !.rattle/NOTICE
 !.toolchain/notices/**
 !runtime/runner/GO-LICENSE
-!.rattle/rattle/library/**
+!build/proofkit/**
 !.toolchain/rattle
 !runtime/runner/hex.rt
 !build/runner/runner

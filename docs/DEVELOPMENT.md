@@ -14,6 +14,10 @@ node tests/checks.mjs
 
 The [setup script](../scripts/setup) fetches a [pinned Rattle revision](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) and verifies SHA-256 digests of the [compiler distribution](https://github.com/suryarajendhran/rattle-builds). Each engine build checks [gate](../gate/src/lib.rt), builds the engine theorem, and generates the executable with a Rattle verdict. The script has no fallback if verification fails. This applies to test and patch review builds too. The first run downloads about 547 MiB of checked artifacts. The unpacked proof inputs occupy about 2.8 GiB under `build/proofkit`. Use `./ratchet prove` for the decision rules alone. Run `tests/gate.sh` to verify that removing the consent check in a temporary copy breaks the proof. Treat the [Rattle toolchain](https://github.com/anthropics/rattle#security-considerations) as experimental.
 
+The [runner](../runtime/runner) needs the same proof kit as the engine. Compose mounts `build/proofkit` read-only. For Kubernetes, use the [bundled image](../deploy/README.md#build-the-images). Keep the compiler and checked inputs together when upgrading Rattle.
+
+The [script regression](../tests/integration.mjs) verifies and runs a program, changes its return value to violate a postcondition and requires the named proof failure. It then runs the original program again. The [tool regression](../tests/custom.mjs) checks that the model receives a failed goal and can repair the implementation while keeping the contract.
+
 Integration tests use a running Compose database, a new namespace, disposable containers and temporary workspaces. Never point them at production data. The default suite uses a scripted operator. Additional tests are opt-in.
 
 | Command | Coverage |
@@ -55,7 +59,7 @@ The API checks that the original fragment is unique and the stored base still ma
 
 The browser loads ES modules directly from `web/`. English labels are the translation keys. Use literal `tr('...')` calls and update each of the 15 catalogs in `web/locales/`. Keep the Kubernetes file list in sync. Run `node tests/checks.mjs` before committing.
 
-For browser tests install Playwright in the ignored toolchain directory with `npm install --prefix .toolchain/ui playwright`. Install Chrome and run `RATCHET_TEST_UI=1 ./ratchet test` for the mobile tool workflow with a scripted model. Add `RATCHET_TEST_MLX=1` to exercise the full composer against a running MLX server.
+For browser tests install Playwright in the ignored toolchain directory with `npm install --prefix .toolchain/ui playwright`. Install Chrome or set `RATCHET_TEST_CHROME` to a compatible Chromium executable. Run `RATCHET_TEST_UI=1 ./ratchet test` for the mobile tool workflow with a scripted model. Add `RATCHET_TEST_MLX=1` to exercise the full composer against a running MLX server.
 
 ## Change discipline
 

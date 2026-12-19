@@ -3,10 +3,16 @@ set -eu
 cd "$(dirname "$0")/.."
 arch=${1:-$(docker version --format '{{.Server.Arch}}')}
 case "$arch" in amd64|arm64) ;; *) echo "Unsupported runner architecture $arch" >&2; exit 1 ;; esac
+case "${2:-}" in
+  "") target=runtime; tag=local ;;
+  --bundle) target=bundled; tag=bundled ;;
+  *) echo "Usage: scripts/runner [amd64|arm64] [--bundle]" >&2; exit 1 ;;
+esac
+scripts/proof-kit
 dir=build/runner
 mkdir -p "$dir"
 if command -v go >/dev/null && GOARCH="$arch" GOOS=linux CGO_ENABLED=0 go build -trimpath -o "$dir/runner" runtime/runner/*.go; then :
 else
  docker run --rm -e GOARCH="$arch" -e CGO_ENABLED=0 -v "$PWD/runtime/runner:/src:ro" -v "$PWD/$dir:/out" golang:1.25-alpine sh -ec 'go build -trimpath -o /out/runner /src/*.go'
 fi
-docker build --platform "linux/$arch" -t ratchet-runner:local -f runtime/runner/Dockerfile .
+docker build --platform "linux/$arch" --target "$target" -t "ratchet-runner:$tag" -f runtime/runner/Dockerfile .

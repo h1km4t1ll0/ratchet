@@ -82,7 +82,11 @@ func restrictCalls(build bool) {
 		renameat2 = 276
 	}
 	if build {
-		extra = append(extra, renameat2, syscall.SYS_UNLINKAT)
+		// AnTT creates per-step caches under /work. All other mounts are read-only.
+		extra = append(extra, renameat2, syscall.SYS_UNLINKAT, syscall.SYS_MKDIRAT, syscall.SYS_RENAMEAT)
+		if runtime.GOARCH == "amd64" {
+			extra = append(extra, 83, 82, 87) // mkdir, rename, unlink
+		}
 	}
 	for _, n := range extra {
 		f = append(f, syscall.SockFilter{Code: 21, K: n, Jf: 1}, syscall.SockFilter{Code: 6, K: allow})
@@ -95,13 +99,13 @@ func restrictCalls(build bool) {
 
 func launch(args []string) {
 	runtime.LockOSThread()
-	build := args[0] == "/rattle"
-	limit := uint64(3)
+	build := args[0] == compiler
+	limit, fileSize := uint64(3), uint64(8<<20)
 	if build {
-		limit = 24
+		limit, fileSize = 240, 128<<20
 	}
 	check(syscall.Setrlimit(syscall.RLIMIT_CPU, &syscall.Rlimit{Cur: limit, Max: limit}))
-	check(syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: 8 << 20, Max: 8 << 20}))
+	check(syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{Cur: fileSize, Max: fileSize}))
 	call(syscall.SYS_PRCTL, 38, 1, 0) // no_new_privs
 	root := "/jail/work"
 	if build {

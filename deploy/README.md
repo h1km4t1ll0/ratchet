@@ -6,13 +6,15 @@ Use a private namespace, a Linux amd64 node with AVX2, a default StorageClass an
 
 ```sh
 ./ratchet build
-# Also build the Linux amd64 runner when developing on Apple Silicon.
-scripts/runner amd64
+# Package the checked Rattle libraries for the Kubernetes runner.
+scripts/runner amd64 --bundle
 docker build --platform linux/amd64 -t ratchet:local .
 kubectl kustomize . > build/deployment.yml
 ```
 
-Load both `ratchet:local` and `ratchet-runner:local` into your cluster nodes or adjust the image references. The runner listens on pod loopback. It requires executable tmpfs and SYS_CHROOT, which conflict with the Restricted Pod Security Standard. Review [the manifest](ratchet.yaml) before deploying.
+Load both `ratchet:local` and `ratchet-runner:bundled` into your cluster nodes or adjust the image references. The bundled runner includes about 3 GiB of checked Rattle inputs in its read-only filesystem. The smaller Compose image expects a host mount at `/jail/proof`. Rebuild and redeploy the bundled image when the toolchain or proof kit changes.
+
+The manifest allows 6 GiB of memory for the runner, including a 256 MiB memory-backed volume for disposable compiler files. The runner listens on pod loopback. It requires executable tmpfs and SYS_CHROOT, which conflict with the Restricted Pod Security Standard. Review [the manifest](ratchet.yaml) before deploying.
 
 ## Database and secrets
 

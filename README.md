@@ -21,7 +21,7 @@ Meet **Hex**, the agent inside Ratchet. The [server](src/main.rt), [agent loop](
 
 > Every weekday at 9, list the files that changed in my workspace. Keep it short.
 
-Hex generates a five-field cron expression and a Rattle program. Ratchet compiles it, runs a preview, and shows the next three run times before you enable it. A simple file report can run without a model once scheduled.
+Hex generates a five-field cron expression and a Rattle program. Ratchet checks the program with Rattle, runs a preview only after a successful verdict, and shows the next three run times before you enable it. A simple file report can run without a model once scheduled.
 
 ```rattle
 // 0 9 * * 1-5
@@ -34,7 +34,7 @@ Hex can also build a tool you can call from any chat in the same workspace. Try 
 
 ## Quick start
 
-Install Git, Docker with Compose v2, curl, OpenSSL and shasum. The compiler runs on Linux amd64 with AVX2. On Apple Silicon, enable compatible amd64 emulation in Docker Desktop. The first build downloads a pinned toolchain and container images.
+Install Git, Docker with Compose v2, curl, OpenSSL and shasum. The compiler runs on Linux amd64 with AVX2. On Apple Silicon, enable compatible amd64 emulation in Docker Desktop. The first build downloads a pinned toolchain, checked proof artifacts and container images. Allow about 3 GiB for the unpacked proof kit alone. Compose shares one read-only copy with the Rattle compiler.
 
 ```sh
 git clone https://github.com/h1km4t1ll0/ratchet.git
@@ -60,6 +60,8 @@ ensures approved { result ≡ true → confirmed ≡ true }
 ```
 
 Remove the confirmation check from the implementation and keep this contract. The proof fails, so Ratchet stops the build. The same contract covers every combination of permission flags. Rattle then checks the engine theorem and produces a Linux executable with its `verdict` step.
+
+**Hex must pass the same executable check for every new tool or script.** A failed proof blocks the preview. Hex can use the diagnostic to revise the code and try again. A verified program may still give the wrong answer when its contracts leave that behavior unspecified. Review the source and try representative inputs before enabling it.
 
 [How Rattle works](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#proofs) · [What Ratchet verifies today](docs/ARCHITECTURE.md#what-rattle-checks) · [Run the checks](docs/DEVELOPMENT.md#build-and-test)
 

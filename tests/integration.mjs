@@ -1,4 +1,5 @@
 // Run only against the isolated service created by scripts/test.
+import { testCustom, testToolRepair, testCustomUI, proofTimeout } from './custom.mjs'
 import { testMemory, testLoop, testShortRecall } from './resilience.mjs'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
@@ -8,6 +9,11 @@ const url = process.env.TEST_API
 if (!url || !url.startsWith('http://127.0.0.1:')) throw Error('Run scripts/test')
 const password = randomBytes(22).toString('hex')
 const suffix = randomBytes(4).toString('hex')
+// A single draft can make three attempts, each with a fresh Rattle proof.
+function timeout(op) {
+  if (op === 'chat' || op === 'plan') return 3 * proofTimeout
+  return ['testScript', 'tryTool', 'createJob', 'editJob', 'decidePlan', 'runJob'].includes(op) ? proofTimeout : 45000
+}
 function client() {
   let session = ''
   return async (op, args = {}) => {
@@ -15,7 +21,7 @@ function client() {
       method: 'POST',
       headers: { 'X-Ratchet': '1', 'Content-Type': 'application/json', Cookie: session },
       body: JSON.stringify({ op, ...args }),
-      signal: AbortSignal.timeout(45000),
+      signal: AbortSignal.timeout(timeout(op)),
     })
     const cookie = res.headers.get('set-cookie')
     if (cookie) {
@@ -176,6 +182,18 @@ for (const script of [
   'fn run() { std::fs::read("secret"); }',
 ])
   await assert.rejects(root('createJob', { ...job, script }))
+// Warm the cache with a valid proof. Changing just the body must require a
+// new theorem. A parser error, run failure or generic timeout cannot pass.
+const contract = `#[total]
+fn deny() -> bool
+    ensures { result ≡ false }
+{ false }
+fn run() { if deny() { hex::post("unexpected"); } else { hex::post("ok"); } }`
+assert.equal(await root('testScript', { script: contract }), 'ok')
+const broken = contract.replace('{ false }', '{ true }')
+await assert.rejects(root('testScript', { script: broken }), /rattle build: theorem[\s\S]*error: `deny` has goals/)
+assert.equal(await root('testScript', { script: contract }), 'ok')
+console.log('PASS  Rattle rejects a false contract before execution and preserves the verified program')
 assert.equal(await root('testScript', job), 'Check')
 const compiled = `fn sum(n: u64) -> u64 {
   let mut total = 0;
@@ -252,7 +270,8 @@ async function drive(op, args, reply, allow = false, tool = 'write') {
       },
     )
     .finally(() => (done = true))
-  for (let loop = 0; !done && loop < 700; loop++) {
+  const deadline = Date.now() + timeout(op)
+  while (!done && Date.now() < deadline) {
     const approval = await root('approval')
     if (approval) {
       assert.equal(approval.tool, tool)
@@ -274,12 +293,10 @@ async function drive(op, args, reply, allow = false, tool = 'write') {
   return result
 }
 await testLoop(root, drive, cfg)
-const { testCustom, testToolRepair } = await import('./custom.mjs')
 await testCustom(root, other, operator, drive)
 await testToolRepair(root, drive)
 if (process.env.RATCHET_TEST_UI === '1') {
   const { withChat } = await import('./composer.mjs')
-  const { testCustomUI } = await import('./custom.mjs')
   await withChat(url, credentials, (page, click) => testCustomUI(page, click, root))
 }
 const planId = 'in-chat'

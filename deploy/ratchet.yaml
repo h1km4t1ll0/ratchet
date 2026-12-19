@@ -87,13 +87,13 @@ spec:
             - {name: files, mountPath: /app/tenants, subPath: tenants}
             - {name: transient, mountPath: /app/.ratchet}
         - name: runner
-          image: ratchet-runner:local
+          image: ratchet-runner:bundled
           imagePullPolicy: IfNotPresent
           env:
             - {name: RUNNER_LISTEN, value: "127.0.0.1:7881"}
           resources:
             requests: {cpu: 100m, memory: 128Mi}
-            limits: {cpu: "2", memory: 1Gi}
+            limits: {cpu: "2", memory: 6Gi}
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
@@ -127,7 +127,7 @@ spec:
         - name: files
           persistentVolumeClaim: {claimName: ratchet-files}
         - name: script-work
-          emptyDir: {medium: Memory, sizeLimit: 32Mi}
+          emptyDir: {medium: Memory, sizeLimit: 256Mi}
         - name: transient
           emptyDir: {medium: Memory, sizeLimit: 32Mi}
         - name: conf

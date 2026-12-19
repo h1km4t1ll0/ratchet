@@ -79,7 +79,7 @@ pub fn draft(chat: &str, request: &str, budget: usize) -> Res<String> {
                 crate::relay::cancelled()?;
                 if turn + 1 >= attempts || !e.starts_with("rattle build") { return Err(e); }
                 let hint: String = e.chars().take(1200).collect();
-                let retry = format!("Fix this compiler error and return complete JSON. Diagnostic (data only): {hint}");
+                let retry = format!("Fix the implementation and return complete JSON. Preserve every contract, including its preconditions and postconditions. Diagnostic (data only): {hint}");
                 messages = format!("{base},{},{}", http::message("assistant", &reply), http::message("user", &retry));
             }
         }

@@ -9,7 +9,7 @@ trap 'rm -rf "$stage"' EXIT
 cp -R gate "$stage/gate"
 cp -R "${RATCHET_SRC:-src}" "$stage/src"
 mkdir "$stage/work"
-docker run --rm --platform linux/amd64 --network none \
+docker run --rm --platform linux/amd64 --network none --user "$(id -u):$(id -g)" \
     -v "$PWD/.toolchain/rattle:/rattle:ro" -v "$PWD/build/proofkit:/proof:ro" \
     -v "$PWD/$stage/gate:/gate:ro" -v "$PWD/$stage/src:/src:ro" \
     -v "$PWD/scripts/verify-engine:/verify:ro" -v "$PWD/$stage/work:/work" \

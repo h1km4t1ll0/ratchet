@@ -44,5 +44,8 @@ docker run --rm --platform linux/amd64 --network none \
     /rattle interface --crate-name "$name" --output "$name.rti" --codegen-output "$name.rtc" \
       --library-crates core,os,access,heap,global,alloc,std "$@" "/upstream/rattle/library/$name/src/lib.rt"
   done
+  # The compiler drops capabilities before reading these public inputs. The
+  # outer build directory stays private, including on hosts with umask 077.
+  chmod -R a+rX /proof
 '
 touch "$stamp"

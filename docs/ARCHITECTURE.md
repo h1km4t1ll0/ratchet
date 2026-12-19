@@ -26,7 +26,16 @@ Rattle turns source contracts into proof obligations over the compiler's interme
 
 [The engine build](../scripts/verify-engine) checks the gate contracts, generates the application theorem, and uses Rattle's `verdict` step to produce the Linux executable. Only a successful verdict replaces the previous binary. The engine uses [Rattle's Rust dialect](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/dialect/README.md) for automatic safety proofs. This is Rattle syntax and semantics with runtime checks for operations such as indexing. A bad index can still abort a process. The decision functions use explicit contracts in plain Rattle, including termination and freedom from panic.
 
-The guarantee depends on the trusted frontend, pinned proof artifacts, toolchain and operating system model. Keep the build directory and toolchain cache private. The separate runner for generated programs still uses `--unproved`.
+The guarantee depends on the trusted frontend, pinned proof artifacts, toolchain and operating system model. Keep the build directory and toolchain cache private. The [Rattle guide](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#contracts) explains which properties need an explicit contract.
+
+### How Hex verifies generated programs
+
+1. [Hex](../src/hex.rt) wraps a script or transform in an x86-64 Linux `.rt` crate with `#![dialect(Rust)]`. This lets ordinary scripts use the SDK and checked arithmetic. Pure helpers can still declare `#[total]` and `ensures`.
+2. On a cache miss the [runner](../runtime/runner/main_linux.go) runs `rattle theorem` on the wrapper, generated source and SDK. It supplies the core and std interfaces, the library contracts and the same automatic tactic as the engine. A failed obligation returns a bounded diagnostic to Hex before the program runs.
+3. A separate `rattle verdict` process checks the job theorem with the seven library theorems in dependency order and writes the executable. Both stages share a four-minute deadline. Failure at either step blocks execution and cache insertion. A revised draft starts the checks again.
+4. The runner clears the temporary sources, theorem and AnTT caches before launching the program. It keeps up to 64 verified binaries smaller than 512 KiB each in memory, keyed by the complete wrapped source. A cache hit still starts a fresh process. Inputs, permissions and outputs are evaluated on every run. Recreate the runner whenever its toolchain, proof kit or SDK changes.
+
+The compiler reads the [proof kit](../scripts/proof-kit) at `/proof` inside its chroot. AnTT reads the ELF build ID at `/proc/self/exe` to check artifact compatibility. The image places the actual pinned compiler at that path in the compiler jail. No procfs is mounted there. The program runs in a smaller root containing only its executable, with a separate eight-second wall clock limit and three seconds of CPU time.
 
 ### A decision that can be checked
 
@@ -85,7 +94,7 @@ The runner receives input as data over its standard I/O protocol. [hex.rt](../sr
 
 [plans.rt](../src/plans.rt) stores a checked draft in chat. The administrator must confirm its current token. [jobs.rt](../src/jobs.rt) checks submitted scripts again and reserves the next due time before a scheduled run. The job chat records results and failures. Repeated failures do not trigger immediate catch-up loops.
 
-[hex.rt](../src/hex.rt) wraps the script with an entry point and connects to the [runner](../runtime/runner). The Go adapter starts separate compiler and program processes with isolated roots, restricted system calls and time limits. It receives no application mounts, provider credentials or Docker socket. Its container requires SYS_CHROOT. A bounded cache reuses compiled programs. Script output is untrusted. Ratchet validates SDK operations against current permissions, then performs any final model call after execution. Keep the runner network private.
+[hex.rt](../src/hex.rt) wraps the script with an entry point and connects to the [runner](../runtime/runner). The Go adapter starts separate compiler and program processes with isolated roots, restricted system calls and time limits. It receives no application mounts, provider credentials or Docker socket. Its container requires SYS_CHROOT. The [verification steps](#how-hex-verifies-generated-programs) apply to previews, manual runs and scheduled runs. Script output is untrusted. Ratchet validates SDK operations against current permissions, then performs any final model call after execution. Keep the runner network private.
 
 ## Persistent state
 

@@ -16,11 +16,12 @@ import (
 	"unicode/utf8"
 )
 
+// AnTT reads its own ELF build ID here to identify compatible proof artifacts.
+// Inside the compiler chroot this is the pinned binary, with no procfs mount.
+const compiler = "/proc/self/exe"
 const work = "/jail/work/"
-const compiler = "/rattle build --unproved --crate-name job --output /work/bin --library-crates core,os,access,heap,global,alloc,std " +
-	"core=/libsrc/core/src/lib.rt os=/libsrc/os/src/lib.rt,core access=/libsrc/access/src/lib.rt,core,os " +
-	"heap=/libsrc/heap/src/lib.rt,core,os,access global=/libsrc/global/src/lib.rt,core " +
-	"alloc=/libsrc/alloc/src/lib.rt,core,global std=/libsrc/std/src/lib.rt,core,os,access,heap,global,alloc job=/work/main.rt,core,std"
+const libraries = "core,os,access,heap,global,alloc,std"
+const proofTimeout = 4 * time.Minute
 
 type diagnostic []byte
 
@@ -35,17 +36,53 @@ func clean() error {
 		return err
 	}
 	for _, entry := range entries {
-		if err := os.Remove(work + entry.Name()); err != nil {
+		if err := os.RemoveAll(work + entry.Name()); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// Cache only successful builds, never output, inputs, or process state.
-// The image pins both the compiler and SDK. Replacing it drops the cache.
+// Each step starts a fresh, jailed compiler. Only the verdict can produce bin.
+// The library order, proof inputs and auto tactic match scripts/verify-engine.
+func verify(ctx context.Context, roots []string) error {
+	common := []string{"--crate-name", "job", "--library-crates", libraries,
+		"--logic-hashes", "/proof/logic.hashes", "--checked-logic", "/proof/bazel/checked_linux_logic"}
+	common = append(common, roots...)
+	theorem := append([]string{"--output", "/work/job.theorem", "--untracked",
+		"--interface", "/proof/core.rti", "--codegen-interface", "/proof/core.rtc",
+		"--interface", "/proof/std.rti", "--codegen-interface", "/proof/std.rtc",
+		"--antt", "Lib.antt=/proof/Lib.antt"}, common...)
+	verdict := append([]string{"--output", "/work/bin"}, common...)
+	for _, name := range strings.Split(libraries, ",") {
+		base := "/proof/library/" + name + "/" + name
+		theorem = append(theorem, "--contracts", base+".contracts")
+		verdict = append(verdict, base+".theorem")
+	}
+	if err := compileStep(ctx, "theorem", append(theorem, "/work/main.rt")); err != nil {
+		return err
+	}
+	return compileStep(ctx, "verdict", append(verdict, "/work/job.theorem"))
+}
+
+func compileStep(ctx context.Context, step string, args []string) error {
+	cmd := exec.CommandContext(ctx, "/runner", append([]string{compiler, step}, args...)...)
+	var d diagnostic
+	cmd.Stderr = &d
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("rattle build: %s time limit", step)
+		}
+		return fmt.Errorf("rattle build: %s (%w) %s", step, err, strings.TrimSpace(string(d)))
+	}
+	return nil
+}
+
+// One process pins the SDK and read-only proof kit. Cache only verdict output,
+// keyed by the complete wrapper and source. Runtime input stays on stdin.
 type builder struct {
 	sdk    []byte
+	roots  []string
 	images map[string][]byte
 }
 
@@ -59,32 +96,32 @@ func (b *builder) compile(src string) error {
 	if err := os.WriteFile(work+"hex.rt", b.sdk, 0400); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), proofTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "/runner", strings.Fields(compiler)...)
-	var d diagnostic
-	cmd.Stderr = &d
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("rattle build (%w) %s", err, strings.TrimSpace(string(d)))
+	if err := verify(ctx, b.roots); err != nil {
+		return err
 	}
 	image, err := os.ReadFile(work + "bin")
 	if err != nil {
 		return err
 	}
-	if len(b.images) >= 64 {
-		clear(b.images)
+	if len(image) == 0 {
+		return fmt.Errorf("rattle build: verdict produced an empty executable")
 	}
-	if len(image) < 512<<10 {
-		b.images[src] = image
-	}
-	return cleanSource()
-}
-
-func cleanSource() error {
-	if err := os.Remove(work + "main.rt"); err != nil {
+	// Leave only the executable in the smaller runtime chroot, even on a miss.
+	if err := clean(); err != nil {
 		return err
 	}
-	return os.Remove(work + "hex.rt")
+	if err := os.WriteFile(work+"bin", image, 0500); err != nil {
+		return err
+	}
+	if len(image) < 512<<10 {
+		if len(b.images) >= 64 {
+			clear(b.images)
+		}
+		b.images[src] = image
+	}
+	return nil
 }
 
 func run(client *bufio.Reader, out *json.Encoder) error {
@@ -158,7 +195,7 @@ func (b *builder) serve(c net.Conn) {
 	if err != nil || json.Unmarshal(data, &src) != nil || len(src) > 20000 {
 		return
 	}
-	if err := c.SetDeadline(time.Now().Add(45 * time.Second)); err != nil {
+	if err := c.SetDeadline(time.Now().Add(proofTimeout + 5*time.Second)); err != nil {
 		return
 	}
 	defer func() { check(clean()) }()
@@ -186,7 +223,9 @@ func main() {
 	}
 	sdk, err := os.ReadFile("/hex.rt")
 	check(err)
-	b := builder{sdk, make(map[string][]byte)}
+	roots, err := os.ReadFile("/jail/proof/roots")
+	check(err)
+	b := builder{sdk: sdk, roots: strings.Fields(string(roots)), images: make(map[string][]byte)}
 	address := os.Getenv("RUNNER_LISTEN")
 	if address == "" {
 		address = ":7881"

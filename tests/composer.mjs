@@ -6,7 +6,8 @@ import { createRequire } from 'node:module'
 export async function withChat(url, credentials, test) {
   const require = createRequire(new URL('../.toolchain/ui/package.json', import.meta.url))
   const { chromium } = require('playwright')
-  const browser = await chromium.launch({ channel: 'chrome' })
+  const executablePath = process.env.RATCHET_TEST_CHROME
+  const browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' })
   try {
     const base = new URL(url).origin
     const page = await browser.newPage()

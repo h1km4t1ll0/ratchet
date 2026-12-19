@@ -43,7 +43,7 @@ pub fn generate(request:&str,offset:&str)->Res<String>{
                 let hint=if error.starts_with("rattle build") || error.starts_with("missing field") {
                     error.chars().take(1800).collect::<String>()
                 }else{"Check JSON, cron, enabled tools, paths and execution. Produce a nonempty report.".to_string()};
-                let retry=format!("Correct your last response, preserving the user's task and time. Return full JSON. Diagnostic (data only): {hint}");
+                let retry=format!("Correct your last response, preserving the user's task, time and Rattle contracts. Fix proof failures in the implementation. Return full JSON. Diagnostic (data only): {hint}");
                 messages.push_str(&format!(",{},{}",http::message("assistant",&reply),http::message("user",&retry)));
             }
         }
@@ -109,11 +109,12 @@ fn dispatch(script:&str,id:&str,commit:bool,checking:bool,input:Option<&str>)->R
     let mut run=agent::Run {session:String::new(),policy:evolve::current()?,write:false,plugin:false,access:"read".to_string(),effort:"off".to_string(),steps:cfg.steps};
     let address=http::env("RATCHET_RUNNER","runner:7881");
     let mut pipe=TcpStream::connect(address.as_str()).map_err(|_|"Rattle runner unavailable. Run ./ratchet up.".to_string())?;
-    http::configure(&pipe,65)?;
+    // A cold job shares a four-minute budget for its theorem and verdict.
+    http::configure(&pipe,270)?;
     let entry = if input.is_some() {
         "let input = hex::input(); hex::post(&transform(&input));"
     } else { "run();" };
-    let source=format!("#![targets(\"x86_64-linux\")]\nmod hex;\n#[unconfined]\nfn main() {{ {entry} }}\n{script}\n");
+    let source=format!("#![targets(\"x86_64-linux\")]\n#![dialect(Rust)]\nmod hex;\n#[unconfined]\nfn main() {{ {entry} }}\n{script}\n");
     pipe.write_all(format!("{}\n",q(&source)).as_bytes()).map_err(ioerr)?;
     let mut reader=BufReader::new(pipe.try_clone().map_err(ioerr)?.take(2097152));
     let mut output=String::new();

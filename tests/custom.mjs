@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 
+// Allow for a cold theorem and verdict, then execution and transport.
+export const proofTimeout = 300_000
 const script = 'fn transform(input: &str) -> String { input.split_whitespace().count().to_string() }'
 const example = 'two words'
 const spec = { name: 'word_count', script, example }
@@ -26,6 +28,26 @@ export async function testToolRepair(root, drive) {
   assert.equal(card.sample, '2')
   assert.deepEqual((await root('messages', { id: task.id })).map(x => x.role), ['user', 'plan'])
   await root('decidePlan', { id: task.id, token: card.token, decision: 'cancel' })
+  // The model receives the failed proof and repairs the body under the same contract.
+  const check = `#[total]
+fn empty(n: usize) -> bool
+    ensures { result ≡ eqb n 0 }
+{ n == 0 }
+fn transform(input: &str) -> String { empty(input.len()).to_string() }`
+  const proofTask = { id: 'tool-proof', input: '/tool Check if a string is empty' }
+  const repaired = JSON.parse(await drive('chat', proofTask, (m, i) => {
+    if (i) {
+      assert.equal(i, 1)
+      assert.match(m.at(-1).content, /Preserve every contract/)
+      assert.match(m.at(-1).content, /error: `empty` has goals/)
+    }
+    return JSON.stringify({ name: 'is_empty', example, script: i ? check : check.replace('n == 0', 'n != 0') })
+  }))
+  assert.equal(repaired.script, check)
+  assert.equal(repaired.sample, 'false')
+  assert.deepEqual((await root('messages', { id: proofTask.id })).map(x => x.role), ['user', 'plan'])
+  await root('decidePlan', { id: proofTask.id, token: repaired.token, decision: 'cancel' })
+  console.log('PASS  Hex repairs a failed Rattle proof before previewing a tool')
   calls = 0
   await assert.rejects(drive('chat', task, () => {
     calls++
@@ -141,7 +163,7 @@ export async function testCustomUI(page, click, root) {
   }
   assert.ok(req)
   await root('answer', { id: req.id, input: JSON.stringify(spec) })
-  await page.waitForSelector('#toolPlan .build-ok', { timeout: 45000 })
+  await page.waitForSelector('#toolPlan .build-ok', { timeout: proofTimeout })
   assert.match(await page.innerText('#toolPlan'), /→ 2/)
   await click('#toolPlan details:not(.tool-test) summary')
   await click('#toolPlan .tool-test summary')
@@ -150,7 +172,7 @@ export async function testCustomUI(page, click, root) {
   await sample.fill('my own\nexample')
   await click('#toolPlan [data-act=tryTool]')
   const preview = page.locator('#toolPlan .dry-run')
-  await preview.waitFor({ state: 'visible', timeout: 45000 })
+  await preview.waitFor({ state: 'visible', timeout: proofTimeout })
   assert.equal(await preview.innerText(), '3')
   assert.deepEqual((await root('state')).custom, [])
   await sample.fill('new input')
@@ -160,7 +182,7 @@ export async function testCustomUI(page, click, root) {
     document.querySelector('#toolPlan').getBoundingClientRect().right <= innerWidth,
   ))
   await click('#toolPlan .primary')
-  await page.waitForSelector('#toolPlan', { state: 'hidden', timeout: 45000 })
+  await page.waitForSelector('#toolPlan', { state: 'hidden', timeout: proofTimeout })
   await click('[data-act=quickCommands]')
   await click('[data-act=insert][data-id="use word_count"]')
   assert.equal(await text.inputValue(), '/use word_count ')
@@ -168,7 +190,7 @@ export async function testCustomUI(page, click, root) {
   await text.press('Enter')
   await page.waitForFunction(
     () => [...document.querySelectorAll('.msg .pre')].at(-1)?.innerText.trim() === '3',
-    undefined, { timeout: 45000 },
+    undefined, { timeout: proofTimeout },
   )
   await page.goto(new URL('/#/tools', page.url()).href)
   page.once('dialog', dialog => dialog.accept())
