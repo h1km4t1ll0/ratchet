@@ -221,6 +221,15 @@ dialog:has(.hex-panel, .hex-request) {
   font-size: 15px;
   line-height: 1.5;
 }
+.tool-test textarea {
+  display: block;
+  width: 100%;
+  margin: 10px 0;
+  resize: vertical;
+}
+.tool-test .dry-run {
+  margin: 10px 0 0;
+}
 .hex-panel [name='script'] {
   font-family: ui-monospace, Menlo, monospace;
   font-size: 13px;

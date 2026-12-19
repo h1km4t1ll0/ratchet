@@ -490,5 +490,6 @@
   "Only the workspace folder is accessible. Use a relative path inside it.": "Endast mappen workspace är tillgänglig. Ange en relativ sökväg i den.",
   "Rattle tools": "Rattle-verktyg",
   "Create tool": "Skapa verktyg",
-  "Text and calculations only. No file or network access.": "Endast text och beräkningar. Ingen åtkomst till filer eller nätverk."
+  "Text and calculations only. No file or network access.": "Endast text och beräkningar. Ingen åtkomst till filer eller nätverk.",
+  "Try your own input": "Testa med egen text"
 }

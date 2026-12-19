@@ -490,5 +490,6 @@
   "Only the workspace folder is accessible. Use a relative path inside it.": "Alleen de map workspace is toegankelijk. Geef een relatief pad binnen die map op.",
   "Rattle tools": "Rattle-tools",
   "Create tool": "Tool maken",
-  "Text and calculations only. No file or network access.": "Alleen tekst en berekeningen. Geen toegang tot bestanden of het netwerk."
+  "Text and calculations only. No file or network access.": "Alleen tekst en berekeningen. Geen toegang tot bestanden of het netwerk.",
+  "Try your own input": "Test met eigen invoer"
 }

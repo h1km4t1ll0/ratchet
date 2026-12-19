@@ -419,6 +419,19 @@ async function action(a, k, btn) {
     quick.close()
     return modes.actions[a](k)
   }
+  if (a === 'tryTool' && me.role === 'admin') {
+    const f = btn.form
+    const result = f.querySelector('.dry-run')
+    result.hidden = true
+    return hex.wait(f, btn, tr('Executing'), async () => {
+      const input = f.querySelector('textarea').value
+      const output = await api('tryTool', { id, token: f.dataset.token, input })
+      if (!f.isConnected) return
+      result.textContent = output
+      result.hidden = false
+      result.scrollIntoView({ block: 'nearest' })
+    })
+  }
   if (a === 'cancelTool' && me.role === 'admin') return decidePlan($('#toolPlan'), 'cancel')
   if (a === 'cancelPlan' && me.role === 'admin') return decidePlan($('#chatPlan'), 'cancel')
   if (Object.hasOwn(hex.actions, a) && me.role === 'admin') return hex.actions[a](k, btn)
@@ -780,6 +793,11 @@ document.addEventListener('change', async (e) => {
   }
 })
 document.addEventListener('input', (e) => {
+  if (e.target.matches('#toolPlan textarea')) {
+    const f = e.target.form
+    f.querySelector('.dry-run').hidden = true
+    f.querySelector('.hex-error').textContent = ''
+  }
   if (e.target.name === 'tenant' && e.target.closest('.tenant'))
     $('.tenant summary').textContent = `${tr('Workspace')} · ` + e.target.value
   if (e.target.id === 'filter')

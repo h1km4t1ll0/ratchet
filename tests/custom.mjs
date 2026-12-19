@@ -21,6 +21,15 @@ export async function testCustom(root, other, operator, drive) {
   assert.equal(card.sample, '2')
   const accept = { id: task.id, token: card.token, decision: 'save', script: 'forged' }
   const command = { id: 'tool-use', input: '/use word_count one two three' }
+  const trial = { id: task.id, token: card.token, input: 'a b c\nd e', script: 'forged' }
+  const history = await root('messages', { id: task.id })
+  await assert.rejects(operator('tryTool', trial))
+  await assert.rejects(other('tryTool', trial))
+  await assert.rejects(root('tryTool', { ...trial, id: 'another-chat' }))
+  await assert.rejects(root('tryTool', { ...trial, input: 'x'.repeat(16385) }), /16 KiB/)
+  assert.equal(await root('tryTool', trial), '5')
+  assert.deepEqual(await root('messages', { id: task.id }), history)
+  assert.deepEqual((await root('state')).custom, [])
   await assert.rejects(root('chat', command))
   await assert.rejects(operator('decidePlan', accept))
   await assert.rejects(other('decidePlan', accept))
@@ -31,6 +40,7 @@ export async function testCustom(root, other, operator, drive) {
     return 'Waiting for review'
   })
   await root('decidePlan', accept)
+  await assert.rejects(root('tryTool', trial), /closed or replaced/)
   await assert.rejects(root('decidePlan', accept))
   await drive('chat', status, m => {
     assert.match(m.at(-4).content, /word_count.*Rattle tool enabled/)
@@ -63,6 +73,7 @@ export async function testCustom(root, other, operator, drive) {
   await assert.rejects(drive('chat', explicit, () => JSON.stringify({ ...spec, name: 'leak', script: forbidden })), /only transform/)
   const discarded = JSON.parse(await drive('chat', explicit, () => JSON.stringify({ ...spec, name: 'discard' })))
   await root('decidePlan', { id: explicit.id, token: discarded.token, decision: 'cancel' })
+  await assert.rejects(root('tryTool', { ...trial, token: discarded.token }), /closed or replaced/)
   await drive('chat', status, m => {
     assert.match(m.at(-2).content, /discard.*Tool draft discarded/)
     return 'Cancelled'
@@ -92,7 +103,18 @@ export async function testCustomUI(page, click, root) {
   await root('answer', { id: req.id, input: JSON.stringify(spec) })
   await page.waitForSelector('#toolPlan .build-ok', { timeout: 45000 })
   assert.match(await page.innerText('#toolPlan'), /→ 2/)
-  await click('#toolPlan summary')
+  await click('#toolPlan details:not(.tool-test) summary')
+  await click('#toolPlan .tool-test summary')
+  const sample = page.locator('#toolPlan textarea')
+  assert.equal(await sample.inputValue(), example)
+  await sample.fill('my own\nexample')
+  await click('#toolPlan [data-act=tryTool]')
+  const preview = page.locator('#toolPlan .dry-run')
+  await preview.waitFor({ state: 'visible', timeout: 45000 })
+  assert.equal(await preview.innerText(), '3')
+  assert.deepEqual((await root('state')).custom, [])
+  await sample.fill('new input')
+  assert.equal(await preview.isVisible(), false)
   assert.ok(await page.evaluate(() =>
     document.documentElement.scrollWidth <= innerWidth &&
     document.querySelector('#toolPlan').getBoundingClientRect().right <= innerWidth,

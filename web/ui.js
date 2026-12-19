@@ -215,7 +215,13 @@ function toolPlan(plan, active) {
     <div class="row"><span class="job-icon">${i('tool', 18)}</span><strong class="grow clip">${title}</strong></div>
     <div class="build-ok">${i('check', 16)}${tr('Script compiled and checked')}</div>
     <div class="build-preview pre">/use ${title} ${h(plan.example)}<br>→ ${h(plan.sample)}</div>
-    ${code}<small>${tr('Text and calculations only. No file or network access.')}</small>
+    ${code}
+    <details class="tool-test"><summary>${tr('Try your own input')}</summary>
+      <textarea rows="3" aria-label="${tr('Try your own input')}" spellcheck="false">${h(plan.example)}</textarea>
+      ${button('tryTool', 'play', tr('Test run'))}
+      <div class="dry-run pre" role="status" hidden></div>
+    </details>
+    <small>${tr('Text and calculations only. No file or network access.')}</small>
     <div class="hex-error" role="alert"></div>
     <div class="hex-bottom">${button('cancelTool', null, tr('Cancel'), '', 'quiet')}<button class="primary">${tr('Enable')}</button></div>
   </form>`

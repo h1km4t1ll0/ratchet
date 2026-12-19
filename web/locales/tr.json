@@ -490,5 +490,6 @@
   "Only the workspace folder is accessible. Use a relative path inside it.": "Yalnızca workspace klasörüne erişilebilir. Bu klasör içinde göreli bir yol belirtin.",
   "Rattle tools": "Rattle araçları",
   "Create tool": "Araç oluştur",
-  "Text and calculations only. No file or network access.": "Yalnızca metin ve hesaplamalar. Dosya ve ağ erişimi yok."
+  "Text and calculations only. No file or network access.": "Yalnızca metin ve hesaplamalar. Dosya ve ağ erişimi yok.",
+  "Try your own input": "Kendi metninle dene"
 }

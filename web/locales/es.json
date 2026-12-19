@@ -490,5 +490,6 @@
   "Only the workspace folder is accessible. Use a relative path inside it.": "Solo se puede acceder a la carpeta workspace. Usa una ruta relativa dentro de ella.",
   "Rattle tools": "Herramientas de Rattle",
   "Create tool": "Crear herramienta",
-  "Text and calculations only. No file or network access.": "Solo texto y cálculos. Sin acceso a archivos ni a la red."
+  "Text and calculations only. No file or network access.": "Solo texto y cálculos. Sin acceso a archivos ni a la red.",
+  "Try your own input": "Probar con tu propio texto"
 }

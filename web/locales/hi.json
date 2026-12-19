@@ -490,5 +490,6 @@
   "Only the workspace folder is accessible. Use a relative path inside it.": "केवल workspace फ़ोल्डर उपलब्ध है। उसके अंदर का सापेक्ष पथ दें।",
   "Rattle tools": "Rattle टूल",
   "Create tool": "टूल बनाएँ",
-  "Text and calculations only. No file or network access.": "केवल टेक्स्ट और गणना। फ़ाइल या नेटवर्क का ऐक्सेस नहीं है।"
+  "Text and calculations only. No file or network access.": "केवल टेक्स्ट और गणना। फ़ाइल या नेटवर्क का ऐक्सेस नहीं है।",
+  "Try your own input": "अपने टेक्स्ट से आज़माएँ"
 }

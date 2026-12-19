@@ -490,5 +490,6 @@
   "Only the workspace folder is accessible. Use a relative path inside it.": "只能访问 workspace 文件夹。请使用该文件夹内的相对路径。",
   "Rattle tools": "Rattle 工具",
   "Create tool": "创建工具",
-  "Text and calculations only. No file or network access.": "仅支持文本和计算。无法访问文件或网络。"
+  "Text and calculations only. No file or network access.": "仅支持文本和计算。无法访问文件或网络。",
+  "Try your own input": "用自己的输入测试"
 }

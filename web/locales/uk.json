@@ -490,5 +490,6 @@
   "Only the workspace folder is accessible. Use a relative path inside it.": "Доступна лише робоча папка workspace. Укажіть відносний шлях у ній.",
   "Rattle tools": "Інструменти Rattle",
   "Create tool": "Створити інструмент",
-  "Text and calculations only. No file or network access.": "Лише текст і обчислення. Без доступу до файлів і мережі."
+  "Text and calculations only. No file or network access.": "Лише текст і обчислення. Без доступу до файлів і мережі.",
+  "Try your own input": "Перевірити на своєму прикладі"
 }

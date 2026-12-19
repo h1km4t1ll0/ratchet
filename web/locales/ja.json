@@ -490,5 +490,6 @@
   "Only the workspace folder is accessible. Use a relative path inside it.": "アクセスできるのは workspace フォルダーのみです。その中の相対パスを指定してください。",
   "Rattle tools": "Rattle ツール",
   "Create tool": "ツールを作成",
-  "Text and calculations only. No file or network access.": "テキストと計算のみ。ファイルやネットワークにはアクセスできません。"
+  "Text and calculations only. No file or network access.": "テキストと計算のみ。ファイルやネットワークにはアクセスできません。",
+  "Try your own input": "自分の入力で試す"
 }

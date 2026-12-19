@@ -490,5 +490,6 @@
   "Only the workspace folder is accessible. Use a relative path inside it.": "Přístupná je pouze složka workspace. Zadejte relativní cestu v této složce.",
   "Rattle tools": "Nástroje Rattle",
   "Create tool": "Vytvořit nástroj",
-  "Text and calculations only. No file or network access.": "Pouze text a výpočty. Bez přístupu k souborům a síti."
+  "Text and calculations only. No file or network access.": "Pouze text a výpočty. Bez přístupu k souborům a síti.",
+  "Try your own input": "Vyzkoušet vlastní vstup"
 }

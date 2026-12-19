@@ -249,6 +249,7 @@ pub fn dispatch_to(v: &Value, out: &mut http::Live) -> Res<String> {
         "addRule" | "replaceRules" => evolve::adopt(input,v.field("base")?,op=="replaceRules")?,
         "plan" => return crate::hex::generate(input,v.field("offset")?),
         "testScript" => return Ok(q(&crate::hex::execute(v.field("script")?,id,false)?)),
+        "tryTool" => return Ok(q(&crate::plans::try_tool(id,v.field("token")?,input)?)),
         "decidePlan" => crate::plans::decide(id,v)?,
         "createJob" => jobs::create(id,v)?,
         "editJob" => jobs::edit(id,v)?,
