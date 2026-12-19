@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from cases import cases, files, grade, seed
+from cases import cases, files, grade, pickup_reply, seed
 
 
 class Grading(unittest.TestCase):
@@ -16,7 +16,7 @@ class Grading(unittest.TestCase):
 
     def test_exact_answers(self):
         answers = {"invoice": "3537", "incident": "JET-7K4", "returns": "R19,R36"}
-        self.assertEqual(set(cases), set(answers) | {"handoff", "maintenance", "release", "dispatch", "restock", "sorting"})
+        self.assertEqual(set(cases), set(answers) | {"handoff", "maintenance", "release", "dispatch", "restock", "sorting", "pickup"})
         for case, answer in answers.items():
             self.assertTrue(grade(case, answer + "\n", self.root))
             self.assertFalse(grade(case, "Result " + answer, self.root))
@@ -154,6 +154,23 @@ class Grading(unittest.TestCase):
                 self.assertTrue(grade("restock", "", root, changed))
             (root / "memo.txt").unlink()
             self.assertFalse(grade("restock", "Done", root, changed))
+
+    def test_pickup_grades_files_and_requested_reply_independently(self):
+        for changed, ids, boundary in [(False, "J8,B1,Q6", "Q6"), (True, "D4,N7", "P9,D4,L5,N7")]:
+            root = self.root / str(changed)
+            seed(root, changed, "pickup")
+            self.assertTrue(pickup_reply(ids, changed))
+            self.assertFalse(grade("pickup", ids, root, changed))
+            output = root / "pickup.txt"
+            for wrong in (ids + "\n", "Confirmed.", ids[::-1], boundary, ids + " "):
+                self.assertFalse(pickup_reply(wrong, changed))
+                output.write_bytes(wrong.encode())
+                self.assertFalse(grade("pickup", ids, root, changed))
+            output.write_bytes(ids.encode())
+            self.assertTrue(grade("pickup", "Confirmed.", root, changed))
+            self.assertFalse(pickup_reply(ids, not changed))
+            (root / "notes.txt").write_text("changed")
+            self.assertFalse(grade("pickup", ids, root, changed))
 
     def test_sorting_range_changes_both_endpoints_and_column_order(self):
         for changed, expected, excluded in [(False, b"M72,F11", [b"D95", b"C23", b"T09"]),

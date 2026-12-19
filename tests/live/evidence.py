@@ -25,7 +25,7 @@ def final_answer(completed, text):
 
 def export_receipt(case, messages):
     """Only a separate engine event directly after matching readback counts."""
-    if case not in ("dispatch", "restock", "sorting"):
+    if case not in ("dispatch", "restock", "sorting", "pickup"):
         return None
     positions = [i for i, row in enumerate(messages) if row.get("role") == "export_receipt"]
     if len(positions) != 1 or positions[0] < 2:
@@ -119,10 +119,11 @@ def supported(case, trace):
         return found(reads | searches, "service.log")
     if case == "returns":
         return found(reads, "policy.txt") and found(reads | {"select_csv"}, "returns.txt")
-    if case in ("dispatch", "restock", "sorting"):
+    if case in ("dispatch", "restock", "sorting", "pickup"):
         policy, table, target = {
             "dispatch": ("paging.txt", "alerts.csv", "page.txt"),
             "restock": ("replenishment.md", "inventory.csv", "order.txt"),
+            "pickup": ("window.txt", "arrivals.csv", "pickup.txt"),
             "sorting": ("sorting.md", "parcels.csv", "belt.txt"),
         }[case]
         saves = [i for i, (tool, path) in enumerate(events) if path == target and tool in writes]
