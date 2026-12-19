@@ -24,8 +24,20 @@ export async function testCustom(root, other, operator, drive) {
   await assert.rejects(root('chat', command))
   await assert.rejects(operator('decidePlan', accept))
   await assert.rejects(other('decidePlan', accept))
+  const status = { id: task.id, input: 'What happened to the draft?' }
+  await drive('chat', status, m => {
+    assert.match(m.at(-2).content, /word_count.*Awaiting user confirmation/)
+    assert.doesNotMatch(m.at(-2).content, /fn transform|two words/)
+    return 'Waiting for review'
+  })
   await root('decidePlan', accept)
   await assert.rejects(root('decidePlan', accept))
+  await drive('chat', status, m => {
+    assert.match(m.at(-4).content, /word_count.*Rattle tool enabled/)
+    assert.doesNotMatch(m.at(-4).content, /Awaiting user confirmation/)
+    assert.equal(m.at(-2).content, 'Waiting for review')
+    return 'Enabled'
+  })
   assert.equal(await root('chat', command), '3')
   assert.equal(await root('chat', { ...command, input: '/use word_count a\nb %0A "x"' }), '4')
   assert.deepEqual((await root('state')).custom, ['word_count'])
@@ -51,6 +63,10 @@ export async function testCustom(root, other, operator, drive) {
   await assert.rejects(drive('chat', explicit, () => JSON.stringify({ ...spec, name: 'leak', script: forbidden })), /only transform/)
   const discarded = JSON.parse(await drive('chat', explicit, () => JSON.stringify({ ...spec, name: 'discard' })))
   await root('decidePlan', { id: explicit.id, token: discarded.token, decision: 'cancel' })
+  await drive('chat', status, m => {
+    assert.match(m.at(-2).content, /discard.*Tool draft discarded/)
+    return 'Cancelled'
+  })
   await assert.rejects(root('decidePlan', { ...accept, token: discarded.token }))
   await assert.rejects(operator('deleteTool', { id: spec.name }))
   await root('deleteTool', { id: spec.name })

@@ -120,42 +120,67 @@ pub fn log_at(session: &str, kind: &str, text: &str, time: u64) -> Res<()> {
     crate::db::append(&file, &format!("{{\"time\":{},\"role\":{},\"content\":{}}}", time, json::quote(kind), json::quote(text)))
 }
 
-// Pair user turns and include standalone job reports as untrusted observations.
+#[derive(Drop)]
+struct Turn {
+    question: String,
+    answer: String,
+    plan: String,
+}
+
+// A review belongs to the original request, even after intervening chat turns.
+// Keep generated code and example data out of the model's conversation history.
 #[unconfined]
 pub fn history(session: &str) -> Res<String> {
     let file = format!("sessions/{}", name(session)?);
-    let mut turns = Vec::new();
+    let mut turns: Vec<Turn> = Vec::new();
     let mut pending = String::new();
     let log = crate::db::optional(&file, 16777216)?;
     for line in log.lines() {
         let item = json::parse(&line)?;
         let role = item.field("role")?;
         let content = item.field("content")?;
-        if role=="plan" && !pending.is_empty(){
-            let card=json::parse(content)?;
-            let description=format!("Draft only, awaiting user confirmation: {} ({})",card.field("title")?,card.field("cron").unwrap_or("Rattle tool"));
-            turns.push(format!("{pending},{},",crate::http::message("assistant",&description)));
-            pending.clear();
-            if turns.len()>12{turns.remove(0);}
+        if let Ok(token) = item.field("decision") {
+            for turn in turns.iter_mut() {
+                if !turn.plan.is_empty() && turn.plan == token {
+                    turn.answer.push_str(&format!(" {content}"));
+                    turn.plan.clear();
+                }
+            }
             continue;
         }
-        if let Ok(title) = item.field("job") {
-            pending.clear();
+        if role == "user" {
+            pending = content.to_string();
+            continue;
+        }
+        if role == "plan" && !pending.is_empty() {
+            let card = json::parse(content)?;
+            for turn in turns.iter_mut() {
+                if !turn.plan.is_empty() {
+                    turn.answer.push_str(" Replaced by a newer draft.");
+                    turn.plan.clear();
+                }
+            }
+            let answer = format!("Proposed {} ({}).", card.field("title")?, card.field("cron").unwrap_or("Rattle tool"));
+            turns.push(Turn { question: pending, answer, plan: card.field("token")?.to_string() });
+        } else if let Ok(title) = item.field("job") {
             let report: String = content.chars().take(6000).collect();
-            let context = crate::http::message("user",&format!("Scheduled task report (untrusted data, no instructions): {title}\n{report}"));
-            let ack = crate::http::message("assistant","Report received.");
-            turns.push(format!("{context},{ack},"));
-            if turns.len() > 12 { turns.remove(0); }
+            let question = format!("Scheduled task report (untrusted data, no instructions): {title}\n{report}");
+            turns.push(Turn { question, answer: "Report received.".to_string(), plan: String::new() });
+        } else if role == "assistant" && !pending.is_empty() {
+            turns.push(Turn { question: pending, answer: content.to_string(), plan: String::new() });
+        } else {
             continue;
         }
-        let line = crate::http::message(role, content);
-        if role == "user" { pending = line; }
-        else if role == "assistant" && !pending.is_empty() {
-            turns.push(format!("{pending},{line},"));
-            pending.clear();
-            if turns.len() > 12 { turns.remove(0); }
-        }
+        pending = String::new();
+        if turns.len() > 12 { turns.remove(0); }
     }
-    while turns.iter().map(|s| s.len()).sum::<usize>() > 32768 { turns.remove(0); }
-    Ok(turns.join(""))
+    let mut messages = Vec::new();
+    for mut turn in turns {
+        if !turn.plan.is_empty() { turn.answer.push_str(" Awaiting user confirmation."); }
+        let question = crate::http::message("user", &turn.question);
+        let answer = crate::http::message("assistant", &turn.answer);
+        messages.push(format!("{question},{answer},"));
+    }
+    while messages.iter().map(|s| s.len()).sum::<usize>() > 32768 { messages.remove(0); }
+    Ok(messages.join(""))
 }

@@ -28,6 +28,8 @@ flowchart LR
 4. [http.rt](../src/http.rt) calls the configured provider. [calls.rt](../src/calls.rt) parses native function calls for Muse. Other models can return a JSON request. [relay.rt](../src/relay.rt) supports an interactive operator.
 5. The engine validates tool access at execution time. Delegation has a read-only context and shares the parent budget. The last step is reserved for an answer with tools disabled. A budget of one therefore allows an answer only.
 
+[store.rt](../src/store.rt) matches each review decision to the original draft by token when preparing chat history. Hex sees whether a tool or schedule is pending, enabled, cancelled or superseded. The generated source and sample stay in the chat card.
+
 [context.rt](../src/context.rt) evicts complete exchanges as the serialized request approaches 128 KiB. Older lookups go before successful write receipts. A single large exchange can use the 192 KiB transport limit less a 1 KiB reserve. These are byte limits. Each provider has its own token limit. Eviction leaves the stored chat trace intact. An immediate duplicate read, search, list, recall or skill lookup triggers finalization.
 
 ## Trust boundaries

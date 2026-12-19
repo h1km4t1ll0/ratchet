@@ -313,6 +313,13 @@ await root('decidePlan', save)
 await assert.rejects(root('decidePlan', save))
 assert.equal((await root('state')).jobs.length, 1)
 assert.ok((await root('messages', { id: planId })).at(-1).content.includes('#/scripts/' + updated.token))
+await drive('chat', { id: planId, input: 'Did the schedule change?' }, m => {
+  assert.match(m.at(-4).content, /Replaced by a newer draft/)
+  assert.match(m.at(-2).content, /Task enabled/)
+  assert.ok(m.at(-2).content.includes('#/scripts/' + updated.token))
+  assert.doesNotMatch(JSON.stringify(m), /Awaiting user confirmation/)
+  return 'The revised schedule is active'
+})
 assert.equal(
   await root('chat', { id: planId, intent: 'links', input: 'Give me a link to the knowledge base' }),
   '[Knowledge base](#/knowledge)',
