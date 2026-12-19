@@ -32,16 +32,26 @@ pub fn recall(query: &str) -> Res<String> {
 
 pub fn rank(query: &str, data: &str) -> String {
     if data.trim().is_empty() { return String::new(); }
-    let q = vector(query);
+    let word = query.trim().to_lowercase();
+    let short = !word.is_empty() && word.chars().count() <= 2 && word.chars().all(|c| c.is_alphanumeric());
+    let q = vector(&word);
     let norm = dot(&q, &q);
     let mut hits: Vec<(f64, &str)> = Vec::new();
     for note in data.lines() {
         if note.trim().is_empty() { continue; }
         if hits.iter().any(|entry| entry.1 == note) { continue; }
-        let v = vector(note);
-        let d = dot(&v, &v) * norm;
-        let score = if note.starts_with('!') { 2.0 }
-            else if d > 0.0 { dot(&v, &q) / d.sqrt() } else { 0.0 };
+        // A short query has no complete trigram. Match whole words so
+        // identifiers such as Go do not also retrieve "going" and "Go2".
+        let score = if note.starts_with('!') {
+            2.0
+        } else if short {
+            if !note.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|token| token == word.as_str()) { continue; }
+            1.5
+        } else {
+            let v = vector(note);
+            let d = dot(&v, &v) * norm;
+            if d > 0.0 { dot(&v, &q) / d.sqrt() } else { 0.0 }
+        };
         if score >= 0.12 {
             let mut j = 0;
             while j < hits.len() && hits[j].0 >= score { j += 1; }

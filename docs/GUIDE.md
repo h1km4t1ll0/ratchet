@@ -85,7 +85,7 @@ Cron accepts five numeric fields with lists, ranges and steps. Sunday is 0 or 7.
 
 ## Memory and feedback
 
-Click the database icon on an answer, edit the proposed note and save. This administrative action needs no model call. Each line is a separate note. Start a line with `!` to prioritize it. The limit is 4 KiB per note and 64 KiB per tenant. The knowledge base uses local character trigram similarity and retrieves up to eight distinct notes.
+Click the database icon on an answer, edit the proposed note and save. This administrative action needs no model call. Each line is a separate note. Start a line with `!` to prioritize it. The limit is 4 KiB per note and 64 KiB per tenant. The knowledge base retrieves up to eight distinct notes using local character trigram similarity. One- and two-character terms such as Go and CI match whole words regardless of case.
 
 **Version history** keeps the last 12 versions of the whole knowledge base, including agent edits. Restoring preserves the current version for undo. To remove an old note from the journal, save the edited memory and clear history. Original conversations and backups are separate.
 

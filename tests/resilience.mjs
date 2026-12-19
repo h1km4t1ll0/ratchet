@@ -77,3 +77,19 @@ export async function testLoop(root, drive, cfg) {
   await root('config', cfg)
   console.log('PASS  repeated lookup, reserved final answer, delegation budget, bounded context and intact trace')
 }
+
+export async function testShortRecall(root) {
+  const pinned = '!Pinned instructions\n'
+  const note = 'Use Go for the runner'
+  await root('memory', { input: ['mango', 'going', 'CI: run tests', note, note, 'Review PR #3', 'R & D', 'Go2', pinned].join('\n') })
+  for (const [input, expected] of [['Go', note], [' go ', note], ['ci', 'CI: run tests'], ['r', 'R & D'], ['PR', 'Review PR #3']]) {
+    assert.equal(await root('recall', { input }), pinned + expected + '\n')
+  }
+  assert.equal(await root('recall', { input: 'zz' }), pinned)
+  assert.equal(await root('recall', { input: '.' }), pinned)
+  const many = Array.from({ length: 10 }, (_, n) => 'Go ' + n)
+  await root('memory', { input: many.join('\n') })
+  assert.equal(await root('recall', { input: 'go' }), many.slice(0, 8).join('\n') + '\n')
+  await root('memory', { input: '' })
+  console.log('PASS  short word recall, punctuation, pins, no embedded matches, deduplication and hit cap')
+}

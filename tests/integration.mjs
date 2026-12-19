@@ -1,5 +1,5 @@
 // Run only against the isolated service created by scripts/test.
-import { testMemory, testLoop } from './resilience.mjs'
+import { testMemory, testLoop, testShortRecall } from './resilience.mjs'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -97,6 +97,7 @@ const tools = 'read,list,write,edit,search,recall,remember,skill,delegate'
 const cfg = { provider: 'relay', model: '', steps: '8', token: '', tools }
 await root('config', cfg)
 await testMemory(root, operator, other)
+await testShortRecall(root)
 await root('memory', { input: 'Checking projects in Rattle\n!Local build' })
 assert.match(await root('recall', { input: 'projects' }), /Rattle/)
 const repeated = '!pinned note\n'.repeat(8) + 'unique relevant note'
