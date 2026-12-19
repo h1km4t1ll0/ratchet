@@ -319,6 +319,12 @@ test('an export card binds an engine event to the last selection and its own wor
     act({ tool: 'read', path }), observation(value),
   ]
   const full = [...data, receipt]
+  const reuse = (admin, waiting, tools) => feed({ ...state, config: { tools } }, full, waiting, admin, 'chat')
+    .split('<details class="export-receipt">')[1].split('</details>')[0]
+  assert.match(reuse(true, false, 'read'), /data-act="editCsv" data-id="0" aria-label="Reuse query"/)
+  assert.doesNotMatch(reuse(false, false, 'read'), /editCsv/)
+  assert.doesNotMatch(reuse(true, true, 'read'), /editCsv/)
+  assert.doesNotMatch(reuse(true, false, 'write'), /editCsv/)
   const result = render(full)
   assert.match(result, /<details class="export-receipt">/)
   assert.match(result, /Saved and read back/)

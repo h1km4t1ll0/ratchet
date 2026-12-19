@@ -176,6 +176,26 @@ async function checkReceipt(page, click) {
     assert.ok(await receipt.evaluate(node => node.scrollWidth <= node.clientWidth))
     await page.keyboard.press('Tab')
     assert.ok(await receipt.locator('[data-act=copy]').evaluate(button => document.activeElement === button))
+    const reuse = receipt.getByRole('button', { name: 'Reuse query' })
+    await page.keyboard.press('Tab')
+    assert.ok(await reuse.evaluate(button => document.activeElement === button))
+    await reuse.press('Enter')
+    assert.equal(await page.locator('dialog[open] #csvQuery').count(), 0)
+    assert.equal(await page.textContent('#toast'), 'Send a message or clear the field first')
+    assert.equal(await compose.inputValue(), 'An unsent note')
+    await compose.fill('')
+    await reuse.click()
+    const form = page.locator('#csvQuery')
+    assert.equal(await form.locator('output').innerText(), '/select_csv stock.csv label count<8')
+    await form.locator('[name=filter]').fill('count<=10')
+    await form.locator('[data-act=saveCsvSkill]').click()
+    assert.equal(await page.inputValue('#saveSkill textarea'), '/select_csv stock.csv label count<=10')
+    await page.keyboard.press('Escape')
+    assert.equal(await compose.inputValue(), '')
+    await reuse.click()
+    await form.locator('.primary').click()
+    assert.equal(await compose.inputValue(), '/select_csv stock.csv label count<8')
+    await compose.fill('An unsent note')
     await summary.press('Space')
     assert.equal(await receipt.locator('pre').isVisible(), false)
     assert.equal(await compose.inputValue(), 'An unsent note')
@@ -419,8 +439,25 @@ async function check(page, click) {
   await click('[data-act=saveCsvSkill]')
   assert.equal(await page.inputValue('#saveSkill textarea'), '/select_csv inventory.csv sku type=tools,qty>=2')
   await page.fill('#saveSkill [name=id]', 'stock_query')
-  await click('#saveSkill .primary')
-  await page.waitForSelector('#saveSkill', { state: 'hidden' })
+  // A save can finish well before the chat's state refresh. A menu opened
+  // immediately after the modal closes must include the confirmed skill.
+  let releaseRefresh
+  const held = new Promise(resolve => { releaseRefresh = resolve })
+  const holdState = async route => {
+    if (route.request().postDataJSON().op === 'state') await held
+    await route.fallback()
+  }
+  await page.route(base + '/api', holdState)
+  try {
+    await click('#saveSkill .primary')
+    await page.waitForSelector('#saveSkill', { state: 'hidden' })
+    await click('[data-act=quickCommands]')
+    assert.equal(await page.locator('#quick [data-act=applySkill][data-id=stock_query]').count(), 1)
+    await page.keyboard.press('Escape')
+  } finally {
+    releaseRefresh()
+    await page.unroute(base + '/api', holdState)
+  }
   for (const draft of ['Unsent text', '']) {
     await composer.fill(draft)
     await click('[data-act=quickCommands]')

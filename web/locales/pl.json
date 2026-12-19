@@ -532,6 +532,7 @@
   "Section": "Sekcja",
   "Setting": "Ustawienie",
   "Enable file reading to use this query.": "Zezwól na odczyt plików, aby użyć tego zapytania.",
+  "Reuse query": "Użyj zapytania ponownie",
   "Saved and read back": "Zapisano i odczytano ponownie",
   "File matched the result on readback": "Ponownie odczytany plik był zgodny z wynikiem",
   "First difference": "Pierwsza różnica",

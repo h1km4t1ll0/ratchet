@@ -532,6 +532,7 @@
   "Section": "Sekce",
   "Setting": "Nastavení",
   "Enable file reading to use this query.": "Pro tento dotaz povolte čtení souborů.",
+  "Reuse query": "Znovu použít dotaz",
   "Saved and read back": "Uloženo a znovu načteno",
   "File matched the result on readback": "Po opětovném načtení soubor odpovídal výsledku",
   "First difference": "První rozdíl",

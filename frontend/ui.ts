@@ -153,7 +153,7 @@ export function csvReadback(messages: Message[], index: number, tenant = 'defaul
 
 // An export event is engine metadata. Bind it to the immediately preceding
 // selection, tenant-scoped save and read. Ordinary chat text is never a receipt.
-function exportCard(messages: Message[], index: number, tenant: string) {
+function exportCard(messages: Message[], index: number, tenant: string, canReuse: boolean) {
   const source = index - 6
   const query = csvAction(messages[source])
   const message = messages[index]
@@ -180,6 +180,7 @@ function exportCard(messages: Message[], index: number, tenant: string) {
       <div class="row"><span class="grow">${tr('File matched the result on readback')}</span>${ib('copy', 'copy', tr('Copy text'), index - 1)}</div>
       <pre dir="auto">${h(value)}</pre>
       <code dir="ltr">/select_csv ${h(query.path)} ${h(query.column)} ${h(query.filter)}</code>
+      ${canReuse ? button('editCsv', 'table', tr('Reuse query'), source) : ''}
     </div>
   </details>`
 }
@@ -214,7 +215,7 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
       if (m.role === 'assistant')
         return `<div class="msg"><div class="author"><img src="/mark.svg" alt="">Ratchet <small>${date(m.time)}</small><div class="grow"></div>${ib('copy', 'copy', tr('Copy'), n)}${admin ? ib('noteDraft', 'memory', tr('Add to memory'), n) : ''}${button('feedback', 'evolve', tr('Improve'), n, 'quiet feedback', tr('How should Hex respond differently?'))}</div><div class="pre">${markdown(m.content, admin)}</div></div>`
       if (m.role === 'error') return `<div class="msg danger pre">${proofError(tr(m.content))}</div>`
-      if (m.role === 'export_receipt') return exportCard(messages, n, tenant)
+      if (m.role === 'export_receipt') return exportCard(messages, n, tenant, admin && !waiting && s.config.tools.split(',').includes('read'))
       if (m.role === 'observation') return ''
       const observation = messages[n + 1]?.role === 'observation' ? messages[n + 1].content : ''
       const csv = csvAction(m)

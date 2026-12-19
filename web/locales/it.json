@@ -532,6 +532,7 @@
   "Section": "Sezione",
   "Setting": "Impostazione",
   "Enable file reading to use this query.": "Abilita la lettura dei file per usare questa query.",
+  "Reuse query": "Riutilizza query",
   "Saved and read back": "Salvato e riletto",
   "File matched the result on readback": "Il file riletto corrispondeva al risultato",
   "First difference": "Prima differenza",

@@ -1317,6 +1317,14 @@ dialog:has(#picker) {
   min-width: 42px;
   min-height: 42px;
 }
+.receipt-body > button {
+  margin-top: 10px;
+  max-width: 100%;
+}
+.receipt-body > button .clip {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .receipt-body pre {
   margin: 4px 0 10px;
   padding: 10px;

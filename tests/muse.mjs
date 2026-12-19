@@ -754,6 +754,16 @@ export async function testReceiptUI(page) {
   await receipt.locator('summary').press('Enter')
   assert.equal(await receipt.locator('pre').innerText(), '猫,雪')
   assert.ok(await receipt.evaluate(card => card.scrollWidth <= card.clientWidth))
+  const calls = []
+  page.on('request', request => {
+    if (request.method() === 'POST') calls.push(request.postDataJSON().op)
+  })
+  await receipt.locator('[data-act=editCsv]').click()
+  assert.equal(await page.inputValue('#csvQuery [name=filter]'), 'zone=east,units>=10')
+  await page.locator('#csvQuery .primary').click()
+  assert.equal(await page.inputValue('#compose textarea'), '/select_csv inventory.csv bin zone=east,units>=10')
+  assert.equal(calls.includes('chat'), false)
+  await page.fill('#compose textarea', '')
   for (const id of ['review-deny', 'swapped', 'no-readback']) {
     const loaded = page.waitForResponse(r => {
       if (r.request().method() !== 'POST') return false

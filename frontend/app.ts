@@ -653,6 +653,7 @@ async function action(a: string, k = '', btn?: HTMLButtonElement) {
     return quick.click('quickCommands', '', required<HTMLButtonElement>('[data-act=quickCommands]'))
   }
   if (a === 'csvQuery' || a === 'editCsv') {
+    if (a === 'editCsv' && me.role !== 'admin') return
     const previous = a === 'editCsv' ? ui.csvAction(messages[Number(k)]) : undefined
     if (a === 'editCsv' && !previous) return
     if (previous) k = previous.tool
@@ -858,6 +859,10 @@ async function form(f: HTMLFormElement) {
     return hex.wait(f, required<HTMLButtonElement>('.primary', f), tr('Saving'), async () => {
       await api(op, data)
       if (!modal.open || !f.isConnected) return
+      // render() closes the dialog before the state request completes.
+      // Publish the confirmed name to the chat menu during that gap.
+      const name = data.id
+      if (page === 'chat' && op === 'saveSkill' && name && !s.skills.includes(name)) s.skills.push(name)
       await render()
       notice(tr('Saved'))
     })

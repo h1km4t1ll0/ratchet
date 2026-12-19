@@ -532,6 +532,7 @@
   "Section": "Sectie",
   "Setting": "Instelling",
   "Enable file reading to use this query.": "Sta het lezen van bestanden toe voor deze query.",
+  "Reuse query": "Query hergebruiken",
   "Saved and read back": "Opgeslagen en opnieuw gelezen",
   "File matched the result on readback": "Het opnieuw gelezen bestand kwam overeen met het resultaat",
   "First difference": "Eerste verschil",

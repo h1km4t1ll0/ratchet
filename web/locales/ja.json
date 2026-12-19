@@ -532,6 +532,7 @@
   "Section": "セクション",
   "Setting": "設定",
   "Enable file reading to use this query.": "このクエリを使用するにはファイルの読み取りを許可してください。",
+  "Reuse query": "クエリを再利用",
   "Saved and read back": "保存して再読み込みしました",
   "File matched the result on readback": "再読み込みしたファイルが結果と一致しました",
   "First difference": "最初の相違点",
