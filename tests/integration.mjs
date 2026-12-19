@@ -2,7 +2,7 @@
 import { testCustom, testToolRepair, testCustomUI, proofTimeout } from './custom.mjs'
 import { testMemory, testLoop, testShortRecall, testSkillEditors } from './resilience.mjs'
 import assert from 'node:assert/strict'
-import { writeFileSync, unlinkSync } from 'node:fs'
+import { readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -387,7 +387,8 @@ async function drive(op, args, reply, allow = false, tool = 'write') {
     if (approval) {
       assert.equal(approval.tool, tool)
       if (tool === 'propose') assert.equal(approval.path, 'memory')
-      await root(allow ? 'approve' : 'deny', { id: approval.id })
+      const grant = typeof allow === 'function' ? allow(approval) : allow
+      await root(grant ? 'approve' : 'deny', { id: approval.id })
       await assert.rejects(root('approve', { id: approval.id }))
     }
     const req = await root('request')
@@ -531,6 +532,53 @@ await drive(
 )
 await root('memory', { input: '' })
 console.log('PASS  per-message permissions, read-only commands and role checks')
+
+// Hold an approval open while an independent writer changes the workspace.
+const reviewedPath = 'review-change.txt'
+const reviewedFile = process.env.RATCHET_WORK + '/' + reviewedPath
+assert.match(reviewedFile, /\/build\/test_[0-9a-f]{16}\/workspace\/review-change.txt$/)
+async function reviewChange(id, action, result, decide) {
+  let approvals = 0
+  await drive('chat', { id, input: 'Prepare the file change', access: 'ask' }, (messages, turn) => {
+    if (!turn) return JSON.stringify({ ...action, path: reviewedPath })
+    assert.match(messages.at(-1).content, result)
+    return 'done'
+  }, request => {
+    approvals++
+    assert.equal(request.path, reviewedPath)
+    assert.equal(request.input, action.input)
+    assert.equal(request.old, action.old)
+    return decide()
+  }, action.tool)
+  assert.equal(approvals, decide ? 1 : 0)
+}
+const modify = { tool: 'edit', old: 'port=80', input: 'port=90' }
+const create = { tool: 'write', input: 'from model' }
+writeFileSync(reviewedFile, 'port=80\nport=80', { flag: 'wx' })
+try {
+  await reviewChange('reject-dup', modify, /exactly once/)
+  await reviewChange('reject-overwrite', create, /use edit/)
+  assert.equal(readFileSync(reviewedFile, 'utf8'), 'port=80\nport=80')
+  writeFileSync(reviewedFile, 'port=80\nmode=old')
+  await reviewChange('stale-file', modify, /changed during review/, () => {
+    writeFileSync(reviewedFile, 'port=80\nmode=new')
+    return true
+  })
+  assert.equal(readFileSync(reviewedFile, 'utf8'), 'port=80\nmode=new')
+  await reviewChange('denied-file', modify, /rejected/, () => false)
+  assert.equal(readFileSync(reviewedFile, 'utf8'), 'port=80\nmode=new')
+  await reviewChange('accepted-file', modify, /saved/, () => true)
+  assert.equal(readFileSync(reviewedFile, 'utf8'), 'port=90\nmode=new')
+  unlinkSync(reviewedFile)
+  await reviewChange('file-appeared', create, /changed during review/, () => {
+    writeFileSync(reviewedFile, 'saved independently', { flag: 'wx' })
+    return true
+  })
+  assert.equal(readFileSync(reviewedFile, 'utf8'), 'saved independently')
+} finally {
+  unlinkSync(reviewedFile)
+}
+console.log('PASS  invalid edits skip approval and stale approvals cannot replace intervening content')
 for (const allow of [false, true]) {
   const name = 'effect-' + allow
   const result = await drive(

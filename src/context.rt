@@ -13,16 +13,18 @@ pub struct Window {
     base_size: usize,
     exchanges: Vec<(String, bool)>,
     last_lookup: String,
+    pub file_read: bool,
     omitted: usize,
 }
 
 pub fn new(system: String, prefix: String) -> Window {
     let base_size = http::message("system", &system).len() + 1 + prefix.len();
-    Window { system, prefix, base_size, exchanges: Vec::new(), last_lookup: String::new(), omitted: 0 }
+    Window { system, prefix, base_size, exchanges: Vec::new(), last_lookup: String::new(), file_read: false, omitted: 0 }
 }
 
 impl Window {
     pub fn push(&mut self, exchange: String, keep: bool) {
+        self.file_read = false;
         self.exchanges.push((exchange, keep));
         let mut size = self.base_size + self.exchanges.iter().map(|entry| entry.0.len()).sum::<usize>();
         // Allow one unusually large observation up to the transport ceiling.
@@ -48,10 +50,14 @@ impl Window {
         if finishing {
             let reason = if repeated { "Duplicate lookup skipped." } else { "Last step." };
             system.push_str(&format!("\n{reason} Tools are unavailable. Give a final answer in the user's language using confirmed results only. State any unfinished work and why. Never output a tool request."));
+        } else if retry && self.file_read {
+            system.push_str("\nYou already read a file. If modifying it, call edit now. Include enough adjacent text in old to identify one location. Use write only to create a different file.");
         } else if retry {
             system.push_str("\nDuplicate lookup skipped. Its result is already available. Use that result to finish the task or choose a different necessary action. Do not repeat the lookup.");
         } else if repair {
             system.push_str("\nThe previous response printed a tool request. Nothing ran. If the task requires a tool, invoke it via the supplied function interface. Otherwise answer normally and put JSON examples inside a code block.");
+        } else if self.file_read {
+            system.push_str("\nThis file already exists. To modify it, call edit with path, old and input. Copy a unique excerpt exactly into old. Preserve its context in input. Use write only for a new file.");
         }
         let mut messages = format!("{},{}", http::message("system", &system), self.prefix);
         for pair in &self.exchanges { messages.push_str(&pair.0); }
@@ -75,7 +81,23 @@ impl Window {
     }
 }
 
+// Some local templates leak native call markup into the text channel.
+// It is never executed. Fenced examples remain ordinary assistant content.
+pub fn printed_markup(response: &str) -> bool {
+    let mut fenced = false;
+    for line in response.lines() {
+        let line = line.trim_start();
+        if line.starts_with("```") {
+            fenced = !fenced;
+        } else if !fenced && (line.starts_with("<tool_call>") || line.starts_with("<function=")) {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn printed_call(response: &str) -> bool {
+    if printed_markup(response) { return true; }
     let text = response.trim().strip_suffix("```").unwrap_or(response).trim();
     if let Some(start) = text.find('{') {
         return json::parse(&text[start..]).is_ok_and(|v| v.get("tool").is_ok());

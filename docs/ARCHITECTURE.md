@@ -105,6 +105,8 @@ These checks have different scopes. The gate proof assumes the caller supplies t
 
 Workspace edits and source patch proposals share the same literal search in [store.rt](../src/store.rt). The `unique_edit` contract accepts exactly those inputs with a nonzero excerpt length and two present, equal offsets. The runtime supplies the first and last UTF-8 byte offsets. This catches overlapping occurrences such as `aa` in `aaa`. Counting disjoint matches would miss the second position. The contract covers the decision given those search results. The integration suite checks search behavior and file contents, including failed writes. Exporting a saved patch also checks the source again.
 
+When read access is enabled, Hex checks a file change before asking for one-time approval. Ambiguous changes and attempts to create an existing file fail before the prompt. After approval, Hex resolves the path again, compares the full content of an edited file with the snapshot and rechecks that a new file is still absent. The final filesystem operation is separate from the comparison. A concurrent external writer is still possible between the recheck and rename.
+
 ### Tool calls and table arithmetic
 
 The `model_call` contract in [the gate](../gate/src/lib.rt) requires the requested tool to be offered in this turn. Native mode also requires a structured invocation. The parser and the code constructing the list of tools supply these flags. Runtime permission checks still apply.

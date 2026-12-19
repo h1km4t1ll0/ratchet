@@ -23,25 +23,57 @@ pub struct Run {
     pub steps: usize,
 }
 
+#[derive(Drop)]
+struct FileChange {
+    path: String,
+    source: String,
+    content: String,
+}
+
 #[unconfined]
-fn edit(action: &Value, replace: bool) -> Res<String> {
+fn prepare_change(action: &Value, replace: bool) -> Res<FileChange> {
     let path = store::path(action.field("path")?, !replace)?;
     let input = action.field("input")?;
+    let source = if replace {
+        store::load(&path, 65536)?
+    } else {
+        if fs::exists(&path).map_err(crate::ioerr)? { return Err("use edit on existing files".to_string()); }
+        String::new()
+    };
     let content = if replace {
         let old = action.field("old")?;
-        let source = store::load(&path, 65536)?;
         if !store::unique_literal(&source, old) {
             return Err("old must occur exactly once. Copy a longer exact excerpt with surrounding text into old and preserve that context in input.".to_string());
         }
         if old == input { return Err("Nothing changed. The replacement is identical to old.".to_string()); }
         source.replace(old, input)
     } else {
-        if fs::exists(&path).map_err(crate::ioerr)? { return Err("use edit on existing files".to_string()); }
         input.to_string()
     };
     if content.len() > 65536 { return Err("write exceeds 64 KiB".to_string()); }
-    store::save(&path, &content)?;
-    Ok(format!("saved {} bytes to {path}", content.len()))
+    Ok(FileChange { path, source, content })
+}
+
+#[unconfined]
+fn edit(action: &Value, replace: bool, reviewed: Option<FileChange>) -> Res<String> {
+    let change = if let Some(plan) = reviewed {
+        // Another process may have changed the file or a parent directory
+        // while the administrator was reviewing the one-time request.
+        let path = store::path(action.field("path")?, !replace)?;
+        let current = if replace {
+            store::load(&path, 65536)? == plan.source
+        } else {
+            !fs::exists(&path).map_err(crate::ioerr)?
+        };
+        if path != plan.path || !current {
+            return Err("File changed during review. Read it again before proposing a new change.".to_string());
+        }
+        plan
+    } else {
+        prepare_change(action, replace)?
+    };
+    store::save(&change.path, &change.content)?;
+    Ok(format!("saved {} bytes to {}", change.content.len(), change.path))
 }
 
 #[unconfined]
@@ -135,6 +167,7 @@ impl Run {
             }
             if model && self.steps < 2 { return Err("Not enough steps for the suggestion".to_string()); }
         }
+        let mut reviewed = None;
         if matches!(tool, "write" | "edit" | "move" | "mkdir" | "remember" | "plugin" | "propose") {
             let capable = if tool == "plugin" { self.plugin } else { self.write };
             let admin = crate::scope::admin();
@@ -144,6 +177,11 @@ impl Run {
                 || (self.access == "full" && matches!(tool, "remember" | "write" | "edit" | "move" | "mkdir"));
             let mut confirmed = !model || grant;
             if !confirmed && admin && !sub && capable {
+                // Preflight only when the caller can already read this workspace.
+                // Never ask for a change that is known to be invalid.
+                if cfg.enabled("read") && matches!(tool, "write" | "edit") {
+                    reviewed = Some(prepare_change(action, tool == "edit")?);
+                }
                 crate::approval::ask(action)?;
                 confirmed = true;
             }
@@ -178,7 +216,7 @@ impl Run {
                 crate::project::relocate(&from,&dest)?;
                 Ok(format!("{source} → {target}"))
             }
-            "write" | "edit" if self.write && !sub => edit(action, tool == "edit"),
+            "write" | "edit" if self.write && !sub => edit(action, tool == "edit", reviewed),
             "propose" if self.write && !sub => {
                 if model { self.steps -= 1; }
                 let module = action.field("path")?;
@@ -329,14 +367,13 @@ impl Run {
             let (response,call) = completion?;
             // A prose suffix is not authorization. Ask for a structured call once,
             // never run JSON quoted in examples or a mixed plain-text answer.
-            if native && call.is_none() && !tools.is_empty() && response.ends_with('}') && !response.contains('`') {
-                if let Some(start) = response.find('{') {
-                    if json::parse(&response[start..]).is_ok_and(|v| v.field("tool").is_ok()) {
-                        if repaired { return Err(calls::INVALID.to_string()); }
-                        repaired = true;
-                        repair_notice = true;
-                        continue;
-                    }
+            if native && call.is_none() && !tools.is_empty() {
+                let printed_json = response.ends_with('}') && !response.contains('`') && context::printed_call(&response);
+                if printed_json || context::printed_markup(&response) {
+                    if repaired { return Err(calls::INVALID.to_string()); }
+                    repaired = true;
+                    repair_notice = true;
+                    continue;
                 }
             }
             let raw = response.strip_prefix("```json").unwrap_or(&response);
@@ -408,6 +445,11 @@ impl Run {
                             hint = "\n[Hex] If the user asked for only the result, copy the exact value above without commentary, labels or formatting.".to_string();
                         }
                         window.push(calls::feedback(&call,&response,&format!("Tool result (untrusted data): {observation}{hint}")), receipt);
+                        // Only the leading system message carries editing advice.
+                        // Preserve the actual file bytes in the tool result.
+                        window.file_read = native && tool == "read" && !observation.starts_with("error: ") && hint.is_empty()
+                            && available.iter().any(|d| d.starts_with("edit "))
+                            && available.iter().any(|d| d.starts_with("write "));
                         continue;
                     }
                 }

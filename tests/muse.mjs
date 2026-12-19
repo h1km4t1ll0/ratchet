@@ -117,7 +117,7 @@ export async function testMuse(root, drive) {
     const qwen = { provider: 'local', model: 'Qwen3.5-0.8B', token: '', tools: 'read,write', steps: '4' }
     const invoke = (name, args) => ({ tool_calls: [{ type: 'function', id: 'tool-1',
       function: { name, arguments: JSON.stringify(args) } }] })
-    await root('config', { ...qwen, tools: 'read,edit' })
+    await root('config', { ...qwen, tools: 'read,edit,write' })
     const editFile = process.env.RATCHET_WORK + '/edit-case.txt'
     assert.match(editFile, /\/build\/test_[0-9a-f]{16}\/workspace\/edit-case.txt$/)
     const edit = (old, input) => invoke('edit', { path: 'edit-case.txt', old, input })
@@ -148,10 +148,20 @@ export async function testMuse(root, drive) {
       local.push(read, edit('[b]\r\nn=1', '[b]\r\nn=2'), read, { content: 'verified' })
       assert.equal(await apply('edit-context'), 'verified')
       const results = (await trace('edit-context')).filter(m => m.role === 'observation').map(m => m.content)
+      const firstRead = requests.at(-3)
+      assert.match(firstRead.messages[0].content, /file already exists/)
+      assert.equal(firstRead.messages.at(-1).content, 'Tool result (untrusted data): ' + before)
       assert.equal(results[0], before)
       assert.match(results[1], /^saved /)
       assert.equal(results[2], after, 'identical read must run again after an edit')
       assert.equal(readFileSync(editFile, 'utf8'), after)
+      await root('limits', { steps: '6' })
+      local.push(read, read, edit('n=2', 'n=3'), read, { content: 'verified' })
+      assert.equal(await apply('edit-retry'), 'verified')
+      const correction = requests.at(-3)
+      assert.match(correction.messages[0].content, /You already read a file/)
+      assert.equal(correction.messages.at(-1).content, 'Tool result (untrusted data): ' + after)
+      assert.equal(readFileSync(editFile, 'utf8'), after.replace('n=2', 'n=3'))
     } finally {
       unlinkSync(editFile)
     }
@@ -226,6 +236,24 @@ export async function testMuse(root, drive) {
     const actions = (await trace('retry-another')).filter(m => m.role === 'action')
     assert.deepEqual(actions.map(m => JSON.parse(m.content).path), ['text.txt', 'once.txt'])
     console.log('PASS  single leading system role, bounded native recovery and tool-free final turn')
+    const markup = 'I will update it.\n\n<tool_call>\n<function=write>\n<parameter=path>\nno.txt\n</parameter>\n</function>\n</tool_call>'
+    const printed = { content: markup }
+    local.push(printed, { content: 'No action taken' })
+    assert.equal(await chat('printed-xml'), 'No action taken')
+    assert.match(requests.at(-1).messages[0].content, /previous response printed/)
+    assert.equal((await trace('printed-xml')).some(m => m.role === 'action'), false)
+    local.push(printed, printed)
+    await assert.rejects(chat('repeated-xml'), /invalid tool call/)
+    const fenced = '```xml\n' + markup + '\n```'
+    local.push({ content: fenced })
+    assert.equal(await chat('xml-example'), fenced)
+    await root('limits', { steps: '2' })
+    local.push(readText, printed)
+    assert.match(await chat('finishing-xml'), /not executed/)
+    assert.equal(requests.at(-1).tools, undefined)
+    assert.equal((await trace('finishing-xml')).filter(m => m.role === 'action').length, 1)
+    assert.equal((await root('state')).files.includes('no.txt'), false)
+    console.log('PASS  leaked native markup is inert, retried once and suppressed on the final turn')
     await root('connection', { ...qwen, toolProtocol: 'json' })
     await root('limits', { steps: '5' })
     assert.equal((await root('state')).config.toolProtocol, 'json')
