@@ -25,6 +25,79 @@ export function skillDraft(name: string, instruction: string, draft: string) {
   return `${tr('Skill')} · ${name}\n${instruction}\n\n${draft}`
 }
 
+// Match visible names and command identifiers without searching the
+// contents of private skills or making network requests.
+function normalizeCommand(s: string) {
+  return s.normalize('NFKC').toLowerCase().trim().replace(/^\/+/, '').trim()
+}
+
+export function commandMatches(label: string, query: string) {
+  const name = normalizeCommand(label)
+  return normalizeCommand(query).split(/\s+/).every(word => name.includes(word))
+}
+
+function bindCommandSearch(dialog: HTMLElement) {
+  const search = required<HTMLInputElement>('#commandSearch', dialog)
+  const empty = required('.command-empty', dialog)
+  const groups = [...dialog.querySelectorAll<HTMLElement>('[role=group]')]
+  const items = [...dialog.querySelectorAll<HTMLButtonElement>('.quick-link')].map((button, index) => {
+    button.id = 'commandOption' + index
+    button.setAttribute('role', 'option')
+    button.ariaSelected = 'false'
+    button.tabIndex = -1
+    const id = button.dataset.id ?? ''
+    const kind = button.dataset.act === 'applySkill' ? tr('Skill') : id.startsWith('use ') ? tr('Rattle tools') : ''
+    return { button, label: [button.textContent, id, kind].join(' ') }
+  })
+  let matches: HTMLButtonElement[] = []
+  let current = -1
+  function select(index: number) {
+    if (matches[current]) matches[current].ariaSelected = 'false'
+    current = index
+    const next = matches[index]
+    if (!next) return search.removeAttribute('aria-activedescendant')
+    next.ariaSelected = 'true'
+    search.setAttribute('aria-activedescendant', next.id)
+    next.scrollIntoView({ block: 'nearest' })
+  }
+  function filter() {
+    select(-1)
+    matches = []
+    for (const { button, label } of items) {
+      button.hidden = !commandMatches(label, search.value)
+      if (!button.hidden) matches.push(button)
+    }
+    for (const group of groups) group.hidden = !group.querySelector('.quick-link:not([hidden])')
+    empty.hidden = matches.length > 0
+    dialog.scrollTop = 0
+    const saved = dialog.querySelector('.saved-commands > div:last-child')
+    if (saved) saved.scrollTop = 0
+    if (matches.length && normalizeCommand(search.value)) select(0)
+  }
+  search.oninput = filter
+  search.onkeydown = event => {
+    if (event.isComposing || event.altKey || event.metaKey || event.ctrlKey) return
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      if (!event.repeat) matches[current]?.click()
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (!matches.length) return
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      const start = current < 0 && step < 0 ? 0 : current
+      select((start + step + matches.length) % matches.length)
+    } else if (event.key === 'Escape' && search.value) {
+      event.preventDefault()
+      event.stopPropagation()
+      search.value = ''
+      filter()
+    }
+  }
+  filter()
+  // Keep the software keyboard closed when opening the menu by touch.
+  if (!matchMedia('(pointer: coarse)').matches) search.focus({ preventScroll: true })
+}
+
 const mlxLevels = ['off', 'low', 'medium', 'xhigh']
 interface ComposerOptions {
   state: () => State
@@ -198,16 +271,25 @@ export function composer({ state, user, api, notice, tools, allowed, picker }: C
       ...(admin() && mode !== 'read' ? (state().custom || []).map(name =>
         button('insert', 'shield', name, 'use ' + name, 'quick-link', tr('Run tool') + ' · ' + name)) : []),
     ]
-    const saved = shortcuts.length ? `<div class="saved-commands">
-      <div class="quick-title">${tr('Skills')} · ${tr('Rattle tools')}</div>
+    const saved = shortcuts.length ? `<div class="saved-commands" role="group" aria-labelledby="savedTitle">
+      <div class="quick-title" id="savedTitle">${tr('Skills')} · ${tr('Rattle tools')}</div>
       <div>${shortcuts.join('')}</div>
     </div>` : ''
     open(
       'commands',
       btn,
-      `${saved}<div class="quick-title">${tr('Commands')}</div>${admin() ? button('chatSchedule', 'clock', tr('Schedule a task'), '', 'quick-link') + button('computer', 'monitor', tr('Computer'), '', 'quick-link') : ''}${links.join('')}${button('run', 'terminal', tr('Help'), '/help', 'quick-link')}`,
+      `<div class="command-search">${icon('search', 16)}
+         <input type="search" id="commandSearch" role="combobox" autocomplete="off" spellcheck="false"
+           aria-autocomplete="list" aria-expanded="true" aria-controls="commandResults"
+           placeholder="${h(tr('Search by name'))}" aria-label="${h(tr('Search by name'))}">
+       </div>
+       <div role="listbox" id="commandResults" aria-label="${h(tr('Commands and tools'))}">
+       ${saved}<div role="group" aria-labelledby="commandsTitle">
+       <div class="quick-title" id="commandsTitle">${tr('Commands')}</div>${admin() ? button('chatSchedule', 'clock', tr('Schedule a task'), '', 'quick-link') + button('computer', 'monitor', tr('Computer'), '', 'quick-link') : ''}${links.join('')}${button('run', 'terminal', tr('Help'), '/help', 'quick-link')}</div></div>
+       <p class="command-empty" role="status" hidden>${h(tr('Nothing matched'))}</p>`,
       tr('Commands'),
     )
+    bindCommandSearch(required('#quick'))
   }
   function click(a: string, k: string, btn: HTMLButtonElement) {
     if (a === 'permissions' && admin()) {
@@ -248,7 +330,7 @@ export function composer({ state, user, api, notice, tools, allowed, picker }: C
     if (kind && e.target instanceof Element && !e.target.closest('#quick,.bar')) close()
   })
   document.addEventListener('keydown', (e) => {
-    if (kind && e.key === 'Escape') {
+    if (kind && !e.isComposing && e.key === 'Escape') {
       e.preventDefault()
       close(true)
     }

@@ -9,7 +9,7 @@ const proof = 'abcdef01'.repeat(8)
 const account = { username: 'admin', password: 'test-password' }
 const admin = { username: account.username, tenant: 'default', role: 'admin', authenticated: false }
 const state = {
-  database: 'postgresql', files: ['inventory.csv', 'readme.txt'], skills: ['sample'], jobs: [], history: [], custom: ['word_count'],
+  database: 'postgresql', files: ['inventory.csv', 'readme.txt'], skills: ['sample', ...Array.from({ length: 48 }, (_, i) => 'review_' + (i + 1))], jobs: [], history: [], custom: ['word_count'],
   config: { provider: 'mlx', model: 'local', tools: 'read,list,skill,recall', steps: '12' },
   memory: '', memoryRevision: '0', policy: '', previous: false, sessions: [],
 }
@@ -142,16 +142,51 @@ async function check(page, click) {
   assert.equal(await page.inputValue('#saveSkill textarea'), 'Example instruction')
   await page.keyboard.press('Escape')
   const noSend = requests.length
-  await click('.saved-skill [data-act=applySkill]')
+  await click('.saved-skill [data-act=applySkill][data-id=sample]')
   const composer = page.locator('#compose textarea')
   await page.waitForFunction(() => document.querySelector('#compose textarea')?.value.includes('Example instruction'))
   assert.match(await composer.inputValue(), /^Skill · sample\nExample instruction/)
   await composer.fill('Draft stays')
   await page.setViewportSize({ width: 320, height: 550 })
+  const beforeSearch = requests.length
+  await composer.press('Control+/')
+  const search = page.locator('#commandSearch')
+  const selected = page.locator('#commandResults [aria-selected=true]')
+  assert.ok(await search.evaluate(el => el === document.activeElement))
+  await search.fill('/write')
+  assert.ok(await page.isVisible('.command-empty'), 'disabled tools cannot be found')
+  await search.press('Enter')
+  await search.press('Escape')
+  assert.equal(await search.inputValue(), '')
+  await search.fill('/')
+  await search.press('Enter')
+  assert.equal(await selected.count(), 0)
+  await search.fill('review_')
+  assert.equal(await selected.getAttribute('data-id'), 'review_1')
+  await search.press('ArrowUp')
+  assert.equal(await selected.getAttribute('data-id'), 'review_48')
+  assert.equal(await selected.getAttribute('id'), await search.getAttribute('aria-activedescendant'))
+  assert.ok(await selected.evaluate(el => {
+    const rect = el.getBoundingClientRect()
+    return rect.top >= document.querySelector('.command-search').getBoundingClientRect().bottom
+      && rect.bottom <= document.querySelector('#quick').getBoundingClientRect().bottom
+      && el === document.elementFromPoint(rect.x + 5, rect.y + 5)?.closest('button')
+  }), 'last selection must be above the fold and outside the search field')
+  await search.press('ArrowDown')
+  assert.equal(await selected.getAttribute('data-id'), 'review_1')
+  await search.fill('/use WORD_count')
+  assert.equal(await selected.getAttribute('data-id'), 'use word_count')
+  await search.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+  assert.equal(await composer.inputValue(), 'Draft stays')
+  await search.press('Enter')
+  assert.equal(await composer.inputValue(), '/use word_count Draft stays')
+  assert.deepEqual(requests.slice(beforeSearch), [], 'search and insertion are local')
+  await composer.fill('Draft stays')
+  console.log('PASS  local command search, permissions, keyboard, IME and long lists')
   await click('[data-act=quickCommands]')
   assert.ok(await page.isVisible('.saved-commands [data-id="use word_count"]'))
   assert.ok(await page.evaluate(() => document.querySelector('#quick').scrollWidth <= document.querySelector('#quick').clientWidth))
-  await click('.saved-commands [data-act=applySkill]')
+  await click('.saved-commands [data-act=applySkill][data-id=sample]')
   await page.waitForFunction(() => document.querySelector('#compose textarea').value.startsWith('Skill'))
   assert.equal(await composer.inputValue(), 'Skill · sample\nExample instruction\n\nDraft stays')
   assert.equal(requests.slice(noSend).includes('chat'), false)

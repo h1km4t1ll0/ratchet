@@ -898,6 +898,15 @@ document.addEventListener('input', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') document.body.classList.remove('open')
   if (!me?.authenticated || me.role === 'viewer' || modal.open) return
+  if ((e.metaKey || e.ctrlKey) && e.code === 'Slash' && !e.isComposing && page === 'chat') {
+    e.preventDefault()
+    const trigger = $<HTMLButtonElement>('[data-act=quickCommands]')
+    if (trigger && !trigger.disabled && !pending) {
+      if (!$('#commandSearch')) trigger.click()
+      $<HTMLInputElement>('#commandSearch')?.focus({ preventScroll: true })
+    }
+    return
+  }
   if ((e.metaKey || e.ctrlKey) && e.code === 'KeyK') {
     e.preventDefault()
     action('new').catch((err) => notice(errorMessage(err)))

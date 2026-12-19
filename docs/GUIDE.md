@@ -43,6 +43,8 @@ Use a simple UTF-8 table of at most 64 KiB with commas, unique column names, an 
 
 ### Reuse instructions
 
+Open **+** or press **Ctrl+/** (**⌘/** on macOS) in chat. Search by name, localized label or command, for example `/use word_count` or `sum_csv`. Search runs locally over the options available to you. It does not read skill contents. Use ↑ and ↓ to select, Enter to choose and Esc to clear the query or close the menu. Choosing a saved skill or Rattle tool leaves the draft unsent.
+
 An administrator can save instructions under **Skills** or click **Save skill** beside a question in chat. The latter opens an editable draft with the original prompt. Remove private details and choose a new name before sharing it with the tenant. With the skill tool enabled, pick a name from **+** or choose **Use in chat** on the skill. Hex inserts a labeled copy above your draft. Review the text and edit it before sending. A skill is a prompt. It has no Rattle verdict. The shield in the same menu identifies a Rattle tool.
 
 ## Connect a model

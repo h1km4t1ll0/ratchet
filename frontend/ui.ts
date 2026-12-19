@@ -76,7 +76,7 @@ export function chat() {
   <form class="composer" id="compose">
     <div class="box"><div id="intent" hidden></div><textarea name="input" aria-label="${tr('Message')}" placeholder="${tr('Type a message')}" maxlength="16000" rows="2" required></textarea>
     <div class="tools" role="listbox" aria-label="${tr('Commands')}"></div><div class="bar">
-      <button ${trigger} data-act="quickCommands" aria-label="${tr('Commands and tools')}">${i('plus', 22)}</button>
+      <button ${trigger} data-act="quickCommands" aria-keyshortcuts="Control+/ Meta+/" aria-label="${tr('Commands and tools')}">${i('plus', 22)}</button>
       <button ${trigger} class="mode-btn" data-act="permissions"></button>
       <div class="grow"></div>
       <button ${trigger} class="provider" data-act="quickModel"></button>

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { skillDraft } from '../web/composer.js'
+import { commandMatches, skillDraft } from '../web/composer.js'
 import { markdown, preview } from '../web/chat.js'
 import { route, locationFor } from '../web/inside.js'
 import { proofBadge, proofError, alternateExample, exampleGuide } from '../web/proof.js'
@@ -129,6 +129,15 @@ test('truncated, malformed and empty model streams fail and release the reader',
     await assert.rejects(readReasoning(response, 'bad', {}, () => {}))
     if (response.body) assert.equal(response.body.locked, false)
   }
+})
+
+test('command search handles slash commands, localized names and all search terms', () => {
+  assert.ok(commandMatches('word_count use word_count Rattle tools', ' /ＵＳＥ   WORD_count '))
+  assert.ok(commandMatches('Сумма по столбцу sum_csv', 'столб СУМ'))
+  assert.ok(commandMatches('/help', ' / '))
+  assert.ok(commandMatches('Café', 'cafe\u0301'))
+  assert.equal(commandMatches('word_count use word_count', 'count skill'), false)
+  assert.equal(commandMatches('Help /help', '[.*]'), false)
 })
 
 test('skills keep the full chat draft and cannot become direct slash commands', () => {
