@@ -18,6 +18,28 @@ pub fn permit(admin: bool, top: bool, enabled: bool, capable: bool, confirmed: b
     admin && top && enabled && capable && confirmed
 }
 
+/// A verdict needs a complete, dedicated two-field receipt from the
+/// trusted runner. The parser supplies the literal pass flag and digest.
+#[total]
+pub fn runner_verdict(terminated: bool, fields: usize, passed: bool, bytes: usize, hex: bool) -> bool
+    ensures { result ≡ ((((terminated && eqb fields 2) && passed) && eqb bytes 64) && hex) }
+    ensures success { result ≡ true → passed ≡ true }
+    ensures digest { result ≡ true → (eqb bytes 64 && hex) ≡ true }
+{
+    terminated && fields == 2 && passed && bytes == 64 && hex
+}
+
+/// Only one text line or a literal successful completion can advance the
+/// stream. An incomplete or ambiguous frame never commits a report.
+#[total]
+pub fn runner_frame(terminated: bool, fields: usize, line: bool, done: bool) -> bool
+    ensures { result ≡ ((terminated && eqb fields 1) && ((line && not done) || (not line && done))) }
+    ensures completion { result ≡ true → line ≡ false → done ≡ true }
+    ensures distinct { result ≡ true → line ≡ true → done ≡ false }
+{
+    terminated && fields == 1 && ((line && !done) || (!line && done))
+}
+
 /// A custom transform may only exchange input and output. A scheduled
 /// script has no transform input. The dispatcher checks the SDK name too.
 #[total]

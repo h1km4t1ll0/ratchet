@@ -19,6 +19,14 @@ expect_rejection() {
     echo "PASS  Rattle rejected $description"
 }
 expect_rejection permit 's/ \&\& confirmed$//' 'the missing consent check'
+expect_rejection runner_verdict 's/terminated \&\& fields == 2/fields == 2/' 'a truncated verdict'
+expect_rejection runner_verdict 's/fields == 2 \&\& passed/fields >= 2 \&\& passed/' 'an ambiguous verdict receipt'
+expect_rejection runner_verdict 's/fields == 2 \&\& passed/fields == 2/' 'a failed verdict'
+expect_rejection runner_verdict 's/bytes == 64 \&\& hex/bytes <= 64 \&\& hex/' 'a short executable digest'
+expect_rejection runner_verdict 's/bytes == 64 \&\& hex/bytes == 64/' 'a non-hex executable digest'
+expect_rejection runner_frame 's/terminated \&\& fields == 1/fields == 1/' 'a truncated runner frame'
+expect_rejection runner_frame 's/fields == 1/fields >= 1/' 'an extra runner field'
+expect_rejection runner_frame 's/(!line \&\& done)/(!line || done)/' 'a missing completion signal'
 expect_rejection hex_call 's/(custom \&\& (input || post))/(custom || (input || post))/' 'an unrestricted custom tool'
 expect_rejection hex_read 's/enabled \&\& reads < 8/reads < 8/' 'a read with a disabled tool'
 expect_rejection hex_read 's/reads < 8/reads < 9/' 'a ninth data request'

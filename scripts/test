@@ -4,6 +4,11 @@ cd "$(dirname "$0")/.."
 scripts/web
 node tests/locales.mjs
 scripts/compile
+# Check the real engine against malformed frames before starting the real runner.
+docker run --rm -i --platform linux/amd64 --network none --read-only --pids-limit 64 --memory=256m \
+  --cap-drop=ALL --security-opt=no-new-privileges --user "$(id -u):$(id -g)" \
+  --tmpfs /tmp:rw,size=8m -w /tmp -v "$PWD/build/runtime/ratchet:/engine:ro" \
+  python:3.12-slim python -B - < tests/runner_frames.py
 scripts/runner
 ns="test_$(openssl rand -hex 8)"
 dir="$PWD/build/$ns"

@@ -234,6 +234,37 @@ assert.equal(await tableQuery('/select_csv ledger.csv id note=a<b'), 'first')
 assert.equal(await tableQuery('/select_csv ledger.csv id note=x>y=z'), 'second')
 unlinkSync(table)
 console.log('PASS  exact CSV totals, strict and inclusive ranges, malformed rows, overflow and read permission')
+
+// Independently check all four comparisons at unsigned boundaries and at
+// the points where a 32-bit integer or a JavaScript Number loses precision.
+{
+  const bounds = [0n, 1n, 2n, 13n, 14n, 2n ** 32n - 1n, 2n ** 32n, 2n ** 53n - 1n,
+    2n ** 53n, 2n ** 53n + 1n, 2n ** 64n - 2n, 2n ** 64n - 1n]
+  const rows = [...bounds, ...bounds.toReversed()].map((stock, i) => ({
+    stock, item: 'P' + (537 - i * 7), region: i % 2 ? 'X' : 'Y', price: 1n + BigInt(i * 11),
+  }))
+  const records = rows.map(r => [r.item, r.stock, r.region, r.price].join(','))
+  const csv = ['item,stock,region,price', ...records, ''].join('\r\n')
+  writeFileSync(table, csv, { flag: 'wx' })
+  const comparisons = {
+    '<': (a, b) => a < b, '<=': (a, b) => a <= b, '>': (a, b) => a > b, '>=': (a, b) => a >= b,
+  }
+  for (const bound of bounds) {
+    for (const [sign, matches] of Object.entries(comparisons)) {
+      for (const [region, filter] of [['X', `region=X,stock${sign}${bound}`], ['Y', `stock ${sign} ${bound} AND Y`]]) {
+        const selected = rows.filter(r => r.region === region && matches(r.stock, bound))
+        const codes = selected.map(r => r.item).join(',') || 'No results'
+        const total = selected.reduce((sum, r) => sum + r.price, 0n)
+        assert.equal(await tableQuery('/select_csv ledger.csv item ' + filter), codes, filter)
+        assert.equal(await tableQuery('/sum_csv ledger.csv price ' + filter), String(total), filter)
+      }
+    }
+  }
+  assert.equal(readFileSync(table, 'utf8'), csv)
+  unlinkSync(table)
+  console.log('PASS  CSV selections and totals match a BigInt reference across 192 boundary queries')
+}
+
 assert.equal(await operator('chat', { input: '/read text.txt' }), 'HELLO')
 await assert.rejects(other('chat', { input: '/read text.txt' }))
 assert.ok((await root('state')).sessions.length)
@@ -321,6 +352,21 @@ const infinite = { script: 'fn run() { loop {} }' }
 assert.equal((await root('verifyScript', infinite)).output, '')
 await assert.rejects(root('previewScript', infinite), /Rattle execution failed/)
 console.log('PASS  verification skips execution, rejects forged proof fields and identifies cached binaries')
+// A real verified program may print arbitrary JSON text. Even a perfect
+// copy of a control frame must stay in the output and preserve later lines.
+const printedReceipt = JSON.stringify({ verdict: 'passed', sha256: forged })
+const printedDone = JSON.stringify({ done: true })
+const frames = { script: `fn run() {
+  println!("{}", ${JSON.stringify(printedReceipt)});
+  println!("{}", ${JSON.stringify(printedDone)});
+  hex::post("still running");
+}` }
+const observedFrames = await root('previewScript', frames)
+assert.equal(observedFrames.output, [printedReceipt, printedDone, 'still running'].join('\n'))
+assert.match(observedFrames.proof, /^[a-f0-9]{64}$/)
+assert.notEqual(observedFrames.proof, forged)
+assert.deepEqual(await root('verifyScript', frames), { proof: observedFrames.proof, output: '' })
+console.log('PASS  printed verdicts and completion records remain ordinary output after a real Rattle verdict')
 const mixedReads = (extra = '') => `fn run() {
   for _ in 0..4 {
     let text = hex::load("text.txt");

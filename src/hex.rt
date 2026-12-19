@@ -121,6 +121,13 @@ pub fn inspect_tool(script: &str, input: &str, preview: bool) -> Res<String> {
     Ok(format!("{{\"proof\":{},\"output\":{}}}",q(&proof),q(&output)))
 }
 
+fn fields(message: &json::Value) -> usize {
+    match message {
+        json::Value::Object(entries) => entries.len(),
+        _ => 0,
+    }
+}
+
 enum Mode { Verify, Check, Preview, Commit }
 struct Report { trace:String, output:String, proof:String }
 
@@ -157,7 +164,8 @@ fn dispatch(script:&str,id:&str,mode:Mode,input:Option<&str>)->Res<Report>{
     let receipt=json::parse(&first)?;
     if let Ok(e)=receipt.field("build"){return Err(e.to_string());}
     let digest=receipt.field("sha256")?;
-    if receipt.field("verdict")?!="passed" || digest.len()!=64 || !digest.chars().all(|c|c.is_ascii_hexdigit()) {
+    if !gate::runner_verdict(first.ends_with('\n'), fields(&receipt), receipt.field("verdict")? == "passed",
+        digest.len(), digest.chars().all(|c|c.is_ascii_hexdigit())) {
         return Err("Invalid Rattle verdict.".to_string());
     }
     let proof=digest.to_string();
@@ -174,9 +182,14 @@ fn dispatch(script:&str,id:&str,mode:Mode,input:Option<&str>)->Res<Report>{
         crate::relay::cancelled()?;
         let msg=json::parse(&raw)?;
         if let Ok(e)=msg.field("error"){return Err(format!("Rattle execution failed: {e}"));}
-        if msg.get("done").is_ok(){break;}
+        let done = matches!(msg.get("done"), Ok(json::Value::Scalar(value)) if value == "true");
+        let line = msg.field("line");
+        if !gate::runner_frame(raw.ends_with('\n'), fields(&msg), line.is_ok(), done) {
+            return Err("Invalid Rattle runner frame.".to_string());
+        }
+        if done { break; }
         if !model.is_empty(){return Err("Model call must be the last step.".to_string());}
-        let line=msg.field("line")?;
+        let line = line?;
         if let Some(frame)=line.strip_prefix("@hex\t") {
             let (call,encoded)=frame.split_once('\t').ok_or("Hex protocol error.".to_string())?;
             if !gate::hex_call(input.is_some(), call=="input", call=="post") {
