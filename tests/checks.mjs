@@ -31,10 +31,12 @@ for (const path of [...files, ...modules]) {
       assert.ok(existsSync(resolve(dirname(path), ref.split('#')[0])), path + ' links to ' + ref)
     }
   }
-  if (path === 'ratchet' || path.startsWith('scripts/')) {
+  if (path === 'ratchet' || path.startsWith('scripts/') || path.startsWith('tests/live/')) {
     const shell = read(path).split('\n')[0]
     if (shell === '#!/bin/sh' || shell === '#!/bin/bash') execFileSync(shell.slice(2), ['-n', path])
   }
 }
+execFileSync('python3', ['-B', '-m', 'unittest', 'discover', '-s', 'tests/live'], { stdio: 'inherit' })
+execFileSync(process.execPath, ['--check', 'tests/live/model.mjs'])
 execFileSync(process.execPath, ['--test', 'tests/frontend.mjs'], { stdio: 'inherit' })
 console.log('PASS  repository layout, browser modules, Kubernetes assets, shell syntax and documentation links')

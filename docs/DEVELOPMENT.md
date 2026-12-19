@@ -1,6 +1,6 @@
 # Developing Ratchet with Rattle
 
-Run commands from the repository root. Start with the [local setup](../README.md#quick-start). Node.js 22.7+ and npm run the test suite. A local Go installation speeds up runner builds. Without Go, the build uses a container.
+Run commands from the repository root. Start with the [local setup](../README.md#quick-start). Node.js 22.7+, npm and Python 3.10+ run the test suite. A local Go installation speeds up runner builds. Without Go, the build uses a container.
 
 ## Build and test
 
@@ -12,7 +12,7 @@ node tests/checks.mjs
 ./ratchet prove
 ```
 
-The [setup script](../scripts/setup) fetches a [pinned Rattle revision](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) and verifies SHA-256 digests of the [compiler distribution](https://github.com/suryarajendhran/rattle-builds). Each engine build checks [gate](../gate/src/lib.rt), builds the engine theorem, and generates the executable with a Rattle verdict. The script has no fallback if verification fails. This applies to test and patch review builds too. The first run downloads about 547 MiB of checked artifacts. The unpacked proof inputs occupy about 2.8 GiB under `build/proofkit`. Use `./ratchet prove` for the decision rules alone. Run `tests/gate.sh` to check four deliberately broken rules in temporary copies. Each must fail its named proof obligation when consent is removed, a custom tool gets unrestricted access, a disabled read is allowed or the eight-read limit increases. Treat the [Rattle toolchain](https://github.com/anthropics/rattle#security-considerations) as experimental.
+The [setup script](../scripts/setup) fetches a [pinned Rattle revision](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) and verifies SHA-256 digests of the [compiler distribution](https://github.com/suryarajendhran/rattle-builds). Each engine build checks [gate](../gate/src/lib.rt), builds the engine theorem, and generates the executable with a Rattle verdict. The script has no fallback if verification fails. This applies to test and patch review builds too. The first run downloads about 547 MiB of checked artifacts. The unpacked proof inputs occupy about 2.8 GiB under `build/proofkit`. Use `./ratchet prove` for the decision rules alone. Run `tests/gate.sh` to check nine deliberately broken implementations in temporary copies. Each must fail its named proof obligation. Mutations cover consent, custom tool access, read limits, native dispatch, excluded rows, integer overflow and inclusive ranges. Treat the [Rattle toolchain](https://github.com/anthropics/rattle#security-considerations) as experimental.
 
 The [runner](../runtime/runner) needs the same proof kit as the engine. Compose mounts `build/proofkit` read-only. For Kubernetes, use the [bundled image](../deploy/README.md#build-the-images). Keep the compiler and checked inputs together when upgrading Rattle.
 
@@ -62,7 +62,7 @@ The API checks that the original fragment is unique and the stored base still ma
 
 Edit [the strict TypeScript sources](../frontend). `scripts/web` installs the locked compiler on the first build or when its lockfile changes. It emits ES modules directly into `web/`. Generated JavaScript stays out of Git. Build, startup, repository checks and integration tests run this step automatically. Use `npm --prefix frontend run check` for a type check alone.
 
-`node tests/checks.mjs` runs the [frontend unit tests](../tests/frontend.mjs) and checks the static files. `node tests/browser.mjs` runs a deterministic Playwright suite with a simulated API. Chromium reports which regions of the emitted JavaScript executed. The suite takes the union across navigations and requires at least 85% of all application source characters. This metric covers browser JavaScript only. The integration suite checks Rattle proofs and actual execution separately.
+`node tests/checks.mjs` runs the [frontend unit tests](../tests/frontend.mjs), the offline scoring tests in `tests/live` and static file checks. `node tests/browser.mjs` runs a deterministic Playwright suite with a simulated API. Chromium reports which regions of the emitted JavaScript executed. The suite takes the union across navigations and requires at least 85% of all application source characters. This metric covers browser JavaScript only. The integration suite checks Rattle proofs and actual execution separately.
 
 The browser suite opens Rattle snippets at 320 and 1280 pixels, checks that the editor preserves the chat draft and verifies that no script request leaves the browser until the user asks for a check. It measures the new chat buttons against the visible feed at 320×550 and 320×680 for every shipped locale. The Russian example goes through failure, diagnosis, correction and verification. The live UI tests repeat the repair and chat-to-editor paths with the actual runner.
 

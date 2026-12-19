@@ -1,0 +1,76 @@
+"""Drive one fresh, local Ratchet installation. Never point at a user namespace."""
+
+import http.client
+import json
+import os
+import secrets
+import sys
+import time
+from pathlib import Path
+
+from cases import cases, grade, seed
+
+case = sys.argv[1]
+changed = sys.argv[2:] == ["--changed"]
+root = Path(os.environ["RATCHET_WORK"])
+assert not any(root.iterdir())
+seed(root, changed)
+cookie = ""
+
+
+def call(op, **fields):
+    global cookie
+    conn = http.client.HTTPConnection("127.0.0.1", int(os.environ["BENCH_PORT"]), timeout=600)
+    conn.request(
+        "POST",
+        "/api",
+        json.dumps(dict(op=op, **fields)),
+        {
+            "X-Ratchet": "1",
+            "Content-Type": "application/json",
+            "Cookie": cookie,
+        },
+    )
+    response = conn.getresponse()
+    cookie = response.getheader("set-cookie", cookie).split(";")[0]
+    result = json.loads(response.read())
+    conn.close()
+    if "error" in result:
+        raise RuntimeError(result["error"])
+    return result["data"]
+
+
+assert call("me")["setup"]
+call("bootstrap", username="root", password=secrets.token_hex(22))
+call(
+    "config",
+    provider="local",
+    model="Qwen3.5-0.8B",
+    token="",
+    steps="6",
+    tools="read,list,search,write,edit,skill",
+)
+started = time.monotonic()
+try:
+    text = call(
+        "chat", id="bench1", input=cases[case], access="full" if case == "handoff" else "read"
+    )
+except RuntimeError as err:
+    text = str(err)
+elapsed = time.monotonic() - started
+messages = call("messages", id="bench1")
+actions = [json.loads(m["content"])["tool"] for m in messages if m["role"] == "action"]
+print(
+    "SCORE",
+    json.dumps(
+        {
+            "case": case,
+            "changed": changed,
+            "ok": grade(case, text, root, changed),
+            "text": text,
+            "actions": actions,
+            "seconds": round(elapsed, 2),
+        }
+    ),
+    flush=True,
+)

@@ -1,0 +1,61 @@
+#!/bin/sh
+# From the repository root, with the local llama-server in docs/AGENT_TASKS.md.
+set -eu
+cd "$(dirname "$0")/../.."
+umask 077
+agent=${1:?expected ratchet or ouroboros}
+shift
+case "$agent" in
+  ratchet) test -x build/runtime/ratchet ;;
+  ouroboros)
+    rev=6c21473b74007d93dcd2b13f58215c66f116f217
+    test "$(git -C "${OURO_REPO:?}" rev-parse HEAD)" = "$rev"
+    test -z "$(git -C "$OURO_REPO" status --porcelain --untracked-files=normal)"
+    test -d "${OURO_SITE:?}/openai" ;;
+  *) exit 2 ;;
+esac
+variant=
+if test "${1:-}" = --changed; then
+  variant=--changed
+  shift
+fi
+test "$#" -gt 0 || set -- invoice incident handoff returns
+mkdir -p build
+work=$(mktemp -d "$PWD/build/live.XXXXXXXX")
+export BENCH_SOCKET="$work"
+export BENCH_MODEL_PORT=${BENCH_MODEL_PORT:-19875}
+curl -fsS "http://127.0.0.1:$BENCH_MODEL_PORT/health" >/dev/null
+node tests/live/model.mjs &
+proxy=$!
+cleanup() {
+  kill "$proxy" 2>/dev/null || true
+  wait "$proxy" 2>/dev/null || true
+  if test -S "$work/llm.sock"; then unlink "$work/llm.sock"; fi
+  rmdir "$work"
+}
+trap cleanup EXIT
+for n in 1 2 3 4 5; do
+  test ! -S "$work/llm.sock" || break
+  sleep 1
+done
+test -S "$work/llm.sock"
+for task in "$@"; do
+  case "$task" in invoice|incident|handoff|returns) ;; *) exit 2 ;; esac
+  echo "BEGIN $agent $task $variant"
+  if test "$agent" = ratchet; then
+    sh tests/live/ratchet.sh "$task" "$variant"
+  else
+    status=0
+    docker run --rm --init --network none --read-only --pids-limit 150 --memory=2g \
+      --cap-drop=ALL --security-opt=no-new-privileges --user "$(id -u):$(id -g)" \
+      --tmpfs /tmp:rw,size=256m -v "$OURO_REPO:/repo:ro" -v "$OURO_SITE:/modules:ro" \
+      -v "$PWD/tests/live:/suite:ro" -v "$work:/relay:ro" -e HOME=/tmp/user \
+      -e PYTHONPATH=/repo:/modules -e OUROBOROS_REPO_DIR=/repo -w /repo \
+      python:3.12-slim timeout 1800 python -Bu /suite/ouro.py "$task" "$variant" || status=$?
+    case "$status" in
+      0) ;;
+      124) printf 'TIMEOUT {"case":"%s","limit_seconds":1800}\n' "$task" ;;
+      *) exit "$status" ;;
+    esac
+  fi
+done

@@ -1,0 +1,45 @@
+// Pass the agent's complete messages, tool schema and stream through to the
+// local llama-server. Share sampling controls without adapting either answer.
+import { createServer, request } from 'node:http'
+
+const model = 'Qwen3.5-0.8B'
+const port = Number(process.env.BENCH_MODEL_PORT || 19875)
+const base = 'http://127.0.0.1:' + port
+const server = createServer(async (req, res) => {
+  const fail = status => {
+    if (!res.headersSent) res.writeHead(status, { 'Content-Type': 'application/json' })
+    res.end('{}')
+  }
+  try {
+    let payload
+    if (req.method === 'POST' && req.url === '/v1/chat/completions') {
+      let body = ''
+      req.setEncoding('utf8')
+      for await (const chunk of req) {
+        body += chunk
+        if (body.length > 2000000) return fail(413)
+      }
+      const input = JSON.parse(body)
+      if (input.model !== model || !Array.isArray(input.messages)) return fail(400)
+      delete input.max_completion_tokens
+      payload = JSON.stringify({ ...input, max_tokens: 512, temperature: 0, seed: 42 })
+      console.log('MODEL', JSON.stringify({ bytes: Buffer.byteLength(payload), tools: input.tools?.length ?? 0 }))
+    } else if (req.method === 'GET' && req.url === '/v1/models') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ object: 'list', data: [{ id: model, object: 'model', context_length: 65536 }] }))
+      return
+    } else if (req.method !== 'GET' || req.url !== '/props') return fail(404)
+    const upstream = request(base + req.url, {
+      method: req.method, headers: { 'Content-Type': 'application/json' },
+    }, reply => {
+      res.writeHead(reply.statusCode, { 'Content-Type': reply.headers['content-type'] || 'application/json' })
+      reply.pipe(res)
+    })
+    upstream.on('error', () => fail(502))
+    res.on('close', () => upstream.destroy())
+    upstream.end(payload)
+  } catch {
+    fail(400)
+  }
+})
+server.listen(process.env.BENCH_SOCKET + '/llm.sock')

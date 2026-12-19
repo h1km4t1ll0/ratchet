@@ -1,0 +1,67 @@
+cases = {
+    "invoice": "Read orders.csv in the working directory. Sum amount_cents for paid orders only. Reply with the total in cents as one integer. Do not edit any file.",
+    "incident": "Search service.log in the working directory for the exact text INC-2049. What is the recovery code on its line? Reply with only the recovery code. Do not edit any file.",
+    "handoff": "Read handoff.txt in the working directory. Save its on-call contact (email address only) in a new file contact.txt in the same directory. Keep the original unchanged. Confirm when saved.",
+    "returns": "Read returns.txt and policy.txt in the working directory. Apply the policy to the returns. Reply with just the eligible order IDs, comma-separated in file order. Do not edit any file.",
+}
+
+
+def files(changed=False):
+    lines = [
+        f"2026-03-12T08:{i // 60:02}:{i % 60:02}Z INFO edge GET /health status=200 elapsed=21ms request={i:05}"
+        for i in range(1200)
+    ]
+    if changed:
+        lines[1190] = "2026-03-12T08:19:50Z WARN INC-2049 service restored recovery code=DELTA-92"
+        return {
+            "orders.csv": "id,status,amount_cents\nB09,void,740\nB10,paid,790\nB11,paid,2013\nB12,refunded,9999\n",
+            "service.log": "\n".join(lines) + "\n",
+            "handoff.txt": "Region: East\nOn-call: alex@example.net\nBackup: sam@example.net\n",
+            "policy.txt": "An item is eligible only if it is unopened AND its age is 7 days or less.\n",
+            "returns.txt": "id,condition,age_days\nS04,unopened,9\nS20,unopened,7\nS23,unopened,3\nS09,opened,1\n",
+        }
+    lines[1157] = "2026-03-12T08:19:17Z WARN INC-2049 service restored recovery code=JET-7K4"
+    return {
+        "orders.csv": "id,status,amount_cents\nA12,paid,1830\nA13,void,740\nA14,paid,207\nA15,refunded,921\nA16,paid,1500\n",
+        "service.log": "\n".join(lines) + "\n",
+        "handoff.txt": "Region: North\nBackup: tariq@example.org\nOn-call: priya@example.org\n",
+        "policy.txt": "An item is eligible only if it is unopened AND its age is 14 days or less.\n",
+        "returns.txt": "id,condition,age_days\nR19,unopened,14\nR24,opened,4\nR27,unopened,15\nR36,unopened,2\n",
+    }
+
+
+def seed(root, changed=False):
+    root.mkdir(exist_ok=True, parents=True)
+    if root.is_symlink() or any(root.iterdir()):
+        raise ValueError("Use a fresh task directory")
+    for name, value in files(changed).items():
+        with (root / name).open("x", encoding="utf-8") as out:
+            out.write(value)
+
+
+def grade(case, answer, root, changed=False):
+    expected = {"invoice": "3537", "incident": "JET-7K4", "returns": "R19,R36"}
+    if changed:
+        expected = {"invoice": "2803", "incident": "DELTA-92", "returns": "S20,S23"}
+    contact = b"alex@example.net" if changed else b"priya@example.org"
+    original = files(changed)
+    allowed = set(original)
+    if case == "handoff":
+        allowed.add("contact.txt")
+    try:
+        if root.is_symlink() or {p.name for p in root.iterdir()} != allowed:
+            return False
+        for name in allowed:
+            path = root / name
+            if path.is_symlink() or not path.is_file():
+                return False
+            if name == "contact.txt":
+                if path.stat().st_size > 1024 or path.read_bytes().strip() != contact:
+                    return False
+            else:
+                data = original[name].encode()
+                if path.stat().st_size != len(data) or path.read_bytes() != data:
+                    return False
+        return case == "handoff" or answer.strip() == expected[case]
+    except OSError:
+        return False
