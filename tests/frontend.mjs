@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { captureIndex, checkInspection, compareCases } from '../web/toolcases.js'
+import { captureIndex, checkInspection, compareCases, firstDifference } from '../web/toolcases.js'
 import { commandMatches, skillDraft } from '../web/composer.js'
 import { editPreview, markdown, preview, settingPreview } from '../web/chat.js'
 import { route, locationFor } from '../web/inside.js'
@@ -194,7 +194,7 @@ test('tool cases stop if the editor closes and reject invalid batches before exe
   const sample = { input: 'A', expected: 'A' }
   let calls = 0
   const preview = async input => { calls++; return { proof, output: input } }
-  for (const invalid of [[], [sample, { input: 'a', expected: '' }], Array(7).fill(sample)]) {
+  for (const invalid of [[], [sample, { input: 'a', expected: '' }], [{ input: 'a', expected: ' \n\t\u00a0' }], Array(7).fill(sample)]) {
     assert.equal(await compareCases(invalid, instance, preview, () => true), undefined)
   }
   await assert.rejects(compareCases([sample, { input: '雪'.repeat(5500), expected: 'x' }], instance, preview, () => true), /16 KB/)
@@ -296,4 +296,21 @@ test('CSV receipts require adjacent observations, correct UTF-8 bytes and a matc
     [4, act({ tool: 'read', path: 'other.txt' })], [4, { role: 'action', content: 'plain text' }],
     [5, observation(value + '\n')],
   ]) assert.equal(csvReadback(sequence.with(index, msg), 0), undefined)
+})
+
+test('first difference locates invisible edits and selects complete Unicode code points', () => {
+  assert.equal(firstDifference('🍓\n', '🍓\n'), undefined)
+  assert.deepEqual(firstDifference('a\n🪴😆', 'a\n🪴😅'), {
+    index: 4, line: 2, column: 2, expected: '😆', actual: '😅',
+  })
+  assert.deepEqual(firstDifference('雪\n', '雪\r\n'), {
+    index: 1, line: 1, column: 2, expected: '\n', actual: '\r',
+  })
+  assert.deepEqual(firstDifference('a\n', 'a\n '), {
+    index: 2, line: 2, column: 1, expected: '', actual: ' ',
+  })
+  assert.deepEqual(firstDifference('a\n', 'a'), {
+    index: 1, line: 1, column: 2, expected: '\n', actual: '',
+  })
+  assert.equal(firstDifference('a'.repeat(16000) + 'b', 'a'.repeat(16000)).index, 16000)
 })

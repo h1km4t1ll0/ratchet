@@ -532,5 +532,8 @@
   "Section": "Sekcja",
   "Setting": "Ustawienie",
   "Enable file reading to use this query.": "Zezwól na odczyt plików, aby użyć tego zapytania.",
-  "File matched the result on readback": "Ponownie odczytany plik był zgodny z wynikiem"
+  "File matched the result on readback": "Ponownie odczytany plik był zgodny z wynikiem",
+  "First difference": "Pierwsza różnica",
+  "End of text": "Koniec tekstu",
+  "Enter an expected value with at least one non-space character.": "Podaj spodziewaną wartość zawierającą przynajmniej jeden znak niebędący spacją."
 }

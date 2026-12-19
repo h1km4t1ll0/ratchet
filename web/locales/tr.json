@@ -532,5 +532,8 @@
   "Section": "Bölüm",
   "Setting": "Ayar",
   "Enable file reading to use this query.": "Bu sorguyu kullanmak için dosya okumaya izin verin.",
-  "File matched the result on readback": "Yeniden okunan dosya sonuçla eşleşti"
+  "File matched the result on readback": "Yeniden okunan dosya sonuçla eşleşti",
+  "First difference": "İlk fark",
+  "End of text": "Metin sonu",
+  "Enter an expected value with at least one non-space character.": "Beklenen değere boşluk dışında en az bir karakter yazın."
 }

@@ -778,3 +778,17 @@ dialog:has(.hex-panel, .hex-request) {
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+.tool-case .case-jump {
+  max-width: 100%;
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.case-change {
+  font: 12px/1.6 ui-monospace, Menlo, monospace;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}

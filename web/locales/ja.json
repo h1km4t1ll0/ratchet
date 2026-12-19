@@ -532,5 +532,8 @@
   "Section": "セクション",
   "Setting": "設定",
   "Enable file reading to use this query.": "このクエリを使用するにはファイルの読み取りを許可してください。",
-  "File matched the result on readback": "再読み込みしたファイルが結果と一致しました"
+  "File matched the result on readback": "再読み込みしたファイルが結果と一致しました",
+  "First difference": "最初の相違点",
+  "End of text": "テキストの末尾",
+  "Enter an expected value with at least one non-space character.": "期待値に空白以外の文字を1つ以上入力してください。"
 }

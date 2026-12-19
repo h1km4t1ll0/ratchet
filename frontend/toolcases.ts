@@ -25,6 +25,53 @@ export function checkInspection(result: Inspection, preview: boolean, tool?: Ins
   if (tool) tool.proof = result.proof
 }
 
+// Hex rejects blank transform outputs. Preserve all whitespace in a
+// nonblank result, including newlines at the beginning and end.
+const nonblank = (text: string) => /\P{White_Space}/u.test(text)
+
+// Report positions in Unicode code points, then use UTF-16 offsets for
+// textarea selection. A shorter string has a caret at its end.
+export function firstDifference(expected: string, actual: string) {
+  let index = 0, line = 1, column = 1
+  for (const point of expected) {
+    if (point.codePointAt(0) !== actual.codePointAt(index)) break
+    index += point.length
+    if (point === '\n') {
+      line++
+      column = 1
+    } else column++
+  }
+  if (index === expected.length && index === actual.length) return
+  const at = (text: string) => index < text.length ? String.fromCodePoint(text.codePointAt(index)!) : ''
+  return { index, line, column, expected: at(expected), actual: at(actual) }
+}
+
+function character(value: string) {
+  if (!value) return tr('End of text')
+  const number = value.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')
+  return JSON.stringify(value) + ' · U+' + number
+}
+
+function showDifference(out: HTMLElement, expected: HTMLTextAreaElement, actual: string) {
+  const diff = firstDifference(expected.value, actual)
+  if (!diff) return
+  const label = tr('First difference') + ' · ' + diff.line + ':' + diff.column
+  const jump = document.createElement('button')
+  jump.type = 'button'
+  jump.className = 'quiet case-jump'
+  jump.textContent = label
+  jump.onclick = () => {
+    if (!expected.isConnected) return
+    expected.focus()
+    expected.setSelectionRange(diff.index, diff.index + diff.expected.length)
+  }
+  const pair = document.createElement('span')
+  pair.className = 'case-change'
+  pair.dir = 'ltr'
+  pair.textContent = character(diff.expected) + ' → ' + character(diff.actual)
+  out.append(jump, pair)
+}
+
 function row() {
   return `<div class="tool-case">
     <div class="case-pair">
@@ -55,7 +102,7 @@ const values = (item: HTMLElement): Sample => ({ input: field(item, 'given').val
 // A captured result is an editable suggestion. Never replace a partial
 // example or silently normalize CRLF in the expected output textarea.
 export function captureIndex(rows: Sample[], sample: Sample) {
-  if (!sample.expected || sample.expected.includes('\r') || rows.length > limit) return -1
+  if (!nonblank(sample.expected) || sample.expected.includes('\r') || rows.length > limit) return -1
   const free = rows.findIndex(item => !item.input && !item.expected)
   if (rows.some(item => item.input === sample.input && (item.input || item.expected))) return -1
   return free >= 0 ? free : rows.length < limit ? rows.length : -1
@@ -94,13 +141,22 @@ export function resetCases(form: HTMLFormElement) {
   for (const item of rows) {
     const out = required('output', item)
     out.hidden = true
+    out.className = ''
     out.replaceChildren()
+    const expected = field(item, 'expected')
+    const blank = expected.value.length > 0 && !nonblank(expected.value)
+    expected.setAttribute('aria-invalid', String(blank))
+    if (blank) {
+      out.hidden = false
+      out.className = 'mismatch'
+      out.textContent = tr('Enter an expected value with at least one non-space character.')
+    }
     required<HTMLButtonElement>('[data-act=removeToolCase]', item).hidden = rows.length === 1
   }
   required('.case-total', form).replaceChildren()
   required<HTMLButtonElement>('[data-act=addToolCase]', form).disabled = rows.length >= limit
   required<HTMLButtonElement>('[data-act=runToolCases]', form).disabled =
-    !rows.length || rows.some(item => !field(item, 'expected').value)
+    !rows.length || rows.some(item => !nonblank(field(item, 'expected').value))
 }
 
 export function changeCases(b: HTMLButtonElement, add: boolean) {
@@ -119,7 +175,7 @@ export async function compareCases(
   preview: (input: string) => Promise<Inspection>,
   active: () => boolean,
 ) {
-  if (!samples.length || samples.length > limit || samples.some(s => !s.expected)) return
+  if (!samples.length || samples.length > limit || samples.some(s => !nonblank(s.expected))) return
   if (samples.some(sample => new TextEncoder().encode(sample.input).length > 16384))
     throw Error(tr('Enter a message up to 16 KB'))
   const results: { output: string; match: boolean }[] = []
@@ -146,6 +202,7 @@ export async function runCases(form: HTMLFormElement, tool: InstalledTool,
     out.className = match ? 'matched' : 'mismatch'
     out.innerHTML = match ? icon('check', 16) + h(tr('Passed')) :
       `${icon('close', 16)} ${tr('Actual output')}<code>${h(JSON.stringify(output))}</code>`
+    if (!match) showDifference(out, field(rows[index], 'expected'), output)
   })
   const total = required('.case-total', form)
   total.textContent = tr('Passed') + ' · ' + results.filter(r => r.match).length + ' / ' + results.length

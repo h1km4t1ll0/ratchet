@@ -532,5 +532,8 @@
   "Section": "Seção",
   "Setting": "Configuração",
   "Enable file reading to use this query.": "Permita a leitura de arquivos para usar esta consulta.",
-  "File matched the result on readback": "O arquivo relido correspondia ao resultado"
+  "File matched the result on readback": "O arquivo relido correspondia ao resultado",
+  "First difference": "Primeira diferença",
+  "End of text": "Fim do texto",
+  "Enter an expected value with at least one non-space character.": "Insira um valor esperado com pelo menos um caractere que não seja espaço."
 }

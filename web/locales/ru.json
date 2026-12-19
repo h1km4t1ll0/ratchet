@@ -532,5 +532,8 @@
   "Section": "Секция",
   "Setting": "Параметр",
   "Enable file reading to use this query.": "Чтобы выполнить запрос, разрешите чтение файлов.",
-  "File matched the result on readback": "При повторном чтении файл совпал с результатом"
+  "File matched the result on readback": "При повторном чтении файл совпал с результатом",
+  "First difference": "Первое различие",
+  "End of text": "Конец текста",
+  "Enter an expected value with at least one non-space character.": "Введите ожидаемое значение хотя бы с одним непробельным символом."
 }
