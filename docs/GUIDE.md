@@ -65,6 +65,8 @@ As an administrator, connect a model and ask Hex to build a reusable tool. For e
 
 Hex runs the example in isolation once Rattle has verified the program. A new tool can take longer to preview while Rattle checks its proofs. An incomplete draft, a compiler error or a failed proof can trigger a repair within the remaining step budget. Hex makes at most three attempts in total. A refusal or a blocked operation ends the attempt immediately.
 
+When repairing a failed proof, Hex keeps the first draft's contract. If a replacement changes the contract, edits the caller or uses syntax that Hex cannot compare safely, the draft stops. Try a new request with a small, pure helper and an explicit postcondition.
+
 Inspect the input, output and **Code** in the chat. Open **Try your own input**, paste a few lines and click **Test run**. Ratchet uses the stored draft directly. The trial skips the model and leaves the chat history unchanged. You can try different inputs before you decide.
 
 Choose **Cancel** to discard the draft or **Enable** to make it available across chats in the same tenant. Enabling repeats the original example and checks the result against the preview.

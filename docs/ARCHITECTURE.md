@@ -40,6 +40,14 @@ The runner owns the verification result. Hex ignores any proof field in a model 
 
 The compiler reads the [proof kit](../scripts/proof-kit) at `/proof` inside its chroot. AnTT reads the ELF build ID at `/proc/self/exe` to check artifact compatibility. The image places the actual pinned compiler at that path in the compiler jail. No procfs is mounted there. The program runs in a smaller root containing only its executable, with a separate eight-second wall clock limit and three seconds of CPU time.
 
+### Keeping the same promise across repairs
+
+A verdict only covers the submitted program. For example, a model could respond to a failed postcondition by dropping `ensures` and returning code that now passes. The export from `rattle contracts` alone cannot distinguish this change for a private helper in the pinned toolchain.
+
+[The repair check](../src/repair.rt) keeps the first contract-bearing script in memory for the lifetime of a single tool or schedule generation request. A malformed response cannot reset it. Before previewing a revision, the engine compares the fixed source segments around the contracted bodies, including attributes, signatures, clauses and ordinary callers. Any difference ends that attempt sequence without creating a plan. The runner must still verify the replacement and run the sample.
+
+The comparison supports simple top-level functions, balanced blocks and ordinary quoted strings. It is intentionally conservative. Comments, raw strings, character literals, nested declarations and even contract keywords inside text can prevent automatic edits. This restriction applies only to retries. The first draft, user-directed revisions and manual editor submissions still go through normal Rattle checks. The comparison does not determine whether the original contract captures the user's intent.
+
 ### A decision that can be checked
 
 Consider a proposed instruction that improves the score from zero to one in each round. Should Ratchet adopt it?

@@ -497,5 +497,7 @@
   "Verifying…": "Verifierar…",
   "Verified by Rattle": "Verifierad av Rattle",
   "Executable": "Körbar fil",
-  "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle kontrollerar programmets säkerhet och deklarerade kontrakt. Granska resultatet separat."
+  "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle kontrollerar programmets säkerhet och deklarerade kontrakt. Granska resultatet separat.",
+  "Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "Rättningen ändrade Rattle-kontraktet eller kod utanför funktionskroppen. Inget aktiverades.",
+  "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "Rättningen ändrade Rattle-kontraktet eller kod utanför funktionskroppen. Inget aktiverades."
 }

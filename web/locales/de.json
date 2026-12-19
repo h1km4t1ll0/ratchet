@@ -497,5 +497,7 @@
   "Verifying…": "Prüfung läuft…",
   "Verified by Rattle": "Von Rattle geprüft",
   "Executable": "Ausführbare Datei",
-  "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle prüft die Programmsicherheit und die angegebenen Verträge. Prüfe das Ergebnis separat."
+  "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle prüft die Programmsicherheit und die angegebenen Verträge. Prüfe das Ergebnis separat.",
+  "Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "Die Korrektur hat den Rattle-Vertrag oder Code außerhalb des Funktionsrumpfs geändert. Es wurde nichts aktiviert.",
+  "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "Die Korrektur hat den Rattle-Vertrag oder Code außerhalb des Funktionsrumpfs geändert. Es wurde nichts aktiviert."
 }

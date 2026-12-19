@@ -65,7 +65,7 @@ ensures approved { result ≡ true → confirmed ≡ true }
 
 Remove the confirmation check from the implementation and keep this contract. The proof fails, so Ratchet stops the build. The same contract covers every combination of permission flags. Rattle then checks the engine theorem and produces a Linux executable with its `verdict` step.
 
-**Hex must pass the same executable check for every new tool or script.** A failed proof blocks the preview. Hex can use the diagnostic to revise the code and try again. A verified program may still give the wrong answer when its contracts leave that behavior unspecified. Review the source and try representative inputs before enabling it.
+**Hex must pass the same executable check for every new tool or script.** A failed proof blocks the preview. Hex can use the diagnostic to revise the implementation and try again. A repair that deletes a declared postcondition or changes the surrounding caller is rejected before preview. A verified program may still give the wrong answer when its contracts leave that behavior unspecified. Review the source and try representative inputs before enabling it.
 
 [How Rattle works](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#proofs) · [What Ratchet verifies today](docs/ARCHITECTURE.md#what-rattle-checks) · [Run the checks](docs/DEVELOPMENT.md#build-and-test)
 

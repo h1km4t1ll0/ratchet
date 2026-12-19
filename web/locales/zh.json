@@ -497,5 +497,7 @@
   "Verifying…": "正在验证…",
   "Verified by Rattle": "已通过 Rattle 验证",
   "Executable": "可执行文件",
-  "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle 检查程序安全性和已声明的契约。请单独审核运行结果。"
+  "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle 检查程序安全性和已声明的契约。请单独审核运行结果。",
+  "Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "修复更改了 Rattle 契约或辅助函数体外的代码。未启用任何内容。",
+  "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "修复更改了 Rattle 契约或辅助函数体外的代码。未启用任何内容。"
 }

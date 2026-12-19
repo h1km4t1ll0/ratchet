@@ -16,7 +16,7 @@ The [setup script](../scripts/setup) fetches a [pinned Rattle revision](https://
 
 The [runner](../runtime/runner) needs the same proof kit as the engine. Compose mounts `build/proofkit` read-only. For Kubernetes, use the [bundled image](../deploy/README.md#build-the-images). Keep the compiler and checked inputs together when upgrading Rattle.
 
-The [script regression](../tests/integration.mjs) verifies and runs a program, changes its return value to violate a postcondition and requires the named proof failure. It then runs the original program again. The [tool regression](../tests/custom.mjs) checks that the model receives a failed goal and can repair the implementation while keeping the contract.
+The [script regression](../tests/integration.mjs) verifies and runs a program, changes its return value to violate a postcondition and requires the named proof failure. It then runs the original program again. The [tool regression](../tests/custom.mjs) checks that the model receives a failed goal and can repair the implementation while keeping the contract. It also tries to drop the contract after a malformed response, weaken the postcondition and bypass the helper. The schedule regression checks that a retry cannot remove `#[total]`.
 
 Integration tests use a running Compose database, a new namespace, disposable containers and temporary workspaces. Never point them at production data. The default suite uses a scripted operator. Additional tests are opt-in.
 

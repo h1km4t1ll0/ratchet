@@ -9,6 +9,7 @@ mod http;
 mod calls;
 mod context;
 mod custom;
+mod repair;
 mod store;
 mod project;
 mod agent;

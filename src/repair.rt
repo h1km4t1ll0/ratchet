@@ -1,0 +1,85 @@
+// A successful verdict proves the current contract. A repair must also keep
+// the original one, including on private helpers absent from exported specs.
+use crate::Res;
+
+pub const CHANGED: &str = "Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.";
+
+fn declared(code: &str) -> bool {
+    code.contains('#') || code.split(|c: char| !c.is_alphanumeric() && c != '_').any(|word|
+        matches!(word, "requires" | "ensures" | "total_if" | "panics_only_if" |
+            "always" | "canceled" | "spec" | "ghost"))
+}
+
+// Accept a narrow repair format: top-level functions with ordinary quoted
+// strings. Only the bodies of contracted functions may vary. Every other
+// byte, including the entry point calling a helper, stays in the comparison.
+// Ambiguous syntax is fine on the initial build but cannot be auto-edited.
+fn fixed_parts(code: &str) -> Option<Vec<String>> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let mut item = 0;
+    let mut open = 0;
+    let mut depth = 0;
+    let mut quoted = false;
+    let mut escaped = false;
+    for (at, ch) in code.char_indices() {
+        if quoted {
+            if escaped { escaped = false; }
+            else if ch == '\\' { escaped = true; }
+            else if ch == '"' { quoted = false; }
+            continue;
+        }
+        match ch {
+            '"' => {
+                if code[..at].ends_with('r') || code[..at].ends_with('#') { return None; }
+                quoted = true;
+            }
+            '\'' => return None,
+            '/' if code[at..].starts_with("//") || code[at..].starts_with("/*") => return None,
+            '{' => {
+                if depth == 0 { open = at; }
+                depth += 1;
+            }
+            '}' => {
+                if depth == 0 { return None; }
+                depth -= 1;
+                if depth != 0 { continue; }
+                let rest = code[at + 1..].trim_start();
+                // A clause such as "ensures { ... }" precedes another
+                // clause or the function body, never the next item.
+                if !rest.is_empty() && !rest.starts_with("fn ") && !rest.starts_with('#') { continue; }
+                let header = code[item..open].trim_start();
+                let signature = header.strip_prefix("#[total]")
+                    .or_else(|| header.strip_prefix("#[never_panics]")).unwrap_or(header).trim_start();
+                if !signature.starts_with("fn ") || signature[3..].contains("fn ") {
+                    return None;
+                }
+                if declared(header) {
+                    let body = &code[open + 1..at];
+                    if declared(body) || body.contains("fn ") { return None; }
+                    parts.push(code[start..open + 1].to_string());
+                    start = at;
+                }
+                item = at + 1;
+            }
+            _ => {}
+        }
+    }
+    if depth != 0 || quoted || !code[item..].trim().is_empty() { return None; }
+    parts.push(code[start..].to_string());
+    Some(parts)
+}
+
+// The first contract-bearing draft stays pinned across malformed responses.
+// The model never supplies the baseline or decides whether a repair matches.
+pub fn check(original: &mut Option<String>, script: &str) -> Res<()> {
+    if let Some(first) = original {
+        if first.as_str() == script { return Ok(()); }
+        if let (Some(before), Some(after)) = (fixed_parts(first), fixed_parts(script)) {
+            if before == after { return Ok(()); }
+        }
+        return Err(CHANGED.to_string());
+    }
+    if declared(script) { *original = Some(script.to_string()); }
+    Ok(())
+}

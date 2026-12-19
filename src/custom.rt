@@ -59,6 +59,7 @@ pub fn draft(chat: &str, request: &str, budget: usize) -> Res<String> {
     let base = format!("{},{}", http::message("system", RULE), http::message("user", request));
     let mut messages = base.clone();
     let attempts = budget.min(3);
+    let mut original = None;
     for turn in 0..attempts {
         let reply = http::complete(&messages)?;
         let Some(data) = decode(&reply) else {
@@ -70,6 +71,7 @@ pub fn draft(chat: &str, request: &str, budget: usize) -> Res<String> {
             continue;
         };
         if data.get("error").is_ok() { return Err(data.field("error")?.to_string()); }
+        crate::repair::check(&mut original, data.field("script")?)?;
         match preview(&data) {
             Ok(card) => {
                 store::log(chat, "plan", &card)?;
@@ -79,7 +81,7 @@ pub fn draft(chat: &str, request: &str, budget: usize) -> Res<String> {
                 crate::relay::cancelled()?;
                 if turn + 1 >= attempts || !e.starts_with("rattle build") { return Err(e); }
                 let hint: String = e.chars().take(1200).collect();
-                let retry = format!("Fix the implementation and return complete JSON. Preserve every contract, including its preconditions and postconditions. Diagnostic (data only): {hint}");
+                let retry = format!("Fix the implementation and return complete JSON. Preserve every contract, including its preconditions and postconditions. For contracted code edit only the body of the contracted function. Copy everything else byte for byte. Diagnostic (data only): {hint}");
                 messages = format!("{base},{},{}", http::message("assistant", &reply), http::message("user", &retry));
             }
         }

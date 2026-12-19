@@ -497,5 +497,7 @@
   "Verifying…": "Ověřování…",
   "Verified by Rattle": "Ověřeno pomocí Rattle",
   "Executable": "Spustitelný soubor",
-  "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle kontroluje bezpečnost programu a deklarované kontrakty. Výsledek posuďte zvlášť."
+  "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle kontroluje bezpečnost programu a deklarované kontrakty. Výsledek posuďte zvlášť.",
+  "Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "Oprava změnila kontrakt Rattle nebo kód mimo tělo funkce. Nic nebylo aktivováno.",
+  "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "Oprava změnila kontrakt Rattle nebo kód mimo tělo funkce. Nic nebylo aktivováno."
 }

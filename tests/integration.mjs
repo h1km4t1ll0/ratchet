@@ -312,6 +312,22 @@ if (process.env.RATCHET_TEST_UI === '1') {
   const { withChat } = await import('./composer.mjs')
   await withChat(url, credentials, (page, click) => testCustomUI(page, click, root))
 }
+// The scheduled script generator must enforce the same repair boundary as tools.
+const scheduleRequest = { input: 'Check the condition at nine', offset: '0' }
+const scheduleReply = script => JSON.stringify({ title: 'Check', cron: '0 9 * * *', script })
+await assert.rejects(drive('plan', scheduleRequest, (m, i) => {
+  if (i) assert.match(m.at(-1).content, /has goals/)
+  return scheduleReply(i ? contract.replace('#[total]', '') : broken)
+}), /Repair changed the Rattle contract/)
+const restored = JSON.parse(await drive('chat', { id: 'preserve-contract', intent: 'schedule', ...scheduleRequest }, (m, i) => {
+  if (i) assert.match(m.at(-1).content, /has goals/)
+  return scheduleReply(i ? contract : broken)
+}))
+assert.equal(restored.script, contract)
+assert.equal(restored.sample, 'ok')
+assert.equal(restored.proof, verified.proof)
+await root('decidePlan', { id: 'preserve-contract', token: restored.token, decision: 'cancel' })
+console.log('PASS  scheduled repairs preserve totality and accept the corrected implementation')
 const planId = 'in-chat'
 const planCommand = { id: planId, input: 'Set a reminder', offset: '420' }
 const replyPlan = () =>

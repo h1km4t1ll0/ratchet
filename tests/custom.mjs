@@ -49,6 +49,28 @@ fn transform(input: &str) -> String { empty(input.len()).to_string() }`
   assert.deepEqual((await root('messages', { id: proofTask.id })).map(x => x.role), ['user', 'plan'])
   await root('decidePlan', { id: proofTask.id, token: repaired.token, decision: 'cancel' })
   console.log('PASS  Hex repairs a failed Rattle proof before previewing a tool')
+  // Each replacement is independently valid. A fresh verdict for the weaker
+  // program would not establish the contract proposed on the first attempt.
+  const failed = check.replace('n == 0', 'n != 0')
+  const refused = /Repair changed the Rattle contract/
+  for (const [label, replacement] of [
+    ['removed', check.slice(check.indexOf('fn transform')).replace('empty(input.len())', 'false')],
+    ['weakened', check.replace('result ≡ eqb n 0', 'result ≡ result')],
+    ['bypassed', check.replace('empty(input.len())', 'false')],
+  ]) {
+    const id = 'tool-proof-' + label
+    let turns = 0
+    await assert.rejects(drive('chat', { ...proofTask, id }, (m, i) => {
+      turns++
+      if (i === 1) assert.match(m.at(-1).content, /has goals/)
+      if (label === 'removed' && i === 1) return broken
+      return JSON.stringify({ name: 'is_empty', example, script: i ? replacement : failed })
+    }), refused)
+    assert.equal(turns, label === 'removed' ? 3 : 2)
+    assert.ok(!(await root('messages', { id })).some(x => x.role === 'plan'))
+  }
+  assert.deepEqual((await root('state')).custom, [])
+  console.log('PASS  Hex rejects contract removal, weakening and call-site bypass across tool retries')
   calls = 0
   await assert.rejects(drive('chat', task, () => {
     calls++

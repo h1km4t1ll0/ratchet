@@ -497,5 +497,7 @@
   "Verifying…": "検証中…",
   "Verified by Rattle": "Rattle で検証済み",
   "Executable": "実行ファイル",
-  "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle はプログラムの安全性と宣言済みの契約を検証します。結果は別途確認してください。"
+  "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle はプログラムの安全性と宣言済みの契約を検証します。結果は別途確認してください。",
+  "Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "修正により Rattle の契約または関数本体の外のコードが変更されたため、有効化を中止しました。",
+  "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "修正により Rattle の契約または関数本体の外のコードが変更されたため、有効化を中止しました。"
 }
