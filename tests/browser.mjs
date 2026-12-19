@@ -49,7 +49,7 @@ function respond(req) {
         messages.push({ role: 'action', content: JSON.stringify({ tool: 'sum_csv', path: 'inventory.csv', column: 'price', filter: 'price=10' }) })
         messages.push({ role: 'observation', content: '10' })
         messages.push({ role: 'action', content: JSON.stringify({ tool: 'write', path: 'total.txt', input: '10' }) })
-        messages.push({ role: 'observation', content: 'saved 2 bytes to total.txt' })
+        messages.push({ role: 'observation', content: 'saved 2 bytes to workspace/total.txt' })
         messages.push({ role: 'action', content: JSON.stringify({ tool: 'read', path: 'total.txt' }) })
         messages.push({ role: 'observation', content: '10' })
         messages.push({ role: 'assistant', content: fenced, time: messages.length + 1 })

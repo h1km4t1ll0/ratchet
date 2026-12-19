@@ -131,7 +131,7 @@ function thread(force = false) {
   const previousY = feed.scrollTop
   const expanded = Array.from(feed.querySelectorAll('details')).map((x) => x.open)
   const fragment = document.createElement('template')
-  fragment.innerHTML = ui.feed(s, messages, pending, me.role === 'admin', id, checkingScript)
+  fragment.innerHTML = ui.feed(s, messages, pending, me.role === 'admin', id, checkingScript, me.tenant)
   const current = feed.querySelector('.thread'),
     next = fragment.content.querySelector('.thread')
   if (current && next) {

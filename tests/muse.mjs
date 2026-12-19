@@ -263,9 +263,17 @@ export async function testMuse(root, drive) {
     try {
       local.push(readRules, readItems, pick(), save(), readSaved, { content: 'Verified.' })
       assert.equal(await exportRun('done'), 'Verified.')
+      const { csvReadback } = await import('../web/ui.js')
+      const journal = await trace('export-done')
+      const at = journal.findIndex(m => m.role === 'action' && JSON.parse(m.content).tool === 'select_csv')
+      assert.equal(csvReadback(journal, at), shipment)
+      assert.equal(csvReadback(journal, at, 'another'), undefined)
       const turns = requests.slice(-6)
       assert.deepEqual(turns.map(q => q.tools?.map(t => t.function.name)),
         [['read'], ['read'], ['select_csv'], ['write'], ['read'], undefined])
+      assert.deepEqual(turns.slice(0, 5).map(turn => turn.tools[0].function.parameters.properties.path.enum),
+        [undefined, undefined, [inventory], [shipment], [shipment]])
+      assert.doesNotMatch(JSON.stringify(turns[3].tools), /S2,S4|ship from/)
       assert.match(turns[2].messages.at(-1).content, /select_csv on inventory.csv/)
       assert.match(turns[5].messages.at(-1).content, /Readback matches/)
       assert.equal(readFileSync(file(shipment), 'utf8'), 'S2,S4')
@@ -308,6 +316,7 @@ export async function testMuse(root, drive) {
       absent(shipment)
       for (const [label, calls, error] of [
         ['foreign', [invoke('read', { path: 'text.txt' })], /requested path/],
+        ['directory', [readItems, readRules, pick('.')], /requested path/],
         ['wrong-table', [readItems, readRules, pick(rules)], /requested path/],
         ['wrong-file', [readItems, readRules, pick(), save('S2,S4', 'other.txt')], /output path/],
         ['rewritten', [readItems, readRules, pick(), save('S4,S2')], /exact select_csv/],

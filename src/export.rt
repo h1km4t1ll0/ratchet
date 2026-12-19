@@ -77,6 +77,17 @@ impl Plan {
         else { "write" }
     }
 
+    // Expose an exact filename only after reading all inputs. These names
+    // are from the request. Never copy untrusted table cells into a schema.
+    pub fn bound_path(&self) -> Option<&str> {
+        match self.next() {
+            "select_csv" => Some(&self.table),
+            "write" => Some(&self.output),
+            "read" if self.saved => Some(&self.output),
+            _ => None,
+        }
+    }
+
     pub fn hint(&self) -> String {
         match self.next() {
             "select_csv" => format!("\n[Hex] Call select_csv on {} now. Return the requested column. Use all conditions together. At least means >= and at most means <=. Separate filters with commas.", self.table),

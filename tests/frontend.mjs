@@ -279,10 +279,16 @@ test('CSV receipts require adjacent observations, correct UTF-8 bytes and a matc
   const observation = content => ({ role: 'observation', content })
   const sequence = [
     act({ tool: 'select_csv', path: 'r.csv', column: 'key', filter: '' }), observation(value),
-    act({ tool: 'write', path: name, input: value }), observation('saved 5 bytes to ' + name),
+    act({ tool: 'write', path: name, input: value }), observation('saved 5 bytes to workspace/' + name),
     act({ tool: 'read', path: name }), observation(value),
   ]
   assert.equal(csvReadback(sequence, 0), name)
+  const shared = sequence.with(3, observation('saved 5 bytes to tenants/team/' + name))
+  assert.equal(csvReadback(shared, 0, 'team'), name)
+  assert.equal(csvReadback(shared, 0, 'other'), undefined)
+  assert.equal(csvReadback(shared, 0), undefined)
+  assert.equal(csvReadback(sequence, 0, 'team'), undefined)
+  assert.equal(csvReadback(sequence.with(3, observation('saved 5 bytes to workspace/other/' + name)), 0), undefined)
   assert.match(render(sequence), /<bdi>&lt;b&gt;\.txt<\/bdi>/)
   assert.doesNotMatch(render(sequence), /class="proof"/)
   for (let i = 0; i < sequence.length; i++) {
@@ -292,7 +298,7 @@ test('CSV receipts require adjacent observations, correct UTF-8 bytes and a matc
   for (const [index, msg] of [
     [1, observation('0 rows matched.')], [1, observation('error: unknown')],
     [2, act({ tool: 'write', path: name, input: '洋,A' })], [2, act(null)],
-    [3, observation('saved 3 bytes to ' + name)], [3, observation('error: denied')],
+    [3, observation('saved 3 bytes to workspace/' + name)], [3, observation('error: denied')],
     [4, act({ tool: 'read', path: 'other.txt' })], [4, { role: 'action', content: 'plain text' }],
     [5, observation(value + '\n')],
   ]) assert.equal(csvReadback(sequence.with(index, msg), 0), undefined)

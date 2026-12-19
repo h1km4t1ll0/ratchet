@@ -125,7 +125,7 @@ export function csvAction(message?: Message): CsvQuery | undefined {
 
 // Show historical evidence only for adjacent settled actions. Never infer
 // a write or readback from a model summary, an error or an incomplete turn.
-export function csvReadback(messages: Message[], index: number) {
+export function csvReadback(messages: Message[], index: number, tenant = 'default') {
   if (!csvAction(messages[index])) return
   const result = messages[index + 1]
   const write = messages[index + 2]
@@ -142,13 +142,16 @@ export function csvReadback(messages: Message[], index: number) {
     if (saved.tool !== 'write' || typeof saved.path !== 'string' || !saved.path || saved.input !== text
       || opened.tool !== 'read' || opened.path !== saved.path) return
     const bytes = new TextEncoder().encode(text).length
-    if (bytes <= 8192 && receipt.content === `saved ${bytes} bytes to ${saved.path}`) return saved.path as string
+    // The engine logs a path relative to the runtime; tool calls themselves
+    // use paths relative to the active tenant's workspace.
+    const root = tenant === 'default' ? 'workspace' : 'tenants/' + tenant
+    if (bytes <= 8192 && receipt.content === `saved ${bytes} bytes to ${root}/${saved.path}`) return saved.path as string
   } catch {
     // Older traces may not carry structured call records.
   }
 }
 
-export function feed(s: State, messages: Message[], waiting: boolean, admin: boolean, session: string, checkingScript = false) {
+export function feed(s: State, messages: Message[], waiting: boolean, admin: boolean, session: string, checkingScript = false, tenant = 'default') {
   if (!messages.length && !waiting)
     return `<div class="empty">
    <button type="button" class="hex-play" data-act="hex" title="${tr('Hex · Ferret mechanic')}" aria-label="${tr('Change Hex’s pose')}"><span class="hex" data-pose="ready" aria-hidden="true"></span></button>
@@ -184,7 +187,7 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
       if (csv) {
         const label = csv.tool === 'sum_csv' ? tr('Sum a column') : tr('Filter rows')
         const edit = admin && s.config.tools.split(',').includes('read') ? ib('editCsv', 'table', tr('Edit'), n) : ''
-        const path = csvReadback(messages, n)
+        const path = csvReadback(messages, n, tenant)
         const receipt = path ? `<div class="csv-receipt">${i('check', 17)}<span>${tr('File matched the result on readback')}<bdi>${h(path)}</bdi></span></div>` : ''
         return `<details class="csv-trace"><summary>${h(label)} · ${h(csv.path)}</summary>
           <div class="row"><code class="grow">/${csv.tool} ${h(csv.path)} ${h(csv.column)} ${h(csv.filter)}</code>${edit}</div>

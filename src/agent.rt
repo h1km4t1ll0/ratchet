@@ -363,7 +363,7 @@ impl Run {
         if export.is_some() {
             system.push_str("\nExport one column. Read the input files first. Use select_csv with the table path and all requested conditions. Copy its exact result into a new file via write, read it back and confirm.");
         }
-        let tools = if native { calls::definitions(&available) } else { String::new() };
+        let tools = if native { calls::definitions(&available, None) } else { String::new() };
         if tools.is_empty() { system.push_str(&format!(" Enabled tools: {}.", available.join(", "))); }
         if live && self.plugin && cfg.enabled("plugin") {
             system.push_str(&format!(" Plugin description: {}", http::env("RATCHET_PLUGIN_DESCRIPTION","custom action")));
@@ -397,7 +397,7 @@ impl Run {
             else if let Some(step) = next {
                 // Narrow both the advertised functions and the dispatch check.
                 let allowed: Vec<&str> = available.iter().copied().filter(|d| d.split_whitespace().next() == Some(step)).collect();
-                reduced = calls::definitions(&allowed);
+                reduced = calls::definitions(&allowed, export.as_ref().and_then(|plan| plan.bound_path()));
                 reduced.as_str()
             } else { tools.as_str() };
             let completion = http::complete_with_effort(&messages, &self.effort, out, offered);
