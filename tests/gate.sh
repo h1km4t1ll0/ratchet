@@ -73,3 +73,6 @@ expect_rejection last_integer 's/bound.checked_sub(1)/Some(bound.wrapping_sub(1)
 expect_rejection same_interval 's/first <= last \&\& //' 'accepting an empty interval'
 expect_rejection same_interval 's/first == low \&\& //' 'ignoring the lower bound of a policy'
 expect_rejection same_interval 's/ \&\& last == high//' 'ignoring the upper bound of a policy'
+expect_rejection csv_projection 's/target < width \&\& target == index/target == index/' 'an out-of-bounds requested column'
+expect_rejection csv_projection 's/target < width \&\& target == index/target < width/' 'returning the condition column instead of the requested field'
+expect_rejection csv_projection 's/None => target < width/None => true/' 'an out-of-bounds unbound column'

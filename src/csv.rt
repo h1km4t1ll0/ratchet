@@ -151,6 +151,12 @@ pub fn query(action: &Value, sum: bool, model: bool, export: Option<&crate::expo
         return Err("Use 1 to 256 unique, nonempty CSV column names.".to_string());
     }
     let target = column(&headers, action.field("column")?.trim())?;
+    if let Some(plan) = export {
+        let expected = plan.projection().map(|(index, _)| index);
+        if !gate::csv_projection(target, expected, headers.len()) {
+            return Err("Column differs from the requested output field.".to_string());
+        }
+    }
     let filter = action.field("filter")?.trim();
     let mut conditions = Vec::new();
     if !filter.is_empty() {

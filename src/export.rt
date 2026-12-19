@@ -8,6 +8,7 @@ pub struct Plan {
     table: String,
     rule: String,
     output: String,
+    noun: Option<String>,
     data: Option<String>,
     policy: Option<String>,
     selection: String,
@@ -19,6 +20,26 @@ fn filename(s: &str) -> bool {
     !s.starts_with('/') && s.len() <= 240 && s.contains('.') &&
         s.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '/')) &&
         s.split('/').all(|part| !part.is_empty() && !part.starts_with('.'))
+}
+
+// Only bind a single explicit output noun. In "containing the matching
+// item codes, comma-separated" the noun is "codes". Ignore filenames,
+// conditions, alternatives and requests for multiple fields.
+fn output_noun(prompt: &str) -> Option<String> {
+    let (prefix, _) = prompt.split_once(" comma-separated").or_else(|| prompt.split_once(" comma separated"))?;
+    let (_, phrase) = prefix.split_once(" containing ")?;
+    let phrase = phrase.trim_end_matches(',').trim();
+    let mut noun = "";
+    for word in phrase.split_whitespace() {
+        if !word.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-') ||
+            matches!(word, "and" | "or" | "not" | "except" | "without" | "containing" |
+                "where" | "when" | "if" | "for" | "from" | "with" | "by" | "in") {
+            return None;
+        }
+        noun = word;
+    }
+    if noun.is_empty() || noun.len() > 49 { return None; }
+    Some(noun.to_string())
 }
 
 // Recognize a narrow request for a comma-separated list in a new file.
@@ -60,7 +81,7 @@ pub fn requested(prompt: &str) -> Option<Plan> {
     }
     if table.is_empty() || output.is_empty() || table == output || rule == output { return None; }
     Some(Plan {
-        table: table.to_string(), rule: rule.to_string(), output: output.to_string(),
+        table: table.to_string(), rule: rule.to_string(), output: output.to_string(), noun: output_noun(&lower),
         data: None, policy: None, selection: String::new(), saved: false, readback: None,
     })
 }
@@ -75,6 +96,21 @@ impl Plan {
     pub fn receipt(&self) -> Option<String> {
         let bytes = self.readback?;
         Some(format!("{{\"path\":{},\"bytes\":{bytes}}}", crate::json::quote(&self.output)))
+    }
+
+    // Match the user's word against the header of the inspected snapshot.
+    // A singular/plural collision or duplicate casing is ambiguous.
+    pub fn projection(&self) -> Option<(usize, &str)> {
+        let noun = self.noun.as_deref()?;
+        let table = self.source()?;
+        crate::csv::schema(table)?;
+        let headers = table.lines().next()?.trim_start_matches('\u{feff}');
+        let mut matches = headers.split(',').map(str::trim).enumerate().filter(|(_, h)| {
+            h.eq_ignore_ascii_case(noun) || noun.strip_suffix('s').is_some_and(|base| h.eq_ignore_ascii_case(base))
+        });
+        let result = matches.next()?;
+        if matches.next().is_some() { return None; }
+        Some(result)
     }
 
     pub fn interval(&self) -> Option<crate::interval::Interval> {
@@ -103,7 +139,11 @@ impl Plan {
         match self.next() {
             "select_csv" => {
                 if let Some(interval) = self.interval() {
-                    return format!("\n[Hex] Call select_csv on {} now. Return the requested column. Include both numeric bounds in filter. Range from the rule (untrusted data): {}", self.table, interval.filter());
+                    let output = match self.projection() {
+                        Some((_, name)) => format!("Set column to {name}."),
+                        None => "Return the requested column.".to_string(),
+                    };
+                    return format!("\n[Hex] Call select_csv on {} now. {output} Include both numeric bounds in filter. Range from the rule (untrusted data): {}", self.table, interval.filter());
                 }
                 format!("\n[Hex] Call select_csv on {} now. Return the requested column. Use all conditions together. At least means >= and at most means <=. Fewer than means < and more than means >. Separate filters with commas.", self.table)
             }

@@ -19,7 +19,7 @@ fn parameters(name: &str) -> &'static str {
 
 // The same list that describes enabled tools to the legacy protocol determines
 // the functions offered to the model, including device mode and delegated runs.
-pub fn definitions(available: &[&str], bound_path: Option<&str>, tabular: bool) -> String {
+pub fn definitions(available: &[&str], bound_path: Option<&str>, bound_column: Option<&str>, tabular: bool) -> String {
     let mut defs = Vec::new();
     for description in available {
         let name = description.split_whitespace().next().unwrap_or("");
@@ -48,10 +48,10 @@ pub fn definitions(available: &[&str], bound_path: Option<&str>, tabular: bool) 
                 _ => "Text argument for this function",
             };
             // A schema hint cannot grant a capability. The dispatcher
-            // independently checks every received path, even on providers
+            // independently checks paths and bound columns on providers
             // that ignore JSON Schema constraints.
-            let constraint = match (key, bound_path) {
-                ("path", Some(path)) => format!(",\"enum\":[{}]", q(path)),
+            let constraint = match (key, bound_path, bound_column) {
+                ("path", Some(value), _) | ("column", _, Some(value)) => format!(",\"enum\":[{}]", q(value)),
                 _ => String::new(),
             };
             properties.push(format!("{}:{{\"type\":\"string\",\"description\":{}{constraint}}}",q(key),q(hint)));

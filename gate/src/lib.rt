@@ -251,3 +251,16 @@ pub fn same_interval(first: usize, last: usize, low: usize, high: usize) -> bool
 {
     first <= last && first == low && last == high
 }
+
+/// Never project a different column when the output field has a unique
+/// binding. The bound and the chosen index refer to the same table snapshot.
+#[total]
+pub fn csv_projection(target: usize, expected: Option<usize>, width: usize) -> bool
+    ensures { result ≡ (ltb target width && elim expected [ Some index ↦ eqb target index | None ↦ true ]) }
+    ensures in_bounds { result ≡ true → ltb target width ≡ true }
+{
+    match expected {
+        Some(index) => target < width && target == index,
+        None => target < width,
+    }
+}

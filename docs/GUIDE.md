@@ -61,6 +61,8 @@ Look for **Saved and read back** in the chat. The card shows the destination and
 
 With file reading enabled, an administrator can choose **Reuse query** in the expanded card. Start with an empty message field. Review the columns and filter, then choose **Save skill** if enabled or **Use in chat** to prepare a draft. Only sending that draft runs the selection on current data. It does not repeat the earlier file write. If you stopped before readback, check the file before retrying a save.
 
+For a single output field, try `Create result.txt containing only product codes, comma-separated.` If the table has a unique `code` column, Hex can check that the tool returns codes even when the rule filters a different column. Review the query when a field name is ambiguous.
+
 For a two-sided integer range, name the column exactly in the policy file. For example, `Select a batch if count is at least 4 and less than 7.` Hex can check that both numeric limits are preserved. If the tool reports a mismatch, review the filter in the trace. In this example the matching integers are 4, 5 and 6. Review any other conditions separately.
 
 This workflow supports one input CSV, one optional rule file ending in `.txt` or `.md`, and one new output. Use simple relative filenames without spaces. Name the file directly after “create”, “write” or “save” and request a comma-separated list. The parser also recognizes common Russian equivalents. Each input must fit in one observation (8,192 characters). Allow five steps, or six with a separate rule file, including the final reply. If there are no matches, Hex will not write a file in this mode.

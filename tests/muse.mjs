@@ -421,6 +421,47 @@ export async function testMuse(root, drive) {
       // Same column, two endpoints. Compare complete integer intervals, even
       // if no input row exposes a one-off error in one of the conditions.
       const band = 'Ship a bin only if units is greater than 9 and at most 32.'
+      // The display column and the numeric condition are independent.
+      // An uncooperative provider can ignore the function schema.
+      const rangeFilter = 'units>=10,units<33'
+      const project = column => invoke('select_csv', { path: inventory, column, filter: rangeFilter })
+      const projection = async (id, fields, column, expected) => {
+        const input = 'Read shipping.md and inventory.csv. Save dispatch.txt containing ' + fields +
+          ', comma-separated in file order.'
+        local.push(readRules, readItems, project(column), { content: 'Review.' })
+        await exportRun('field-' + id, input)
+        const turn = requests.at(-2)
+        const args = turn.tools[0].function.parameters.properties
+        assert.deepEqual(args.column.enum, expected ? [expected] : undefined)
+        assert.deepEqual(args.path.enum, [inventory])
+        assert.equal(args.filter.enum, undefined)
+        if (expected) assert.ok(turn.messages.at(-1).content.includes('Set column to ' + expected + '.'))
+        assert.doesNotMatch(JSON.stringify(args), /S2|S4|Ship a bin/)
+        const steps = await trace('export-field-' + id)
+        assert.deepEqual(receipts(steps), [])
+        absent(shipment)
+        return steps.filter(m => m.role === 'observation').at(-1).content
+      }
+      writeFileSync(file(rules), band)
+      assert.match(await projection('wrong', 'only the matching bins', 'units', 'bin'), /error: Column differs/)
+      assert.equal(await projection('right', 'the selected BINS', 'bin', 'bin'), 'S2,S4')
+      assert.equal(await projection('numeric', 'only units', 'units', 'units'), '10,32')
+      for (const [id, fields] of [
+        ['many', 'bins and units'], ['or', 'bin or zone'], ['negated', 'everything except bins'],
+        ['qualifier', 'zones for bins'], ['unknown', 'names'], ['delimiter', 'bin,zone'],
+      ]) assert.equal(await projection(id, fields, 'units'), '10,32')
+      writeFileSync(file(inventory), 'units,Bin\n10,A\n32,B\n')
+      assert.equal(await projection('case', 'matching bins', 'Bin', 'Bin'), 'A,B')
+      writeFileSync(file(inventory), 'units,Bin,bins\n10,A,Q\n32,B,Z\n')
+      assert.equal(await projection('ambiguous', 'bins', 'units'), '10,32')
+      writeFileSync(file(inventory), data)
+      const named = 'Read inventory.csv and shipping.md. Create dispatch.txt containing only bins, comma-separated.'
+      local.push(readItems, readRules, project('bin'), save(), readSaved, { content: 'Done.' })
+      assert.equal(await exportRun('project', named), 'Done.')
+      assert.deepEqual(receipts(await trace('export-project')), confirmed)
+      assert.equal(readFileSync(file(shipment), 'utf8'), 'S2,S4')
+      unlinkSync(file(shipment))
+      console.log('PASS  explicit CSV projection, reversed headers, plural ambiguity and independent dispatch enforcement')
       const intervalTrace = async (id, policy, filter) => {
         writeFileSync(file(rules), policy)
         local.push(readItems, readRules, pick(inventory, filter), { content: 'Review.' })
@@ -452,6 +493,14 @@ export async function testMuse(root, drive) {
         const [, result] = await intervalTrace(id, band, filter)
         assert.match(result, /error: Filter disagrees with the numeric interval/)
       }
+      for (const [id, lead] of [
+        ['bare', ''], ['keep', 'Keep entries where '], ['load', 'Load a bin if '],
+        ['compound-name', 'Select an item only if its quantity in '],
+      ]) {
+        const [hint, result] = await intervalTrace(id, lead + 'units is more than 9 and at most 32.', 'units>9,units<=32')
+        assert.match(hint, /Range from the rule.*units>9,units<=32/)
+        assert.equal(result, 'S2,S4')
+      }
       const reversed = 'Include a bin when UNITS is less than 33 and at least 10.'
       const [hint, bins] = await intervalTrace('reverse', reversed, 'units>9,units<=32')
       assert.match(hint, /units>=10,units<33/)
@@ -466,6 +515,16 @@ export async function testMuse(root, drive) {
       }
       for (const [id, policy] of [
         ['negated', 'Do not ship if units is more than 9 and at most 32.'],
+        ['contracted', "Don't select items if units is at least 9 and less than 32."],
+        ['exclude', 'Exclude records where units is at least 9 and less than 32.'],
+        ['skip', 'Skip a bin if units is at least 9 and less than 32.'],
+        ['omit', 'Omit items when units is at least 9 and less than 32.'],
+        ['neither', 'Select items only if neither units is at least 9 and less than 32.'],
+        ['subject', 'Select items excluding bins where units is at least 9 and less than 32.'],
+        ['unknown-verb', 'Inspect the rows where units is at least 9 and less than 32.'],
+        ['punctuated', 'Select only when active, units is at least 9 and less than 32.'],
+        ['subclause', 'Select when ready if units is at least 9 and less than 32.'],
+        ['negative', 'Select items when not eligible unless units is at least 9 and less than 32.'],
         ['mixed', 'Choose east or west if units is at least 9 and less than 32.'],
         ['prose', 'Other instructions. ' + band],
         ['two-lines', 'Overview\n' + band],

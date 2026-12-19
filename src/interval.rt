@@ -43,6 +43,34 @@ impl Interval {
     }
 }
 
+// A condition by itself has no prefix. With prose, only accept a single
+// positive selection clause. An exclusion reverses the meaning even when
+// the comparison words and the numbers are identical.
+fn affirmative(prefix: &[&str]) -> bool {
+    let Some(verb) = prefix.first() else { return true; };
+    if !matches!(*verb, "accept" | "admit" | "choose" | "collect" | "export" |
+        "include" | "keep" | "list" | "load" | "pick" | "return" | "route" |
+        "select" | "send" | "ship" | "show" | "take" | "use") {
+        return false;
+    }
+    let mut condition = false;
+    for word in prefix {
+        if !word.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-') {
+            return false;
+        }
+        match *word {
+            "if" | "when" | "where" => {
+                if condition { return false; }
+                condition = true;
+            }
+            "not" | "no" | "except" | "unless" | "or" | "and" | "never" | "without" |
+            "neither" | "nor" | "exclude" | "skip" | "omit" | "excluding" => return false,
+            _ => {}
+        }
+    }
+    condition
+}
+
 // Only a single affirmative sentence ending in "<header> is <limit> and
 // <limit>" qualifies. Preserve exact header spelling. Ambiguous columns,
 // quoted tables, negation, alternatives and compound policies get no hint.
@@ -53,9 +81,7 @@ pub fn recognize(table: &str, policy: &str) -> Option<Interval> {
     let words: Vec<&str> = text.split_whitespace().collect();
     let n = words.len();
     if n < 9 || words[n - 8] != "is" || words[n - 4] != "and" { return None; }
-    if words[..n - 9].iter().any(|w| matches!(*w, "not" | "no" | "except" | "unless" | "or" | "and" | "never")) {
-        return None;
-    }
+    if !affirmative(&words[..n - 9]) { return None; }
     let a = limit(&words[n - 7..n - 4])?;
     let b = limit(&words[n - 3..])?;
     if a.lower == b.lower { return None; }

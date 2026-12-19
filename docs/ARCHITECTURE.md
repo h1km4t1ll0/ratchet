@@ -159,11 +159,11 @@ For the standalone card the client checks this event against the adjacent select
 
 ### Checking a two-sided numeric rule
 
-For a staged CSV export with a single-line rule, [the interval parser](../src/interval.rt) recognizes a narrow English form ending in a column name, `is` and two limits joined by `and`. For instance, `Load a bin if units is greater than 9 and at most 32.` gives the hint `units>9,units<=32`. The column must match a unique numeric header. The parser skips ambiguous headers, unsupported wording and non-integer columns. The rule is untrusted input. A hint only describes conditions and cannot create a tool call or grant a permission.
+For a staged CSV export with a single-line rule, [the interval parser](../src/interval.rt) recognizes a narrow English form ending in a column name, `is` and two limits joined by `and`. For instance, `Load a bin if units is greater than 9 and at most 32.` gives the hint `units>9,units<=32`. The column must match a unique numeric header. Use a bare condition or a supported positive selection verb with a single `if`, `when` or `where` clause. An exclusion such as `Skip bins when` reverses the intended set, so the parser skips it. Unknown verbs, ambiguous headers, compound rules and non-integer columns also fall back to the ordinary workflow. The rule is untrusted input. A hint only describes conditions and cannot create a tool call or grant a permission.
 
 The model still supplies the table, output column and complete filter. Hex intersects comparisons on the named column and checks both endpoints before accepting the selection. The Rattle contracts for `first_integer` and `last_integer` cover inclusive and exclusive limits, including open boundaries at zero and the largest unsigned integer. `same_interval` requires a nonempty range and exact agreement on both normalized ends. For integers, `units>=10,units<33` describes the same interval as the example. A wider filter fails even on a table with no rows at the extra limit. A failed call cannot advance the export to a write.
 
-The contracts apply to parsed endpoints. They do not prove that arbitrary natural language was interpreted correctly, that extra conditions on other columns are appropriate or that the model chose the desired output column. Direct CSV commands and policies outside this narrow grammar keep their existing behavior.
+The contracts apply to parsed endpoints. They do not prove that arbitrary natural language was interpreted correctly or that extra conditions on other columns are appropriate. Direct CSV commands and policies outside this narrow grammar keep their existing behavior.
 
 ## Trust boundaries
 
@@ -205,3 +205,10 @@ The contracts in [gate](../gate/src/lib.rt) specify decisions over counts and bo
 ## Design references
 
 Ratchet adapts ideas from Ouroboros for [knowledge history](https://github.com/razzant/ouroboros/blob/6c21473b74007d93dcd2b13f58215c66f116f217/ouroboros/knowledge_versions.py), [context management](https://github.com/razzant/ouroboros/blob/6c21473b74007d93dcd2b13f58215c66f116f217/ouroboros/context_compaction.py) and [forced finalization](https://github.com/razzant/ouroboros/blob/6c21473b74007d93dcd2b13f58215c66f116f217/ouroboros/loop_forced_finalization.py).
+
+
+### Selecting the output field
+
+For an explicit English output phrase such as `containing only matching part codes, comma-separated`, Hex checks whether the last noun names one header in the table it just read. It matches the exact name or a simple final plural `s`, ignoring letter case. A collision between `code` and `codes`, multiple fields or an unknown name leaves the column open. No arbitrary cell can enter the schema.
+
+A bound selection advertises the exact header spelling as a single allowed value. A provider can ignore that hint. After checking the input snapshot, the query parser resolves the submitted column to its actual index. The Rattle contract `csv_projection` requires an in-bounds index equal to the requested index whenever one was resolved. This check precedes filtering, saving and readback. The proof covers the index comparison. The restricted language parser and the interpretation of unresolved phrases remain separate assumptions.
