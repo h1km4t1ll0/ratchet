@@ -2,7 +2,7 @@
 import './locales.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 
 execFileSync('scripts/web', { stdio: 'inherit' })
@@ -10,12 +10,15 @@ const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).spli
 const read = file => readFileSync(file, 'utf8')
 const manifest = read('kustomization.yaml')
 assert.ok(files.includes('web/hex.webp'))
+for (const dir of ['web', 'web/locales'])
+  assert.ok(statSync(dir).mode & 0o001, 'nginx cannot traverse ' + dir)
 const modules = files.filter(path => path.startsWith('frontend/') && path.endsWith('.ts') && !path.endsWith('.d.ts'))
   .map(path => path.replace('frontend/', 'web/').replace(/\.ts$/, '.js'))
 assert.ok(modules.includes('web/app.js'))
 for (const path of [...files, ...modules]) {
   assert.doesNotMatch(path, /^(?:\.env$|(?:\.pgdata|\.tenants|\.toolchain|\.rattle|\.ratchet|build|workspace)\/)/)
   if (path.startsWith('web/')) {
+    assert.ok(statSync(path).mode & 0o004, 'nginx cannot read ' + path)
     assert.ok(manifest.split(/\s+/).includes(path), 'Missing Kubernetes asset: ' + path)
     if (path.endsWith('.js')) {
       execFileSync(process.execPath, ['--input-type=module', '--check'], { input: read(path) })

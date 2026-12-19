@@ -13,4 +13,10 @@ if [ ! -x node_modules/.bin/tsc ] || ! cmp -s package-lock.json node_modules/.ra
     cp package-lock.json node_modules/.ratchet-lock
 fi
 npm run --silent build
-chmod a+r ../web/*.js
+# Compose mounts these public assets read-only under nginx's own UID.
+# A checkout or an edit under umask 077 can leave even the locales unreadable.
+test ! -L ../web && test ! -L ../web/locales || exit 1
+cd ../web
+find . ./locales -prune -type d ! -perm -111 -exec chmod a+x {} +
+find ./*.js ./*.css ./*.svg ./*.webp ./index.html ./locales/*.json \
+    -type f ! -perm -444 -exec chmod a+r {} +
