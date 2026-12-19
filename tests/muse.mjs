@@ -1,6 +1,6 @@
 // Exercise the real Ratchet handler with a deterministic llama.cpp stand-in.
 import assert from 'node:assert/strict'
-import { writeFileSync, unlinkSync } from 'node:fs'
+import { readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 
@@ -113,6 +113,45 @@ export async function testMuse(root, drive) {
     const qwen = { provider: 'local', model: 'Qwen3.5-0.8B', token: '', tools: 'read,write', steps: '4' }
     const invoke = (name, args) => ({ tool_calls: [{ type: 'function', id: 'tool-1',
       function: { name, arguments: JSON.stringify(args) } }] })
+    await root('config', { ...qwen, tools: 'read,edit' })
+    const editFile = process.env.RATCHET_WORK + '/edit-case.txt'
+    assert.match(editFile, /\/build\/test_[0-9a-f]{16}\/workspace\/edit-case.txt$/)
+    const edit = (old, input) => invoke('edit', { path: 'edit-case.txt', old, input })
+    const apply = id => root('chat', { id, input: 'Update the specified excerpt.', access: 'full' })
+    writeFileSync(editFile, '', { flag: 'wx' })
+    try {
+      for (const [id, source, needle, replacement, reason] of [
+        ['overlap', 'aaa', 'aa', 'b', /exactly once/],
+        ['unicode', '🍀🍀🍀', '🍀🍀', '🍂', /exactly once/],
+        ['duplicate', 'a=4\nb=4', '=4', '=5', /exactly once/],
+        ['missing', 'name=', 'nothing', 'value', /exactly once/],
+        ['empty', '', '', 'insert', /exactly once/],
+        ['noop', 'ready', 'ready', 'ready', /identical/],
+        ['limit', 'a'.repeat(65535) + 'b', 'b', 'é', /exceeds 64 KiB/],
+      ]) {
+        writeFileSync(editFile, source)
+        local.push(edit(needle, replacement), { content: 'rejected' })
+        await apply('edit-' + id)
+        const result = (await trace('edit-' + id)).find(m => m.role === 'observation').content
+        assert.match(result, /^error: /)
+        assert.match(result, reason)
+        assert.equal(readFileSync(editFile, 'utf8'), source)
+      }
+      const before = '; note\r\n[a]\r\nn=1\r\n[b]\r\nn=1\r\n'
+      const after = '; note\r\n[a]\r\nn=1\r\n[b]\r\nn=2\r\n'
+      writeFileSync(editFile, before)
+      const read = invoke('read', { path: 'edit-case.txt' })
+      local.push(read, edit('[b]\r\nn=1', '[b]\r\nn=2'), read, { content: 'verified' })
+      assert.equal(await apply('edit-context'), 'verified')
+      const results = (await trace('edit-context')).filter(m => m.role === 'observation').map(m => m.content)
+      assert.equal(results[0], before)
+      assert.match(results[1], /^saved /)
+      assert.equal(results[2], after, 'identical read must run again after an edit')
+      assert.equal(readFileSync(editFile, 'utf8'), after)
+    } finally {
+      unlinkSync(editFile)
+    }
+    console.log('PASS  overlap-safe edits, byte limits, unchanged files on rejection and exact readback')
     await root('config', qwen)
     local.push(invoke('read', { path: 'text.txt' }), { content: 'HELLO' })
     assert.equal(await chat('qwen'), 'HELLO')

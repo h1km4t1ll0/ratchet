@@ -21,7 +21,7 @@ pub fn get(id: &str) -> Res<String> {
 
 fn applicable(patch: &json::Value, source: &str) -> Res<bool> {
     let old = patch.field("old")?;
-    Ok(!old.is_empty() && source.matches(old).count() == 1 && patch.field("base").unwrap_or(source) == source)
+    Ok(store::unique_literal(source, old) && patch.field("base").unwrap_or(source) == source)
 }
 
 #[unconfined]
@@ -65,7 +65,7 @@ Match Value::Text(s) before using s.as_str(). Value itself has no as_str or to_s
     let old = patch.field("old")?;
     let new = patch.field("input")?;
     let test = patch.field("test")?;
-    if old.is_empty() || old == new || test.trim().is_empty() || source.matches(old).count() != 1 {
+    if old == new || test.trim().is_empty() || !store::unique_literal(&source, old) {
         return Err("Change not applicable to current source".to_string());
     }
     let id = crate::now_ms();

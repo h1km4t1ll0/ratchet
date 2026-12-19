@@ -95,6 +95,10 @@ These checks have different scopes. The gate proof assumes the caller supplies t
 
 [context.rt](../src/context.rt) evicts complete exchanges as the serialized request approaches 128 KiB. Older lookups go before successful write receipts. A single large exchange can use the 192 KiB transport limit less a 1 KiB reserve. These are byte limits. Each provider has its own token limit. Eviction leaves the stored chat trace intact. An immediate duplicate read, search, CSV query, list, recall or skill lookup triggers finalization.
 
+### Editing a single occurrence
+
+Workspace edits and source patch proposals share the same literal search in [store.rt](../src/store.rt). The `unique_edit` contract accepts exactly those inputs with a nonzero excerpt length and two present, equal offsets. The runtime supplies the first and last UTF-8 byte offsets. This catches overlapping occurrences such as `aa` in `aaa`. Counting disjoint matches would miss the second position. The contract covers the decision given those search results. The integration suite checks search behavior and file contents, including failed writes. Exporting a saved patch also checks the source again.
+
 ### Tool calls and table arithmetic
 
 The `model_call` contract in [the gate](../gate/src/lib.rt) requires the requested tool to be offered in this turn. Native mode also requires a structured invocation. The parser and the code constructing the list of tools supply these flags. Runtime permission checks still apply.

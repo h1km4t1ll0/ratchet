@@ -27,3 +27,6 @@ expect_rejection model_call 's/offered \&\& (!native || structured)/!native || s
 expect_rejection csv_step 's/if selected { before.checked_add(amount)/if !selected { before.checked_add(amount)/' 'summing excluded rows'
 expect_rejection csv_step 's/before.checked_add(amount)/Some(before.wrapping_add(amount))/' 'a wrapping CSV total'
 expect_rejection csv_range 's/low <= value \&\& value <= high/low <= value \&\& value < high/' 'excluding the upper endpoint'
+expect_rejection unique_edit 's/length > 0 \&\& start == end/length > 0 \&\& start <= end/' 'accepting multiple edit positions'
+expect_rejection unique_edit 's/length > 0 \&\& start == end/start == end/' 'accepting an empty edit excerpt'
+expect_rejection unique_edit '/pub fn unique_edit/,$s/_ => false,/_ => true,/' 'accepting a missing edit excerpt'

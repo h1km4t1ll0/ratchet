@@ -30,9 +30,10 @@ fn edit(action: &Value, replace: bool) -> Res<String> {
     let content = if replace {
         let old = action.field("old")?;
         let source = store::load(&path, 65536)?;
-        if old.is_empty() || source.matches(old).count() != 1 {
-            return Err("old must occur exactly once".to_string());
+        if !store::unique_literal(&source, old) {
+            return Err("old must occur exactly once. Copy a longer exact excerpt with surrounding text into old and preserve that context in input.".to_string());
         }
+        if old == input { return Err("Nothing changed. The replacement is identical to old.".to_string()); }
         source.replace(old, input)
     } else {
         if fs::exists(&path).map_err(crate::ioerr)? { return Err("use edit on existing files".to_string()); }

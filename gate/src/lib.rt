@@ -94,3 +94,16 @@ pub fn csv_range(value: usize, low: usize, high: usize) -> bool
 {
     low <= value && value <= high
 }
+
+/// A nonempty excerpt must have exactly one start position, even when
+/// occurrences overlap. The caller supplies forward and reverse searches.
+#[total]
+pub fn unique_edit(length: usize, first: Option<usize>, last: Option<usize>) -> bool
+    ensures { result ≡ (ltb 0 length && elim first [ Some start ↦ elim last [ Some end ↦ eqb start end | None ↦ false ] | None ↦ false ]) }
+    ensures nonempty { result ≡ true → ltb 0 length ≡ true }
+{
+    match (first, last) {
+        (Some(start), Some(end)) => length > 0 && start == end,
+        _ => false,
+    }
+}

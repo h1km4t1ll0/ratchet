@@ -55,6 +55,12 @@ pub fn optional(path: &str, limit: usize) -> Res<String> {
     }
 }
 
+// Counting disjoint matches misses overlapping occurrences such as "aa"
+// in "aaa". Search for the first and last UTF-8 byte offsets independently.
+pub fn unique_literal(source: &str, old: &str) -> bool {
+    gate::unique_edit(old.len(), source.find(old), source.rfind(old))
+}
+
 #[unconfined]
 pub fn save(path: &str, text: &str) -> Res<()> {
     let tmp = format!("{path}.ratchet-tmp");
