@@ -199,17 +199,19 @@ pub fn evaluate(mode: &str, manual: &str) -> Res<bool> {
         let mut repeat_before = 0;
         let mut repeat_after = 0;
         let mut repeat_lost = 0;
+        let mut confirmed = 0;
         for (i, case) in cases.iter().enumerate() {
             let new_ok = answer(case, &candidate)?.trim() == case.expected.as_str();
             let old_ok = answer(case, &active)?.trim() == case.expected.as_str();
             if new_ok { repeat_after += 1; }
             if old_ok { repeat_before += 1; }
+            if gate::confirmed_gain(baseline[i], old_ok, first[i], new_ok) { confirmed += 1; }
             if gate::regression(baseline[i],old_ok,first[i],new_ok) { repeat_lost += 1; }
         }
-        accept = gate::promote(repeat_before, repeat_after, repeat_lost)
+        accept = confirmed > 0 && gate::promote(repeat_before, repeat_after, repeat_lost)
             && gate::promote(before, repeat_after, repeat_lost);
-        repeat = format!("{{\"before\":{repeat_before},\"after\":{repeat_after},\"lost\":{repeat_lost}}}");
-        println!("confirmation {repeat_before} -> {repeat_after}, regressions {repeat_lost}");
+        repeat = format!("{{\"before\":{repeat_before},\"after\":{repeat_after},\"lost\":{repeat_lost},\"confirmed\":{confirmed}}}");
+        println!("confirmation {repeat_before} -> {repeat_after}, regressions {repeat_lost}, confirmed gains {confirmed}");
     }
     let verdict = if accept { "promote" } else { "reject" };
     let time = crate::now_ms();

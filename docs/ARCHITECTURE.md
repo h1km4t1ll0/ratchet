@@ -55,7 +55,7 @@ A request such as `{"op":"get","ns":"default","k":"memory","v":""}` returns `{"v
 
 ## Improving behavior
 
-Feedback drafts a rule and example for review. The separate [evaluation loop](../src/evolve.rt) compares instructions on saved examples, checks regressions across repeated runs and records the decision. Holdouts participate in evaluation but stay out of the optimizer prompt. [changes.rt](../src/changes.rt) creates reviewable source replacements. Installation remains a separate human step.
+Feedback drafts a rule and example for review. The separate [evaluation loop](../src/evolve.rt) compares instructions on saved examples, checks regressions across repeated runs and records the decision. At least one specific case must fail both baseline runs and pass both candidate runs. Any baseline pass must survive both candidate runs. The decision records the number of reproducible gains in `repeat.confirmed`. Holdouts participate in evaluation but stay out of the optimizer prompt. [changes.rt](../src/changes.rt) creates reviewable source replacements. Installation remains a separate human step.
 
 The contracts in [gate](../gate/src/lib.rt) specify decisions over counts and booleans. They do not prove the correctness of inputs, authorization plumbing, sandbox isolation or model behavior. See [development](DEVELOPMENT.md) for the actual test commands.
 

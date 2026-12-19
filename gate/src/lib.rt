@@ -25,3 +25,11 @@ pub fn regression(old1: bool, old2: bool, new1: bool, new2: bool) -> bool
 {
     (old1 || old2) && !(new1 && new2)
 }
+
+/// Only count a gain that reproduces on the same case in both rounds.
+#[total]
+pub fn confirmed_gain(old1: bool, old2: bool, new1: bool, new2: bool) -> bool
+    ensures { result ≡ (not (old1 || old2) && (new1 && new2)) }
+{
+    !(old1 || old2) && (new1 && new2)
+}

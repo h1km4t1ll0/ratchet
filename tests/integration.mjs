@@ -457,6 +457,7 @@ assert.equal((await root('state')).policy, '')
 assert.equal(await drive('evolve', {}, respond), true)
 const accepted = await root('state')
 assert.equal(accepted.policy, 'Capitalize the result')
+assert.equal(accepted.evaluations.at(-1).repeat.confirmed, 1)
 assert.equal(accepted.report[0].time, accepted.evaluations.at(-1).time)
 assert.deepEqual(
   accepted.report[0].results.map((x) => [x.holdout, x.actual, x.trial, x.trialOk]),
@@ -469,6 +470,14 @@ assert.equal(await drive('eval', {}, respond), true)
 await root('rollback')
 assert.equal((await root('state')).policy, '')
 assert.equal((await root('state')).evaluations.length, 2)
+// Both runs go from 0/2 to 1/2, but the passing case changes.
+const alternating = ['miss', 'miss', 'BLUE', 'miss', 'miss', 'miss', 'GREEN', 'miss']
+assert.equal(await drive('try', { input: 'Unstable rule' }, (_, i) => alternating[i]), false)
+const unstable = await root('state')
+assert.equal(unstable.policy, '')
+assert.equal(unstable.evaluations.at(-1).verdict, 'reject')
+assert.deepEqual(unstable.evaluations.at(-1).repeat, { before: 0, after: 1, lost: 0, confirmed: 0 })
+console.log('PASS  promotion requires the same gain in both rounds')
 assert.ok((await root('stats')).runs > 0)
 if (process.env.RATCHET_TEST_MLX === '1') {
   const phrase = 'North star ' + randomBytes(3).toString('hex')
