@@ -526,5 +526,9 @@
   "Passed": "已通过",
   "Save a copy": "保存副本",
   "Enter a nonempty instruction up to 8 KB.": "请输入不超过 8 KB 的非空指令。",
-  "Add to test cases": "添加到测试用例"
+  "Add to test cases": "添加到测试用例",
+  "Change INI setting": "修改 INI 设置",
+  "New value": "新值",
+  "Section": "节",
+  "Setting": "设置项"
 }

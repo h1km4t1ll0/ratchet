@@ -526,5 +526,9 @@
   "Passed": "Пройдено",
   "Save a copy": "Сохранить копию",
   "Enter a nonempty instruction up to 8 KB.": "Введите непустую инструкцию до 8 КБ.",
-  "Add to test cases": "Добавить в тестовые примеры"
+  "Add to test cases": "Добавить в тестовые примеры",
+  "Change INI setting": "Изменить параметр INI",
+  "New value": "Новое значение",
+  "Section": "Секция",
+  "Setting": "Параметр"
 }

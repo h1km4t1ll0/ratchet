@@ -42,6 +42,10 @@ function respond(req) {
           tool: 'edit', path: 'service.ini', old: '[api]\nretries=2\n<old>', input: '[api]\nretries=5\n<old>',
         }) })
         messages.push({ role: 'observation', content: 'error: Action rejected' })
+        messages.push({ role: 'action', content: JSON.stringify({
+          tool: 'set_ini', path: 'settings.ini', section: 'payments', key: 'timeout', old: '20', input: '45',
+        }) })
+        messages.push({ role: 'observation', content: 'saved 60 bytes to settings.ini' })
         messages.push({ role: 'action', content: JSON.stringify({ tool: 'sum_csv', path: 'inventory.csv', column: 'price', filter: 'price=10' }) })
         messages.push({ role: 'observation', content: '10' })
         messages.push({ role: 'assistant', content: fenced, time: messages.length + 1 })
@@ -504,6 +508,17 @@ async function check(page, click) {
   assert.ok(await page.locator('.edit-trace').evaluate(d => d.scrollWidth <= d.clientWidth))
   await click('.edit-trace > summary')
   console.log('PASS  mobile edit trace, focused change, complete escaped strings and refusal')
+  const receipt = page.locator('.ini-trace')
+  const heading = receipt.locator('summary')
+  await heading.focus()
+  await heading.press('Enter')
+  assert.deepEqual(await receipt.locator('dd').allTextContents(), ['[payments]', 'timeout'])
+  assert.deepEqual(await receipt.locator('code').allTextContents(), ['20', '45'])
+  assert.equal(await receipt.locator('.proof').count(), 0)
+  assert.ok(await receipt.evaluate(d => d.scrollWidth <= d.clientWidth))
+  assert.equal(requests.slice(previous).includes('chat'), false)
+  await heading.press('Enter')
+  console.log('PASS  keyboard inspection of a scoped INI edit on mobile')
   await click('.csv-trace summary')
   await click('[data-act=editCsv]')
   assert.equal(await page.inputValue('#csvQuery [name=filter]'), 'price=10')

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync, unlinkSync } from 'node:fs'
+import { setTimeout as delay } from 'node:timers/promises'
 
 export async function testMemory(root, operator, other) {
   for (const op of ['memoryHistory', 'saveNote', 'restoreMemory', 'clearMemoryHistory'])
@@ -133,4 +135,49 @@ export async function testSkillEditors(page, click, root) {
   await assert.rejects(root('skill', { id }), /missing record/)
   await root('deleteSkill', { id: copy, base: mine })
   console.log('PASS  mobile skill deep link, concurrent edits, copy recovery and reviewed deletion')
+}
+
+export async function testSettingUI(page, click, root) {
+  const name = 'preview.ini'
+  const path = process.env.RATCHET_WORK + '/' + name
+  assert.match(path, /\/build\/test_[0-9a-f]{16}\/workspace\/preview\.ini$/)
+  const before = '[public]\nsize=20\n[reports]\nsize=20\n'
+  const after = '[public]\nsize=20\n[reports]\nsize=45\n'
+  const answer = async action => {
+    for (let attempt = 0; attempt < 120; attempt++) {
+      const request = await root('request')
+      if (request) {
+        await root('answer', { id: request.id, input: typeof action === 'string' ? action : JSON.stringify(action) })
+        return
+      }
+      await delay(80)
+    }
+    assert.fail('No operator request for the scoped edit')
+  }
+  writeFileSync(path, before, { flag: 'wx' })
+  try {
+    await page.setViewportSize({ width: 320, height: 610 })
+    const text = page.locator('#compose textarea')
+    await text.fill('In preview.ini set size in [reports] to 45. Keep the public settings.')
+    await text.press('Enter')
+    await answer({ tool: 'read', path: name })
+    await answer({ tool: 'set_ini', path: name, section: 'reports', key: 'size', value: '45' })
+    const card = page.locator('#modal .ini-review')
+    await card.waitFor()
+    assert.equal(readFileSync(path, 'utf8'), before)
+    assert.deepEqual(await card.locator('dd').allTextContents(), ['[reports]', 'size'])
+    assert.deepEqual(await card.locator('code').allTextContents(), ['20', '45'])
+    assert.ok(await page.locator('#modal').evaluate(d => d.scrollWidth <= d.clientWidth))
+    const preview = await card.innerHTML()
+    await click('#modal [data-act=approve]')
+    await answer({ tool: 'read', path: name })
+    await answer('Saved.')
+    await page.waitForSelector('#compose .send[type=submit]')
+    await click('.ini-trace summary')
+    assert.equal(await page.locator('.ini-trace .ini-review').innerHTML(), preview)
+    assert.equal(readFileSync(path, 'utf8'), after)
+  } finally {
+    unlinkSync(path)
+  }
+  console.log('PASS  mobile INI approval and receipt match the same single-setting change')
 }

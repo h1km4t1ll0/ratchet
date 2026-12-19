@@ -1196,3 +1196,49 @@ dialog:has(#picker) {
 #saveSkill .skill-actions {
   justify-content: flex-end;
 }
+
+.ini-trace summary {
+  overflow-wrap: anywhere;
+}
+.ini-review {
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  background: #191a1c;
+  border-radius: 12px;
+}
+.ini-review dl, .ini-values {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  margin: 0;
+  padding: 12px;
+}
+.ini-values {
+  grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr);
+  align-items: center;
+  border-top: 1px solid var(--line);
+  gap: 6px;
+}
+.ini-review dt, .ini-review small {
+  display: block;
+  font: 12px/1.35 system-ui, sans-serif;
+  color: #b6b8bf;
+}
+.ini-review dd, .ini-review .ini-values code {
+  display: block;
+  font: 14px/1.4 ui-monospace, Menlo, monospace;
+  color: #f0f0f0;
+  margin: 4px 0 0;
+  padding: 0;
+  background: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ini-review .ini-values div:last-child code {
+  color: #75e4c2;
+}
+.ini-values svg {
+  color: #94979c;
+}

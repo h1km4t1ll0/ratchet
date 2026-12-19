@@ -1,6 +1,7 @@
 import type { Approval } from './types.js'
 import { linksMarkdown } from './inside.js'
 import { tr } from './i18n.js'
+import { icon } from './art.js'
 import { h, button, ib } from './controls.js'
 
 function inline(text: string) {
@@ -65,6 +66,22 @@ export function editPreview(before: string, after: string) {
   </div>`
 }
 
+// Use the exact same values for one-time consent and the saved action.
+// There is no proof badge on model decisions or file operations.
+export function settingPreview(action: Partial<Approval>) {
+  const { tool, path, section, key, old, input } = action
+  if (tool !== 'set_ini' || ![path, section, key, old, input].every(x => typeof x === 'string' && x.length)) return ''
+  return `<div class="ini-review" dir="ltr">
+    <dl><div><dt>${tr('Section')}</dt><dd>[${h(section)}]</dd></div>
+        <div><dt>${tr('Setting')}</dt><dd>${h(key)}</dd></div></dl>
+    <div class="ini-values">
+      <div><small>${tr('Before')}</small><code>${h(old)}</code></div>
+      ${icon('right', 16)}
+      <div><small>${tr('New value')}</small><code>${h(input)}</code></div>
+    </div>
+  </div>`
+}
+
 export function preview(action: Approval) {
   const { tool, path, old, input } = action
   const desc: Record<string, string> = {
@@ -75,6 +92,7 @@ export function preview(action: Approval) {
     mkdir: tr('Create folder'),
     move: tr('Move file'),
     edit: tr('Replace file fragment'),
+    set_ini: tr('Change INI setting'),
     write: tr('Create file'),
     plugin: tr('Pass text to external tool'),
   }
@@ -83,10 +101,10 @@ export function preview(action: Approval) {
     h(desc[tool] || tool) +
     '</h3>' +
     (path ? '<p><code>' + h(path) + '</code></p>' : '') +
-    (tool === 'edit' && typeof old === 'string' && typeof input === 'string'
+    (settingPreview(action) || (tool === 'edit' && typeof old === 'string' && typeof input === 'string'
       ? editPreview(old, input)
       : (old ? '<pre class="removed">' + h(old) + '</pre>' : '') +
-        (input ? '<pre class="added">' + h(input) + '</pre>' : '')) +
+        (input ? '<pre class="added">' + h(input) + '</pre>' : ''))) +
     `<p>${tr('Permission is one-time. Request will be denied in two minutes.')}</p>`
   )
 }

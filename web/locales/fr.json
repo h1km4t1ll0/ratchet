@@ -526,5 +526,9 @@
   "Passed": "Réussis",
   "Save a copy": "Enregistrer une copie",
   "Enter a nonempty instruction up to 8 KB.": "Saisissez une instruction non vide de 8 Ko maximum.",
-  "Add to test cases": "Ajouter aux cas de test"
+  "Add to test cases": "Ajouter aux cas de test",
+  "Change INI setting": "Modifier un paramètre INI",
+  "New value": "Nouvelle valeur",
+  "Section": "Section",
+  "Setting": "Paramètre"
 }

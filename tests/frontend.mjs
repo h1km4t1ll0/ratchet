@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { captureIndex, checkInspection, compareCases } from '../web/toolcases.js'
 import { commandMatches, skillDraft } from '../web/composer.js'
-import { editPreview, markdown, preview } from '../web/chat.js'
+import { editPreview, markdown, preview, settingPreview } from '../web/chat.js'
 import { route, locationFor } from '../web/inside.js'
 import { proofBadge, proofError, alternateExample, exampleGuide } from '../web/proof.js'
 import { readReasoning, reasoningSlot } from '../web/reasoning.js'
@@ -241,4 +241,20 @@ test('capturing a tool result preserves unfinished rows and exact line endings',
   assert.equal(captureIndex(Array(6).fill(typed), sample), -1)
   assert.equal(captureIndex([empty], { input: 'hello', expected: 'hello\r\n' }), -1)
   assert.equal(captureIndex([empty], empty), -1)
+})
+
+test('scoped approvals and receipts display the same escaped target and both values', () => {
+  const change = { tool: 'set_ini', section: 'server<img>', key: 'port', path: 'client.ini', old: '80', input: '443' }
+  const card = settingPreview(change)
+  assert.match(card, /\[server&lt;img&gt;\]/)
+  assert.match(card, /port.*80.*443/s)
+  assert.doesNotMatch(card, /<img>|Verified by Rattle/)
+  assert.ok(preview(change).includes(card))
+  const action = { role: 'action', content: JSON.stringify(change) }
+  const failure = render([action, { role: 'observation', content: 'error: <img>' }])
+  assert.ok(failure.includes(card))
+  assert.match(failure, /class="danger">error: &lt;img&gt;/)
+  assert.doesNotMatch(failure, /<img>/)
+  for (const k of Object.keys(change)) assert.equal(settingPreview({ ...change, [k]: undefined }), '')
+  assert.doesNotMatch(render([{ ...action, role: 'assistant' }]), /class="ini-review"/)
 })

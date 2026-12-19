@@ -12,6 +12,7 @@ fn parameters(name: &str) -> &'static str {
         "list" | "read" | "mkdir" | "organize" => "path",
         "search" | "write" | "propose" | "move" | "run_tool" => "path,input",
         "edit" => "path,old,input",
+        "set_ini" => "path,section,key,value",
         _ => "input",
     }
 }
@@ -34,6 +35,9 @@ pub fn definitions(available: &[&str]) -> String {
                 "path" => "Relative workspace path.",
                 "input" if name=="search"=>"Literal substring to find, case-insensitive.",
                 "input" if name=="write"=>"File contents, exactly as they should be saved.",
+                "section" => "Exact section name without square brackets.",
+                "key" if name=="set_ini"=>"Name on the left of the equals sign.",
+                "value" if name=="set_ini"=>"New value only, as a string. No key or equals sign.",
                 "input" if name=="edit"=>"Replacement text for old only. Keep the same surrounding lines and spacing.",
                 "input" if name=="skill"=>"Exact name of a saved skill.",
                 "input" if name=="move"=>"Destination path including the new filename, relative to workspace.",

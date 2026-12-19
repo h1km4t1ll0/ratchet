@@ -526,5 +526,9 @@
   "Passed": "Superadas",
   "Save a copy": "Guardar una copia",
   "Enter a nonempty instruction up to 8 KB.": "Escribe una instrucción de hasta 8 KB.",
-  "Add to test cases": "Añadir a casos de prueba"
+  "Add to test cases": "Añadir a casos de prueba",
+  "Change INI setting": "Cambiar ajuste INI",
+  "New value": "Valor nuevo",
+  "Section": "Sección",
+  "Setting": "Ajuste"
 }

@@ -83,7 +83,15 @@ export interface Intent {
   intent?: string
   revision?: string
 }
-export interface Approval { id: string; tool: string; input?: string; path?: string; old?: string }
+export interface Approval {
+  id: string
+  tool: string
+  input?: string
+  path?: string
+  old?: string
+  section?: string
+  key?: string
+}
 export interface Feedback { previous?: string; question?: string }
 export interface Proposal { base: string; answer: string; question: string; rule: string }
 export interface Version { id: string; time: number; text: string }

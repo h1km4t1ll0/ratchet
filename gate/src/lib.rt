@@ -130,3 +130,26 @@ pub fn skill_change(admin: bool, current: bool, delete: bool, exists: bool, nonb
 {
     admin && current && if delete { exists } else { nonblank && bytes <= 8192 }
 }
+
+/// Only a nonempty value strictly inside one unambiguous section may be
+/// replaced. The parser supplies byte offsets and counts matching names.
+#[total]
+pub fn setting_range(sections: usize, keys: usize, body: usize, start: usize, end: usize, next: usize) -> bool
+    ensures { result ≡ ((((eqb sections 1 && eqb keys 1) && ltb body start) && ltb start end) && not (ltb next end)) }
+    ensures unique { result ≡ true → (eqb sections 1 && eqb keys 1) ≡ true }
+    ensures lower { result ≡ true → ltb body start ≡ true }
+    ensures upper { result ≡ true → ltb next end ≡ false }
+{
+    sections == 1 && keys == 1 && body < start && start < end && end <= next
+}
+
+/// An edit must preserve both byte slices around the scalar. Checking the
+/// rendered document also rules out a newly ambiguous or misplaced value.
+#[total]
+pub fn setting_change(prefix: bool, suffix: bool, selected: bool, changed: bool) -> bool
+    ensures { result ≡ (((prefix && suffix) && selected) && changed) }
+    ensures surrounding { result ≡ true → (prefix && suffix) ≡ true }
+    ensures targeted { result ≡ true → selected ≡ true }
+{
+    prefix && suffix && selected && changed
+}

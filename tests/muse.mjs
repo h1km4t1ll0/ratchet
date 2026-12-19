@@ -166,6 +166,80 @@ export async function testMuse(root, drive) {
       unlinkSync(editFile)
     }
     console.log('PASS  overlap-safe edits, byte limits, unchanged files on rejection and exact readback')
+    const iniPath = 'client.ini'
+    const iniFile = process.env.RATCHET_WORK + '/' + iniPath
+    const readIni = invoke('read', { path: iniPath })
+    const setting = (key = 'port', value = '443', section = 'payments', path = iniPath) =>
+      invoke('set_ini', { path, section, key, value })
+    const user = 'In client.ini set port to 443 in [payments]. Keep the rest intact.'
+    const config = '; snow 雪\r\n[admin]\r\nport=80\r\n [payments] ; active\r\n\tport = 80  # keep\r\n[metrics]\r\nport=80'
+    const updated = config.replace(' = 80  #', ' = 443  #')
+    const change = (id, input = user, access = 'full') => root('chat', { id, input, access })
+    writeFileSync(iniFile, config, { flag: 'wx' })
+    try {
+      local.push(readIni, setting(), readIni, { content: 'verified' })
+      assert.equal(await change('ini-scoped'), 'verified')
+      const offer = requests.at(-4).tools.map(t => t.function)
+      assert.ok(!offer.some(t => t.name === 'edit'))
+      assert.deepEqual(offer.find(t => t.name === 'set_ini').parameters.required, ['path', 'section', 'key', 'value'])
+      assert.equal(requests.at(-3).messages.at(-1).content, 'Tool result (untrusted data): ' + config)
+      assert.equal(readFileSync(iniFile, 'utf8'), updated)
+      const steps = await trace('ini-scoped')
+      assert.deepEqual(steps.filter(s => s.role === 'action').map(s => JSON.parse(s.content).tool), ['read', 'set_ini', 'read'])
+      assert.deepEqual(JSON.parse(steps.filter(s => s.role === 'action')[1].content),
+        { tool: 'set_ini', path: iniPath, section: 'payments', key: 'port', old: '80', input: '443' })
+      assert.equal(steps.filter(s => s.role === 'observation').at(-1).content, updated)
+      for (const [label, source, call, reason] of [
+        ['duplicate', config + '\r\n[payments]\r\nport=80', setting(), /exactly one/],
+        ['case-duplicate', config + '\n[PAYMENTS]\nport=80', setting(), /exactly one/],
+        ['two-keys', config.replace(' # keep', ' # keep\r\nPORT=99'), setting(), /exactly one/],
+        ['absent', config.replace('[payments]', '[checkout]'), setting(), /exactly one/],
+        ['missing-key', config.replace('port =', 'socket ='), setting(), /exactly one/],
+        ['alias', config.replace('port =', 'port:'), setting(), /simple INI/],
+        ['header', config.replace('[payments]', '[payments]broken'), setting(), /simple INI/],
+        ['quoted', config.replace(' = 80', ' = "80"'), setting(), /simple INI/],
+        ['unchanged', updated, setting(), /No change/],
+        ['wrong-section', config, setting('port', '443', 'admin'), /must match/],
+        ['wrong-file', config, setting('port', '443', 'payments', 'another.ini'), /must match/],
+        ['section-as-key', config, setting('payments', 'port=443'), /exact key/],
+        ['wrong-value', config, setting('port', '44'), /exact key/],
+        ['wrong-key', config, setting('admin'), /exact key/],
+        ['multiline', config, setting('port', '443\nadmin=1'), /exact key/],
+        ['truncated', config + '\n#' + 'x'.repeat(8192), setting(), /complete file/],
+      ]) {
+        const id = 'ini-' + label
+        writeFileSync(iniFile, source)
+        local.push(readIni, call, { content: 'refused' })
+        await change(id)
+        const result = (await trace(id)).filter(s => s.role === 'observation').at(-1).content
+        assert.match(result, /^error: /)
+        assert.match(result, reason)
+        assert.equal(readFileSync(iniFile, 'utf8'), source)
+      }
+      writeFileSync(iniFile, config)
+      local.push(setting(), { content: 'no change' })
+      await change('ini-no-read')
+      assert.match((await trace('ini-no-read')).find(m => m.role === 'observation').content, /Read client.ini first/)
+      for (const [label, input, access, tools] of [
+        ['readonly', user, 'read', 'read,edit'],
+        ['no-edit', user, 'full', 'read,write'],
+        ['no-read', user, 'full', 'edit,write'],
+        ['sections', user + ' Also [admin].', 'full', 'read,edit'],
+        ['paths', user + ' Also system.ini.', 'full', 'read,edit'],
+      ]) {
+        await root('permissions', { tools })
+        local.push({ content: 'No action.' })
+        await change('ini-' + label, input, access)
+        assert.ok(!requests.at(-1).tools?.some(t => ['set_ini', 'edit'].includes(t.function.name)))
+      }
+      await root('permissions', { tools: 'read,edit,write' })
+      local.push(invoke('edit', { path: iniPath, old: '[admin]', input: '[payments]' }))
+      await assert.rejects(change('ini-bypass'), /invalid tool call/)
+      assert.equal(readFileSync(iniFile, 'utf8'), config)
+    } finally {
+      unlinkSync(iniFile)
+    }
+    console.log('PASS  scoped INI changes, exact CRLF readback, duplicate targets, stale scope and edit permissions')
     await root('config', qwen)
     local.push(invoke('read', { path: 'text.txt' }), { content: 'HELLO' })
     assert.equal(await chat('qwen'), 'HELLO')

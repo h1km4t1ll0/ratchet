@@ -107,6 +107,14 @@ Workspace edits and source patch proposals share the same literal search in [sto
 
 When read access is enabled, Hex checks a file change before asking for one-time approval. Ambiguous changes and attempts to create an existing file fail before the prompt. After approval, Hex resolves the path again, compares the full content of an edited file with the snapshot and rechecks that a new file is still absent. The final filesystem operation is separate from the comparison. A concurrent external writer is still possible between the recheck and rename.
 
+### Scoped INI changes
+
+When a prompt names an INI file and a bracketed section, the model cannot use a generic literal edit in that turn. With a single target and both read and edit enabled, an administrator can use `set_ini(path, section, key, value)`. The engine binds the file and section to the current user request. A prior complete read supplies the document. The exact key and new value must appear as whole tokens in that request. This check limits what an observation can supply. It cannot infer whether a token is the right value or whether the user meant to make a change. Use **Ask** to review intent.
+
+[The parser](../src/ini.rt) walks a simple line-oriented INI subset and counts matching names, including ASCII case variants when looking for duplicates. Names must match exactly. It splices one scalar between the original byte slices, then locates the value again. The [Rattle gate](../gate/src/lib.rt) proves that `setting_range` requires one section and key and a nonempty interval after the start of the section body ending no later than its boundary. The `setting_change` contract requires the prefix and suffix comparisons, selected value match and actual change to succeed. The parser, supplied offsets, comparisons and filesystem behavior are tested separately.
+
+Ratchet creates the approval and action record from the selected target and observed old value. The ordinary edit permission and stale review checks apply, including a comparison with the full read before asking. An approved edit still has the external writer race described above. The editor does not implement dialect-specific interpolation or continuation semantics.
+
 ### Tool calls and table arithmetic
 
 The `model_call` contract in [the gate](../gate/src/lib.rt) requires the requested tool to be offered in this turn. Native mode also requires a structured invocation. The parser and the code constructing the list of tools supply these flags. Runtime permission checks still apply.

@@ -1,6 +1,6 @@
 // Run only against the isolated service created by scripts/test.
 import { testCustom, testToolRepair, testCustomUI, proofTimeout } from './custom.mjs'
-import { testMemory, testLoop, testShortRecall, testSkillEditors } from './resilience.mjs'
+import { testMemory, testLoop, testShortRecall, testSkillEditors, testSettingUI } from './resilience.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
@@ -413,6 +413,7 @@ if (process.env.RATCHET_TEST_UI === '1') {
   const { withChat } = await import('./composer.mjs')
   await withChat(url, credentials, (page, click) => testCustomUI(page, click, root))
   await withChat(url, credentials, (page, click) => testSkillEditors(page, click, root))
+  await withChat(url, credentials, (page, click) => testSettingUI(page, click, root))
 }
 // The scheduled script generator must enforce the same repair boundary as tools.
 const scheduleRequest = { input: 'Check the condition at nine', offset: '0' }
@@ -579,6 +580,50 @@ try {
   unlinkSync(reviewedFile)
 }
 console.log('PASS  invalid edits skip approval and stale approvals cannot replace intervening content')
+
+// A model can supply a scalar. The question binds the file and section,
+// and both the initial read and one-time approval bind the original bytes.
+const settingsName = 'ports.ini'
+const settingsFile = process.env.RATCHET_WORK + '/' + settingsName
+const settingsBefore = '[dev]\nlimit=80\n\n[release]\nlimit=80\n'
+const settingsAfter = '[dev]\nlimit=80\n\n[release]\nlimit=100\n'
+const settingsOther = settingsBefore.replace('[dev]', '[test]')
+writeFileSync(settingsFile, settingsBefore, { flag: 'wx' })
+try {
+  for (const [label, expected, result] of [
+    ['stale-read', settingsOther, /changed after reading/],
+    ['stale-review', settingsOther, /changed during review/],
+    ['denied', settingsBefore, /rejected/],
+    ['forged', settingsBefore, /only path, section, key and value/],
+    ['accepted', settingsAfter, /^Tool result \(untrusted data\): saved /],
+  ]) {
+    writeFileSync(settingsFile, settingsBefore)
+    let approvals = 0
+    const input = 'В ports.ini установи limit в секции [release] на 100.'
+    await drive('chat', { id: 'ini-' + label, input, access: 'ask' }, (messages, turn) => {
+      if (turn === 0) return JSON.stringify({ tool: 'read', path: settingsName })
+      if (turn === 1) {
+        if (label === 'stale-read') writeFileSync(settingsFile, settingsOther)
+        const extra = label === 'forged' ? { old: '1' } : {}
+        return JSON.stringify({ tool: 'set_ini', path: settingsName, section: 'release', key: 'limit', value: '100', ...extra })
+      }
+      assert.match(messages.at(-1).content, result)
+      return 'finished'
+    }, request => {
+      approvals++
+      assert.deepEqual(request, { id: request.id, tool: 'set_ini', section: 'release',
+        key: 'limit', path: settingsName, old: '80', input: '100' })
+      if (label === 'stale-review') writeFileSync(settingsFile, settingsOther)
+      return label !== 'denied'
+    }, 'set_ini')
+    assert.equal(approvals, ['stale-read', 'forged'].includes(label) ? 0 : 1)
+    assert.equal(readFileSync(settingsFile, 'utf8'), expected)
+  }
+} finally {
+  unlinkSync(settingsFile)
+}
+console.log('PASS  scoped settings require fresh reads and exact approvals with unforgeable path, section and prior value')
+
 for (const allow of [false, true]) {
   const name = 'effect-' + allow
   const result = await drive(

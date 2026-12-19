@@ -6,7 +6,7 @@ use std::fs;
 pub fn ask(action: &json::Value) -> Res<()> {
     let id = crate::now_ms().to_string();
     let mut args = Vec::new();
-    for field in ["tool", "path", "old", "input"] {
+    for field in ["tool", "path", "old", "input", "section", "key"] {
         if let Ok(value) = action.field(field) {
             args.push(format!("\"{field}\":{}", json::quote(value)));
         }

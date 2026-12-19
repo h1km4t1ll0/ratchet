@@ -90,6 +90,12 @@ To organize a host directory, set `RATCHET_PROJECT` in the local `.env` to its a
 - Use `/organize` to review moves into docs, images, archives, logs, reports and media. Hidden entries, symlinks, existing destinations and protected project files are skipped. A changed plan requires another review.
 - A batch can stop after some moves. Read the report before retrying. Remove the setting and restart to disconnect.
 
+### Change one INI setting
+
+Give Hex a relative filename, one section in square brackets, a key and a new value. For example, “Read `client.ini`. In `[payments]` set `timeout` to `45`. Save and read it again.” Enable both read and edit. In **Ask** mode the approval shows the file, section, key and both values. Check the target before choosing **Allow once**. Expand the action later to review the same values and the server response.
+
+This editor handles existing single-line `key=value` entries. Use simple letters, digits, underscores, dots or hyphens for the section, key and scalar. Keep the file small enough for a complete read in one observation (8,192 characters). Duplicate targets, changed files, quoted values and multiline changes are refused. A prompt with an INI filename and a bracketed section uses the scoped editor for model edits. Split changes to multiple files or sections into separate requests.
+
 ## Build a tool in chat
 
 As an administrator, connect a model and ask Hex to build a reusable tool. For example, “Make a tool called word_count that counts words separated by whitespace.” To request a draft directly, use **+ → Create tool** or send `/tool` followed by your description.

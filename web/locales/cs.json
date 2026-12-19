@@ -526,5 +526,9 @@
   "Passed": "Úspěšné",
   "Save a copy": "Uložit kopii",
   "Enter a nonempty instruction up to 8 KB.": "Zadejte neprázdný pokyn o délce do 8 kB.",
-  "Add to test cases": "Přidat k testovacím případům"
+  "Add to test cases": "Přidat k testovacím případům",
+  "Change INI setting": "Změnit nastavení INI",
+  "New value": "Nová hodnota",
+  "Section": "Sekce",
+  "Setting": "Nastavení"
 }

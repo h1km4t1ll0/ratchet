@@ -4,7 +4,7 @@ import { tr, localized, languageButton } from './i18n.js'
 import { connection } from './models.js'
 import { copyLink } from './inside.js'
 import { chatPlan } from './learning.js'
-import { editPreview, markdown } from './chat.js'
+import { editPreview, markdown, settingPreview } from './chat.js'
 import { reasoningSlot } from './reasoning.js'
 import { icon as i } from './art.js'
 import { h, button, ib, date } from './controls.js'
@@ -157,6 +157,12 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
       try {
         const action = JSON.parse(m.content)
         tool = action.tool
+        const setting = m.role === 'action' && tool === 'set_ini' && settingPreview(action)
+        if (setting) {
+          const failed = observation.startsWith('error: ')
+          return `<details class="ini-trace"><summary>${h(action.path)} · [${h(action.section)}] ${h(action.key)}</summary>
+            ${setting}<pre${failed ? ' class="danger"' : ''}>${h(observation)}</pre></details>`
+        }
         if (m.role === 'action' && tool === 'edit' && typeof action.path === 'string' &&
             typeof action.old === 'string' && typeof action.input === 'string') {
           const failed = observation.startsWith('error: ')
