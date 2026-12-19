@@ -24,6 +24,7 @@ Integration tests use a running Compose database, a new namespace, disposable co
 
 | Command | Coverage |
 | --- | --- |
+| `RATCHET_COMPARE_OUROBOROS=/path/to/checkout ./ratchet test` | [Pinned preflight comparison](PREFLIGHT.md) using the isolated runner and Python 3.10+ |
 | `RATCHET_TEST_MUSE=1 ./ratchet test` | Local fake streaming server, tool calls, malformed output and finalization |
 | `RATCHET_TEST_COMPUTER=1 ./ratchet test` | Offline Chromium adapter, tenant checks, confirmation and redaction |
 | `RATCHET_TEST_CRON=1 ./ratchet test` | Wall-clock scheduling |

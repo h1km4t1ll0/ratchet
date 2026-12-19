@@ -34,7 +34,7 @@ Hex can also build a tool you can call from any chat in the same workspace. Try 
 
 ## Try a proof without a model
 
-Open **Verify Rattle code** in a new chat. The example promises that `empty(n)` returns true exactly when `n` is zero. Choose **Verify without running**, then expand **Verified by Rattle** to see the executable’s SHA-256 digest. Change `n == 0` in the body to `n != 0` and verify again. The same contract now fails and blocks execution. Restore the original code and choose **Test run** to see `true`.
+Open **Verify Rattle code** in a new chat. The example promises that `empty(n)` returns true exactly when `n` is zero. Choose **Verify without running**, then expand **Verified by Rattle** to see the executable’s SHA-256 digest. Choose **Try a bug** and verify again. The new implementation gives the same answer for zero but also accepts seven. Rattle blocks it before execution. Choose **Fix example**, then **Test run** to see `true`. [Reproduce the comparison with the Ouroboros Python preflight](docs/PREFLIGHT.md).
 
 ## Quick start
 

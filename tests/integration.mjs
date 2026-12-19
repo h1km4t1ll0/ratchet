@@ -44,6 +44,10 @@ const credentials = { username: 'root', password }
 assert.equal((await root('me')).setup, true)
 await assert.rejects(root('state'), /AUTH/)
 await root('bootstrap', credentials)
+if (process.env.RATCHET_COMPARE_OUROBOROS) {
+  const { comparePreflight } = await import('./compare.mjs')
+  await comparePreflight(root, process.env.RATCHET_COMPARE_OUROBOROS)
+}
 await assert.rejects(root('bootstrap', credentials))
 assert.equal((await root('me')).role, 'admin')
 await root('createTenant', { tenant: 'team', ...credentials })
