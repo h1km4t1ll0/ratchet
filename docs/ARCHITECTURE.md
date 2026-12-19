@@ -44,6 +44,10 @@ The compiled engine at `aa689d0` accepted 11 of the 17 malformed exchanges in th
 
 The runner owns the verification result. Hex ignores any proof field in a model draft or client submission and copies the runner's digest into the draft event. The digest identifies the executable and relies on the trusted runner. It carries no signature or guarantee about the user's intent. An SDK trace only describes the preview. Editing the source clears the badge and every save or execution goes through the runner again. The engine and runner use a shared protocol and should be upgraded together.
 
+For a tool trial, installation or approval of an unchanged generated schedule, Hex sends the digest from the stored plan as `reviewed`. A cron edit alone preserves that binding. After returning the actual verdict, the runner stops before writing or launching a mismatched executable, including on cache hits. The engine also checks the receipt against the stored digest before sending input, serving SDK calls or accepting output. The gate proves the comparison policy over the supplied length, equality and presence flags. Receipt parsing enforces the digest format. Edited schedule source requires fresh verification and has no matching preview claim.
+
+At `8667d32` a [test peer](../tests/runner_frames.py) returning a different digest with identical sample output could complete all three operations. The regression requires each to fail without persistent changes even if the caller supplies the new digest. A [separate runner test](../tests/runner_review.py) uses two actual Rattle builds to check matching executions and rejection of mismatches on cold and warm paths.
+
 The compiler reads the [proof kit](../scripts/proof-kit) at `/proof` inside its chroot. AnTT reads the ELF build ID at `/proc/self/exe` to check artifact compatibility. The image places the actual pinned compiler at that path in the compiler jail. No procfs is mounted there. The program runs in a smaller root containing only its executable, with a separate eight-second wall clock limit and three seconds of CPU time.
 
 ### How Hex limits data access

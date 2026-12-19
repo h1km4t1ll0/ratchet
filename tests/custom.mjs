@@ -106,9 +106,9 @@ export async function testCustom(root, other, operator, drive) {
   assert.notEqual(card.proof, spec.proof)
   assert.equal(card.example, example)
   assert.equal(card.sample, '2')
-  const accept = { id: task.id, token: card.token, decision: 'save', script: 'forged' }
+  const accept = { id: task.id, token: card.token, decision: 'save', script: 'forged', proof: spec.proof }
   const command = { id: 'tool-use', input: '/use word_count one two three' }
-  const trial = { id: task.id, token: card.token, input: 'a b c\nd e', script: 'forged' }
+  const trial = { id: task.id, token: card.token, input: 'a b c\nd e', script: 'forged', proof: spec.proof }
   const history = await root('messages', { id: task.id })
   await assert.rejects(operator('tryTool', trial))
   await assert.rejects(other('tryTool', trial))

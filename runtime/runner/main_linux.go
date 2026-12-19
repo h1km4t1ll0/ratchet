@@ -190,8 +190,9 @@ func (b *builder) serve(c net.Conn) {
 	in := bufio.NewReaderSize(c, 512<<10)
 	data, err := in.ReadSlice('\n')
 	var request struct {
-		Source string
-		Mode   string
+		Source   string
+		Mode     string
+		Reviewed *string
 	}
 	if err != nil || json.Unmarshal(data, &request) != nil || len(request.Source) > 20000 ||
 		(request.Mode != "verify" && request.Mode != "run") {
@@ -212,6 +213,11 @@ func (b *builder) serve(c net.Conn) {
 	// Only the runner writes the first frame. Program stdout is always a "line" frame.
 	receipt := map[string]string{"verdict": "passed", "sha256": fmt.Sprintf("%x", sha256.Sum256(image))}
 	if out.Encode(receipt) != nil || request.Mode == "verify" {
+		return
+	}
+	// Keep the actual verdict visible to the engine on a mismatch, but
+	// never install or launch bytes that differ from the reviewed preview.
+	if request.Reviewed != nil && *request.Reviewed != receipt["sha256"] {
 		return
 	}
 	if err := os.WriteFile(work+"bin", image, 0500); err != nil {

@@ -555,5 +555,6 @@
   "Value": "Wartość",
   "Use up to 16 conditions.": "Użyj do 16 warunków.",
   "Check the column and separators.": "Sprawdź kolumnę i separatory.",
-  "Enter a whole number from 0 to 18446744073709551615.": "Podaj liczbę całkowitą od 0 do 18446744073709551615."
+  "Enter a whole number from 0 to 18446744073709551615.": "Podaj liczbę całkowitą od 0 do 18446744073709551615.",
+  "The verified program changed since preview. Generate a new draft before approving.": "Zweryfikowany program zmienił się od czasu podglądu. Przed zatwierdzeniem wygeneruj nową wersję roboczą."
 }

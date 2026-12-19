@@ -142,6 +142,8 @@ Inspect the input, output and **Code** in the chat. Open **Try your own input**,
 
 Choose **Cancel** to discard the draft or **Enable** to make it available across chats in the same tenant. Enabling repeats the original example and checks the result against the preview.
 
+Test runs and installation require the same verified executable you reviewed. If Hex reports that the program changed since preview, generate a new draft and review the code and example again. In this tab, the rejected card loses its previous verification badge and sample. You can still cancel it. For a scheduled task, use **Edit** to request a new draft.
+
 Try `/use word_count one two three` in another chat. The direct command runs without a model. You can also pick the tool from **+** or ask Hex to use it by name. Remove it under **Tools → Rattle tools**.
 
 A link such as `#/tools/word_count` opens the installed source for review. Following the link never runs it. To inspect an installed tool, open **Tools → Rattle tools** and click its shield. Review the stored source, then choose **Verify without running** or enter text and choose **Test run**. If the stored code changed while the panel was open, reopen the tool and review it again. A test does not send the input to a model or append it to the conversation.
@@ -169,6 +171,8 @@ Expand **Verified by Rattle** on a script or tool draft to see the proof stages 
 ## Schedule a script
 
 Send `/cron Every weekday at 9, report changes in my workspace`. Hex proposes a title, cron expression and source. Review the preview and next runs. Request a revision, use **Test run**, or click **Enable**. Rattle checks every edited script before it runs. If a proof fails, the script cannot run. A preview can consume model tokens. It does not activate a job or advance the saved snapshot.
+
+Changing only the time preserves the program check against the saved preview. If you edit the code, review it again and use **Test run** to inspect the new behavior before enabling the schedule.
 
 For a deterministic report, open the schedule editor, choose Rattle and try this script with `0 9 * * 1-5`.
 

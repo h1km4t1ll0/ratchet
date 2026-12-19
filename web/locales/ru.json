@@ -555,5 +555,6 @@
   "Value": "Значение",
   "Use up to 16 conditions.": "Можно задать до 16 условий.",
   "Check the column and separators.": "Проверьте столбец и разделители.",
-  "Enter a whole number from 0 to 18446744073709551615.": "Введите целое число от 0 до 18446744073709551615."
+  "Enter a whole number from 0 to 18446744073709551615.": "Введите целое число от 0 до 18446744073709551615.",
+  "The verified program changed since preview. Generate a new draft before approving.": "После предпросмотра проверенная программа изменилась. Перед подтверждением создайте новый черновик."
 }

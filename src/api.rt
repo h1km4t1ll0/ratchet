@@ -281,7 +281,7 @@ pub fn dispatch_to(v: &Value, out: &mut http::Live) -> Res<String> {
         }
         "tryTool" => return Ok(q(&crate::plans::try_tool(id,v.field("token")?,input)?)),
         "decidePlan" => crate::plans::decide(id,v)?,
-        "createJob" => jobs::create(id,v)?,
+        "createJob" => jobs::create(id,v,None)?,
         "editJob" => jobs::edit(id,v)?,
         "runJob" => jobs::run(id,false)?,
         "pauseJob" | "resumeJob" => jobs::pause(id,op=="pauseJob")?,

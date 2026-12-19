@@ -59,6 +59,26 @@ const quick = composer({
   picker: openPicker,
 })
 const modes = controls({ api, modal, dialog, notice, user: () => me, readOnly: quick.readOnly })
+// Remember only rejected draft identities in this tab. The engine checks
+// the stored digest for every trial and approval, including after a reload.
+const changedProgram = 'The verified program changed since preview. Generate a new draft before approving.'
+const rejectedPlans = new Set<string>()
+const reviewKey = (chat: string, token: string) => JSON.stringify([me.tenant, chat, token])
+
+function showRejectedPlan() {
+  const form = $<HTMLFormElement>('#chatPlan, #toolPlan')
+  if (!form?.dataset.token || !rejectedPlans.has(reviewKey(id, form.dataset.token))) return
+  form.dataset.rejected = 'true'
+  form.querySelectorAll('.proof, .build-preview').forEach(el => el.remove())
+  required('.dry-run', form).hidden = true
+  for (const button of form.querySelectorAll<HTMLButtonElement>('.primary, [data-act=tryTool], [data-act=verifyJob], [data-act=testJob], [data-act=cronPreset]'))
+    button.disabled = true
+  for (const field of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea'))
+    field.readOnly = true
+  const alert = required('.hex-error', form)
+  if (!alert.textContent) alert.textContent = tr(changedProgram)
+}
+
 async function api<K extends string>(op: K, args: Record<string, unknown> = {}, question?: Message): Promise<Result<K>> {
   const res = await fetch('/api', {
     method: 'POST',
@@ -74,6 +94,9 @@ async function api<K extends string>(op: K, args: Record<string, unknown> = {}, 
     location.reload()
     throw Error(tr('Session expired'))
   }
+  if ((op === 'tryTool' || op === 'decidePlan') && result.error === changedProgram &&
+      typeof args.id === 'string' && typeof args.token === 'string')
+    rejectedPlans.add(reviewKey(args.id, args.token))
   if (result.error) throw Error(tr(result.error))
   return result.data
 }
@@ -152,6 +175,7 @@ function thread(force = false) {
   if (!force) feed.querySelectorAll('details').forEach((el, i) => (el.open = !!expanded[i]))
   mountReasoning(feed, id)
   hex.bind($<HTMLFormElement>('#chatPlan'))
+  showRejectedPlan()
   restrict()
   feed.scrollTop = pin || force ? feed.scrollHeight : previousY
   const send = $<HTMLButtonElement>('.send')
@@ -501,6 +525,7 @@ async function action(a: string, k = '', btn?: HTMLButtonElement) {
   }
   if (btn?.form && a === 'tryTool' && me.role === 'admin') {
     const f = btn.form
+    if (f.dataset.rejected) return
     const result = required('.dry-run', f)
     result.hidden = true
     return hex.wait(f, btn, tr('Executing'), async () => {
@@ -510,7 +535,7 @@ async function action(a: string, k = '', btn?: HTMLButtonElement) {
       result.textContent = output
       result.hidden = false
       result.scrollIntoView({ block: 'nearest' })
-    })
+    }).finally(showRejectedPlan)
   }
   if (a === 'cancelTool' && me.role === 'admin') return decidePlan($<HTMLFormElement>('#toolPlan'), 'cancel')
   if (a === 'cancelPlan' && me.role === 'admin') return decidePlan($<HTMLFormElement>('#chatPlan'), 'cancel')
@@ -808,7 +833,7 @@ async function action(a: string, k = '', btn?: HTMLButtonElement) {
   }
 }
 async function decidePlan(f: HTMLFormElement | null, decision: string, data = {}) {
-  if (!f || pending) return
+  if (!f || pending || (decision === 'save' && f.dataset.rejected)) return
   const chatId = id
   return hex.wait(f, required<HTMLButtonElement>('.primary', f), tr('Saving'), async () => {
     await api('decidePlan', { ...data, id: chatId, token: f.dataset.token, decision })
@@ -817,7 +842,7 @@ async function decidePlan(f: HTMLFormElement | null, decision: string, data = {}
       await render()
       thread(true)
     }
-  })
+  }).finally(showRejectedPlan)
 }
 async function form(f: HTMLFormElement) {
   const data: Record<string, string> = {}

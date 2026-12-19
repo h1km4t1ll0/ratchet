@@ -555,5 +555,6 @@
   "Value": "मान",
   "Use up to 16 conditions.": "अधिकतम 16 शर्तें इस्तेमाल करें।",
   "Check the column and separators.": "कॉलम और विभाजक जाँचें।",
-  "Enter a whole number from 0 to 18446744073709551615.": "0 से 18446744073709551615 तक का पूर्णांक डालें।"
+  "Enter a whole number from 0 to 18446744073709551615.": "0 से 18446744073709551615 तक का पूर्णांक डालें।",
+  "The verified program changed since preview. Generate a new draft before approving.": "पूर्वावलोकन के बाद सत्यापित प्रोग्राम बदल गया है। मंज़ूरी देने से पहले नया मसौदा बनाएँ।"
 }

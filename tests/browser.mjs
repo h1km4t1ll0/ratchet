@@ -38,7 +38,12 @@ function respond(req) {
     case 'chat': {
       messages.push({ role: 'user', content: req.input, time: messages.length + 1 })
       state.sessions = [{ id: req.id, title: 'Example' }]
-      if (req.input === 'Route the package list') {
+      if (req.input === 'Preview a tool' || req.input === 'Preview a task') {
+        const plan = req.input === 'Preview a tool'
+          ? { ...draft, kind: 'tool', token: 'trial', example: 'one two', sample: '2' }
+          : { ...draft, token: 'changed' }
+        messages.push({ role: 'plan', content: JSON.stringify(plan) })
+      } else if (req.input === 'Route the package list') {
         const action = args => messages.push({ role: 'action', content: JSON.stringify(args) })
         const observe = content => messages.push({ role: 'observation', content })
         action({ tool: 'select_csv', path: 'stock.csv', column: 'label', filter: 'count<8' })
@@ -127,6 +132,15 @@ async function setup(page) {
   await page.route(base + '/api', async route => {
     const req = route.request().postDataJSON()
     requests.push(req.op)
+    if (req.token === 'trial' || req.token === 'changed') {
+      if (req.op === 'decidePlan' && req.decision === 'cancel') {
+        messages.push({ role: 'assistant', content: 'Cancelled', decision: req.token })
+        return route.fulfill({ json: { data: true } })
+      }
+      if (req.op === 'tryTool' && req.input === 'temporary')
+        return route.fulfill({ json: { error: 'Try again' } })
+      return route.fulfill({ json: { error: 'The verified program changed since preview. Generate a new draft before approving.' } })
+    }
     if (req.op === 'verifyScript' && req.script.includes('n == 7'))
       return route.fulfill({ json: { error: 'rattle build: theorem (exit status 1) error: `empty` has goals <img src=x>' } })
     if (req.op === 'verifyScript' && req.script === 'unexpected-output')
@@ -150,6 +164,52 @@ async function setup(page) {
     }
     return route.fulfill({ json: { data } })
   })
+}
+
+async function checkChangedPreview(page, click) {
+  for (const [width, tool] of [[320, true], [1280, false]]) {
+    await page.setViewportSize({ width, height: 720 })
+    const input = page.locator('#compose textarea')
+    await input.fill(tool ? 'Preview a tool' : 'Preview a task')
+    await input.press('Enter')
+    const form = page.locator(tool ? '#toolPlan' : '#chatPlan')
+    await form.locator('.proof').waitFor()
+    await page.waitForSelector('#compose .send[type=submit]')
+    const action = form.locator(tool ? '[data-act=tryTool]' : '.primary')
+    if (tool) {
+      await form.locator('.tool-test summary').click()
+      await form.locator('textarea').fill('temporary')
+      await action.click()
+      await form.getByText('Try again').waitFor()
+      assert.ok(await action.isEnabled())
+      assert.equal(await form.locator('.proof').count(), 1)
+      await form.locator('textarea').fill('second attempt')
+    }
+    await action.click()
+    await form.getByText(/changed since preview/).waitFor()
+    assert.equal(await form.locator('.proof, .build-preview, .dry-run:visible').count(), 0)
+    assert.ok(await action.isDisabled())
+    assert.ok(await form.locator('.primary').isDisabled())
+    assert.ok(await form.evaluate(el => el.scrollWidth <= el.clientWidth))
+    if (!tool) assert.ok(await form.locator('[data-act=revisePlan]').isEnabled())
+    await click('#top .language')
+    await click('[data-language=ru]')
+    await form.getByText(/проверенная программа изменилась/).waitFor()
+    assert.equal(await form.locator('.proof, .build-preview').count(), 0)
+    assert.ok(await form.locator('.primary').isDisabled())
+    await click('#top .language')
+    await click('[data-language=en]')
+    const first = requests.length
+    await form.evaluate(el => el.requestSubmit())
+    await form.locator(tool ? '[data-act=cancelTool]' : '[data-act=cancelPlan]').click()
+    await form.waitFor({ state: 'detached' })
+    assert.deepEqual(requests.slice(first).filter(op => op === 'decidePlan'), ['decidePlan'])
+    await page.setViewportSize({ width: 1280, height: 800 })
+    messages.length = 0
+    await click('#rail [data-act=new]')
+    await page.locator('.suggestions').waitFor()
+  }
+  console.log('PASS  mismatched previews clear stale evidence and block approval while cancellation remains available')
 }
 
 async function checkReceipt(page, click) {
@@ -669,6 +729,7 @@ async function check(page, click) {
   messages.length = 0
   await click('#rail [data-act=new]')
   await checkReceipt(page, click)
+  await checkChangedPreview(page, click)
   await click('.suggestions [data-act=writeScript]')
   const code = page.locator('#jobPlan [name=script]')
   const badge = page.locator('#jobPlan .build-ok')

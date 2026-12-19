@@ -555,5 +555,6 @@
   "Value": "Valor",
   "Use up to 16 conditions.": "Use até 16 condições.",
   "Check the column and separators.": "Verifique a coluna e os separadores.",
-  "Enter a whole number from 0 to 18446744073709551615.": "Digite um número inteiro de 0 a 18446744073709551615."
+  "Enter a whole number from 0 to 18446744073709551615.": "Digite um número inteiro de 0 a 18446744073709551615.",
+  "The verified program changed since preview. Generate a new draft before approving.": "O programa verificado mudou desde a prévia. Gere um novo rascunho antes de aprovar."
 }

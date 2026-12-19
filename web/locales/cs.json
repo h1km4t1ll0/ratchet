@@ -555,5 +555,6 @@
   "Value": "Hodnota",
   "Use up to 16 conditions.": "Použijte nejvýše 16 podmínek.",
   "Check the column and separators.": "Zkontrolujte sloupec a oddělovače.",
-  "Enter a whole number from 0 to 18446744073709551615.": "Zadejte celé číslo od 0 do 18446744073709551615."
+  "Enter a whole number from 0 to 18446744073709551615.": "Zadejte celé číslo od 0 do 18446744073709551615.",
+  "The verified program changed since preview. Generate a new draft before approving.": "Ověřený program se od náhledu změnil. Před schválením vytvořte nový návrh."
 }

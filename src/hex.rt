@@ -20,7 +20,7 @@ fn candidate(parsed:&json::Value,offset:&str)->Res<String>{
     if title.is_empty() || title.len()>256 {return Err("Enter a short title.".to_string());}
     let cron=parsed.field("cron")?;
     let next=crate::cron::preview(cron,offset,crate::now_ms())?;
-    let report=dispatch(script,"",Mode::Check,None)?;
+    let report=dispatch(script,"",Mode::Check,None,None)?;
     Ok(format!("{{\"title\":{},\"cron\":{},\"script\":{},\"next\":{next},\"checked\":{},\"sample\":{},\"proof\":{}}}",q(title),q(cron),q(script),q(&report.trace),q(&report.output),q(&report.proof)))
 }
 
@@ -92,13 +92,13 @@ fn changes(dir: &str, key: &str) -> Res<(String,String)> {
 // Both initial validation and approval run the native program. During
 // validation only local reads are permitted, model calls are deferred.
 #[unconfined]
-pub fn check(script:&str)->Res<()>{
-    dispatch(script,"",Mode::Check,None).map(|_|())
+pub fn check(script:&str,reviewed:Option<&str>)->Res<()>{
+    dispatch(script,"",Mode::Check,None,reviewed).map(|_|())
 }
 
 #[unconfined]
 pub fn execute(script:&str,id:&str,commit:bool)->Res<String>{
-    dispatch(script,id,if commit {Mode::Commit} else {Mode::Preview},None).map(|r|r.output)
+    dispatch(script,id,if commit {Mode::Commit} else {Mode::Preview},None,None).map(|r|r.output)
 }
 
 #[unconfined]
@@ -108,8 +108,20 @@ pub fn transform(script: &str, input: &str) -> Res<String> {
 
 #[unconfined]
 pub fn transform_with_proof(script: &str, input: &str) -> Res<(String,String)> {
+    run_transform(script, input, None)
+}
+
+// A trial and an installation use the same server-side plan. Browser
+// fields cannot substitute another source, sample or reviewed digest.
+#[unconfined]
+pub fn reviewed_transform(plan: &json::Value, input: &str) -> Res<String> {
+    run_transform(plan.field("script")?, input, Some(plan.field("proof")?)).map(|(output, _)| output)
+}
+
+#[unconfined]
+fn run_transform(script: &str, input: &str, reviewed: Option<&str>) -> Res<(String,String)> {
     if input.len() > 16384 { return Err("Tool input exceeds 16 KiB.".to_string()); }
-    let report = dispatch(script, "", Mode::Preview, Some(input))?;
+    let report = dispatch(script, "", Mode::Preview, Some(input), reviewed)?;
     if report.output.trim().is_empty() { return Err("Tool returned no output.".to_string()); }
     Ok((report.output,report.proof))
 }
@@ -117,7 +129,7 @@ pub fn transform_with_proof(script: &str, input: &str) -> Res<(String,String)> {
 #[unconfined]
 pub fn inspect_tool(script: &str, input: &str, preview: bool) -> Res<String> {
     let (output, proof) = if preview { transform_with_proof(script, input)? }
-        else { (String::new(), dispatch(script, "", Mode::Verify, Some(""))?.proof) };
+        else { (String::new(), dispatch(script, "", Mode::Verify, Some(""), None)?.proof) };
     Ok(format!("{{\"proof\":{},\"output\":{}}}",q(&proof),q(&output)))
 }
 
@@ -134,12 +146,12 @@ struct Report { trace:String, output:String, proof:String }
 #[unconfined]
 pub fn inspect(script:&str,id:&str,preview:bool)->Res<String>{
     let mode=if preview {Mode::Preview} else {Mode::Verify};
-    let report=dispatch(script,id,mode,None)?;
+    let report=dispatch(script,id,mode,None,None)?;
     Ok(format!("{{\"proof\":{},\"output\":{}}}",q(&report.proof),q(&report.output)))
 }
 
 #[unconfined]
-fn dispatch(script:&str,id:&str,mode:Mode,input:Option<&str>)->Res<Report>{
+fn dispatch(script:&str,id:&str,mode:Mode,input:Option<&str>,reviewed:Option<&str>)->Res<Report>{
     let checking=matches!(mode,Mode::Check);
     let commit=matches!(mode,Mode::Commit);
     let verify=matches!(mode,Mode::Verify);
@@ -156,7 +168,11 @@ fn dispatch(script:&str,id:&str,mode:Mode,input:Option<&str>)->Res<Report>{
     } else { "run();" };
     let source=format!("#![targets(\"x86_64-linux\")]\n#![dialect(Rust)]\nmod hex;\n#[unconfined]\nfn main() {{ {entry} }}\n{script}\n");
     let action=if verify {"verify"} else {"run"};
-    pipe.write_all(format!("{{\"source\":{},\"mode\":{}}}\n",q(&source),q(action)).as_bytes()).map_err(ioerr)?;
+    let pin = match reviewed {
+        Some(expected) => format!(",\"reviewed\":{}", q(expected)),
+        None => String::new(),
+    };
+    pipe.write_all(format!("{{\"source\":{},\"mode\":{}{pin}}}\n",q(&source),q(action)).as_bytes()).map_err(ioerr)?;
     let mut reader=BufReader::new(pipe.try_clone().map_err(ioerr)?.take(2097152));
     let mut first=String::new();
     reader.read_line(&mut first).map_err(ioerr)?;
@@ -167,6 +183,12 @@ fn dispatch(script:&str,id:&str,mode:Mode,input:Option<&str>)->Res<Report>{
     if !gate::runner_verdict(first.ends_with('\n'), fields(&receipt), receipt.field("verdict")? == "passed",
         digest.len(), digest.chars().all(|c|c.is_ascii_hexdigit())) {
         return Err("Invalid Rattle verdict.".to_string());
+    }
+    // Independently enforce the binding before consuming any program
+    // output, sending input or servicing an SDK request.
+    let expected = reviewed.unwrap_or("");
+    if !gate::reviewed_program(reviewed.is_some(), expected.len(), expected == digest) {
+        return Err("The verified program changed since preview. Generate a new draft before approving.".to_string());
     }
     let proof=digest.to_string();
     if verify {return Ok(Report{trace:String::new(), output:String::new(), proof});}

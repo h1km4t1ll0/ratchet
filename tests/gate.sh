@@ -82,3 +82,6 @@ expect_rejection export_summary '/pub fn export_summary/,/^}/s/n == selected \&\
 expect_rejection export_summary '/pub fn export_summary/,/^}/s/n > 0 \&\& //' 'a summary of an empty selection'
 expect_rejection export_summary '/pub fn export_summary/,/^}/s/n <= 8192/n <= 8193/' 'a summary beyond the verified export limit'
 expect_rejection export_summary '/pub fn export_summary/,/^}/s/None => false/None => true/' 'a summary without readback evidence'
+expect_rejection reviewed_program '/pub fn reviewed_program/,/^}/s/width == 64 \&\& same/width == 64/' 'substituting another executable after review'
+expect_rejection reviewed_program '/pub fn reviewed_program/,/^}/s/width == 64 \&\& same/same/' 'an incomplete preview digest'
+expect_rejection reviewed_program '/pub fn reviewed_program/,/^}/s/!pinned || //' 'requiring a previous preview on the first verification'

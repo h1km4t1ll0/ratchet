@@ -22,7 +22,7 @@ pub fn save(id: &str, prompt: &str, minutes: u64) -> Res<()> {
 }
 
 #[unconfined]
-fn persist(id:&str, v:&Value, paused:bool, check:bool) -> Res<()> {
+fn persist(id:&str, v:&Value, paused:bool, check:bool, reviewed:Option<&str>) -> Res<()> {
     let file=path(id)?;
     let title=v.field("title")?.trim();
     let script=v.field("script")?;
@@ -30,7 +30,7 @@ fn persist(id:&str, v:&Value, paused:bool, check:bool) -> Res<()> {
     let offset=v.field("offset")?;
     let prompt=v.field("prompt").unwrap_or("");
     if title.is_empty() || title.len()>256 || prompt.len()>4096 || offset.len()>5 {return Err("Check the task name and description.".to_string());}
-    if check {hex::check(script)?;}
+    if check {hex::check(script,reviewed)?;}
     let due=cron::next(expr,offset,now_ms())?;
     let next=if paused {0} else {due};
     let text=format!("{{\"id\":{},\"title\":{},\"prompt\":{},\"script\":{},\"cron\":{},\"offset\":{},\"paused\":{paused},\"next\":{next}}}",q(id),q(title),q(prompt),q(script),q(expr),q(offset));
@@ -39,19 +39,19 @@ fn persist(id:&str, v:&Value, paused:bool, check:bool) -> Res<()> {
 }
 
 #[unconfined]
-pub fn create(id:&str,v:&Value) -> Res<()> {
+pub fn create(id:&str,v:&Value,reviewed:Option<&str>) -> Res<()> {
     if !db::optional(&path(id)?,32768)?.is_empty() || !db::optional(&format!("titles/job-{id}"),1024)?.is_empty(){
         return Err("This task already exists.".to_string());
     }
     if db::list("jobs")?.len()>=64 {return Err("Limit of 64 tasks reached.".to_string());}
-    persist(id,v,false,true)
+    persist(id,v,false,true,reviewed)
 }
 
 #[unconfined]
 pub fn edit(id:&str,v:&Value)->Res<()> {
     let old=json::parse(&db::load(&path(id)?,32768)?)?;
     let changed=old.field("script")?!=v.field("script")?;
-    persist(id,v,old.get("next")?.number()?==0,true)?;
+    persist(id,v,old.get("next")?.number()?==0,true,None)?;
     if changed {
         for n in 0..8 {db::delete(&format!("snapshot/{id}/{n}"))?;}
     }
@@ -61,7 +61,7 @@ pub fn edit(id:&str,v:&Value)->Res<()> {
 #[unconfined]
 pub fn pause(id:&str,paused:bool)->Res<()> {
     let job=json::parse(&db::load(&path(id)?,32768)?)?;
-    persist(id,&job,paused,!paused)
+    persist(id,&job,paused,!paused,None)
 }
 
 #[unconfined]
@@ -74,7 +74,7 @@ pub fn run(id:&str,scheduled:bool)->Res<()> {
     if scheduled {
         let next=job.get("next")?.number()?;
         if next==0 || next>now_ms() {return Ok(());}
-        if job.get("script").is_ok(){persist(id,&job,false,false)?;}
+        if job.get("script").is_ok(){persist(id,&job,false,false,None)?;}
         else {save(id,prompt,job.field("minutes")?.parse::<u64>().unwrap_or(0))?;}
     }
     let _=fs::remove_file(&crate::scope::temp("stop"));

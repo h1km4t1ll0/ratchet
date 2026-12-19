@@ -555,5 +555,6 @@
   "Value": "Värde",
   "Use up to 16 conditions.": "Använd högst 16 villkor.",
   "Check the column and separators.": "Kontrollera kolumnen och avgränsarna.",
-  "Enter a whole number from 0 to 18446744073709551615.": "Ange ett heltal mellan 0 och 18446744073709551615."
+  "Enter a whole number from 0 to 18446744073709551615.": "Ange ett heltal mellan 0 och 18446744073709551615.",
+  "The verified program changed since preview. Generate a new draft before approving.": "Det verifierade programmet har ändrats sedan förhandsvisningen. Skapa ett nytt utkast innan du godkänner."
 }

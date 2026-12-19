@@ -523,7 +523,7 @@ const updated = JSON.parse(
     return replyPlan()
   }),
 )
-const save = { ...updated, id: planId, decision: 'save' }
+const save = { ...updated, id: planId, decision: 'save', proof: '0'.repeat(64) }
 await assert.rejects(root('decidePlan', { ...save, token: proposed.token }))
 await assert.rejects(other('decidePlan', save))
 await assert.rejects(operator('decidePlan', save))

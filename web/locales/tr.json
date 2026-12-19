@@ -555,5 +555,6 @@
   "Value": "Değer",
   "Use up to 16 conditions.": "En fazla 16 koşul kullanın.",
   "Check the column and separators.": "Sütunu ve ayırıcıları kontrol edin.",
-  "Enter a whole number from 0 to 18446744073709551615.": "0 ile 18446744073709551615 arasında bir tam sayı girin."
+  "Enter a whole number from 0 to 18446744073709551615.": "0 ile 18446744073709551615 arasında bir tam sayı girin.",
+  "The verified program changed since preview. Generate a new draft before approving.": "Doğrulanmış program önizlemeden sonra değişti. Onaylamadan önce yeni bir taslak oluşturun."
 }

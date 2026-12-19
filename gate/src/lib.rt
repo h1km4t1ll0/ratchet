@@ -278,3 +278,14 @@ pub fn export_summary(readback: Option<usize>, selected: usize, confirm: bool, v
         None => false,
     }
 }
+
+/// The preview digest comes from the pending plan, never from the browser.
+/// The current digest must already have passed runner_verdict.
+#[total]
+pub fn reviewed_program(pinned: bool, width: usize, same: bool) -> bool
+    ensures { result ≡ (not pinned || (eqb width 64 && same)) }
+    ensures matches_preview { result ≡ true → pinned ≡ true → same ≡ true }
+    ensures complete { result ≡ true → pinned ≡ true → eqb width 64 ≡ true }
+{
+    !pinned || (width == 64 && same)
+}

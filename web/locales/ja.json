@@ -555,5 +555,6 @@
   "Value": "値",
   "Use up to 16 conditions.": "条件は16個まで指定できます。",
   "Check the column and separators.": "列と区切り文字を確認してください。",
-  "Enter a whole number from 0 to 18446744073709551615.": "0 から 18446744073709551615 までの整数を入力してください。"
+  "Enter a whole number from 0 to 18446744073709551615.": "0 から 18446744073709551615 までの整数を入力してください。",
+  "The verified program changed since preview. Generate a new draft before approving.": "検証済みのプログラムがプレビュー後に変更されました。承認する前に新しい下書きを生成してください。"
 }
