@@ -42,7 +42,9 @@ pub fn confirmed_gain(old1: bool, old2: bool, new1: bool, new2: bool) -> bool
 
 The `ensures` clause states the result for every combination of four pass flags. [The proof command](../scripts/prove) checks the gate contracts. [The evaluation loop](../src/evolve.rt) supplies the flags for each example, counts confirmed gains and rejects regressions. [Integration tests](../tests/integration.mjs) exercise the table above through the API and check that the active instruction stays unchanged.
 
-These checks have different scopes. The gate proof assumes the caller supplies the right flags. It cannot establish that the examples reflect what a person wants. The server, model responses, generated code and runner are outside that proof. [Rattle's authors](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) describe an unaudited research preview and warn against using it with untrusted code. Use a disposable environment for experiments and review generated programs before enabling them.
+The final decision also has a contract. After the first round passes, `confirm_promotion` requires a confirmed gain, zero regressions and a second candidate score above both baseline scores. Its two additional postconditions state that approval implies zero losses and at least one reproducible gain.
+
+These checks have different scopes. The gate proof assumes the caller supplies the right flags and counts. It cannot establish that the examples reflect what a person wants. The server, model responses, generated code and runner are outside that proof. [Rattle's authors](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) describe an unaudited research preview and warn against using it with untrusted code. Use a disposable environment for experiments and review generated programs before enabling them.
 
 ## From prompt to answer
 

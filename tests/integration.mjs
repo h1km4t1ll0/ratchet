@@ -471,11 +471,19 @@ function respond(m) {
   return system.includes('Capitalize') || system.includes('regress') ? 'BLUE' : 'blue'
 }
 assert.equal(await drive('try', { input: 'regress' }, respond), false)
-assert.equal((await root('state')).policy, '')
+const early = await root('state')
+assert.equal(early.policy, '')
+assert.equal(early.evaluations.at(-1).reason, 'regression')
+assert.ok(early.report[0].results.every(x => x.repeat === null))
 assert.equal(await drive('evolve', {}, respond), true)
 const accepted = await root('state')
 assert.equal(accepted.policy, 'Capitalize the result')
 assert.equal(accepted.evaluations.at(-1).repeat.confirmed, 1)
+assert.equal(accepted.evaluations.at(-1).reason, 'confirmed_gain')
+assert.deepEqual(accepted.report[0].results.map(x => x.repeat), [
+  { ok: false, trialOk: true, confirmed: true, regression: false },
+  { ok: true, trialOk: true, confirmed: false, regression: false },
+])
 assert.equal(accepted.report[0].time, accepted.evaluations.at(-1).time)
 assert.deepEqual(
   accepted.report[0].results.map((x) => [x.holdout, x.actual, x.trial, x.trialOk]),
@@ -494,7 +502,19 @@ assert.equal(await drive('try', { input: 'Unstable rule' }, (_, i) => alternatin
 const unstable = await root('state')
 assert.equal(unstable.policy, '')
 assert.equal(unstable.evaluations.at(-1).verdict, 'reject')
+assert.equal(unstable.evaluations.at(-1).reason, 'unconfirmed_gain')
+assert.deepEqual(unstable.report[0].results.map(x => [x.trialOk, x.repeat.trialOk]), [[true, false], [false, true]])
 assert.deepEqual(unstable.evaluations.at(-1).repeat, { before: 0, after: 1, lost: 0, confirmed: 0 })
+// A repeatable gain on the first case cannot hide a new failure on the holdout.
+const lateLoss = ['miss', 'GREEN', 'BLUE', 'GREEN', 'BLUE', 'miss', 'miss', 'GREEN']
+assert.equal(await drive('try', { input: 'Late failure' }, (_, i) => lateLoss[i]), false)
+const late = await root('state')
+assert.equal(late.policy, '')
+assert.equal(late.evaluations.at(-1).reason, 'regression')
+assert.deepEqual(late.evaluations.at(-1).repeat, { before: 1, after: 1, lost: 1, confirmed: 1 })
+assert.deepEqual(late.report[0].results[1].repeat, { ok: true, trialOk: false, confirmed: false, regression: true })
+assert.equal(await drive('try', { input: 'Unchanged scores' }, respond), false)
+assert.equal((await root('state')).evaluations.at(-1).reason, 'no_gain')
 console.log('PASS  promotion requires the same gain in both rounds')
 assert.ok((await root('stats')).runs > 0)
 if (process.env.RATCHET_TEST_MLX === '1') {

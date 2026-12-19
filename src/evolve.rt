@@ -125,14 +125,15 @@ fn preview(text: &str) -> String {
 }
 
 #[unconfined]
-fn save_report(cases: &[Case], actual: &[String], trial: &[String], policy: &str, mode: &str, time: u64) -> Res<()> {
+fn save_report(cases: &[Case], actual: &[String], trial: &[String], repeats: &[String], policy: &str, mode: &str, time: u64) -> Res<()> {
     let mut rows = Vec::new();
     for (i, case) in cases.iter().enumerate() {
         let ok = actual[i].trim() == case.expected.as_str();
         let second = if trial.is_empty() { String::new() } else {
             format!(",\"trial\":{},\"trialOk\":{}", preview(&trial[i]), trial[i].trim() == case.expected.as_str())
         };
-        rows.push(format!("{{\"prompt\":{},\"expected\":{},\"holdout\":{},\"actual\":{},\"ok\":{ok}{second}}}",
+        let confirmation = if repeats.is_empty() { "null" } else { repeats[i].as_str() };
+        rows.push(format!("{{\"prompt\":{},\"expected\":{},\"holdout\":{},\"actual\":{},\"ok\":{ok}{second},\"repeat\":{confirmation}}}",
             json::quote(&case.prompt), json::quote(&case.expected), case.holdout, preview(&actual[i])));
     }
     db::save("checks", &format!("{{\"time\":{time},\"mode\":{},\"policy\":{},\"results\":[{}]}}",
@@ -153,6 +154,7 @@ pub fn evaluate(mode: &str, manual: &str) -> Res<bool> {
     let mut held = 0;
     let mut actuals = Vec::new();
     let mut trials = Vec::new();
+    let mut repeats = Vec::new();
     for (i, case) in cases.iter().enumerate() {
         let actual = answer(case, &active)?;
         let ok = actual.trim() == case.expected.as_str();
@@ -171,7 +173,7 @@ pub fn evaluate(mode: &str, manual: &str) -> Res<bool> {
     }
     println!("baseline {before}/{}", cases.len());
     if mode == "eval" || (mode == "evolve" && failures.is_empty() && held > 0) {
-        save_report(&cases, &actuals, &trials, &active, mode, crate::now_ms())?;
+        save_report(&cases, &actuals, &trials, &repeats, &active, mode, crate::now_ms())?;
         return Ok(mode == "eval" && before == cases.len());
     }
     if held == 0 { return Err("Add a separate request to test the new instruction.".to_string()); }
@@ -194,6 +196,7 @@ pub fn evaluate(mode: &str, manual: &str) -> Res<bool> {
     }
     let mut accept = gate::promote(before, after, lost);
     let mut repeat = "null".to_string();
+    let mut reason = if lost > 0 { "regression" } else { "no_gain" };
     // Repeat both arms before committing. A single unstable decision blocks promotion.
     if accept {
         let mut repeat_before = 0;
@@ -205,25 +208,31 @@ pub fn evaluate(mode: &str, manual: &str) -> Res<bool> {
             let old_ok = answer(case, &active)?.trim() == case.expected.as_str();
             if new_ok { repeat_after += 1; }
             if old_ok { repeat_before += 1; }
-            if gate::confirmed_gain(baseline[i], old_ok, first[i], new_ok) { confirmed += 1; }
-            if gate::regression(baseline[i],old_ok,first[i],new_ok) { repeat_lost += 1; }
+            let gain = gate::confirmed_gain(baseline[i], old_ok, first[i], new_ok);
+            let regression = gate::regression(baseline[i], old_ok, first[i], new_ok);
+            if gain { confirmed += 1; }
+            if regression { repeat_lost += 1; }
+            // Keep the evidence for the verdict without storing another pair of raw answers.
+            repeats.push(format!("{{\"ok\":{old_ok},\"trialOk\":{new_ok},\"confirmed\":{gain},\"regression\":{regression}}}"));
         }
-        accept = confirmed > 0 && gate::promote(repeat_before, repeat_after, repeat_lost)
-            && gate::promote(before, repeat_after, repeat_lost);
+        accept = gate::confirm_promotion(before, repeat_before, repeat_after, repeat_lost, confirmed);
+        reason = if accept { "confirmed_gain" }
+            else if repeat_lost > 0 { "regression" }
+            else { "unconfirmed_gain" };
         repeat = format!("{{\"before\":{repeat_before},\"after\":{repeat_after},\"lost\":{repeat_lost},\"confirmed\":{confirmed}}}");
         println!("confirmation {repeat_before} -> {repeat_after}, regressions {repeat_lost}, confirmed gains {confirmed}");
     }
     let verdict = if accept { "promote" } else { "reject" };
     let time = crate::now_ms();
-    save_report(&cases, &actuals, &trials, &active, mode, time)?;
+    save_report(&cases, &actuals, &trials, &repeats, &active, mode, time)?;
     let event = format!(
-        "{{\"repeat\":{repeat},\"time\":{},\"verdict\":\"{verdict}\",\"before\":{before},\"after\":{after},\"lost\":{lost},\"cases\":{},\"candidate\":{}}}",
+        "{{\"repeat\":{repeat},\"time\":{},\"verdict\":\"{verdict}\",\"reason\":\"{reason}\",\"before\":{before},\"after\":{after},\"lost\":{lost},\"cases\":{},\"candidate\":{}}}",
         time, cases.len(), json::quote(&candidate));
     let state = if accept {
         format!("{{\"active\":{},\"previous\":{}}}", json::quote(&candidate), json::quote(&active))
     } else { String::new() };
     db::rpc("evaluation", "", &format!("{{\"event\":{},\"state\":{}}}",json::quote(&event),json::quote(&state)))?;
-    println!("{verdict}: {before} -> {after}, regressions {lost}");
+    println!("{verdict} ({reason}), first round {before} -> {after}, regressions {lost}");
     Ok(accept)
 }
 

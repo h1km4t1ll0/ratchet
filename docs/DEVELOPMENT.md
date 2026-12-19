@@ -25,6 +25,23 @@ Integration tests use a running Compose database, a new namespace, disposable co
 
 Use `./ratchet logs` for service logs. The CLI runs with administrator privileges. Set `RATCHET_TENANT` explicitly before running a command for another tenant. Never publish raw state or test artifacts.
 
+## Inspect an instruction evaluation
+
+After `./ratchet evolve`, inspect the latest decision without printing prompts, answers or provider settings.
+
+```sh
+./ratchet state | jq '{decision: (.evaluations[-1] | {time, verdict, reason}), report: (.report[0] | {time, results: [.results[]? | {holdout, ok, trialOk, repeat}]})}'
+```
+
+Compare timestamps before pairing a decision with a report. A later evaluation can refresh the report without producing a new decision. `ok` and `trialOk` describe the baseline and candidate. Each row's `repeat` contains the second round's flags, a confirmed gain flag and a regression flag. It is null if the comparison ended after one round.
+
+| Reason | What happened |
+| --- | --- |
+| `no_gain` | The first candidate score did not improve. |
+| `unconfirmed_gain` | The gain did not repeat on the same example. |
+| `regression` | At least one baseline pass was lost. This takes precedence over gains. |
+| `confirmed_gain` | A gain repeated and the candidate passed both rounds. |
+
 ## Review a code proposal
 
 1. In a separate tenant, select a trusted local API, MLX or Operator and enable the proposal tool. Alternatively request a change under Settings. The selected provider receives the complete module. Verify the destination of your local API before enabling the tool. A model-initiated proposal always prompts for approval, including in Full access.

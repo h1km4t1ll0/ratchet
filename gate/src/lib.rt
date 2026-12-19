@@ -33,3 +33,14 @@ pub fn confirmed_gain(old1: bool, old2: bool, new1: bool, new2: bool) -> bool
 {
     !(old1 || old2) && (new1 && new2)
 }
+
+/// After a successful first round, beat both baselines with at least one
+/// reproducible gain and no lost case across the two rounds.
+#[total]
+pub fn confirm_promotion(before: usize, repeated: usize, after: usize, lost: usize, gains: usize) -> bool
+    ensures { result ≡ (((ltb 0 gains && eqb lost 0) && ltb repeated after) && ltb before after) }
+    ensures preserved { result ≡ true → eqb lost 0 ≡ true }
+    ensures reproducible { result ≡ true → ltb 0 gains ≡ true }
+{
+    gains > 0 && lost == 0 && after > repeated && after > before
+}
