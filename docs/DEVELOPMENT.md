@@ -27,7 +27,7 @@ Use `./ratchet logs` for service logs. The CLI runs with administrator privilege
 
 ## Review a code proposal
 
-1. In a separate tenant, use MLX or Operator and enable the proposal tool. Alternatively request a change under Settings. The selected provider receives the complete module.
+1. In a separate tenant, select a trusted local API, MLX or Operator and enable the proposal tool. Alternatively request a change under Settings. The selected provider receives the complete module. Verify the destination of your local API before enabling the tool. A model-initiated proposal always prompts for approval, including in Full access.
 2. In chat try `/propose memory Explain how pinned notes affect ranking`. Supported modules are `agent`, `memory`, `jobs`, `api` and `evolve`.
 3. Inspect the literal replacement and proposed regression test. Run `./ratchet review PATCH_ID` with the numeric ID. This exports a source copy, shows the diff, builds it with networking disabled and checks the decision contracts.
 4. Review `build/review-PATCH_ID/change.diff`. The proposed test is text. Inspect it before deciding how to test the change. The review command never installs the candidate.

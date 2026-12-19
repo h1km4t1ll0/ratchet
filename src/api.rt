@@ -142,7 +142,7 @@ fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Val
                         "write" if admin => "/write file text",
                         "remember" if admin => "/remember text",
                         "plugin" if admin && !http::env("RATCHET_PLUGIN_URL", "").is_empty() => "/plugin text",
-                        "propose" if admin && matches!(cfg.provider.as_str(), "mlx" | "relay") => "/propose module task",
+                        "propose" if admin && cfg.can_propose() => "/propose module task",
                         _ => continue,
                     });
                 }

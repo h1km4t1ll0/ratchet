@@ -109,8 +109,8 @@ impl Run {
             return Err("Only the workspace is available.".to_string());
         }
         if tool == "propose" {
-            if !matches!(cfg.provider.as_str(), "mlx" | "relay") || !crate::changes::allowed(action.field("path")?) {
-                return Err("Suggestion requires MLX or an operator and an allowed module".to_string());
+            if !cfg.can_propose() || !crate::changes::allowed(action.field("path")?) {
+                return Err("Choose a supported module and use a local API, MLX or Operator.".to_string());
             }
             if model && self.steps < 2 { return Err("Not enough steps for the suggestion".to_string()); }
         }
@@ -208,7 +208,7 @@ impl Run {
                 "organize" => live && self.write && !project.is_empty() && cfg.enabled("list"),
                 "delegate" => live,
                 "plugin" => live && self.plugin,
-                "propose" => live && self.write && self.steps >= 3 && matches!(cfg.provider.as_str(), "mlx" | "relay"),
+                "propose" => live && self.write && self.steps >= 3 && cfg.can_propose(),
                 "recall" => !memory.trim().is_empty(),
                 "skill" => !skills.is_empty(),
                 _ => true,

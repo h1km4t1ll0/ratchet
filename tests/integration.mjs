@@ -65,13 +65,16 @@ for (const [provider, model, levels] of [
   ['local', 'another-model', []],
 ]) {
   await root('connection', { provider, model, token: '' })
-  assert.deepEqual((await root('state')).config.efforts, levels)
+  const config = (await root('state')).config
+  assert.deepEqual(config.efforts, levels)
+  assert.equal(config.canPropose, true)
 }
 await root('connection', { provider: 'offline', model: '', token: '' })
 await root('limits', { steps: '17' })
 await root('permissions', { tools: 'read,search' })
 const preserved = await root('autoLocal')
 assert.equal(preserved.provider, 'offline')
+assert.equal(preserved.canPropose, false)
 assert.equal(preserved.tools, 'read,search')
 assert.equal(preserved.steps, '17')
 console.log('PASS  model discovery, explicit offline mode and independent settings')
@@ -504,7 +507,7 @@ if (process.env.RATCHET_TEST_MLX === '1') {
 }
 if (process.env.RATCHET_TEST_MUSE === '1') {
   const { testMuse } = await import('./muse.mjs')
-  await testMuse(root)
+  await testMuse(root, drive)
 }
 await root('password', { current: password, password: password + suffix })
 await assert.rejects(root('state'), /AUTH/)

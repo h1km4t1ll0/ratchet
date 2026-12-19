@@ -26,6 +26,7 @@ pub fn definitions(available: &[&str]) -> String {
         let mut required = Vec::new();
         for key in keys.split(',') {
             let hint = match key {
+                "path" if name=="propose"=>"Module name only: agent, memory, jobs, api or evolve. Omit the .rt extension.",
                 "path" if name=="organize"=>"Use @project for the connected project root.",
                 "path" if name=="list"=>"Relative workspace path, . for workspace or exact connected project root.",
                 "path" => "Relative workspace path.",

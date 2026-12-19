@@ -35,7 +35,7 @@ export const tools = localized(() => ({
     'evolve',
     tr('Suggest Ratchet edit'),
     tr(
-      'Via MLX or operator in chat. The model receives the code of the selected module. Only the suggestion is saved for review.',
+      'Use a local API, MLX or Operator in chat. The provider receives the selected module. Changes require separate review.',
     ),
   ],
   plugin: ['bolt', tr('External tool'), tr('Invokes the HTTP handler from RATCHET_PLUGIN_URL.')],
@@ -153,7 +153,7 @@ export function page(s, key) {
               t + ' · ' + k,
               k === 'organize' ? d + ' · ' + s.project : d,
               copyLink('#/tools/' + k) +
-                `<input type="checkbox" class="switch"  aria-label="${t}" data-tool="${k}" ${c.tools.split(',').includes(k) ? 'checked' : ''} ${(k === 'plugin' && !s.plugin) || (k === 'propose' && !['mlx', 'relay'].includes(c.provider)) ? 'disabled' : ''}>`,
+                `<input type="checkbox" class="switch"  aria-label="${t}" data-tool="${k}" ${c.tools.split(',').includes(k) ? 'checked' : ''} ${(k === 'plugin' && !s.plugin) || (k === 'propose' && !c.canPropose) ? 'disabled' : ''}>`,
             ),
           )
           .join('')}</div>${button('commands', 'terminal', tr('Run tool'))}`,

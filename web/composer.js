@@ -114,7 +114,7 @@ export function composer({ state, user, api, notice, tools, allowed, picker }) {
     const c = state().config
     const rows = Object.entries(tools).filter(([k]) => k !== 'organize' || state().project).map(([k, [ic, title]]) => {
       const disabled =
-        (k === 'plugin' && !state().plugin) || (k === 'propose' && !['mlx', 'relay'].includes(c.provider))
+        (k === 'plugin' && !state().plugin) || (k === 'propose' && !c.canPropose)
       return `<label class="inline-tool">${icon(ic, 16)}<span class="grow">${h(title)}</span><input type="checkbox" class="switch" data-quick="${k}" ${c.tools.split(',').includes(k) ? 'checked' : ''} ${disabled ? 'disabled' : ''}></label>`
     })
     open(

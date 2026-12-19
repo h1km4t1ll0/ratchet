@@ -117,7 +117,7 @@ function commandAllowed(k) {
     k !== 'edit' &&
     (k !== 'organize' || (s.project && s.config.tools.split(',').includes('list'))) &&
     !(quick.readOnly() && ['write', 'move', 'mkdir', 'organize', 'remember', 'plugin', 'propose'].includes(k)) &&
-    (k !== 'propose' || (me.role === 'admin' && ['mlx', 'relay'].includes(s.config.provider))) &&
+    (k !== 'propose' || (me.role === 'admin' && s.config.canPropose)) &&
     (me.role === 'admin' || (me.role === 'operator' && !['write', 'move', 'mkdir', 'organize', 'remember', 'plugin'].includes(k)))
   )
 }

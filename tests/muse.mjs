@@ -10,14 +10,25 @@ const fragment = (args, name, index = 0) => delta({ tool_calls: [{
 const finish = delta({}, 'tool_calls')
 const final = delta({ content: 'done' }, 'stop')
 
-export async function testMuse(root) {
+export async function testMuse(root, drive) {
   const requests = []
   const replies = []
   const server = createServer(async (req, res) => {
     let body = ''
     req.setEncoding('utf8')
     for await (const chunk of req) body += chunk
-    requests.push(JSON.parse(body))
+    const request = JSON.parse(body)
+    requests.push(request)
+    if (!request.stream) {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      const content = JSON.stringify({
+        old: 'Signed-free character trigram counts',
+        input: 'Unsigned trigram counts',
+        test: 'Verify the ranking of pinned notes',
+      })
+      res.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] }))
+      return
+    }
     res.writeHead(200, { 'Content-Type': 'text/event-stream' })
     for (const event of replies.shift() || []) {
       res.write('data: ')
@@ -73,6 +84,24 @@ export async function testMuse(root) {
     replies.push([fragment('{}', 'list'), finish], [fragment('{}', 'list'), finish])
     assert.match(await chat('no-more-tools'), /not executed/)
     assert.equal((await trace('no-more-tools')).filter(m => m.role === 'action').length, 1)
+    await root('permissions', { tools: 'read,propose' })
+    await root('limits', { steps: '3' })
+    assert.match(await root('chat', { input: '/help' }), /propose/)
+    await assert.rejects(root('chat', { input: '/propose auth change' }), /supported module/)
+    for (const allow of [false, true]) {
+      const start = requests.length
+      const count = (await root('patches')).length
+      const id = 'local-proposal-' + allow
+      replies.push([fragment('{"path":"memory","input":"Clarify the comment"}', 'propose'), finish], [final])
+      assert.equal(await drive('chat', { id, input: 'Review memory', access: 'full', effort: 'high',
+        stream: 'reasoning' }, () => assert.fail('Unexpected relay'), allow, 'propose'), 'done')
+      const sent = requests.slice(start)
+      assert.ok(sent[0].tools.some(t => t.function.name === 'propose'))
+      assert.equal(sent.filter(r => JSON.stringify(r).includes('File memory.rt')).length, Number(allow))
+      assert.equal((await root('patches')).length, count + Number(allow))
+      if (allow) assert.equal(sent.at(-1).tools, undefined)
+    }
+    console.log('PASS  local source proposals require approval before disclosing a module')
     assert.equal(replies.length, 0)
     console.log('PASS  Muse SSE tool calls, observations, permissions, malformed calls and provider errors')
   } finally {
