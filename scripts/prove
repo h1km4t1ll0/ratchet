@@ -2,6 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p build
+gate=${1:-gate}
 [ -f .toolchain/library/core/core.contracts ] || scripts/setup prove
 mkdir -p .rattle/rattle/build
 if [ ! -s build/roots ]; then
@@ -9,7 +10,7 @@ docker run --rm --platform linux/amd64 --network none -v "$PWD/.rattle:/upstream
 fi
 docker run --rm --platform linux/amd64 --network none \
  -v "$PWD/.rattle:/upstream:ro" -v "$PWD/.toolchain:/tc:ro" -v "$PWD/.rattle/rattle/library:/libsrc:ro" \
- -v "$PWD/gate:/gate:ro" -v "$PWD/build:/out" ubuntu:24.04 sh -ec '
+ -v "$PWD/$gate:/gate:ro" -v "$PWD/build:/out" ubuntu:24.04 sh -ec '
  /tc/rattle interface --crate-name core --library-crates core --output /out/core.rti --codegen-output /out/core.rtc /libsrc/core/src/lib.rt
  /tc/rattle theorem --crate-name gate --untracked --output /out/gate.theorem \
    $(cat /out/roots) --library-crates core --interface /out/core.rti --codegen-interface /out/core.rtc \
@@ -19,3 +20,4 @@ docker run --rm --platform linux/amd64 --network none \
     $(cat /out/roots) --library-crates core --logic-hashes /out/logic.hashes \
     --checked-logic /tc/bazel/checked_linux_logic --contracts /tc/library/core/core.contracts /out/gate.theorem
 '
+echo "Rattle gate contracts passed theorem and typing checks."

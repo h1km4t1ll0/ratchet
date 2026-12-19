@@ -2,11 +2,17 @@
 set -eu
 cd "$(dirname "$0")/.."
 out=${RATCHET_OUT:-build/runtime}
-mkdir -p "$out"
+mkdir -p build "$out"
 scripts/setup
+# Check the exact decision module used by this build, including review builds.
+# A failed proof must leave the last runnable engine untouched.
+snapshot=$(mktemp -d build/gate.XXXXXXXX)
+trap 'rm -rf "$snapshot"' EXIT
+cp -R gate/src gate/proofs "$snapshot/"
+scripts/prove "$snapshot"
 docker run --rm --platform linux/amd64 --network none \
   -v "$PWD/.toolchain:/tc:ro" -v "$PWD/.rattle/rattle/library:/libsrc:ro" \
-  -v "$PWD/gate:/gate:ro" -v "$PWD/${RATCHET_SRC:-src}:/src:ro" -v "$PWD/$out:/out" ubuntu:24.04 \
+  -v "$PWD/$snapshot:/gate:ro" -v "$PWD/${RATCHET_SRC:-src}:/src:ro" -v "$PWD/$out:/out" ubuntu:24.04 \
   /tc/rattle build --unproved --crate-name ratchet --output /out/ratchet.next \
   --library-crates core,os,access,heap,global,alloc,std \
   core=/libsrc/core/src/lib.rt os=/libsrc/os/src/lib.rt,core \

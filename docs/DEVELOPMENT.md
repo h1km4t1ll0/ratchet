@@ -12,7 +12,7 @@ node tests/checks.mjs
 ./ratchet prove
 ```
 
-The [setup script](../scripts/setup) fetches a [pinned Rattle revision](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) and verifies SHA-256 digests of the [compiler distribution](https://github.com/suryarajendhran/rattle-builds). The application uses `--unproved`. The separate proof command downloads checked artifacts and runs theorem and typing checks on [gate](../gate/src/lib.rt) only. Treat the [Rattle toolchain](https://github.com/anthropics/rattle#security-considerations) as experimental.
+The [setup script](../scripts/setup) fetches a [pinned Rattle revision](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) and verifies SHA-256 digests of the [compiler distribution](https://github.com/suryarajendhran/rattle-builds). Each engine build runs theorem and typing checks on [gate](../gate/src/lib.rt) before compiling the application. This applies to test and patch review builds too. The first run downloads about 547 MiB of checked artifacts. Use `./ratchet prove` for the decision rules alone. Run `tests/gate.sh` to verify that removing the consent check in a temporary copy breaks the proof. Treat the [Rattle toolchain](https://github.com/anthropics/rattle#security-considerations) as experimental.
 
 Integration tests use a running Compose database, a new namespace, disposable containers and temporary workspaces. Never point them at production data. The default suite uses a scripted operator. Additional tests are opt-in.
 

@@ -22,6 +22,12 @@ flowchart LR
 
 ## What Rattle checks
 
+Rattle turns source contracts into proof obligations over the compiler's intermediate representation (MIR). AnTT checks the proofs. Ratchet uses the [automatic tactic](../gate/proofs/Lib.antt) for its decision functions. Any goal that remains open stops the proof step. A verified Rattle build can carry those guarantees through the backend to executable bytes under the [x86-64 Linux model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md).
+
+Every engine compile runs the theorem and typing steps for the same snapshot of [gate](../gate/src/lib.rt) that it will compile. This covers the permission and promotion rules. The current fast compiler path for the full server and generated programs uses `--unproved` and provides no executable-level verdict. The [Rattle guide](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#setting-up-a-crate) explains the difference. A proof establishes the specified properties. Developers still choose what to specify.
+
+### A decision that can be checked
+
 Consider a proposed instruction that improves the score from zero to one in each round. Should Ratchet adopt it?
 
 | Example | Current, run 1 | Candidate, run 1 | Current, run 2 | Candidate, run 2 |

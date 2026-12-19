@@ -16,5 +16,4 @@ export_patch "$1" source > "$dir/src/$module.rt"
 diff -u "src/$module.rt" "$dir/src/$module.rt" > "$dir/change.diff" || [ "$?" = 1 ]
 cat "$dir/change.diff"
 RATCHET_SRC="$dir/src" RATCHET_OUT="$dir" scripts/compile
-scripts/prove
 echo "Review only. Candidate in $dir. Production files unchanged."

@@ -51,12 +51,17 @@ Compose starts a separate PostgreSQL database. Run `./ratchet down` to stop the 
 
 ## Why Rattle?
 
-When Hex writes a tool, you can read the entire function that will handle your next input. When Hex proposes changing its own behavior, you can inspect the rule that decides whether the change sticks. Rattle lets us express both in the same language.
+An agent that edits its own code needs an independent way to check its work. **Rattle makes proof checking part of the build.** We can state a rule once, then let the compiler check every proposed implementation against it.
 
-- **Write once, run locally.** Hex can use a model to write a word counter. After you enable it, `/use word_count` runs the compiled function on new text without a model call. The same applies to scheduled scripts that use only local data.
-- **Check the decision rules.** A proposed instruction can score higher twice by getting lucky on different examples. Ratchet requires a gain on the *same* example in both rounds. The [Rattle contract](gate/src/lib.rt) states precisely what counts as a gain. Run `./ratchet prove` to check the contracts.
+Take the [permission check](gate/src/lib.rt). If it grants access, the caller must have supplied confirmation. In Rattle we can put that promise directly on the function.
 
-The trade-off is a [research toolchain](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) targeting x86-64 Linux. The engine and generated programs build with `--unproved`. A successful preview shows what happened on one input. [See the proof boundary and a worked example](docs/ARCHITECTURE.md#what-rattle-checks).
+```rattle
+ensures approved { result ≡ true → confirmed ≡ true }
+```
+
+Remove the confirmation check from the implementation and keep this contract. The proof fails, so Ratchet stops the build. No one has to guess which example input would catch the mistake.
+
+[How Rattle works](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#proofs) · [What Ratchet verifies today](docs/ARCHITECTURE.md#what-rattle-checks) · [Run the checks](docs/DEVELOPMENT.md#build-and-test)
 
 ## What you control
 

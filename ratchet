@@ -17,7 +17,7 @@ case "${1:-up}" in
   prove) exec scripts/prove ;;
   review) shift; exec scripts/review "$@" ;;
   up|serve)
-    if [ ! -x build/runtime/ratchet ] || [ -n "$(find src gate -newer build/runtime/ratchet -print -quit)" ]; then scripts/compile; fi
+    if [ ! -x build/runtime/ratchet ] || [ -n "$(find src gate scripts/compile scripts/prove scripts/setup scripts/hashes -newer build/runtime/ratchet -print -quit)" ]; then scripts/compile; fi
     if [ -z "${RATCHET_DB_URL:-}" ] && ! grep -q '^RATCHET_DB_URL=.' .env; then scripts/db; fi
     scripts/runner
     set -- runner engine web
