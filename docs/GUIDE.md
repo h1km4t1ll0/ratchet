@@ -30,6 +30,8 @@ Use `/search service.log timeout` to scan a UTF-8 workspace file up to 4 MiB. Ma
 
 With **Read a file** enabled, open **+ → CSV · Sum a column** or **CSV · Filter rows** in an empty composer. Pick a workspace file, enter a column and optionally filter the rows. Check the command preview and choose **Use in chat**. You can edit the command before sending. Neither command needs a model.
 
+Choose **Build filter** for a row of controls with a column, comparison and value. **Add condition** narrows the result to rows that match all the conditions. Use **Edit as text** for a single expression. Bare values such as `books` stay in text mode because the correct column depends on the file. The editor builds the command locally without opening the file. The engine checks the actual headers, cells and permissions when you send it.
+
 For example, write this file in the workspace.
 
 ```sh

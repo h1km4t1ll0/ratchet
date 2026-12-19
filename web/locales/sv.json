@@ -539,5 +539,19 @@
   "Download tests": "Ladda ned tester",
   "Open test file": "Öppna testfil",
   "The file contains inputs and expected outputs. Keep private data local.": "Filen innehåller indata och förväntade resultat. Behåll privata data på enheten.",
-  "Use a valid JSON test file for this tool, up to 1 MiB.": "Välj en giltig JSON-testfil för verktyget på högst 1 MiB."
+  "Use a valid JSON test file for this tool, up to 1 MiB.": "Välj en giltig JSON-testfil för verktyget på högst 1 MiB.",
+  "Equals": "Lika med",
+  "Less than": "Mindre än",
+  "At most": "Högst",
+  "Greater than": "Större än",
+  "At least": "Minst",
+  "Build filter": "Bygg filter",
+  "Edit as text": "Redigera som text",
+  "Add condition": "Lägg till villkor",
+  "Remove condition": "Ta bort villkor",
+  "Comparison": "Jämförelse",
+  "Value": "Värde",
+  "Use up to 16 conditions.": "Använd högst 16 villkor.",
+  "Check the column and separators.": "Kontrollera kolumnen och avgränsarna.",
+  "Enter a whole number from 0 to 18446744073709551615.": "Ange ett heltal mellan 0 och 18446744073709551615."
 }

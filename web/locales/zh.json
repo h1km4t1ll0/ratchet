@@ -539,5 +539,19 @@
   "Download tests": "下载测试",
   "Open test file": "打开测试文件",
   "The file contains inputs and expected outputs. Keep private data local.": "文件包含输入和预期输出。请将私密数据保留在本地。",
-  "Use a valid JSON test file for this tool, up to 1 MiB.": "请使用此工具的有效 JSON 测试文件，大小不超过 1 MiB。"
+  "Use a valid JSON test file for this tool, up to 1 MiB.": "请使用此工具的有效 JSON 测试文件，大小不超过 1 MiB。",
+  "Equals": "等于",
+  "Less than": "小于",
+  "At most": "不大于",
+  "Greater than": "大于",
+  "At least": "不小于",
+  "Build filter": "设置筛选条件",
+  "Edit as text": "编辑文本",
+  "Add condition": "添加条件",
+  "Remove condition": "移除条件",
+  "Comparison": "比较",
+  "Value": "值",
+  "Use up to 16 conditions.": "最多可使用 16 个条件。",
+  "Check the column and separators.": "请检查列和分隔符。",
+  "Enter a whole number from 0 to 18446744073709551615.": "请输入 0 到 18446744073709551615 之间的整数。"
 }

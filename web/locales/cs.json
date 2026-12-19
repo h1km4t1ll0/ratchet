@@ -539,5 +539,19 @@
   "Download tests": "Stáhnout testy",
   "Open test file": "Otevřít soubor s testy",
   "The file contains inputs and expected outputs. Keep private data local.": "Soubor obsahuje vstupy a očekávané výstupy. Soukromá data nesdílejte.",
-  "Use a valid JSON test file for this tool, up to 1 MiB.": "Použijte platný soubor testů JSON pro tento nástroj do 1 MiB."
+  "Use a valid JSON test file for this tool, up to 1 MiB.": "Použijte platný soubor testů JSON pro tento nástroj do 1 MiB.",
+  "Equals": "Je rovno",
+  "Less than": "Menší než",
+  "At most": "Nejvýše",
+  "Greater than": "Větší než",
+  "At least": "Alespoň",
+  "Build filter": "Sestavit filtr",
+  "Edit as text": "Upravit jako text",
+  "Add condition": "Přidat podmínku",
+  "Remove condition": "Odebrat podmínku",
+  "Comparison": "Porovnání",
+  "Value": "Hodnota",
+  "Use up to 16 conditions.": "Použijte nejvýše 16 podmínek.",
+  "Check the column and separators.": "Zkontrolujte sloupec a oddělovače.",
+  "Enter a whole number from 0 to 18446744073709551615.": "Zadejte celé číslo od 0 do 18446744073709551615."
 }

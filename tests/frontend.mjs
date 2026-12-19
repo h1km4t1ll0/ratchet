@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readExamples, writeExamples, captureIndex, checkInspection, compareCases, firstDifference } from '../web/toolcases.js'
+import { editableConditions, unsigned } from '../web/filters.js'
 import { commandMatches, skillDraft } from '../web/composer.js'
 import { editPreview, markdown, preview, settingPreview } from '../web/chat.js'
 import { route, locationFor } from '../web/inside.js'
@@ -340,4 +341,30 @@ test('portable tool examples contain only bounded editable text for the named to
     assert.equal(readExamples(name, invalid), undefined)
   assert.deepEqual(readExamples(name, pack(Array(6).fill(sample))), Array(6).fill(sample))
   assert.equal(writeExamples(name, [{ input: '', expected: ' ' }]), undefined)
+})
+
+test('structured CSV conditions preserve text, ordering and strict or inclusive comparisons', () => {
+  assert.deepEqual(editableConditions(''), [])
+  assert.deepEqual(editableConditions('active= AND units >= 2 AND units<8'), [
+    { column: 'active', sign: '=', value: '' },
+    { column: 'units', sign: '>=', value: '2' },
+    { column: 'units', sign: '<', value: '8' },
+  ])
+  assert.deepEqual(editableConditions(' name = A > B = C ,total cost<=+45,地域>0'), [
+    { column: 'name', sign: '=', value: 'A > B = C' },
+    { column: 'total cost', sign: '<=', value: '+45' },
+    { column: '地域', sign: '>', value: '0' },
+  ])
+  assert.deepEqual(editableConditions('tag=<img>'), [{ column: 'tag', sign: '=', value: '<img>' }])
+  for (const freeform of ['active', 'paid AND qty>3', 'rate<limit=x', 'a=1,', '=x', 'a=1,b=val AND more'])
+    assert.equal(editableConditions(freeform), undefined)
+  assert.equal(editableConditions(Array(16).fill('n>=0').join(',')).length, 16)
+  assert.equal(editableConditions(Array(17).fill('n>=0').join(',')), undefined)
+})
+
+test('CSV integer thresholds use the exact unsigned engine range', () => {
+  for (const value of ['0', ' +17 ', '000', '000000000000000000000001', '9007199254740993', '18446744073709551615'])
+    assert.equal(unsigned(value), true, value)
+  for (const value of ['', '+', '++1', '-0', '1e2', '.5', '1.0', 'a', '2 3', '18446744073709551616', '2'.repeat(500)])
+    assert.equal(unsigned(value), false, value)
 })

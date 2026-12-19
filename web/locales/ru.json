@@ -539,5 +539,19 @@
   "Download tests": "Скачать тесты",
   "Open test file": "Открыть файл тестов",
   "The file contains inputs and expected outputs. Keep private data local.": "В файле будут входные данные и ожидаемые ответы. Не передавайте личные данные другим людям.",
-  "Use a valid JSON test file for this tool, up to 1 MiB.": "Выберите корректный JSON-файл тестов этого инструмента размером до 1 МиБ."
+  "Use a valid JSON test file for this tool, up to 1 MiB.": "Выберите корректный JSON-файл тестов этого инструмента размером до 1 МиБ.",
+  "Equals": "Равно",
+  "Less than": "Меньше",
+  "At most": "Не больше",
+  "Greater than": "Больше",
+  "At least": "Не меньше",
+  "Build filter": "Настроить фильтр",
+  "Edit as text": "Изменить как текст",
+  "Add condition": "Добавить условие",
+  "Remove condition": "Удалить условие",
+  "Comparison": "Сравнение",
+  "Value": "Значение",
+  "Use up to 16 conditions.": "Можно задать до 16 условий.",
+  "Check the column and separators.": "Проверьте столбец и разделители.",
+  "Enter a whole number from 0 to 18446744073709551615.": "Введите целое число от 0 до 18446744073709551615."
 }

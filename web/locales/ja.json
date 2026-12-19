@@ -539,5 +539,19 @@
   "Download tests": "テストをダウンロード",
   "Open test file": "テストファイルを開く",
   "The file contains inputs and expected outputs. Keep private data local.": "ファイルには入力と期待される出力が含まれます。非公開データは端末内に保管してください。",
-  "Use a valid JSON test file for this tool, up to 1 MiB.": "このツール用の有効な JSON テストファイル（1 MiB 以下）を選んでください。"
+  "Use a valid JSON test file for this tool, up to 1 MiB.": "このツール用の有効な JSON テストファイル（1 MiB 以下）を選んでください。",
+  "Equals": "等しい",
+  "Less than": "未満",
+  "At most": "以下",
+  "Greater than": "より大きい",
+  "At least": "以上",
+  "Build filter": "フィルターを作成",
+  "Edit as text": "テキストで編集",
+  "Add condition": "条件を追加",
+  "Remove condition": "条件を削除",
+  "Comparison": "比較",
+  "Value": "値",
+  "Use up to 16 conditions.": "条件は16個まで指定できます。",
+  "Check the column and separators.": "列と区切り文字を確認してください。",
+  "Enter a whole number from 0 to 18446744073709551615.": "0 から 18446744073709551615 までの整数を入力してください。"
 }

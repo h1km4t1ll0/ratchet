@@ -539,5 +539,19 @@
   "Download tests": "Testleri indir",
   "Open test file": "Test dosyasını aç",
   "The file contains inputs and expected outputs. Keep private data local.": "Dosyada girdiler ve beklenen çıktılar yer alır. Özel verileri cihazınızda tutun.",
-  "Use a valid JSON test file for this tool, up to 1 MiB.": "Bu araç için en fazla 1 MiB boyutunda geçerli bir JSON test dosyası seçin."
+  "Use a valid JSON test file for this tool, up to 1 MiB.": "Bu araç için en fazla 1 MiB boyutunda geçerli bir JSON test dosyası seçin.",
+  "Equals": "Eşittir",
+  "Less than": "Küçüktür",
+  "At most": "En fazla",
+  "Greater than": "Büyüktür",
+  "At least": "En az",
+  "Build filter": "Filtre oluştur",
+  "Edit as text": "Metin olarak düzenle",
+  "Add condition": "Koşul ekle",
+  "Remove condition": "Koşulu kaldır",
+  "Comparison": "Karşılaştırma",
+  "Value": "Değer",
+  "Use up to 16 conditions.": "En fazla 16 koşul kullanın.",
+  "Check the column and separators.": "Sütunu ve ayırıcıları kontrol edin.",
+  "Enter a whole number from 0 to 18446744073709551615.": "0 ile 18446744073709551615 arasında bir tam sayı girin."
 }

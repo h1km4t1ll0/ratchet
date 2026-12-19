@@ -7,6 +7,7 @@ configMapGenerator:
     files:
       - web/index.html
       - web/app.js
+      - web/filters.js
       - web/dom.js
       - web/proof.js
       - web/toolcases.js

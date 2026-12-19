@@ -142,7 +142,7 @@ export async function testQuerySkill(page, click, root) {
   const path = process.env.RATCHET_WORK + '/' + name
   assert.match(path, /\/build\/test_[0-9a-f]{16}\/workspace\/shipment\.csv$/)
   const id = 'weekly_shipment'
-  const base = '/select_csv shipment.csv part count>=5'
+  const base = '/select_csv shipment.csv part count>=5,count<9'
   const input = page.locator('#compose textarea')
   await page.setViewportSize({ width: 320, height: 610 })
   await input.waitFor()
@@ -153,18 +153,26 @@ export async function testQuerySkill(page, click, root) {
     await page.fill('#csvQuery [name=path]', name)
     await page.fill('#csvQuery [name=column]', 'part')
     await page.fill('#csvQuery [name=filter]', 'count>=5')
+    await click('#csvQuery .filter-toggle')
+    await click('#csvQuery .add-condition')
+    await page.fill('#csvQuery .filter-row:last-child .filter-key', 'count')
+    await page.selectOption('#csvQuery .filter-row:last-child select', '<')
+    await page.fill('#csvQuery .filter-row:last-child .filter-value', '9')
+    assert.equal(await page.textContent('#csvQuery output'), base)
     await click('[data-act=saveCsvSkill]')
     assert.equal(await page.inputValue('#saveSkill textarea'), base)
     await page.fill('#saveSkill [name=id]', id)
     await click('#saveSkill .primary')
     await page.waitForSelector('#saveSkill', { state: 'hidden' })
     assert.equal(await root('skill', { id }), base)
-    for (const [stock, expected] of [['U1,7\nU2,4', 'U1'], ['U1,4\nU2,5\nU3,8', 'U2,U3']]) {
+    for (const [stock, expected] of [['U1,7\nU2,4', 'U1'], ['U1,4\nU2,5\nU3,8\nU4,9', 'U2,U3']]) {
       const current = 'part,count\n' + stock + '\n'
       writeFileSync(path, current)
       await click('[data-act=quickCommands]')
       await click('[data-act=applySkill][data-id=' + id + ']')
       assert.equal(await page.textContent('#csvQuery output'), base)
+      await click('#csvQuery .filter-toggle')
+      assert.equal(await page.inputValue('#csvQuery .filter-row:last-child select'), '<')
       assert.equal(await input.inputValue(), '')
       await click('#csvQuery .primary')
       assert.equal(await input.inputValue(), base)

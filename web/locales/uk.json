@@ -539,5 +539,19 @@
   "Download tests": "Завантажити тести",
   "Open test file": "Відкрити файл тестів",
   "The file contains inputs and expected outputs. Keep private data local.": "Файл містить вхідні дані та очікувані результати. Зберігайте приватні дані на своєму пристрої.",
-  "Use a valid JSON test file for this tool, up to 1 MiB.": "Виберіть дійсний JSON-файл тестів цього інструмента розміром до 1 МіБ."
+  "Use a valid JSON test file for this tool, up to 1 MiB.": "Виберіть дійсний JSON-файл тестів цього інструмента розміром до 1 МіБ.",
+  "Equals": "Дорівнює",
+  "Less than": "Менше",
+  "At most": "Не більше",
+  "Greater than": "Більше",
+  "At least": "Не менше",
+  "Build filter": "Налаштувати фільтр",
+  "Edit as text": "Редагувати як текст",
+  "Add condition": "Додати умову",
+  "Remove condition": "Видалити умову",
+  "Comparison": "Порівняння",
+  "Value": "Значення",
+  "Use up to 16 conditions.": "Використовуйте до 16 умов.",
+  "Check the column and separators.": "Перевірте стовпець і роздільники.",
+  "Enter a whole number from 0 to 18446744073709551615.": "Введіть ціле число від 0 до 18446744073709551615."
 }

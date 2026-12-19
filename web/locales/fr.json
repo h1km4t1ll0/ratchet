@@ -539,5 +539,19 @@
   "Download tests": "Télécharger les tests",
   "Open test file": "Ouvrir un fichier de tests",
   "The file contains inputs and expected outputs. Keep private data local.": "Le fichier contient les entrées et les résultats attendus. Gardez les données privées sur votre appareil.",
-  "Use a valid JSON test file for this tool, up to 1 MiB.": "Utilisez un fichier de tests JSON valide pour cet outil de 1 Mio maximum."
+  "Use a valid JSON test file for this tool, up to 1 MiB.": "Utilisez un fichier de tests JSON valide pour cet outil de 1 Mio maximum.",
+  "Equals": "Égal à",
+  "Less than": "Inférieur à",
+  "At most": "Au plus",
+  "Greater than": "Supérieur à",
+  "At least": "Au moins",
+  "Build filter": "Créer un filtre",
+  "Edit as text": "Modifier en mode texte",
+  "Add condition": "Ajouter une condition",
+  "Remove condition": "Retirer la condition",
+  "Comparison": "Comparaison",
+  "Value": "Valeur",
+  "Use up to 16 conditions.": "Utilisez 16 conditions au maximum.",
+  "Check the column and separators.": "Vérifiez la colonne et les séparateurs.",
+  "Enter a whole number from 0 to 18446744073709551615.": "Saisissez un entier de 0 à 18446744073709551615."
 }

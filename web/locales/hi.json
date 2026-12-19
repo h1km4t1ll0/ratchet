@@ -539,5 +539,19 @@
   "Download tests": "टेस्ट डाउनलोड करें",
   "Open test file": "टेस्ट फ़ाइल खोलें",
   "The file contains inputs and expected outputs. Keep private data local.": "फ़ाइल में इनपुट और अपेक्षित आउटपुट हैं। निजी डेटा अपने डिवाइस पर रखें।",
-  "Use a valid JSON test file for this tool, up to 1 MiB.": "इस टूल के लिए 1 MiB तक की मान्य JSON टेस्ट फ़ाइल चुनें।"
+  "Use a valid JSON test file for this tool, up to 1 MiB.": "इस टूल के लिए 1 MiB तक की मान्य JSON टेस्ट फ़ाइल चुनें।",
+  "Equals": "बराबर",
+  "Less than": "से कम",
+  "At most": "अधिकतम",
+  "Greater than": "से अधिक",
+  "At least": "कम से कम",
+  "Build filter": "फ़िल्टर बनाएँ",
+  "Edit as text": "टेक्स्ट के रूप में संपादित करें",
+  "Add condition": "शर्त जोड़ें",
+  "Remove condition": "शर्त हटाएँ",
+  "Comparison": "तुलना",
+  "Value": "मान",
+  "Use up to 16 conditions.": "अधिकतम 16 शर्तें इस्तेमाल करें।",
+  "Check the column and separators.": "कॉलम और विभाजक जाँचें।",
+  "Enter a whole number from 0 to 18446744073709551615.": "0 से 18446744073709551615 तक का पूर्णांक डालें।"
 }

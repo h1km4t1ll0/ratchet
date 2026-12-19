@@ -1,4 +1,5 @@
 import { required, errorMessage } from './dom.js'
+import { filterFields, mountFilters } from './filters.js'
 import type { User, State, Members, Stats, Patch, Change, Message, Result } from './types.js'
 import { controls, route, locationFor, copyLink } from './inside.js'
 import { tr, setupLanguages } from './i18n.js'
@@ -419,6 +420,7 @@ function openCsv(k: string, previous?: ui.CsvQuery) {
       <datalist id="csvFiles">${files.map(name => `<option value="${h(name)}"></option>`).join('')}</datalist>
       ${field(tr('Column'), 'column', previous?.column, 'text', 'required pattern="\\S+" placeholder="' + (k === 'sum_csv' ? 'price' : 'id') + '"')}
       ${field(tr('Filter (optional)'), 'filter', previous?.filter, 'text', 'placeholder="category=books,price&lt;=20"')}
+      ${filterFields()}
       <output class="pre" aria-live="polite"></output>
       <div class="skill-actions">
         ${me.role === 'admin' && commandAllowed('skill') ? button('saveCsvSkill', 'skill', tr('Save skill')) : ''}
@@ -426,6 +428,7 @@ function openCsv(k: string, previous?: ui.CsvQuery) {
       </div>
     </form>`)
   const f = required<HTMLFormElement>('#csvQuery')
+  mountFilters(f)
   const preview = required<HTMLOutputElement>('output', f)
   const update = () => {
     const data = new FormData(f)

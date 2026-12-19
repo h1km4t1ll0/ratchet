@@ -539,5 +539,19 @@
   "Download tests": "Tests downloaden",
   "Open test file": "Testbestand openen",
   "The file contains inputs and expected outputs. Keep private data local.": "Het bestand bevat invoer en verwachte uitvoer. Bewaar privégegevens lokaal.",
-  "Use a valid JSON test file for this tool, up to 1 MiB.": "Gebruik een geldig JSON-testbestand voor deze tool van maximaal 1 MiB."
+  "Use a valid JSON test file for this tool, up to 1 MiB.": "Gebruik een geldig JSON-testbestand voor deze tool van maximaal 1 MiB.",
+  "Equals": "Gelijk aan",
+  "Less than": "Kleiner dan",
+  "At most": "Hoogstens",
+  "Greater than": "Groter dan",
+  "At least": "Minstens",
+  "Build filter": "Filter samenstellen",
+  "Edit as text": "Als tekst bewerken",
+  "Add condition": "Voorwaarde toevoegen",
+  "Remove condition": "Voorwaarde verwijderen",
+  "Comparison": "Vergelijking",
+  "Value": "Waarde",
+  "Use up to 16 conditions.": "Gebruik maximaal 16 voorwaarden.",
+  "Check the column and separators.": "Controleer de kolom en scheidingstekens.",
+  "Enter a whole number from 0 to 18446744073709551615.": "Voer een geheel getal in van 0 tot en met 18446744073709551615."
 }
