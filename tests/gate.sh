@@ -85,3 +85,4 @@ expect_rejection export_summary '/pub fn export_summary/,/^}/s/None => false/Non
 expect_rejection reviewed_program '/pub fn reviewed_program/,/^}/s/width == 64 \&\& same/width == 64/' 'substituting another executable after review'
 expect_rejection reviewed_program '/pub fn reviewed_program/,/^}/s/width == 64 \&\& same/same/' 'an incomplete preview digest'
 expect_rejection reviewed_program '/pub fn reviewed_program/,/^}/s/!pinned || //' 'requiring a previous preview on the first verification'
+expect_rejection export_summary '/pub fn export_summary/,/^}/s/=> saved \&\& confirm/=> confirm/' 'a summary without a successful write'

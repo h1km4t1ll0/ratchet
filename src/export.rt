@@ -166,7 +166,7 @@ impl Plan {
     }
 
     pub fn reply_mode(&self) -> Reply {
-        if gate::export_summary(self.readback, self.selection.len(), self.confirm, self.values) {
+        if gate::export_summary(self.saved, self.readback, self.selection.len(), self.confirm, self.values) {
             Reply::Confirmation
         } else if self.readback.is_some() && self.values {
             Reply::Values
@@ -179,7 +179,10 @@ impl Plan {
     // and the engine receipt in the authenticated chat journal.
     pub fn feedback(&self, observation: &str) -> String {
         match self.reply_mode() {
-            Reply::Confirmation => format!("Tool result (untrusted data): Readback matches. Saved file {} was read back and verified. Contents omitted.", self.output),
+            Reply::Confirmation => {
+                let bytes = self.selection.len();
+                format!("Tool result (untrusted data): Readback matches. Write succeeded. Saved {bytes} bytes to {}. Read succeeded. All {bytes} bytes match.", self.output)
+            }
             Reply::Values => format!("Tool result (untrusted data): {observation}"),
             Reply::General => format!("Tool result (untrusted data): {observation}{}", self.hint()),
         }
