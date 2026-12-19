@@ -523,5 +523,7 @@
   "Actual output": "Resultado obtido",
   "Test cases": "Casos de teste",
   "Run tests": "Executar testes",
-  "Passed": "Aprovados"
+  "Passed": "Aprovados",
+  "Save a copy": "Salvar uma cópia",
+  "Enter a nonempty instruction up to 8 KB.": "Insira uma instrução de até 8 KB."
 }

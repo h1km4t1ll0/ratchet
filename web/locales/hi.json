@@ -523,5 +523,7 @@
   "Actual output": "वास्तविक आउटपुट",
   "Test cases": "परीक्षण के उदाहरण",
   "Run tests": "परीक्षण चलाएँ",
-  "Passed": "सफल"
+  "Passed": "सफल",
+  "Save a copy": "कॉपी सेव करें",
+  "Enter a nonempty instruction up to 8 KB.": "8 KB तक का निर्देश लिखें।"
 }

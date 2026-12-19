@@ -523,5 +523,7 @@
   "Actual output": "Фактичний результат",
   "Test cases": "Тестові приклади",
   "Run tests": "Запустити тести",
-  "Passed": "Пройдено"
+  "Passed": "Пройдено",
+  "Save a copy": "Зберегти копію",
+  "Enter a nonempty instruction up to 8 KB.": "Введіть непорожню інструкцію до 8 КБ."
 }

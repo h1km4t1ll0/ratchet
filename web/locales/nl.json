@@ -523,5 +523,7 @@
   "Actual output": "Werkelijke uitvoer",
   "Test cases": "Testgevallen",
   "Run tests": "Tests uitvoeren",
-  "Passed": "Geslaagd"
+  "Passed": "Geslaagd",
+  "Save a copy": "Kopie opslaan",
+  "Enter a nonempty instruction up to 8 KB.": "Voer een niet-lege instructie van maximaal 8 KB in."
 }

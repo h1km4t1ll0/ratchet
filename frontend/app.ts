@@ -5,7 +5,7 @@ import { tr, setupLanguages } from './i18n.js'
 import { styleChoices } from './choices.js'
 import { mountReasoning, readReasoning } from './reasoning.js'
 import { workflow, flows } from './learning.js'
-import { composer, skillDraft } from './composer.js'
+import { commandMatches, composer, skillDraft } from './composer.js'
 import { pick, label } from './models.js'
 import { preview } from './chat.js'
 import * as access from './access.js'
@@ -394,11 +394,44 @@ async function send(input: string, ordinary = false) {
     (context.intent || intent) === 'schedule' || input.startsWith('/cron ') || input.startsWith('/tool '),
   )
 }
-function skillForm(name = '', text = '') {
+// Bind the original instruction to this editor, separate from editable form
+// controls. Two tabs cannot silently save over each other's changes.
+const skillSources = new WeakMap<HTMLFormElement, { id: string; base: string }>()
+
+function skillSize(text: string) {
+  const size = new TextEncoder().encode(text).length
+  const meter = required('#skillBytes')
+  meter.textContent = size + ' / 8192 B'
+  meter.classList.toggle('danger', size > 8192)
+}
+
+function skillForm(name = '', text = '', removing = false) {
+  if (removing) {
+    dialog(tr('Delete selected entry?'), `<form id="deleteSkill">
+      <h3>${h(name)}</h3><pre class="removed">${h(text)}</pre>
+      <div class="hex-error" role="alert"></div>
+      <div class="skill-actions">${button('close', 'close', tr('Cancel'))}${submit(tr('Delete'))}</div>
+    </form>`)
+    skillSources.set(required('#deleteSkill', modal), { id: name, base: text })
+    return
+  }
   dialog(
     name ? tr('Edit skill') : tr('New skill'),
-    `<form id="saveSkill">${field(tr('Name in Latin characters'), 'id', name, 'text', name ? 'readonly' : 'required pattern="[a-zA-Z0-9_\\-]{1,64}"') + field(tr('Instruction'), 'input', text, 'area', 'required style="min-height:180px"')}${submit(tr('Save skill'))}</form>`,
+    `<form id="saveSkill">
+      ${field(tr('Name in Latin characters'), 'id', name, 'text', name ? 'readonly' : 'required pattern="[a-zA-Z0-9_\\-]{1,64}"')}
+      ${field(tr('Instruction'), 'input', '', 'area', 'required aria-describedby="skillBytes"')}
+      <div id="skillBytes"></div>
+      <div class="hex-error" role="alert"></div>
+      <div class="skill-actions">${name ? button('copySkill', 'copy', tr('Save a copy')) : ''}${submit(tr('Save skill'))}</div>
+    </form>`,
   )
+  const form = required<HTMLFormElement>('#saveSkill', modal)
+  const editor = required<HTMLTextAreaElement>('textarea', form)
+  editor.value = text
+  editor.oninput = () => skillSize(editor.value)
+  skillSize(editor.value)
+  skillSources.set(form, { id: name, base: name ? text : '' })
+  if (!name) required<HTMLInputElement>('[name=id]', form).focus()
 }
 function showPatch(text: Change, status = 'ready') {
   const cmd =
@@ -678,7 +711,13 @@ async function action(a: string, k = '', btn?: HTMLButtonElement) {
     if (me.role === 'admin' && m?.role === 'user' && !pending) skillForm('', m.content)
     return
   }
-  if (a === 'skillForm') return skillForm(k, k ? await api('skill', { id: k }) : '')
+  if (a === 'copySkill' && btn?.form?.matches('#saveSkill'))
+    return skillForm('', required<HTMLTextAreaElement>('textarea', btn.form).value)
+  if (a === 'skillForm' || a === 'deleteSkill') {
+    const text = k ? await api('skill', { id: k }) : ''
+    if (page === 'skill' && !modal.open) skillForm(k, text, a === 'deleteSkill')
+    return
+  }
   if (a === 'copy') {
     await navigator.clipboard.writeText(messages[+k].content)
     return notice(tr('Response copied'))
@@ -730,7 +769,7 @@ async function action(a: string, k = '', btn?: HTMLButtonElement) {
     await api('stop')
     return notice(tr('Stop after current request'))
   }
-  if (['unschedule', 'deleteTool', 'deleteSkill', 'deleteChat', 'rollback'].includes(a)) {
+  if (['unschedule', 'deleteTool', 'deleteChat', 'rollback'].includes(a)) {
     if (
       !confirm(a === 'rollback' ? tr('Return to previous instruction?') : tr('Delete selected entry?'))
     )
@@ -780,13 +819,28 @@ async function form(f: HTMLFormElement) {
     return
   }
   if (op === 'compose') return send(data.input)
+  if (op === 'deleteSkill' || op === 'saveSkill') {
+    const original = skillSources.get(f)
+    if (!original) return
+    if (original.id) data.id = original.id
+    data.base = original.base
+  }
   if (op === 'saveSkill') {
     const name = required<HTMLInputElement>('[name=id]', f)
     if (!name.readOnly && s.skills.includes(name.value)) {
       name.focus()
       return notice(tr('Name is already taken'))
     }
+    if (!data.input.trim()) return notice(tr('Enter a nonempty instruction up to 8 KB.'))
     if (new TextEncoder().encode(data.input).length > 8192) return notice(tr('Instruction exceeds 8 KB'))
+  }
+  if (op === 'deleteSkill' || op === 'saveSkill') {
+    return hex.wait(f, required<HTMLButtonElement>('.primary', f), tr('Saving'), async () => {
+      await api(op, data)
+      if (!modal.open || !f.isConnected) return
+      await render()
+      notice(tr('Saved'))
+    })
   }
   if (op === 'memory') data.base = s.memoryRevision
   if (op === 'saveNote') {
@@ -877,6 +931,12 @@ document.addEventListener('input', (e) => {
   }
   if (e.target.name === 'tenant' && e.target.closest('.tenant'))
     required('.tenant summary').textContent = `${tr('Workspace')} · ` + e.target.value
+  if (e.target.id === 'skillFilter') {
+    const cards = [...document.querySelectorAll<HTMLElement>('.saved-skill')]
+    for (const card of cards)
+      card.hidden = !commandMatches(required('h3', card).textContent ?? '', e.target.value)
+    required('#noSkills').hidden = cards.some(card => !card.hidden)
+  }
   if (e.target.id === 'filter')
     for (const x of document.querySelectorAll('.page .item'))
       x.classList.toggle('hide', !x.textContent.toLowerCase().includes(e.target.value.toLowerCase()))
@@ -1005,11 +1065,13 @@ async function follow() {
     const row =
       target === 'clock'
         ? document.querySelector(`article[data-job="${key}"]`)
-        : document.querySelector(`[data-act="copyLink"][data-id="${location.hash}"]`)?.closest('.item')
+        : document.querySelector(`[data-act="copyLink"][data-id="${location.hash}"]`)?.closest('.item, .saved-skill')
     if (!row) return notice(tr('Item not found'))
     row.classList.add('target')
     row.scrollIntoView({ block: 'center' })
     if (target === 'skill') return await action('skillForm', key)
+    const inspector = row.querySelector<HTMLButtonElement>('[data-act=inspectTool]')
+    if (target === 'tool' && inspector) return await action('inspectTool', key, inspector)
     if (target === 'clock' && s.jobs.find((j) => j.id === key)?.script) {
       hex.editJob(key)
       const area = modal.querySelector('[name=script]')

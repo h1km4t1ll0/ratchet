@@ -107,6 +107,7 @@ a.deep-link {
   margin: 14px 0;
 }
 .job.target,
+.saved-skill.target,
 .item.target {
   outline: 1px solid #d4875e;
   outline-offset: 3px;
@@ -166,4 +167,20 @@ a.deep-link {
 .approval-title + p code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.tool-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+@media (max-width: 520px) {
+  .item:has(.tool-shortcuts) {
+    flex-wrap: wrap;
+  }
+  .tool-shortcuts {
+    flex: 1 0 100%;
+    justify-content: flex-end;
+    gap: 6px;
+  }
 }

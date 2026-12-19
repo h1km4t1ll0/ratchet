@@ -523,5 +523,7 @@
   "Actual output": "Фактический результат",
   "Test cases": "Тестовые примеры",
   "Run tests": "Запустить тесты",
-  "Passed": "Пройдено"
+  "Passed": "Пройдено",
+  "Save a copy": "Сохранить копию",
+  "Enter a nonempty instruction up to 8 KB.": "Введите непустую инструкцию до 8 КБ."
 }

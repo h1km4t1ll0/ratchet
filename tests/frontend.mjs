@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { checkInspection, compareCases } from '../web/toolcases.js'
 import { commandMatches, skillDraft } from '../web/composer.js'
-import { markdown, preview } from '../web/chat.js'
+import { editPreview, markdown, preview } from '../web/chat.js'
 import { route, locationFor } from '../web/inside.js'
 import { proofBadge, proofError, alternateExample, exampleGuide } from '../web/proof.js'
 import { readReasoning, reasoningSlot } from '../web/reasoning.js'
@@ -202,4 +202,28 @@ test('tool cases stop if the editor closes and reject invalid batches before exe
   assert.equal(await compareCases([sample, sample], instance, preview, () => calls === 0), undefined)
   assert.equal(calls, 1)
   assert.equal(instance.proof, undefined)
+})
+
+test('edit previews isolate changed Unicode text and preserve complete literal strings', () => {
+  const prefix = 'data\r\n'.repeat(30)
+  const suffix = '<b>'.repeat(100)
+  const old = prefix + '😄' + suffix
+  const input = prefix + '😊' + suffix
+  const diff = editPreview(old, input)
+  assert.match(diff, /<mark>😄<\/mark>/)
+  assert.match(diff, /<mark>😊<\/mark>/)
+  assert.doesNotMatch(diff, /<b>|\uFFFD/)
+  assert.match(diff, /…data|…ta|…\r/)
+  assert.ok(diff.includes('data\\r\\n'.repeat(30)))
+  assert.match(editPreview('word', ''), /<mark>word<\/mark>.*<mark><\/mark>/s)
+  assert.match(editPreview('xy', 'xxy'), /<mark>x<\/mark>/)
+  assert.match(editPreview('x', 'x'), /<mark><\/mark>/)
+  const action = { tool: 'edit', old, input, path: 'example.txt' }
+  assert.ok(preview(action).includes(diff))
+  const message = { role: 'action', content: JSON.stringify(action) }
+  const attempt = render([message, { role: 'observation', content: 'error: <img>' }])
+  assert.ok(attempt.includes(diff))
+  assert.match(attempt, /class="danger">error: &lt;img&gt;/)
+  assert.doesNotMatch(render([{ ...message, role: 'assistant' }]), /class="edit-preview"/)
+  assert.doesNotMatch(render([{ role: 'action', content: '{"tool":"edit","old":1}' }]), /class="edit-preview"/)
 })

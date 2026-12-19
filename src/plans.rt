@@ -84,6 +84,12 @@ pub fn links(query:&str)->Res<String>{
         if search.split(|c:char| !c.is_ascii_alphanumeric() && c!='-' && c!='_').any(|part|part==id.to_lowercase()){direct.push(line.clone());}
         if links.len()<58{links.push(line);}
     }
+    for id in db::list("custom")? {
+        store::name(&id)?;
+        let line=format!("[Rattle tool {id}](#/tools/{id})");
+        if search.split(|c:char| !c.is_ascii_alphanumeric() && c!='-' && c!='_').any(|part|part==id.to_lowercase()){direct.push(line.clone());}
+        links.push(line);
+    }
     for id in db::list("jobs")? {
         store::name(&id)?;
         let job=json::parse(&db::load(&format!("jobs/{id}"),32768)?)?;

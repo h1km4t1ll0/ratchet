@@ -22,6 +22,8 @@ Open a new chat. Send each of these commands separately.
 
 Use `/help` for the tools available to you. Use `/links` as an administrator to get links to the knowledge base, skills, schedules and other pages. Links like `#/knowledge`, `#/skills/review`, `#/scripts/ID` and `#/chats/ID` require a session in the right tenant.
 
+When Hex requests a file edit, the permission panel highlights the changed fragment. Common context may be shortened. Expand **JSON** to review both complete strings, including spaces and line endings, before granting one-time permission. The same comparison stays on the action in chat. Read the result below it to see whether the edit succeeded.
+
 ### Search logs and calculate totals offline
 
 Use `/search service.log timeout` to scan a UTF-8 workspace file up to 4 MiB. Matching is case-insensitive. Hex returns numbered matching lines up to about 8 KiB and marks a truncated result. A normal `/read` is limited to 64 KiB.
@@ -46,6 +48,8 @@ Use a simple UTF-8 table of at most 64 KiB with commas, unique column names, an 
 Open **+** or press **Ctrl+/** (**⌘/** on macOS) in chat. Search by name, localized label or command, for example `/use word_count` or `sum_csv`. Search runs locally over the options available to you. It does not read skill contents. Use ↑ and ↓ to select, Enter to choose and Esc to clear the query or close the menu. Choosing a saved skill or Rattle tool leaves the draft unsent.
 
 An administrator can save instructions under **Skills** or click **Save skill** beside a question in chat. The latter opens an editable draft with the original prompt. Remove private details and choose a new name before sharing it with the tenant. With the skill tool enabled, pick a name from **+** or choose **Use in chat** on the skill. Hex inserts a labeled copy above your draft. Review the text and edit it before sending. A skill is a prompt. It has no Rattle verdict. The shield in the same menu identifies a Rattle tool.
+
+Search by name in **Skills**. Choose **Edit** to see the saved instruction and the UTF-8 byte count. **Save a copy** opens a new draft containing your edits. Give the copy a new name before saving. Saving over an existing name requires the original text to still match. If someone edited the instruction in another tab, you can still save your draft as a copy. Deletion shows the current instruction for review and checks it again when you confirm.
 
 ## Connect a model
 
@@ -100,7 +104,7 @@ Choose **Cancel** to discard the draft or **Enable** to make it available across
 
 Try `/use word_count one two three` in another chat. The direct command runs without a model. You can also pick the tool from **+** or ask Hex to use it by name. Remove it under **Tools → Rattle tools**.
 
-To inspect an installed tool, open **Tools → Rattle tools** and click its shield. Review the stored source, then choose **Verify without running** or enter text and choose **Test run**. If the stored code changed while the panel was open, reopen the tool and review it again. A test does not send the input to a model or append it to the conversation.
+A link such as `#/tools/word_count` opens the installed source for review. Following the link never runs it. To inspect an installed tool, open **Tools → Rattle tools** and click its shield. Review the stored source, then choose **Verify without running** or enter text and choose **Test run**. If the stored code changed while the panel was open, reopen the tool and review it again. A test does not send the input to a model or append it to the conversation.
 
 For a set of examples, expand **Test cases**. Enter the input and the exact expected output. Choose **Add** for another row, up to six, then **Run tests**. For a word counter, try `one two` → `2` and `one two three` → `3`. Whitespace matters. A mismatch shows the actual output as a quoted string so trailing spaces and line breaks are visible. The examples stay in the open panel and disappear when you close it.
 

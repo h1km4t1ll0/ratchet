@@ -42,6 +42,29 @@ export function markdown(text: string, canVerify = false) {
     .join('')
 }
 
+// Highlight one contiguous difference without splitting UTF-16 surrogate
+// pairs. Only common context can be shortened. The exact strings remain
+// available in JSON, including line endings, spaces and an empty replacement.
+export function editPreview(before: string, after: string) {
+  const a = Array.from(before)
+  const b = Array.from(after)
+  const length = Math.min(a.length, b.length)
+  let start = 0, end = 0
+  while (start < length && a[start] === b[start]) start++
+  while (end < length - start && a[a.length - end - 1] === b[b.length - end - 1]) end++
+  const context = 64
+  const side = (chars: string[], label: string, style: string) => {
+    const stop = chars.length - end
+    const left = (start > context ? '…' : '') + chars.slice(Math.max(start - context, 0), start).join('')
+    const right = chars.slice(stop, stop + context).join('') + (end > context ? '…' : '')
+    const change = chars.slice(start, stop).join('')
+    return `<div class="edit-side"><small>${h(label)}</small><pre class="${style}">${h(left)}<mark>${h(change)}</mark>${h(right)}</pre></div>`
+  }
+  return `<div class="edit-preview">${side(a, tr('Before'), 'removed')}${side(b, tr('Suggestion'), 'added')}
+    <details><summary>JSON</summary><pre>${h(JSON.stringify({ old: before, input: after }, null, 2))}</pre></details>
+  </div>`
+}
+
 export function preview(action: Approval) {
   const { tool, path, old, input } = action
   const desc: Record<string, string> = {
@@ -60,8 +83,10 @@ export function preview(action: Approval) {
     h(desc[tool] || tool) +
     '</h3>' +
     (path ? '<p><code>' + h(path) + '</code></p>' : '') +
-    (old ? '<pre class="removed">' + h(old) + '</pre>' : '') +
-    (input ? '<pre class="added">' + h(input) + '</pre>' : '') +
+    (tool === 'edit' && typeof old === 'string' && typeof input === 'string'
+      ? editPreview(old, input)
+      : (old ? '<pre class="removed">' + h(old) + '</pre>' : '') +
+        (input ? '<pre class="added">' + h(input) + '</pre>' : '')) +
     `<p>${tr('Permission is one-time. Request will be denied in two minutes.')}</p>`
   )
 }

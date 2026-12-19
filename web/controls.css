@@ -1118,3 +1118,80 @@ dialog:has(#picker) {
 .msg.user [data-act=skillFromMessage]:is(:hover, :focus-visible) {
   color: var(--hot);
 }
+
+.edit-preview {
+  margin: 12px 0;
+  min-width: 0;
+}
+.edit-preview small {
+  color: #b6b8bf;
+}
+.edit-preview .edit-side pre {
+  padding: 10px 12px;
+  margin: 5px 0 10px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-height: 28vh;
+}
+.edit-preview mark {
+  color: #fff;
+  border-radius: 3px;
+  background: #b04a49;
+}
+.edit-preview .added mark {
+  background: #217956;
+}
+.edit-preview mark:empty::after {
+  content: '∅';
+  padding: 0 3px;
+}
+.edit-preview details pre {
+  max-height: 34vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.edit-preview summary {
+  font: 12px ui-monospace, Menlo, monospace;
+  color: #b6b8bf;
+  cursor: pointer;
+}
+.edit-trace > summary {
+  overflow-wrap: anywhere;
+}
+
+.skill-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.skill-actions > button {
+  min-width: 0;
+  justify-content: center;
+}
+.skill-actions > input {
+  flex: 1 1 180px;
+  min-width: 0;
+  margin: 0;
+}
+#saveSkill textarea {
+  min-height: 150px;
+  margin-bottom: 4px;
+}
+#skillBytes {
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#deleteSkill h3 {
+  overflow-wrap: anywhere;
+}
+#deleteSkill .primary {
+  background: #ffaca6;
+}
+#deleteSkill .skill-actions,
+#saveSkill .skill-actions {
+  justify-content: flex-end;
+}

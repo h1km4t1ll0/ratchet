@@ -118,3 +118,15 @@ pub fn retry_lookup(native: bool, top: bool, used: bool, remaining: usize) -> bo
 {
     native && top && !used && remaining > 1
 }
+
+/// A skill change requires an admin and an exact match to the editor's
+/// starting text. An empty starting text represents a new name.
+#[total]
+pub fn skill_change(admin: bool, current: bool, delete: bool, exists: bool, nonblank: bool, bytes: usize) -> bool
+    ensures { result ≡ ((admin && current) && ((delete && exists) || ((not delete && nonblank) && not (ltb 8192 bytes)))) }
+    ensures fresh { result ≡ true → current ≡ true }
+    ensures privileged { result ≡ true → admin ≡ true }
+    ensures bounded { result ≡ true → delete ≡ false → ltb 8192 bytes ≡ false }
+{
+    admin && current && if delete { exists } else { nonblank && bytes <= 8192 }
+}

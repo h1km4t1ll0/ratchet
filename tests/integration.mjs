@@ -1,6 +1,6 @@
 // Run only against the isolated service created by scripts/test.
 import { testCustom, testToolRepair, testCustomUI, proofTimeout } from './custom.mjs'
-import { testMemory, testLoop, testShortRecall } from './resilience.mjs'
+import { testMemory, testLoop, testShortRecall, testSkillEditors } from './resilience.mjs'
 import assert from 'node:assert/strict'
 import { writeFileSync, unlinkSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
@@ -127,6 +127,31 @@ await root('memory', { input: '' })
 console.log('PASS  unique recall results, note boundaries, memory byte limit')
 assert.equal((await other('state')).memory, '')
 await root('saveSkill', { id: 'check', input: 'Review changes' })
+const name = { id: 'stale_skill' }
+const originalText = '🌱 Check this change\n'
+const nextText = 'New version'
+await root('saveSkill', { ...name, input: originalText })
+await assert.rejects(root('saveSkill', { ...name, input: 'collision' }), /already changed/)
+await assert.rejects(operator('saveSkill', { ...name, base: originalText, input: nextText }), /Insufficient/)
+await assert.rejects(operator('deleteSkill', { ...name, base: originalText }), /Insufficient/)
+await assert.rejects(root('saveSkill', { ...name, base: originalText.trimEnd(), input: 'stale' }), /already changed/)
+await root('saveSkill', { ...name, base: originalText, input: nextText })
+for (const op of ['saveSkill', 'deleteSkill']) {
+  await assert.rejects(root(op, { ...name, base: originalText, input: 'stale' }), /already changed/)
+  await assert.rejects(root(op, { ...name, base: 123, input: 'wrong base' }))
+}
+await assert.rejects(root('deleteSkill', name), /already changed/)
+await assert.rejects(root('saveSkill', { ...name, base: nextText, input: ' \n ' }), /nonempty/)
+assert.equal(await root('skill', name), nextText)
+const maxSkill = 'é'.repeat(4096)
+await root('saveSkill', { ...name, base: nextText, input: maxSkill })
+await assert.rejects(root('saveSkill', { ...name, base: maxSkill, input: maxSkill + 'a' }), /8 KB/)
+assert.equal(await root('skill', name), maxSkill)
+await root('deleteSkill', { ...name, base: maxSkill })
+await assert.rejects(root('deleteSkill', name), /already changed/)
+await assert.rejects(root('saveSkill', { ...name, base: maxSkill, input: 'obsolete' }), /already changed/)
+await assert.rejects(root('skill', name), /missing record/)
+console.log('PASS  skill collisions, exact edit bases, stale deletes, roles and UTF-8 byte limit')
 assert.equal(await root('chat', { input: '/skill check' }), 'Review changes')
 await assert.rejects(other('skill', { id: 'check' }))
 await assert.rejects(operator('chat', { input: '/write denied.txt abc' }))
@@ -338,7 +363,7 @@ await assert.rejects(root('testScript', { script: 'fn run() { hex::read("text.tx
 await assert.rejects(root('chat', { input: '/read text.txt' }))
 await root('config', cfg)
 await root('memory', { input: '' })
-await root('deleteSkill', { id: 'check' })
+await root('deleteSkill', { id: 'check', base: 'Review changes' })
 console.log('PASS  isolated storage, memory recall, skills, scheduled jobs, tool permissions')
 async function drive(op, args, reply, allow = false, tool = 'write') {
   let done = false,
@@ -386,6 +411,7 @@ await testIncompleteDrafts(root, drive, contract)
 if (process.env.RATCHET_TEST_UI === '1') {
   const { withChat } = await import('./composer.mjs')
   await withChat(url, credentials, (page, click) => testCustomUI(page, click, root))
+  await withChat(url, credentials, (page, click) => testSkillEditors(page, click, root))
 }
 // The scheduled script generator must enforce the same repair boundary as tools.
 const scheduleRequest = { input: 'Check the condition at nine', offset: '0' }

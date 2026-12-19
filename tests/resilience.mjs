@@ -74,7 +74,7 @@ export async function testLoop(root, drive, cfg) {
     return 'summarized'
   }), 'summarized')
   assert.equal((await root('messages', { id: 'long' })).filter(x => x.role === 'observation').length, 11)
-  for (const id of ['large0', 'large1']) await root('deleteSkill', { id })
+  for (const id of ['large0', 'large1']) await root('deleteSkill', { id, base: id + '"'.repeat(8000) })
   await root('config', cfg)
   console.log('PASS  repeated lookup, reserved final answer, delegation budget, bounded context and intact trace')
 }
@@ -93,4 +93,44 @@ export async function testShortRecall(root) {
   assert.equal(await root('recall', { input: 'go' }), many.slice(0, 8).join('\n') + '\n')
   await root('memory', { input: '' })
   console.log('PASS  short word recall, punctuation, pins, no embedded matches, deduplication and hit cap')
+}
+
+// Another authenticated session changes the record while the editor is open.
+export async function testSkillEditors(page, click, root) {
+  await page.waitForSelector('#compose')
+  await page.setViewportSize({ width: 320, height: 550 })
+  const id = 'deployment_notes'
+  const first = 'Review the report'
+  const second = 'Review the report carefully'
+  const mine = 'Check the summary first'
+  await root('saveSkill', { id, input: first })
+  await page.goto(new URL('/#/skills/' + id, page.url()).href)
+  assert.equal(await page.inputValue('#saveSkill textarea'), first)
+  await page.fill('#saveSkill textarea', mine)
+  await root('saveSkill', { id, base: first, input: second })
+  await click('#saveSkill .primary')
+  await page.waitForSelector('#saveSkill .hex-error:not(:empty)')
+  assert.equal(await page.inputValue('#saveSkill textarea'), mine)
+  assert.equal(await root('skill', { id }), second)
+  await click('#saveSkill [data-act=copySkill]')
+  const copy = 'release_notes'
+  await page.fill('#saveSkill [name=id]', copy)
+  await click('#saveSkill .primary')
+  await page.waitForSelector('[data-act=deleteSkill][data-id=' + copy + ']')
+  assert.equal(await root('skill', { id: copy }), mine)
+  const del = '[data-act=deleteSkill][data-id=' + id + ']'
+  await click(del)
+  assert.equal(await page.innerText('#deleteSkill:visible pre'), second)
+  await root('saveSkill', { id, base: second, input: first })
+  await click('#deleteSkill .primary')
+  await page.waitForSelector('#deleteSkill .hex-error:not(:empty)')
+  assert.equal(await root('skill', { id }), first)
+  await page.keyboard.press('Escape')
+  await click(del)
+  assert.equal(await page.innerText('#deleteSkill:visible pre'), first)
+  await click('#deleteSkill .primary')
+  await page.waitForSelector(del, { state: 'detached' })
+  await assert.rejects(root('skill', { id }), /missing record/)
+  await root('deleteSkill', { id: copy, base: mine })
+  console.log('PASS  mobile skill deep link, concurrent edits, copy recovery and reviewed deletion')
 }

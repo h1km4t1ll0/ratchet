@@ -147,6 +147,10 @@ export async function testCustom(root, other, operator, drive) {
   assert.equal(await root('chat', command), '3')
   assert.equal(await root('chat', { ...command, input: '/use word_count a\nb %0A "x"' }), '4')
   assert.deepEqual((await root('state')).custom, ['word_count'])
+  const toolLink = '[Rattle tool word_count](#/tools/word_count)'
+  assert.ok((await root('chat', { id: 'tool-links', input: '/links' })).includes(toolLink))
+  assert.equal(await root('chat', { id: 'tool-links', input: 'Link to WORD_COUNT', intent: 'links' }), toolLink)
+  assert.ok(!(await other('chat', { id: 'tool-links', input: '/links' })).includes(toolLink))
   assert.deepEqual((await root('state')).jobs, before.jobs)
   await assert.rejects(other('chat', command))
   await assert.rejects(operator('chat', command))

@@ -4,7 +4,7 @@ import { tr, localized, languageButton } from './i18n.js'
 import { connection } from './models.js'
 import { copyLink } from './inside.js'
 import { chatPlan } from './learning.js'
-import { markdown } from './chat.js'
+import { editPreview, markdown } from './chat.js'
 import { reasoningSlot } from './reasoning.js'
 import { icon as i } from './art.js'
 import { h, button, ib, date } from './controls.js'
@@ -157,6 +157,12 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
       try {
         const action = JSON.parse(m.content)
         tool = action.tool
+        if (m.role === 'action' && tool === 'edit' && typeof action.path === 'string' &&
+            typeof action.old === 'string' && typeof action.input === 'string') {
+          const failed = observation.startsWith('error: ')
+          return `<details class="edit-trace"><summary>${tr('Replace file fragment')} · ${h(action.path)}</summary>
+            ${editPreview(action.old, action.input)}<pre${failed ? ' class="danger"' : ''}>${h(observation)}</pre></details>`
+        }
         path = typeof action.path === 'string' ? action.path : tool === 'list' ? '.' : ''
       } catch {}
       const outside = path.startsWith('/') && observation.startsWith('error: ')
@@ -191,7 +197,10 @@ export function page(s: State, key: string) {
         ),
         `<div class="row"><h2 class="grow">${tr('Rattle tools')}</h2>${button('insert', 'plus', tr('Create tool'), 'tool')}</div>
         <p>${tr('Text and calculations only. No file or network access.')}</p>
-        ${(s.custom || []).map(k => item('tool', k, '/use ' + k, ib('inspectTool', 'shield', tr('Verify Rattle code'), k) + ib('insert', 'play', tr('Run tool'), 'use ' + k) + ib('deleteTool', 'trash', tr('Delete'), k))).join('')}
+        ${(s.custom || []).map(k => item('tool', k, '/use ' + k, `<div class="tool-shortcuts">
+          ${copyLink('#/tools/' + k)}${ib('inspectTool', 'shield', tr('Verify Rattle code'), k)}
+          ${ib('insert', 'play', tr('Run tool'), 'use ' + k)}${ib('deleteTool', 'trash', tr('Delete'), k)}
+        </div>`)).join('')}
         <div class="card">${Object.entries(tools)
           .filter(([key]) => key !== 'organize' || s.project)
           .map(([k, [ic, t, d]]) =>
@@ -208,7 +217,10 @@ export function page(s: State, key: string) {
     case 'skill':
       return layout(
         tr('Save instructions that the agent can invoke by name.'),
-        `${button('skillForm', 'plus', tr('Add skill'), '', 'primary')}${s.skills.map((x) => `<article class="saved-skill">
+        `<div class="skill-actions">${s.skills.length ? `<input type="search" id="skillFilter" aria-label="${tr('Search by name')}" placeholder="${tr('Search by name')}">` : ''}
+          ${button('skillForm', 'plus', tr('Add skill'), '', 'primary')}</div>
+          <p role="status" id="noSkills" hidden>${tr('Nothing matched')}</p>
+          ${s.skills.map((x) => `<article class="saved-skill">
           <div class="row">${i('skill')}<h3 class="grow">${h(x)}</h3>${copyLink('#/skills/' + x)}${ib('skillForm', 'edit', tr('Edit'), x)}${ib('deleteSkill', 'trash', tr('Delete'), x)}</div>
           ${c.tools.split(',').includes('skill') ? button('applySkill', 'chat', tr('Use in chat'), x, 'quiet') : ''}
         </article>`).join('')}`,

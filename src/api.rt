@@ -195,6 +195,23 @@ fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Val
     agent::interactive(id,prompt,writable,access,effort,device,shift,out)
 }
 
+// The tenant mutation lock covers both the comparison and the write. Skill
+// bodies are never empty, so an absent base can only create a new record.
+#[unconfined]
+fn change_skill(v: &Value, key: &str, input: &str, delete: bool) -> Res<()> {
+    v.field("id")?;
+    let base = if v.get("base").is_ok() { v.field("base")? } else { "" };
+    let saved = db::optional(key, 8192)?;
+    let admin = crate::scope::admin();
+    let current = base == saved;
+    if !gate::skill_change(admin, current, delete, !saved.is_empty(), !input.trim().is_empty(), input.len()) {
+        if !admin { return Err("Insufficient permissions".to_string()); }
+        if !current || delete { return Err("Instruction has already changed. Refresh the page.".to_string()); }
+        return Err("Enter a nonempty instruction up to 8 KB.".to_string());
+    }
+    if delete { db::delete(key) } else { db::save(key, input) }
+}
+
 #[unconfined]
 pub fn dispatch(v: &Value) -> Res<String> {
     dispatch_to(v, &mut http::silent())
@@ -285,9 +302,8 @@ pub fn dispatch_to(v: &Value, out: &mut http::Live) -> Res<String> {
         "saveNote" if crate::scope::admin() => agent::memory(&input.split_whitespace().collect::<Vec<_>>().join(" "))?,
         "restoreMemory" if crate::scope::admin() => memory_change("memory-restore", v.field("base")?, v.field("id")?)?,
         "clearMemoryHistory" if crate::scope::admin() => db::delete("memory-history")?,
-        "saveSkill" if !input.trim().is_empty() && input.len() <= 8192 => db::save(&skill, input)?,
+        "saveSkill" | "deleteSkill" => change_skill(v, &skill, input, op == "deleteSkill")?,
         "deleteTool" if crate::scope::admin() => db::delete(&format!("custom/{id}"))?,
-        "deleteSkill" => db::delete(&skill)?,
         "teach" | "holdout" => evolve::add(input, v.field("expected")?, if op == "teach" { "train" } else { "holdout" })?,
         "editCase" | "deleteCase" => evolve::change(id.parse::<usize>().unwrap_or(99), v, op == "deleteCase")?,
         "eval" | "evolve" | "try" => return Ok(evolve::evaluate(op, input)?.to_string()),

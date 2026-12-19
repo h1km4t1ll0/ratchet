@@ -95,6 +95,12 @@ These checks have different scopes. The gate proof assumes the caller supplies t
 
 [context.rt](../src/context.rt) evicts complete exchanges as the serialized request approaches 128 KiB. Older lookups go before successful write receipts. A single large exchange can use the 192 KiB transport limit less a 1 KiB reserve. These are byte limits. Each provider has its own token limit. Eviction leaves the stored chat trace intact. The last lookup is invalidated by a write. An immediate duplicate read, search, CSV query, list, recall or skill lookup is skipped. The Rattle `retry_lookup` contract allows one retry in a top-level native turn with at least two model calls left. Hex can choose another action or finish. A second duplicate, delegation, the JSON protocol or insufficient budget triggers finalization with tools disabled. The host puts all notices in the initial system message for compatibility with strict chat templates. Tool outputs retain their original roles.
 
+### Skill changes
+
+`saveSkill` creates a skill when the base is absent or empty and the name is unused. To update or delete an existing skill, supply the exact previous text as `base`. Fetch it with `skill` before editing. A stale base fails without altering the current skill. This also applies to `deleteSkill`. Empty and whitespace-only instructions cannot be stored.
+
+[api.rt](../src/api.rt) compares the original and stored strings under the same tenant mutation lock used for the write. The `skill_change` contract requires admin access and a match, checks existence on deletion and restricts saves to nonblank instructions of at most 8,192 bytes. This is a content comparison. It cannot detect an intervening change that was reverted to identical text. The lock covers one engine per tenant, not independently deployed engines sharing a namespace.
+
 ### Editing a single occurrence
 
 Workspace edits and source patch proposals share the same literal search in [store.rt](../src/store.rt). The `unique_edit` contract accepts exactly those inputs with a nonzero excerpt length and two present, equal offsets. The runtime supplies the first and last UTF-8 byte offsets. This catches overlapping occurrences such as `aa` in `aaa`. Counting disjoint matches would miss the second position. The contract covers the decision given those search results. The integration suite checks search behavior and file contents, including failed writes. Exporting a saved patch also checks the source again.

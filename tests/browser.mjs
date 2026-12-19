@@ -38,6 +38,10 @@ function respond(req) {
       messages.push({ role: 'user', content: req.input, time: messages.length + 1 })
       state.sessions = [{ id: req.id, title: 'Example' }]
       if (req.input === 'Give me some code') {
+        messages.push({ role: 'action', content: JSON.stringify({
+          tool: 'edit', path: 'service.ini', old: '[api]\nretries=2\n<old>', input: '[api]\nretries=5\n<old>',
+        }) })
+        messages.push({ role: 'observation', content: 'error: Action rejected' })
         messages.push({ role: 'action', content: JSON.stringify({ tool: 'sum_csv', path: 'inventory.csv', column: 'price', filter: 'price=10' }) })
         messages.push({ role: 'observation', content: '10' })
         messages.push({ role: 'assistant', content: fenced, time: messages.length + 1 })
@@ -75,7 +79,13 @@ function respond(req) {
     case 'verifyTool': return { proof, output: '' }
     case 'previewTool': return { proof: req.input === 'changed-binary' ? 'a'.repeat(64) : proof, output: req.input }
     case 'skill': return req.id === 'repeat' ? 'Analyze the file' : 'Example instruction'
+    case 'deleteSkill':
+      assert.equal(req.id, 'review_24')
+      assert.equal(req.base, 'Example instruction')
+      state.skills.splice(state.skills.indexOf(req.id), 1)
+      return true
     case 'saveSkill':
+      assert.equal(req.base, '')
       assert.equal(req.id, 'repeat')
       assert.equal(req.input, 'Analyze the file')
       state.skills.push(req.id)
@@ -109,6 +119,10 @@ async function setup(page) {
       return route.fulfill({ json: { error: 'rattle build: theorem <script>invalid</script>' } })
     if (req.op === 'previewScript' && req.script === 'malformed')
       return route.fulfill({ json: { data: { proof: 'broken', output: 'unverified' } } })
+    if (req.op === 'saveSkill' && req.id === 'sample') {
+      assert.equal(req.base, 'Example instruction')
+      return route.fulfill({ json: { error: 'Instruction has already changed. Refresh the page.' } })
+    }
     const data = respond(req)
     if (req.op === 'chat' && req.intent == null) {
       const events = [{ turn: 1, reasoning: 'Reading <img>…' }, { reasoningDone: true }, { data }]
@@ -138,9 +152,47 @@ async function check(page, click) {
   await click('#rail [data-id=stats]')
   await page.waitForSelector('.metrics')
   await click('#rail [data-id=skill]')
-  await click('[data-act=skillForm][data-id=sample]')
-  assert.equal(await page.inputValue('#saveSkill textarea'), 'Example instruction')
+  await page.setViewportSize({ width: 320, height: 550 })
+  const link = page.locator('.saved-skill [data-id="#/skills/sample"]')
+  await page.goto(base + '/' + await link.getAttribute('data-id'))
+  await page.waitForSelector('#saveSkill textarea')
+  assert.equal(await page.inputValue('#saveSkill [name=id]'), 'sample')
+  assert.ok(await page.isVisible('.saved-skill.target'))
   await page.keyboard.press('Escape')
+  const beforeFilter = requests.length
+  await page.fill('#skillFilter', 'NOTHING_HERE')
+  assert.ok(await page.isVisible('#noSkills'))
+  await page.fill('#skillFilter', ' SAMpLe ')
+  assert.equal(await page.locator('.saved-skill:visible').count(), 1)
+  assert.equal(await page.isVisible('#noSkills'), false)
+  assert.deepEqual(requests.slice(beforeFilter), [])
+  await click('[data-act=skillForm][data-id=sample]')
+  const skillBody = page.locator('#saveSkill textarea')
+  assert.equal(await skillBody.inputValue(), 'Example instruction')
+  await skillBody.fill('雪'.repeat(2800))
+  assert.equal(await page.innerText('#skillBytes.danger'), '8400 / 8192 B')
+  await skillBody.fill('\nMy own changes 🪴')
+  await click('#saveSkill .primary')
+  await page.waitForFunction(() => document.querySelector('#saveSkill .hex-error').textContent.includes('already changed'))
+  assert.equal(await skillBody.inputValue(), '\nMy own changes 🪴')
+  await click('[data-act=copySkill]')
+  assert.equal(await skillBody.inputValue(), '\nMy own changes 🪴')
+  assert.equal(await page.inputValue('#saveSkill [name=id]'), '')
+  assert.ok(await page.locator('#saveSkill [name=id]').isEditable())
+  assert.ok(await page.locator('#modal').evaluate(d => d.scrollWidth <= d.clientWidth))
+  await page.keyboard.press('Escape')
+  await page.fill('#skillFilter', 'review_24')
+  await click('[data-act=deleteSkill][data-id=review_24]')
+  assert.equal(await page.innerText('#deleteSkill .removed'), 'Example instruction')
+  await click('#deleteSkill [data-act=close]')
+  assert.equal(requests.slice(beforeFilter).includes('deleteSkill'), false)
+  await click('[data-act=deleteSkill][data-id=review_24]')
+  await click('#deleteSkill .primary')
+  await page.waitForSelector('[data-act=deleteSkill][data-id=review_24]', { state: 'detached' })
+  await page.waitForSelector('[data-act=skillForm][data-id=sample]')
+  assert.equal(requests.slice(beforeFilter).filter(r => r === 'deleteSkill').length, 1)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  console.log('PASS  local skill search, conflict recovery, copy, byte count and reviewed deletion')
   const noSend = requests.length
   await click('.saved-skill [data-act=applySkill][data-id=sample]')
   const composer = page.locator('#compose textarea')
@@ -216,6 +268,13 @@ async function check(page, click) {
   if (!await page.isVisible('#rail [data-id=tool]')) await click('.agent-nav summary')
   console.log('PASS  saved skills and Rattle tools are available by name without sending the draft')
   await click('#rail [data-id=tool]')
+  const toolLink = page.locator('.tool-shortcuts [data-act=copyLink]')
+  const beforeLink = requests.length
+  await page.goto(base + '/' + await toolLink.getAttribute('data-id'))
+  await page.waitForSelector('#codeSource')
+  assert.ok(await page.isVisible('.item.target'))
+  assert.deepEqual(requests.slice(beforeLink).filter(op => /Tool$/.test(op)), [], 'link opens source without a run')
+  await page.keyboard.press('Escape')
   await click('[data-act=inspectTool]')
   await page.waitForSelector('#codeSource')
   assert.equal(await page.locator('#codeSource').isEditable(), false)
@@ -392,6 +451,18 @@ async function check(page, click) {
   await page.waitForSelector('#compose .send[type=submit]')
   assert.equal(await shortcut.count(), 1)
   const previous = requests.length
+  await page.setViewportSize({ width: 320, height: 550 })
+  await click('.edit-trace > summary')
+  assert.deepEqual(await page.locator('.edit-preview mark').allTextContents(), ['2', '5'])
+  assert.equal(await page.locator('.edit-preview old').count(), 0)
+  await click('.edit-preview summary')
+  assert.deepEqual(JSON.parse(await page.innerText('.edit-preview details pre')), {
+    old: '[api]\nretries=2\n<old>', input: '[api]\nretries=5\n<old>',
+  })
+  assert.match(await page.innerText('.edit-trace .danger'), /rejected/)
+  assert.ok(await page.locator('.edit-trace').evaluate(d => d.scrollWidth <= d.clientWidth))
+  await click('.edit-trace > summary')
+  console.log('PASS  mobile edit trace, focused change, complete escaped strings and refusal')
   await click('.csv-trace summary')
   await click('[data-act=editCsv]')
   assert.equal(await page.inputValue('#csvQuery [name=filter]'), 'price=10')
