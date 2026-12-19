@@ -132,6 +132,8 @@ The rule uses a strict upper bound. Exclude stock exactly at the limit and stock
 
 ### Route parcels by weight
 
+[Results, replays and limitations](SORTING.md) include the wrong-column counterexample. A byte-for-byte match on readback can still mean that the wrong field was exported. Check the independent workspace grade alongside the receipt.
+
 Run the optional `sorting` case with both harnesses on the same local server, then repeat with `--changed`. Keep the request fixed. The original rule includes 500 grams and excludes 900. The changed rule excludes 200 grams and includes 450. The table changes labels, column order and row order. Require `M72,F11` or `T82,A10` respectively in `belt.txt`, with at most one final LF. Keep every other byte and filename intact. Both inputs must be accessed before the first successful save and the output read after the last save. Score regular replies separately and leave timeouts ungraded.
 
 For `dispatch`, `restock` and `sorting`, record a separate Ratchet receipt only when an engine event follows the read of the saved target with its exact path and UTF-8 byte count. Inspect explicit filename and readback claims in the final prose separately for both agents. A receipt cannot substitute for a correct file, a complete tool trace or a regular reply. It does not certify policy interpretation.

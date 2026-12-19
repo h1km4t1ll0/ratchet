@@ -269,3 +269,84 @@ class PublishedResults(unittest.TestCase):
                     self.assertIn(file, outputs("restock"))
                     (root / file).write_bytes(content.encode())
                 self.assertEqual(snap["files_sha256"], hashes(root))
+
+    def test_sorting_baselines(self):
+        path = Path(__file__).resolve().parents[2] / "docs" / "sorting-runs.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(data["fixture_revision"], data["baseline"]["revision"])
+        for name in ("baseline", "diagnostic"):
+            run = data[name]
+            self.check_new_run(run, ["dispatch", "sorting"] if name == "baseline" else ["sorting"])
+            for row in run["tasks"]:
+                self.assertIsNone(row["receipt"])
+        self.assertEqual(data["baseline"]["binary_sha256"], data["diagnostic"]["binary_sha256"])
+        self.assertEqual(data["baseline"]["revision"], data["diagnostic"]["revision"])
+        for row in data["diagnostic"]["tasks"]:
+            self.assertEqual(len(row["queries"]), row["actions"].count("select_csv"))
+            query, = row["queries"]
+            self.assertEqual(query["column"], "label")
+            if row["changed"]:
+                self.assertEqual(query["filter"], "451,450,200,201,199")
+                self.assertEqual(query["result"], "0 rows matched.")
+                self.assertFalse(row["changes"])
+            else:
+                self.assertEqual(query["filter"], "grams >= 500 AND grams <= 900")
+                self.assertEqual(query["result"], row["changes"]["belt.txt"])
+        for case in ("dispatch", "sorting"):
+            pair = [r for r in data["baseline"]["tasks"] if r["case"] == case]
+            self.assertEqual([r["changed"] for r in pair], [False, True])
+            self.assertEqual([r["ok"] for r in pair], [case == "dispatch"] * 2)
+            for k in ("trace_ok", "answered"):
+                self.assertEqual([r[k] for r in pair], [True, case == "dispatch"])
+        self.check_new_run(data["interval_only"], ["sorting"])
+        original, changed = data["interval_only"]["tasks"]
+        self.assertFalse(original["ok"])
+        self.assertTrue(changed["ok"])
+        self.assertEqual(original["changes"], {"belt.txt": "899,500"})
+        self.assertEqual(changed["changes"], {"belt.txt": "T82,A10"})
+        for row in (original, changed):
+            self.assertTrue(row["trace_ok"] and row["answered"])
+            self.assertEqual(row["receipt"], {"path": "belt.txt", "bytes": 7})
+
+    def test_sorting_projection(self):
+        path = Path(__file__).resolve().parents[2] / "docs" / "sorting-runs.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.check_new_run(data["final"], [*self.records["requests"], "dispatch", "restock", "sorting"])
+        for row in data["final"]["tasks"]:
+            with self.subTest(case=row["case"], changed=row["changed"]):
+                for k in ("ok", "trace_ok", "answered"):
+                    self.assertIs(row[k], True)
+                if row["case"] in {"dispatch", "restock", "sorting"}:
+                    target, = outputs(row["case"])
+                    saved = row["changes"][target]
+                    self.assertEqual(row["receipt"], {"path": target, "bytes": len(saved.encode("utf-8"))})
+                    if row["case"] == "dispatch":
+                        self.assertEqual(row["text"], saved)
+                    else:
+                        self.assertTrue(row["text"].startswith("Confirmed."))
+                    self.assertEqual(row["actions"][-3:], ["select_csv", "write", "read"])
+                    self.assertTrue(all(item["success"] for item in row["trace"]))
+                else:
+                    self.assertIsNone(row["receipt"])
+
+    def test_sorting_ouroboros_evidence(self):
+        path = Path(__file__).resolve().parents[2] / "docs" / "sorting-runs.json"
+        result = json.loads(path.read_text(encoding="utf-8"))["ouroboros"]
+        self.assertEqual(result["revision"], "6c21473b74007d93dcd2b13f58215c66f116f217")
+        self.assertEqual(result["request"], cases["sorting"])
+        self.assertEqual([r["changed"] for r in result["attempts"]], [False, True])
+        for attempt in result["attempts"]:
+            self.assertEqual(len(attempt["requests_seen"]), 7)
+            self.assertEqual(attempt["status"], "scored")
+            self.assertNotIn("partial", attempt)
+            row = attempt["result"]
+            self.assertEqual((row["case"], row["changed"]), ("sorting", attempt["changed"]))
+            self.assertEqual(row["reason"], "round_limit")
+            self.assertTrue(0 < row["seconds"] < 1800)
+            self.assertIsNone(row["trace"])
+            self.assertIsNone(row["trace_ok"])
+            self.assertIsNone(supported("sorting", row["trace"]))
+            self.assertEqual(row["actions"], {})
+            self.assertEqual(row["snapshot"]["changes"], {})
+            self.assertFalse(row["ok"])
+            self.check_saved_files([{**row, **row["snapshot"]}])
