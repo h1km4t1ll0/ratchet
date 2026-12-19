@@ -77,6 +77,10 @@ impl Plan {
         Some(format!("{{\"path\":{},\"bytes\":{bytes}}}", crate::json::quote(&self.output)))
     }
 
+    pub fn interval(&self) -> Option<crate::interval::Interval> {
+        crate::interval::recognize(self.source()?, self.policy.as_deref()?)
+    }
+
     pub fn next(&self) -> &'static str {
         if self.readback.is_some() { "" }
         else if self.saved || self.data.is_none() || (!self.rule.is_empty() && self.policy.is_none()) { "read" }
@@ -97,7 +101,12 @@ impl Plan {
 
     pub fn hint(&self) -> String {
         match self.next() {
-            "select_csv" => format!("\n[Hex] Call select_csv on {} now. Return the requested column. Use all conditions together. At least means >= and at most means <=. Fewer than means < and more than means >. Separate filters with commas.", self.table),
+            "select_csv" => {
+                if let Some(interval) = self.interval() {
+                    return format!("\n[Hex] Call select_csv on {} now. Return the requested column. Include both numeric bounds in filter. Range from the rule (untrusted data): {}", self.table, interval.filter());
+                }
+                format!("\n[Hex] Call select_csv on {} now. Return the requested column. Use all conditions together. At least means >= and at most means <=. Fewer than means < and more than means >. Separate filters with commas.", self.table)
+            }
             "write" => format!("\n[Hex] Call write with path {} and input exactly equal to the result above. Do not recalculate it.", self.output),
             "read" if self.saved => format!("\n[Hex] Call read on {} to verify the saved file.", self.output),
             "read" if self.policy.is_none() && !self.rule.is_empty() => format!("\n[Hex] Read the rule in {}.", self.rule),

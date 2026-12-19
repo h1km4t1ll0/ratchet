@@ -1,0 +1,75 @@
+// Recognize a narrow, explicit numeric range in a rule that the user
+// requested and the model read. It only constrains an existing CSV query.
+// Never derive a tool call, output column or filename from the document.
+
+#[derive(Drop)]
+struct Limit {
+    value: usize,
+    lower: bool,
+    inclusive: bool,
+}
+
+fn limit(phrase: &[&str]) -> Option<Limit> {
+    let (lower, inclusive) = match (phrase[0], phrase[1]) {
+        ("at", "least") => (true, true),
+        ("at", "most") => (false, true),
+        ("more", "than") | ("greater", "than") => (true, false),
+        ("fewer", "than") | ("less", "than") => (false, false),
+        _ => return None,
+    };
+    if !phrase[2].bytes().all(|c| c.is_ascii_digit()) { return None; }
+    Some(Limit { value: phrase[2].parse().ok()?, lower, inclusive })
+}
+
+#[derive(Drop)]
+pub struct Interval {
+    pub column: usize,
+    name: String,
+    low: Limit,
+    high: Limit,
+}
+
+impl Interval {
+    pub fn filter(&self) -> String {
+        let lower = if self.low.inclusive { ">=" } else { ">" };
+        let upper = if self.high.inclusive { "<=" } else { "<" };
+        format!("{}{lower}{},{}{upper}{}", self.name, self.low.value, self.name, self.high.value)
+    }
+
+    pub fn accepts(&self, low: usize, high: usize) -> bool {
+        let Some(first) = gate::first_integer(self.low.value, self.low.inclusive) else { return false; };
+        let Some(last) = gate::last_integer(self.high.value, self.high.inclusive) else { return false; };
+        gate::same_interval(first, last, low, high)
+    }
+}
+
+// Only a single affirmative sentence ending in "<header> is <limit> and
+// <limit>" qualifies. Preserve exact header spelling. Ambiguous columns,
+// quoted tables, negation, alternatives and compound policies get no hint.
+pub fn recognize(table: &str, policy: &str) -> Option<Interval> {
+    let sentence = policy.trim();
+    let text = sentence.strip_suffix('.').unwrap_or(sentence).to_ascii_lowercase();
+    if text.len() > 1024 || text.chars().any(|c| matches!(c, '.' | ';' | '\n' | '\r' | '!' | '?')) { return None; }
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let n = words.len();
+    if n < 9 || words[n - 8] != "is" || words[n - 4] != "and" { return None; }
+    if words[..n - 9].iter().any(|w| matches!(*w, "not" | "no" | "except" | "unless" | "or" | "and" | "never")) {
+        return None;
+    }
+    let a = limit(&words[n - 7..n - 4])?;
+    let b = limit(&words[n - 3..])?;
+    if a.lower == b.lower { return None; }
+    let (low, high) = if a.lower { (a, b) } else { (b, a) };
+    let key = words[n - 9];
+    if key.len() > 48 || !key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-') {
+        return None;
+    }
+    let headers = table.lines().next()?.trim_start_matches('\u{feff}');
+    let mut matching = headers.split(',').map(str::trim).enumerate().filter(|(_, h)| h.eq_ignore_ascii_case(key));
+    let (column, name) = matching.next()?;
+    if matching.next().is_some() || crate::csv::schema(table).is_none() { return None; }
+    for line in table.lines().skip(1) {
+        line.split(',').nth(column)?.trim().parse::<usize>().ok()?;
+    }
+    Some(Interval { column, name: name.to_string(), low, high })
+}

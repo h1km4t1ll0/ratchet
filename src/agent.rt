@@ -158,7 +158,7 @@ impl Run {
         }
         if matches!(tool, "sum_csv" | "select_csv") {
             if !cfg.enabled("read") { return Err("Tool disabled: read".to_string()); }
-            return crate::csv::query(action, tool == "sum_csv", model, export.and_then(|plan| plan.source()));
+            return crate::csv::query(action, tool == "sum_csv", model, export);
         }
         let enabled = cfg.enabled(tool);
         if !enabled { return Err(format!("Tool disabled: {tool}")); }

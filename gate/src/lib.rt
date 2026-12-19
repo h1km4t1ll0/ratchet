@@ -223,3 +223,31 @@ pub fn export_verified(saved: bool, same_path: bool, exact: bool, selected: usiz
 {
     saved && same_path && exact && bytes > 0 && bytes == selected && bytes <= 8192
 }
+
+/// Normalize integer endpoints without wrapping an empty open boundary.
+#[total]
+pub fn first_integer(bound: usize, inclusive: bool) -> Option<usize>
+    ensures closed { inclusive ≡ true → elim result [ Some it ↦ it ≡ bound | None ↦ false ≡ true ] }
+    ensures open_end { inclusive ≡ false → elim result [ Some it ↦ it ≡ bound + 1 | None ↦ 2 ^ usize_bits ≤ bound + 1 ] }
+{
+    if inclusive { Some(bound) } else { bound.checked_add(1) }
+}
+
+#[total]
+pub fn last_integer(bound: usize, inclusive: bool) -> Option<usize>
+    ensures closed { inclusive ≡ true → elim result [ Some it ↦ it ≡ bound | None ↦ false ≡ true ] }
+    ensures open_end { inclusive ≡ false → elim result [ Some it ↦ it + 1 ≡ bound | None ↦ bound ≡ 0 ] }
+{
+    if inclusive { Some(bound) } else { bound.checked_sub(1) }
+}
+
+/// A query may express a strict endpoint as the adjacent inclusive one.
+/// Its complete integer interval must be nonempty and agree on both ends.
+#[total]
+pub fn same_interval(first: usize, last: usize, low: usize, high: usize) -> bool
+    ensures { result ≡ ((not (ltb last first) && eqb first low) && eqb last high) }
+    ensures nonempty { result ≡ true → ltb last first ≡ false }
+    ensures endpoints { result ≡ true → (eqb first low && eqb last high) ≡ true }
+{
+    first <= last && first == low && last == high
+}

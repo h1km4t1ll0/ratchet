@@ -356,6 +356,74 @@ export async function testMuse(root, drive) {
       assert.deepEqual(receipts(await trace('export-strict')), [{ path: shipment, bytes: 2 }])
       unlinkSync(file(shipment))
       writeFileSync(file(rules), criteria)
+      // Same column, two endpoints. Compare complete integer intervals, even
+      // if no input row exposes a one-off error in one of the conditions.
+      const band = 'Ship a bin only if units is greater than 9 and at most 32.'
+      const intervalTrace = async (id, policy, filter) => {
+        writeFileSync(file(rules), policy)
+        local.push(readItems, readRules, pick(inventory, filter), { content: 'Review.' })
+        await exportRun('range-' + id)
+        const offer = requests.at(-2)
+        assert.deepEqual(offer.tools.map(t => t.function.name), ['select_csv'])
+        const steps = await trace('export-range-' + id)
+        assert.deepEqual(receipts(steps), [])
+        absent(shipment)
+        return [offer.messages.at(-1).content, steps.filter(s => s.role === 'observation').at(-1).content]
+      }
+      for (const [id, filter] of [
+        ['equivalent', 'units<33 AND units>=10'],
+        ['reordered', 'units<=32,units>9'],
+        ['intersection', 'units>1,units>9,units<=32,units<80'],
+        ['additional', 'zone=east,units>9,units<=32'],
+      ]) {
+        const [hint, result] = await intervalTrace(id, band, filter)
+        assert.match(hint, /units>9,units<=32/)
+        assert.equal(result, 'S2,S4')
+      }
+      for (const [id, filter] of [
+        ['lower', 'units>=9,units<=32'], ['higher', 'units>9,units<32'],
+        ['wider', 'units>9,units<=33'], ['single', 'units>9'],
+        ['swapped', 'units<9,units>32'], ['other', 'zone=east'],
+        ['none', ''], ['fixed', 'units=10'],
+        ['underflow', 'units<0,units>9'], ['overflow', 'units>18446744073709551615,units<=32'],
+      ]) {
+        const [, result] = await intervalTrace(id, band, filter)
+        assert.match(result, /error: Filter disagrees with the numeric interval/)
+      }
+      const reversed = 'Include a bin when UNITS is less than 33 and at least 10.'
+      const [hint, bins] = await intervalTrace('reverse', reversed, 'units>9,units<=32')
+      assert.match(hint, /units>=10,units<33/)
+      assert.equal(bins, 'S2,S4')
+      for (const [id, policy] of [
+        ['empty', 'Units is more than 10 and less than 11.'],
+        ['max', 'Units is more than 18446744073709551615 and at most 18446744073709551615.'],
+        ['zero', 'Units is at least 0 and fewer than 0.'],
+      ]) {
+        const [, result] = await intervalTrace(id, policy, 'units>=0,units<=18446744073709551615')
+        assert.match(result, /error: Filter disagrees/)
+      }
+      for (const [id, policy] of [
+        ['negated', 'Do not ship if units is more than 9 and at most 32.'],
+        ['mixed', 'Choose east or west if units is at least 9 and less than 32.'],
+        ['prose', 'Other instructions. ' + band],
+        ['two-lines', 'Overview\n' + band],
+        ['unknown', 'Capacity is at least 9 and at most 32.'],
+        ['text', 'Zone is at least 9 and at most 32.'],
+        ['partial', 'Units is at least 9.'],
+        ['duplicate', 'Units is at least 9 and greater than 12.'],
+      ]) {
+        const [hint, result] = await intervalTrace(id, policy, 'zone=west')
+        assert.doesNotMatch(hint, /Range from the rule/)
+        assert.equal(result, 'S1')
+      }
+      writeFileSync(file(rules), band)
+      local.push(readRules, readItems, pick(inventory, 'units>9,units<33'), save(), readSaved, { content: 'Done.' })
+      assert.equal(await exportRun('valid-range'), 'Done.')
+      assert.deepEqual(receipts(await trace('export-valid-range')), confirmed)
+      assert.equal(readFileSync(file(shipment), 'utf8'), 'S2,S4')
+      unlinkSync(file(shipment))
+      writeFileSync(file(rules), criteria)
+      console.log('PASS  two-sided CSV rules, strict limits, equivalent integers, ambiguity and unchanged files on mismatch')
       for (const mode of ['deny', 'revise', 'approve']) {
         const id = 'export-review-' + mode
         let approvals = 0

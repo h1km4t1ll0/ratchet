@@ -157,6 +157,14 @@ A successful staged export appends one `export_receipt` event to the session imm
 
 For the standalone card the client checks this event against the adjacent selection, write and read observations, including the active workspace root. A truncated history or a malformed event cannot supply missing steps. Earlier chats retain their inline evidence in the query details. The card records a past comparison. It grants no capability to open a file, and it cannot vouch for the filter or the file's current contents.
 
+### Checking a two-sided numeric rule
+
+For a staged CSV export with a single-line rule, [the interval parser](../src/interval.rt) recognizes a narrow English form ending in a column name, `is` and two limits joined by `and`. For instance, `Load a bin if units is greater than 9 and at most 32.` gives the hint `units>9,units<=32`. The column must match a unique numeric header. The parser skips ambiguous headers, unsupported wording and non-integer columns. The rule is untrusted input. A hint only describes conditions and cannot create a tool call or grant a permission.
+
+The model still supplies the table, output column and complete filter. Hex intersects comparisons on the named column and checks both endpoints before accepting the selection. The Rattle contracts for `first_integer` and `last_integer` cover inclusive and exclusive limits, including open boundaries at zero and the largest unsigned integer. `same_interval` requires a nonempty range and exact agreement on both normalized ends. For integers, `units>=10,units<33` describes the same interval as the example. A wider filter fails even on a table with no rows at the extra limit. A failed call cannot advance the export to a write.
+
+The contracts apply to parsed endpoints. They do not prove that arbitrary natural language was interpreted correctly, that extra conditions on other columns are appropriate or that the model chose the desired output column. Direct CSV commands and policies outside this narrow grammar keep their existing behavior.
+
 ## Trust boundaries
 
 - **People.** A tenant shares chats, files, tools and knowledge. Viewers can read, operators can also run read-only tasks, and administrators can change settings. The default administrator provisions tenants. Role changes revoke sessions. A request already in progress may finish.

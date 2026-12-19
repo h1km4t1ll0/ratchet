@@ -59,6 +59,8 @@ Review the new filename and the selected values before approving. You should see
 
 Look for **Saved and read back** in the chat. The card shows the destination and byte count even if the model only replies with a list of IDs. Open it with a click or Enter to review the saved text and filter. The copy button copies that snapshot without re-running the query or opening the current file. If you stopped before readback, check the file before retrying a save.
 
+For a two-sided integer range, name the column exactly in the policy file. For example, `Select a batch if count is at least 4 and less than 7.` Hex can check that both numeric limits are preserved. If the tool reports a mismatch, review the filter in the trace. In this example the matching integers are 4, 5 and 6. Review any other conditions separately.
+
 This workflow supports one input CSV, one optional rule file ending in `.txt` or `.md`, and one new output. Use simple relative filenames without spaces. Name the file directly after “create”, “write” or “save” and request a comma-separated list. The parser also recognizes common Russian equivalents. Each input must fit in one observation (8,192 characters). Allow five steps, or six with a separate rule file, including the final reply. If there are no matches, Hex will not write a file in this mode.
 
 #### Save a query for next time

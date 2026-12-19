@@ -108,11 +108,39 @@ fn condition<'a>(source: &str, headers: &[&str], clause: &'a str) -> Res<(usize,
     Ok((key, Comparison::Exact, value))
 }
 
+// Validate the conditions the model actually supplied. Intersect comparisons
+// on the bound column only, before inspecting any result rows. Equivalent
+// integer endpoints are accepted even when the exact syntax differs.
+fn covers(interval: &crate::interval::Interval, conditions: &[(usize, Comparison, &str)]) -> bool {
+    let mut low = 0;
+    let mut high = usize::MAX;
+    let mut found = false;
+    for (key, comparison, _) in conditions {
+        if *key != interval.column { continue; }
+        found = true;
+        let (first, last) = match comparison {
+            Comparison::Closed(a, b) => (*a, *b),
+            Comparison::Strict(bound, true) => {
+                let Some(last) = gate::last_integer(*bound, false) else { return false; };
+                (0, last)
+            }
+            Comparison::Strict(bound, false) => {
+                let Some(first) = gate::first_integer(*bound, false) else { return false; };
+                (first, usize::MAX)
+            }
+            Comparison::Exact => return false,
+        };
+        low = low.max(first);
+        high = high.min(last);
+    }
+    found && interval.accepts(low, high)
+}
+
 #[unconfined]
-pub fn query(action: &Value, sum: bool, model: bool, expected: Option<&str>) -> Res<String> {
+pub fn query(action: &Value, sum: bool, model: bool, export: Option<&crate::export::Plan>) -> Res<String> {
     let path = store::path(action.field("path")?, false)?;
     let source = store::load(&path, 65536)?;
-    if expected.is_some_and(|snapshot| source != snapshot) {
+    if export.is_some_and(|plan| plan.source() != Some(source.as_str())) {
         return Err("Table changed after reading.".to_string());
     }
     if source.contains('"') { return Err("Use a CSV without quoted fields.".to_string()); }
@@ -130,6 +158,11 @@ pub fn query(action: &Value, sum: bool, model: bool, expected: Option<&str>) -> 
         for clause in filter.split(delimiter) {
             if conditions.len() >= 16 { return Err("Use up to 16 CSV conditions.".to_string()); }
             conditions.push(condition(&source, &headers, clause)?);
+        }
+    }
+    if let Some(interval) = export.and_then(|plan| plan.interval()) {
+        if !covers(&interval, &conditions) {
+            return Err("Filter disagrees with the numeric interval in the rule. Check both endpoints.".to_string());
         }
     }
     let mut total = 0;
