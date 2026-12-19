@@ -166,7 +166,8 @@ fn dispatch(script:&str,id:&str,mode:Mode,input:Option<&str>)->Res<Report>{
         let line=msg.field("line")?;
         if let Some(frame)=line.strip_prefix("@hex\t") {
             let (call,encoded)=frame.split_once('\t').ok_or("Hex protocol error.".to_string())?;
-            if input.is_some() && !matches!(call, "input" | "post") {
+            if !gate::hex_call(input.is_some(), call=="input", call=="post") {
+                if input.is_none() {return Err("Unknown Hex call.".to_string());}
                 return Err("Custom tools can only transform the supplied input.".to_string());
             }
             let arg=encoded.replace("%0A","\n").replace("%0D","\r").replace("%25","%");
@@ -174,8 +175,7 @@ fn dispatch(script:&str,id:&str,mode:Mode,input:Option<&str>)->Res<Report>{
                 "files"|"list"|"changes"|"diff"=>"list",
                 "load"|"read"=>"read",
                 "memory"|"recall"=>"recall",
-                "input" if input.is_some() => "input",
-                "post"|"ask"|"agent"=>call,
+                "input"|"post"|"ask"|"agent"=>call,
                 _=>return Err("Unknown Hex call.".to_string()),
             };
             if call!="input" && call!="post" && (arg.trim().is_empty() || arg.len()>4096){return Err("Invalid Hex argument.".to_string());}
@@ -190,8 +190,11 @@ fn dispatch(script:&str,id:&str,mode:Mode,input:Option<&str>)->Res<Report>{
             } else if tool=="post" {
                 append(&mut output,&arg);
             } else {
-                if !cfg.enabled(tool){return Err(format!("Tool {tool} is disabled in this workspace."));}
-                if reads>=8 {return Err("Limit of eight data requests exceeded.".to_string());}
+                let enabled=cfg.enabled(tool);
+                if !gate::hex_read(enabled,reads) {
+                    if !enabled {return Err(format!("Tool {tool} is disabled in this workspace."));}
+                    return Err("Limit of eight data requests exceeded.".to_string());
+                }
                 let text=if call=="changes" || call=="diff" {
                     let key=format!("snapshot/{id}/{reads}");
                     let (report,snapshot)=changes(&arg,if checking {""} else {&key})?;

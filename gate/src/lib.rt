@@ -18,6 +18,27 @@ pub fn permit(admin: bool, top: bool, enabled: bool, capable: bool, confirmed: b
     admin && top && enabled && capable && confirmed
 }
 
+/// A custom transform may only exchange input and output. A scheduled
+/// script has no transform input. The dispatcher checks the SDK name too.
+#[total]
+pub fn hex_call(custom: bool, input: bool, post: bool) -> bool
+    ensures { result ≡ ((custom && (input || post)) || (not custom && not input)) }
+    ensures isolated { result ≡ true → custom ≡ true → (input || post) ≡ true }
+    ensures private { result ≡ true → input ≡ true → custom ≡ true }
+{
+    (custom && (input || post)) || (!custom && !input)
+}
+
+/// All Hex data calls share one budget, including calls that append to a report.
+#[total]
+pub fn hex_read(enabled: bool, reads: usize) -> bool
+    ensures { result ≡ (enabled && ltb reads 8) }
+    ensures permitted { result ≡ true → enabled ≡ true }
+    ensures bounded { result ≡ true → ltb reads 8 ≡ true }
+{
+    enabled && reads < 8
+}
+
 /// A passing baseline in either repeat must be preserved in both candidate runs.
 #[total]
 pub fn regression(old1: bool, old2: bool, new1: bool, new2: bool) -> bool

@@ -40,6 +40,15 @@ The runner owns the verification result. Hex ignores any proof field in a model 
 
 The compiler reads the [proof kit](../scripts/proof-kit) at `/proof` inside its chroot. AnTT reads the ELF build ID at `/proc/self/exe` to check artifact compatibility. The image places the actual pinned compiler at that path in the compiler jail. No procfs is mounted there. The program runs in a smaller root containing only its executable, with a separate eight-second wall clock limit and three seconds of CPU time.
 
+### How Hex limits data access
+
+The [engine](../src/hex.rt) checks SDK requests against two [Rattle contracts](../gate/src/lib.rt) on every execution, including a cache hit.
+
+* `hex_call` limits custom tools to `input` and `post`. Scheduled scripts cannot request a transform's input.
+* `hex_read` allows a data request exactly when its workspace tool is enabled and fewer than eight reads have succeeded. Returning a value to the script and appending a value to the report use the same budget. For example, four calls to `load` and four to `read` leave no room for a `list` call.
+
+These proofs cover the decisions given the flags and count. The dispatcher still has to classify SDK requests, map them to workspace permissions and count successful reads. [Integration tests](../tests/integration.mjs) exercise that wiring and revoke read access between runs of the same verified script.
+
 ### Keeping the same promise across repairs
 
 A verdict only covers the submitted program. For example, a model could respond to a failed postcondition by dropping `ensures` and returning code that now passes. The export from `rattle contracts` alone cannot distinguish this change for a private helper in the pinned toolchain.

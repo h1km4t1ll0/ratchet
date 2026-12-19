@@ -223,6 +223,25 @@ const infinite = { script: 'fn run() { loop {} }' }
 assert.equal((await root('verifyScript', infinite)).output, '')
 await assert.rejects(root('previewScript', infinite), /Rattle execution failed/)
 console.log('PASS  verification skips execution, rejects forged proof fields and identifies cached binaries')
+const mixedReads = (extra = '') => `fn run() {
+  for _ in 0..4 {
+    let text = hex::load("text.txt");
+    hex::post(&text);
+    hex::read("text.txt");
+  }
+  ${extra}
+}`
+const atLimit = { script: mixedReads() }
+const eightLines = Array(8).fill('HELLO').join('\n')
+assert.equal(await root('testScript', atLimit), eightLines)
+const ninth = { script: mixedReads('hex::list(".");') }
+await assert.rejects(root('createJob', { ...job, ...ninth }), /Limit of eight data requests exceeded/)
+await assert.rejects(root('testScript', { script: 'fn run() { hex::post(&hex::input()); }' }), /Unknown Hex call/)
+await root('config', { ...cfg, tools: 'list' })
+await assert.rejects(root('testScript', atLimit), /Tool read is disabled/)
+await root('config', cfg)
+assert.equal(await root('testScript', atLimit), eightLines)
+console.log('PASS  Hex shares eight reads across SDK calls and rechecks permissions on cached scripts')
 const sandbox = `#[unconfined]
 fn run() {
   assert!(std::env::var("RATCHET_KEY").is_err());
