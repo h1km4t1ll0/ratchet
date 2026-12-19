@@ -500,5 +500,13 @@
   "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle प्रोग्राम की सुरक्षा और घोषित अनुबंधों की जाँच करता है। परिणाम की समीक्षा अलग से करें।",
   "Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "सुधार करते समय Rattle अनुबंध या फ़ंक्शन के बाहर का कोड बदल गया। कुछ भी चालू नहीं किया गया।",
   "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "सुधार करते समय Rattle अनुबंध या फ़ंक्शन के बाहर का कोड बदल गया। कुछ भी चालू नहीं किया गया।",
-  "The Rattle source is incomplete or ambiguous. Nothing was enabled.": "Rattle का सोर्स कोड अधूरा या अस्पष्ट है। कुछ भी चालू नहीं किया गया।"
+  "The Rattle source is incomplete or ambiguous. Nothing was enabled.": "Rattle का सोर्स कोड अधूरा या अस्पष्ट है। कुछ भी चालू नहीं किया गया।",
+  "Not executed": "चलाया नहीं गया",
+  "Contract not proved": "अनुबंध सिद्ध नहीं हुआ",
+  "Verification failed": "सत्यापन विफल",
+  "Compiler details": "कंपाइलर का विवरण",
+  "Fix example": "उदाहरण ठीक करें",
+  "Try a bug": "गलती डालें",
+  "The contract requires empty(n) to return true only for zero.": "अनुबंध के अनुसार empty(n) को केवल शून्य के लिए true लौटाना चाहिए।",
+  "Both versions accept 0. This one also accepts 7, violating the contract.": "दोनों संस्करण 0 स्वीकार करते हैं। यह संस्करण 7 भी स्वीकार करता है, जो अनुबंध का उल्लंघन है।"
 }

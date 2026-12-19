@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { markdown, preview } from '../web/chat.js'
 import { route, locationFor } from '../web/inside.js'
-import { proofBadge } from '../web/proof.js'
+import { proofBadge, proofError, alternateExample, exampleGuide } from '../web/proof.js'
 import { readReasoning, reasoningSlot } from '../web/reasoning.js'
 import { reviewResult, workflow } from '../web/learning.js'
 import { feed, memoryHistory } from '../web/ui.js'
@@ -19,6 +19,18 @@ test('proof display rejects absent, truncated and untrusted markup', () => {
     assert.equal(proofBadge(digest), '')
   assert.match(proofBadge(proof), /theorem.*verdict/s)
   assert.ok(proofBadge(proof).includes(proof))
+})
+
+test('proof errors distinguish open goals, timeouts and untrusted plain messages', () => {
+  const failed = proofError('Task not enabled. rattle build: theorem error: `deny` has goals <svg>')
+  assert.match(failed, /Contract not proved/)
+  assert.match(failed, /<code>deny<\/code>/)
+  assert.match(failed, /&lt;svg&gt;/)
+  assert.doesNotMatch(failed, /build-ok|<svg>/)
+  assert.doesNotMatch(proofError('rattle build: verdict time limit'), /Contract not proved/)
+  assert.equal(proofError('failed <script>'), 'failed &lt;script&gt;')
+  assert.equal(exampleGuide('my own program'), '')
+  assert.equal(alternateExample('my own program'), undefined)
 })
 
 test('legacy SDK traces and legacy tool drafts have no proof badge', () => {

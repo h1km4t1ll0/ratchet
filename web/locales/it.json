@@ -500,5 +500,13 @@
   "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle verifica la sicurezza del programma e i contratti dichiarati. Controlla il risultato separatamente.",
   "Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "La correzione ha modificato il contratto Rattle o il codice esterno al corpo della funzione. Non è stato attivato nulla.",
   "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "La correzione ha modificato il contratto Rattle o il codice esterno al corpo della funzione. Non è stato attivato nulla.",
-  "The Rattle source is incomplete or ambiguous. Nothing was enabled.": "Il codice sorgente Rattle è incompleto o ambiguo. Non è stato attivato nulla."
+  "The Rattle source is incomplete or ambiguous. Nothing was enabled.": "Il codice sorgente Rattle è incompleto o ambiguo. Non è stato attivato nulla.",
+  "Not executed": "Non eseguito",
+  "Contract not proved": "Contratto non dimostrato",
+  "Verification failed": "Verifica non riuscita",
+  "Compiler details": "Dettagli del compilatore",
+  "Fix example": "Correggi esempio",
+  "Try a bug": "Introduci un errore",
+  "The contract requires empty(n) to return true only for zero.": "Il contratto richiede che empty(n) restituisca true solo per zero.",
+  "Both versions accept 0. This one also accepts 7, violating the contract.": "Entrambe le versioni accettano 0. Questa accetta anche 7, violando il contratto."
 }

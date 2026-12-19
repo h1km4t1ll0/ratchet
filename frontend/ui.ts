@@ -1,4 +1,4 @@
-import { proofBadge } from './proof.js'
+import { proofBadge, proofError } from './proof.js'
 import type { User, State, Message, Version, ToolPlan, Plan } from './types.js'
 import { tr, localized, languageButton } from './i18n.js'
 import { connection } from './models.js'
@@ -110,7 +110,7 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
       if (m.role === 'user') return `<div class="msg user pre">${text}</div>${reasoningSlot(session, m.time)}`
       if (m.role === 'assistant')
         return `<div class="msg"><div class="author"><img src="/mark.svg" alt="">Ratchet <small>${date(m.time)}</small><div class="grow"></div>${ib('copy', 'copy', tr('Copy'), n)}${admin ? ib('noteDraft', 'memory', tr('Add to memory'), n) : ''}${button('feedback', 'evolve', tr('Improve'), n, 'quiet feedback', tr('How should Hex respond differently?'))}</div><div class="pre">${markdown(m.content)}</div></div>`
-      if (m.role === 'error') return `<div class="msg danger pre">${h(tr(m.content))}</div>`
+      if (m.role === 'error') return `<div class="msg danger pre">${proofError(tr(m.content))}</div>`
       if (m.role === 'observation') return ''
       let tool = ''
       let path = ''

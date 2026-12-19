@@ -500,5 +500,13 @@
   "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle はプログラムの安全性と宣言済みの契約を検証します。結果は別途確認してください。",
   "Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "修正により Rattle の契約または関数本体の外のコードが変更されたため、有効化を中止しました。",
   "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "修正により Rattle の契約または関数本体の外のコードが変更されたため、有効化を中止しました。",
-  "The Rattle source is incomplete or ambiguous. Nothing was enabled.": "Rattle のソースコードが不完全または曖昧です。何も有効化されていません。"
+  "The Rattle source is incomplete or ambiguous. Nothing was enabled.": "Rattle のソースコードが不完全または曖昧です。何も有効化されていません。",
+  "Not executed": "未実行",
+  "Contract not proved": "契約を証明できませんでした",
+  "Verification failed": "検証に失敗しました",
+  "Compiler details": "コンパイラの詳細",
+  "Fix example": "例を修正",
+  "Try a bug": "バグを入れる",
+  "The contract requires empty(n) to return true only for zero.": "契約では empty(n) が true を返すのはゼロの場合だけです。",
+  "Both versions accept 0. This one also accepts 7, violating the contract.": "両方とも 0 を受け入れます。この版は 7 も受け入れるため、契約に違反します。"
 }

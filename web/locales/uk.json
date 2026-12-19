@@ -500,5 +500,13 @@
   "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle перевіряє безпеку програми та заявлені контракти. Оцініть результат окремо.",
   "Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "Під час виправлення змінився контракт Rattle або код за межами тіла функції. Нічого не ввімкнено.",
   "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "Під час виправлення змінився контракт Rattle або код за межами тіла функції. Нічого не ввімкнено.",
-  "The Rattle source is incomplete or ambiguous. Nothing was enabled.": "Код Rattle неповний або неоднозначний. Нічого не ввімкнено."
+  "The Rattle source is incomplete or ambiguous. Nothing was enabled.": "Код Rattle неповний або неоднозначний. Нічого не ввімкнено.",
+  "Not executed": "Без запуску",
+  "Contract not proved": "Контракт не доведено",
+  "Verification failed": "Перевірку не пройдено",
+  "Compiler details": "Повідомлення компілятора",
+  "Fix example": "Виправити приклад",
+  "Try a bug": "Додати помилку",
+  "The contract requires empty(n) to return true only for zero.": "За контрактом empty(n) має повертати true лише для нуля.",
+  "Both versions accept 0. This one also accepts 7, violating the contract.": "Обидві версії приймають 0. Ця також приймає 7, що порушує контракт."
 }

@@ -500,5 +500,13 @@
   "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle 检查程序安全性和已声明的契约。请单独审核运行结果。",
   "Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "修复更改了 Rattle 契约或辅助函数体外的代码。未启用任何内容。",
   "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "修复更改了 Rattle 契约或辅助函数体外的代码。未启用任何内容。",
-  "The Rattle source is incomplete or ambiguous. Nothing was enabled.": "Rattle 源代码不完整或有歧义。未启用任何内容。"
+  "The Rattle source is incomplete or ambiguous. Nothing was enabled.": "Rattle 源代码不完整或有歧义。未启用任何内容。",
+  "Not executed": "未执行",
+  "Contract not proved": "未能证明契约",
+  "Verification failed": "验证失败",
+  "Compiler details": "编译器详情",
+  "Fix example": "修正示例",
+  "Try a bug": "引入错误",
+  "The contract requires empty(n) to return true only for zero.": "契约要求 empty(n) 仅在输入为零时返回 true。",
+  "Both versions accept 0. This one also accepts 7, violating the contract.": "两个版本都接受 0，但此版本也接受 7，违反了契约。"
 }

@@ -1,4 +1,4 @@
-import { proofBadge, codeEditor } from './proof.js'
+import { proofBadge, proofError, alternateExample, exampleGuide, codeEditor } from './proof.js'
 import { required, errorMessage } from './dom.js'
 import type { State, Plan, Job, Review, Message, Feedback, Proposal, Context, Actions } from './types.js'
 import { tr, localized, locale } from './i18n.js'
@@ -210,9 +210,9 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
     } catch (err) {
       const message = errorMessage(err)
       if (active(f)) {
-        target.textContent = f.dataset.flow && (message.includes('invalid JSON') || message.includes('missing field'))
-          ? tr('Hex could not parse the task. Clarify what needs to be done.')
-          : message
+        if (f.dataset.flow && (message.includes('invalid JSON') || message.includes('missing field')))
+          target.textContent = tr('Hex could not parse the task. Clarify what needs to be done.')
+        else target.innerHTML = proofError(message)
         target.scrollIntoView({ block: 'nearest' })
       } else notice(message)
     } finally {
@@ -287,6 +287,9 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
       }
       if (e.target.name === 'script') {
         verified.delete(f)
+        required('.dry-run', f).replaceChildren()
+        const guide = f.querySelector('.example-slot')
+        if (guide) guide.innerHTML = exampleGuide(e.target.value)
         required('#jobSummary', f).replaceChildren()
         required('.hex-error', f).textContent = ''
       }
@@ -329,10 +332,13 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
     verified.delete(f)
     summary.replaceChildren()
     output.hidden = true
+    output.replaceChildren()
     await wait(f, b, preview ? tr('Executing') : tr('Verifying…'), async () => {
       const result = await api(preview ? 'previewScript' : 'verifyScript', { id: f.dataset.job, script })
       if (!active(f) || source.value !== script) return
-      const badge = proofBadge(result.proof)
+      if (typeof result?.output !== 'string' || (!preview && result.output !== ''))
+        throw Error(tr('Ratchet server unavailable'))
+      const badge = proofBadge(result.proof, preview ? 'preview' : 'verify')
       if (!badge) throw Error(tr('Ratchet server unavailable'))
       if (f.classList.contains('code-check')) verified.set(f, { script, proof: result.proof })
       summary.innerHTML = badge
@@ -357,6 +363,16 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
       const input = required<HTMLTextAreaElement>('[name=input]', b.form)
       input.value = examples[b.form.dataset.flow][+k]
       input.focus()
+    },
+    toggleExample: (_, button) => {
+      const f = button.form
+      if (!f || f.ariaBusy === 'true') return
+      const source = required<HTMLTextAreaElement>('#codeSource', f)
+      const next = alternateExample(source.value)
+      if (!next) return
+      source.value = next
+      source.dispatchEvent(new Event('input', { bubbles: true }))
+      required('[data-act=verifyJob]', f).focus()
     },
     scheduleCode: (_, button) => {
       if (!button.form) return

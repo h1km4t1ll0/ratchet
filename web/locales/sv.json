@@ -500,5 +500,13 @@
   "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle kontrollerar programmets säkerhet och deklarerade kontrakt. Granska resultatet separat.",
   "Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "Rättningen ändrade Rattle-kontraktet eller kod utanför funktionskroppen. Inget aktiverades.",
   "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "Rättningen ändrade Rattle-kontraktet eller kod utanför funktionskroppen. Inget aktiverades.",
-  "The Rattle source is incomplete or ambiguous. Nothing was enabled.": "Källkoden för Rattle är ofullständig eller tvetydig. Inget aktiverades."
+  "The Rattle source is incomplete or ambiguous. Nothing was enabled.": "Källkoden för Rattle är ofullständig eller tvetydig. Inget aktiverades.",
+  "Not executed": "Inte körd",
+  "Contract not proved": "Kontraktet är inte bevisat",
+  "Verification failed": "Verifieringen misslyckades",
+  "Compiler details": "Kompilatormeddelande",
+  "Fix example": "Rätta exemplet",
+  "Try a bug": "Inför ett fel",
+  "The contract requires empty(n) to return true only for zero.": "Enligt kontraktet ska empty(n) bara returnera true för noll.",
+  "Both versions accept 0. This one also accepts 7, violating the contract.": "Båda versionerna godtar 0. Den här godtar också 7 och bryter mot kontraktet."
 }

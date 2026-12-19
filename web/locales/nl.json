@@ -500,5 +500,13 @@
   "Rattle checks program safety and declared contracts. Review the result separately.": "Rattle controleert de veiligheid van het programma en de opgegeven contracten. Beoordeel het resultaat afzonderlijk.",
   "Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "De correctie wijzigde het Rattle-contract of de code buiten de functie. Er is niets geactiveerd.",
   "Task not enabled. Repair changed the Rattle contract or code outside its helper body. Nothing was enabled.": "De correctie wijzigde het Rattle-contract of de code buiten de functie. Er is niets geactiveerd.",
-  "The Rattle source is incomplete or ambiguous. Nothing was enabled.": "De Rattle-broncode is onvolledig of onduidelijk. Er is niets ingeschakeld."
+  "The Rattle source is incomplete or ambiguous. Nothing was enabled.": "De Rattle-broncode is onvolledig of onduidelijk. Er is niets ingeschakeld.",
+  "Not executed": "Niet uitgevoerd",
+  "Contract not proved": "Contract niet bewezen",
+  "Verification failed": "Verificatie mislukt",
+  "Compiler details": "Compilerdetails",
+  "Fix example": "Voorbeeld herstellen",
+  "Try a bug": "Fout invoegen",
+  "The contract requires empty(n) to return true only for zero.": "Volgens het contract mag empty(n) alleen voor nul true teruggeven.",
+  "Both versions accept 0. This one also accepts 7, violating the contract.": "Beide versies accepteren 0. Deze accepteert ook 7 en schendt daarmee het contract."
 }

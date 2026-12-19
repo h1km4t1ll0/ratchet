@@ -491,13 +491,6 @@ dialog:has(.hex-panel, .hex-request) {
 .suggestions .verify-link {
   border-color: #3a564d;
 }
-.code-check .proof-info p {
-  display: none;
-}
-.code-check > p {
-  margin: 0 0 16px;
-  color: #bdc0c8;
-}
 .code-source {
   border: 1px solid #3c4047;
   border-radius: 12px;
@@ -546,4 +539,102 @@ dialog:has(.hex-panel, .hex-request) {
 .code-check > .quiet,
 .code-check .dry-run {
   margin: 12px 0 0;
+}
+.proof .build-ok {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  gap: 8px;
+  line-height: 1.4;
+}
+.proof .build-ok svg:last-child {
+  grid-column: 4;
+  grid-row: 1;
+}
+.proof .build-ok span {
+  color: #b7d6ca;
+  font-size: 12px;
+}
+.example-guide {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 10px 12px;
+  border-top: 1px solid #33383c;
+  background: #222629;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #c9cfd3;
+}
+.example-guide div {
+  flex: 1 1 205px;
+}
+.example-guide .quiet {
+  font-size: inherit;
+  color: #accbea;
+  border: 1px solid #44515e;
+  padding: 7px 10px;
+}
+.example-guide.changed {
+  background: #312722;
+  color: #f3cfb6;
+}
+.example-guide.changed .quiet {
+  color: #ffb080;
+  border-color: #79513a;
+}
+.proof-failure {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.proof-failure strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 14px;
+}
+.proof-failure code {
+  color: inherit;
+}
+.proof-failure details {
+  margin: 6px 0 0;
+  border: 0;
+  padding: 0;
+  background: none;
+}
+.proof-failure summary {
+  padding: 3px 0;
+  font-size: 13px;
+  color: inherit;
+  cursor: pointer;
+}
+.proof-failure pre {
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 6px 0 0;
+}
+@media (max-width: 460px) {
+  .proof .build-ok {
+    grid-template-columns: auto 1fr auto;
+    row-gap: 2px;
+  }
+  .proof .build-ok span {
+    grid-area: 2 / 2 / 3 / 4;
+  }
+  .proof .build-ok svg:last-child {
+    grid-column: 3;
+  }
+  .example-guide .quiet {
+    width: 100%;
+    min-height: 40px;
+  }
+}
+@media (max-width: 380px) {
+  .code-source #codeSource {
+    padding: 10px 8px;
+    font-size: 12px;
+  }
 }
