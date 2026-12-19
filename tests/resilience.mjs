@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict'
+
+export async function testMemory(root, operator, other) {
+  for (const op of ['memoryHistory', 'saveNote', 'restoreMemory', 'clearMemoryHistory'])
+    await assert.rejects(operator(op, { input: 'no' }), /Insufficient/)
+  await root('clearMemoryHistory')
+  const base = (await root('state')).memoryRevision
+  await root('memory', { input: 'old', base })
+  await root('saveNote', { input: '  next\n  line  ' })
+  await root('saveNote', { input: 'next line' })
+  await assert.rejects(root('saveNote', { input: 'é'.repeat(2049) }))
+  const history = await root('memoryHistory')
+  assert.deepEqual(history.map(x => x.text), ['old', ''])
+  assert.deepEqual(await other('memoryHistory'), [])
+  const otherBase = (await other('state')).memoryRevision
+  await assert.rejects(other('restoreMemory', { base: otherBase, id: history[0].id }))
+  await assert.rejects(root('memory', { base, input: 'outdated' }), /Memory has changed/)
+  await assert.rejects(root('restoreMemory', { base, id: history[0].id }), /Memory has changed/)
+  const state = await root('state')
+  assert.equal(state.memory, 'old\nnext line\n')
+  await root('restoreMemory', { base: state.memoryRevision, id: history[0].id })
+  assert.equal((await root('state')).memory, 'old')
+  assert.equal((await root('memoryHistory'))[0].text, state.memory)
+  await root('chat', { input: '/remember by-agent' })
+  assert.equal((await root('memoryHistory'))[0].text, 'old')
+  for (let i = 0; i < 13; i++) await root('memory', { input: 'version' + i })
+  assert.equal((await root('memoryHistory')).length, 12)
+  await root('clearMemoryHistory')
+  assert.deepEqual(await root('memoryHistory'), [])
+  assert.equal((await root('state')).memory, 'version12')
+  await root('memory', { input: '' })
+  console.log('PASS  memory journal, admin access, tenant boundaries, stale writes, restore and pruning')
+}
+
+export async function testLoop(root, drive, cfg) {
+  const list = '{"tool":"list"}'
+  const repeat = await drive('chat', { id: 'repeat', input: 'List files' }, (m, i) => {
+    if (!i) return list
+    if (i === 1) return '{"path":".","tool":"list"}'
+    assert.match(m.at(-1).content, /Duplicate lookup skipped/)
+    assert.match(m.at(-2).content, /text.txt/)
+    return 'complete'
+  })
+  assert.equal(repeat, 'complete')
+  assert.equal((await root('messages', { id: 'repeat' })).filter(x => x.role === 'action').length, 1)
+  await root('limits', { steps: '2' })
+  const blocked = await drive('chat', { id: 'last', input: 'Use tools', access: 'full' }, (m, i) => {
+    if (!i) return list
+    assert.match(m.at(-1).content, /Last step/)
+    return '{"tool":"write","path":"forbidden.txt","input":"oops"}'
+  })
+  assert.match(blocked, /not executed/)
+  assert.ok(!(await root('state')).files.includes('forbidden.txt'))
+  await root('limits', { steps: '3' })
+  assert.equal(await drive('chat', { id: 'parent', input: 'Delegate' }, (m, i) => {
+    if (!i) return '{"tool":"delegate","input":"Check"}'
+    assert.match(m.at(-1).content, /Last step/)
+    if (i === 1) return 'partial'
+    assert.match(m.at(-2).content, /partial/)
+    return 'parent result'
+  }), 'parent result')
+  await root('limits', { steps: '12' })
+  for (const id of ['large0', 'large1']) await root('saveSkill', { id, input: id + '"'.repeat(8000) })
+  assert.equal(await drive('chat', { id: 'long', input: 'Keep my question', access: 'full' }, (m, i) => {
+    assert.equal(m[1].content, 'Keep my question')
+    if (!i) return JSON.stringify({ tool: 'write', path: 'receipt.txt', input: 'keep' })
+    if (i <= 10) return JSON.stringify({ tool: 'skill', input: 'large' + ((i - 1) % 2) })
+    assert.match(m[2].content, /older exchanges omitted/)
+    assert.equal(m[3].role, 'assistant')
+    assert.match(m[4].content, /saved.*receipt.txt/)
+    assert.match(m.at(-2).content, /large1/)
+    assert.ok(Buffer.byteLength(JSON.stringify(m)) < 131072)
+    return 'summarized'
+  }), 'summarized')
+  assert.equal((await root('messages', { id: 'long' })).filter(x => x.role === 'observation').length, 11)
+  for (const id of ['large0', 'large1']) await root('deleteSkill', { id })
+  await root('config', cfg)
+  console.log('PASS  repeated lookup, reserved final answer, delegation budget, bounded context and intact trace')
+}

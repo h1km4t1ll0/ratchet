@@ -1,0 +1,144 @@
+#![targets("x86_64-linux")]
+
+mod json;
+mod http;
+mod calls;
+mod context;
+mod store;
+mod project;
+mod agent;
+mod evolve;
+mod api;
+mod jobs;
+mod plans;
+mod computer;
+mod cron;
+mod hex;
+mod memory;
+mod config;
+mod db;
+mod auth;
+mod approval;
+mod scope;
+mod changes;
+mod relay;
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+type Res<T> = Result<T, String>;
+
+fn ioerr(e: std::io::Error) -> String { format!("{e}") }
+
+#[unconfined]
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64
+}
+
+#[unconfined]
+fn request(stream: &mut TcpStream) -> Res<(String,String)> {
+    let mut reader = BufReader::new(stream.take(163840));
+    let mut line = String::new();
+    reader.read_line(&mut line).map_err(ioerr)?;
+    if !line.starts_with("POST /api HTTP/1.") { return Err("invalid request".to_string()); }
+    let mut size = 0;
+    let mut trusted = false;
+    let mut ticket = String::new();
+    loop {
+        line.clear();
+        if reader.read_line(&mut line).map_err(ioerr)? == 0 { return Err("missing headers".to_string()); }
+        if line == "\r\n" { break; }
+        if let Some((key, value)) = line.split_once(':') {
+            if key.eq_ignore_ascii_case("content-length") { size = value.trim().parse::<usize>().unwrap_or(0); }
+            if key.eq_ignore_ascii_case("cookie") { ticket = auth::cookie(value); }
+            if key.eq_ignore_ascii_case("x-ratchet") && value.trim() == "1" { trusted = true; }
+        }
+    }
+    if !trusted || size == 0 || size > 131072 { return Err("invalid headers".to_string()); }
+    let mut data = vec![0u8; size];
+    reader.read_exact(&mut data).map_err(ioerr)?;
+    let raw = String::from_utf8(data).map_err(|_| "invalid UTF-8".to_string())?;
+    Ok((raw,ticket))
+}
+
+#[unconfined]
+fn handle(mut conn: TcpStream) -> Res<()> {
+    http::configure(&conn, 15)?;
+    let incoming = request(&mut conn);
+    let mut out = http::Live { socket: Some(conn), started: false, turn: 0 };
+    let (headers,status, data) = match incoming.and_then(|(raw,ticket)| auth::route(&raw, &ticket, &mut out)) {
+        Ok((cookie,value)) => (cookie,"200 OK", format!("{{\"data\":{value}}}")),
+        Err(e) => (String::new(), if e == "AUTH" { "401 Unauthorized" } else { "400 Bad Request" }, format!("{{\"error\":{}}}", json::quote(&e))),
+    };
+    if out.started { return out.send(&data); }
+    let mut conn = out.socket.take().ok_or("missing client".to_string())?;
+    let response = format!("HTTP/1.1 {status}\r\n{headers}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{data}", data.len());
+    conn.write_all(response.as_bytes()).map_err(ioerr)
+}
+
+#[unconfined]
+fn serve() -> Res<()> {
+    let server = TcpListener::bind("0.0.0.0:7000").map_err(ioerr)?;
+    for _ in 0..30 {
+        if db::health().is_ok() { break; }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+    println!("Ratchet ready, database {}", db::health()?);
+    std::thread::spawn_detached(|| loop {
+        std::thread::sleep(std::time::Duration::from_secs(15));
+        if let Ok(teams) = db::rpc("tenants", "", "") {
+            for team in teams.lines() {
+                if scope::enter(team, "scheduler").is_ok() && store::setup().is_ok() {
+                    if let Err(e) = jobs::tick() { eprintln!("scheduler: {e}"); }
+                }
+            }
+        }
+    });
+    for incoming in server.incoming() {
+        let conn = incoming.map_err(ioerr)?;
+        std::thread::spawn_detached(move || {
+            if let Err(e) = handle(conn) { eprintln!("request: {e}"); }
+        });
+    }
+    Ok(())
+}
+
+#[unconfined]
+fn cli() -> Res<()> {
+    if std::env::args().nth(1).as_deref()==Some("project-server"){return project::serve();}
+    scope::enter(&http::env("RATCHET_TENANT","default"), "admin")?;
+    store::setup()?;
+    let args: Vec<String> = std::env::args().collect();
+    let op = args.get(1).map(|s| s.as_str()).unwrap_or("help");
+    let input = args.get(2).map(|s| s.as_str()).unwrap_or("");
+    let param = args.get(3).map(|s| s.as_str()).unwrap_or("main");
+    match op {
+        "serve" => return serve(),
+        "bridge" => return computer::bridge(input,param),
+        "export" => print!("{}", changes::export(input, param)?),
+        "api" => println!("{}", api::dispatch(&json::parse(input)?)?),
+        "run" => {
+            let _guard = store::lock()?;
+            let _ = std::fs::remove_file(&crate::scope::temp("stop"));
+            println!("{}", api::chat(param, input)?);
+        }
+        "teach" | "holdout" if args.len() == 4 => {
+            let _guard = store::lock()?;
+            evolve::add(input, param, if op == "teach" { "train" } else { "holdout" })?;
+        }
+        "eval" | "evolve" | "try" | "rollback" | "state" => {
+            let result = api::dispatch(&json::parse(&format!("{{\"op\":{},\"input\":{}}}", json::quote(op), json::quote(input)))?)?;
+            if op == "state" { println!("{result}"); }
+            if op == "eval" && result == "false" { return Err("evaluation failed".to_string()); }
+        }
+        "help" => println!("ratchet serve | run PROMPT [SESSION] | teach/holdout PROMPT EXPECTED | eval | evolve | try POLICY | rollback | state | api JSON"),
+        _ => return Err("invalid command, use help".to_string()),
+    }
+    Ok(())
+}
+
+#[unconfined]
+fn main() {
+    if let Err(e) = cli() { eprintln!("{e}"); std::process::exit(1); }
+}

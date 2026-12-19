@@ -1,0 +1,192 @@
+// Small, depth-limited JSON reader. Reject ambiguous fields before dispatching tools.
+use crate::Res;
+
+#[derive(Drop)]
+pub enum Value {
+    Text(String),
+    Object(Vec<(String, Value)>),
+    Array(Vec<Value>),
+    Scalar(String),
+}
+
+impl Value {
+    pub fn number(&self) -> Res<u64> {
+        if let Value::Scalar(s) = self {
+            if let Ok(n) = s.parse::<u64>() { return Ok(n); }
+        }
+        Err("expected unsigned number".to_string())
+    }
+
+    pub fn get(&self, key: &str) -> Res<&Value> {
+        if let Value::Object(entries) = self {
+            for (name, value) in entries {
+                if name.as_str() == key { return Ok(value); }
+            }
+        }
+        Err(format!("missing field {key}"))
+    }
+
+    pub fn field(&self, key: &str) -> Res<&str> {
+        match self.get(key)? {
+            Value::Text(s) => Ok(s.as_str()),
+            _ => Err(format!("expected text for {key}")),
+        }
+    }
+
+    pub fn first(&self) -> Res<&Value> {
+        if let Value::Array(values) = self {
+            if let Some(first) = values.first() { return Ok(first); }
+        }
+        Err("expected nonempty array".to_string())
+    }
+}
+
+pub fn quote(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            _ => {
+                if c < ' ' { out.push_str(&format!("\\u{:04x}", c as u32)); }
+                else { out.push(c); }
+            }
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[derive(Drop)]
+struct Parser {
+    input: Vec<char>,
+    at: usize,
+}
+
+impl Parser {
+    fn peek(&self) -> char {
+        if self.at < self.input.len() { self.input[self.at] } else { '\0' }
+    }
+
+    fn eat(&mut self, c: char) -> bool {
+        if self.at < self.input.len() && self.peek() == c {
+            self.at += 1;
+            return true;
+        }
+        false
+    }
+
+    fn space(&mut self) {
+        while matches!(self.peek(), ' ' | '\n' | '\r' | '\t') { self.at += 1; }
+    }
+
+    fn hex(&mut self) -> Option<u32> {
+        let mut n = 0;
+        for _ in 0..4 {
+            n = n * 16 + self.peek().to_digit(16)?;
+            self.at += 1;
+        }
+        Some(n)
+    }
+
+    fn string(&mut self) -> Option<String> {
+        if !self.eat('"') { return None; }
+        let mut out = String::new();
+        while !self.eat('"') {
+            let c = self.peek();
+            if c < ' ' { return None; }
+            self.at += 1;
+            if c != '\\' { out.push(c); continue; }
+            let esc = self.peek();
+            if esc == '\0' { return None; }
+            self.at += 1;
+            out.push(match esc {
+                '"' | '/' | '\\' => esc,
+                'b' => '\x08', 'f' => '\x0c', 'n' => '\n', 'r' => '\r', 't' => '\t',
+                'u' => {
+                    let mut n = self.hex()?;
+                    if n >= 0xd800 && n <= 0xdbff {
+                        if !self.eat('\\') || !self.eat('u') { return None; }
+                        let lo = self.hex()?;
+                        if lo < 0xdc00 || lo > 0xdfff { return None; }
+                        n = 65536 + (n - 0xd800) * 1024 + (lo - 0xdc00);
+                    }
+                    char::from_u32(n)?
+                }
+                _ => return None,
+            });
+        }
+        Some(out)
+    }
+
+    fn digits(&mut self) -> Option<()> {
+        if !self.peek().is_ascii_digit() { return None; }
+        while self.peek().is_ascii_digit() { self.at += 1; }
+        Some(())
+    }
+
+    fn value(&mut self, depth: usize) -> Option<Value> {
+        if depth > 32 { return None; }
+        self.space();
+        if self.peek() == '"' { return Some(Value::Text(self.string()?)); }
+        if self.eat('{') {
+            let mut fields: Vec<(String, Value)> = Vec::new();
+            self.space();
+            if !self.eat('}') {
+                loop {
+                    self.space();
+                    let k = self.string()?;
+                    if fields.len() >= 512 { return None; }
+                    for (prev, _) in &fields { if *prev == k { return None; } }
+                    self.space();
+                    if !self.eat(':') { return None; }
+                    fields.push((k, self.value(depth + 1)?));
+                    self.space();
+                    if self.eat('}') { break; }
+                    if !self.eat(',') { return None; }
+                }
+            }
+            return Some(Value::Object(fields));
+        }
+        if self.eat('[') {
+            let mut items = Vec::new();
+            self.space();
+            if !self.eat(']') {
+                loop {
+                    items.push(self.value(depth + 1)?);
+                    self.space();
+                    if self.eat(']') { break; }
+                    if !self.eat(',') { return None; }
+                }
+            }
+            return Some(Value::Array(items));
+        }
+        let start = self.at;
+        let literal = match self.peek() {
+            't' => "true", 'f' => "false", 'n' => "null", _ => "",
+        };
+        if literal.is_empty() {
+            self.eat('-');
+            if !self.eat('0') { self.digits()?; }
+            if self.eat('.') { self.digits()?; }
+            if self.eat('e') || self.eat('E') {
+                if !self.eat('+') { self.eat('-'); }
+                self.digits()?;
+            }
+        }
+        for c in literal.chars() { if !self.eat(c) { return None; } }
+        Some(Value::Scalar(self.input[start..self.at].iter().copied().collect()))
+    }
+}
+
+pub fn parse(input: &str) -> Res<Value> {
+    let mut parser = Parser { input: input.chars().collect(), at: 0 };
+    if let Some(value) = parser.value(0) {
+        parser.space();
+        if parser.at == parser.input.len() { return Ok(value); }
+    }
+    Err(format!("invalid JSON near character {}", parser.at))
+}

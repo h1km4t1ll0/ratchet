@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+
+const web = new URL('../web/', import.meta.url)
+const read = (file) => readFileSync(new URL(file, web), 'utf8')
+const locales = readdirSync(new URL('locales/', web)).filter((file) => file.endsWith('.json'))
+const reference = JSON.parse(read('locales/ru.json'))
+const labels = new Set()
+for (const file of readdirSync(web).filter((file) => file.endsWith('.js'))) {
+  for (const [, key] of read(file).matchAll(/\btr\(\s*'([^']+)'/g)) labels.add(key)
+}
+assert.ok(labels.size > 0)
+for (const key of labels) assert.ok(reference[key], 'Missing label: ' + key)
+const codes = Array.from(read('i18n.js').matchAll(/^  ([a-z]{2}): \[/gm), (match) => match[1])
+assert.deepEqual(codes.sort(), ['en', ...locales.map((file) => file.slice(0, -5))].sort())
+for (const file of locales) {
+  const values = JSON.parse(read('locales/' + file))
+  assert.deepEqual(Object.keys(values).sort(), Object.keys(reference).sort(), file)
+  for (const [key, value] of Object.entries(values)) {
+    assert.equal(typeof value, 'string', file + ' ' + key)
+    assert.ok(value.trim() && !/[<>"\n]/.test(value), file + ' ' + key)
+    for (const token of [
+      'Ratchet',
+      'MLX',
+      'Rattle',
+      'RATCHET_PLUGIN_URL',
+      'TODO.md',
+      '/propose',
+      'default',
+    ]) {
+      if (key.includes(token)) assert.ok(value.includes(token), file + ' ' + key)
+    }
+  }
+  assert.equal(new Set(['Fast', 'Low', 'Medium', 'High'].map((key) => values[key])).size, 4)
+  assert.equal(new Set(['Low', 'Medium', 'High', 'Maximum'].map((key) => values[key])).size, 4)
+}
+console.log(
+  'PASS',
+  codes.length,
+  'languages,',
+  labels.size,
+  'interface strings and',
+  Object.keys(reference).length - labels.size,
+  'additional messages',
+)

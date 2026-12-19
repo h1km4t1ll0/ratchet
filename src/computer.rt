@@ -1,0 +1,119 @@
+// The CLI owns a single stdio connection. No listening port, no host mounts in the engine.
+use crate::{Res, json, now_ms, store, scope, ioerr, relay};
+use crate::json::quote as q;
+use std::fs;
+use std::io::Write;
+
+fn path(kind:&str,part:&str)->String{scope::temp(&format!("computer-{kind}-{part}"))}
+
+#[unconfined]
+fn exchange(raw:&str)->Res<String>{
+    println!("{raw}");
+    std::io::stdout().flush().map_err(ioerr)?;
+    let mut reply=String::new();
+    if std::io::stdin().read_line(&mut reply).map_err(ioerr)?==0 || reply.len()>65536 {
+        return Err("Adapter disconnected".to_string());
+    }
+    Ok(reply)
+}
+
+#[unconfined]
+pub fn bridge(kind:&str,label:&str)->Res<()>{
+    if !matches!(kind,"browser"|"mac") || label.len()>256 {return Err("Expected browser or mac".to_string());}
+    let _guard=store::lock_named(&format!("bridge-{kind}"))?;
+    let token=format!("{kind}-{}",now_ms());
+    let req=path(kind,"request");
+    let status=path(kind,"status");
+    let _=fs::remove_file(&req);
+    let mut ping=0;
+    loop{
+        let now=now_ms();
+        if now>=ping{
+            let reply=exchange("{\"ping\":true}")?;
+            if reply.trim()!="ok"{break;}
+            store::save(&status,&format!("{{\"device\":{},\"label\":{},\"time\":{now}}}",q(&token),q(label)))?;
+            ping=now+1200;
+        }
+        let raw=store::optional(&req,16384)?;
+        if !raw.is_empty(){
+            let v=json::parse(&raw)?;
+            let _=fs::remove_file(&req);
+            if v.field("device")?==token && v.get("expires")?.number()?>now {
+                let reply=exchange(&raw)?;
+                let answer=json::parse(&reply)?;
+                let text=answer.field("text")?;
+                store::save(&path(kind,"result"),&format!("{{\"id\":{},\"text\":{}}}",q(v.field("id")?),q(text)))?;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+    let _=fs::remove_file(&status);
+    Ok(())
+}
+
+#[unconfined]
+pub fn devices()->Res<String>{
+    let mut out=Vec::new();
+    if scope::admin(){
+        for kind in ["mac","browser"] {
+            let text=store::optional(&path(kind,"status"),2048)?;
+            if !text.is_empty() && json::parse(&text)?.get("time")?.number()?+4500>now_ms(){out.push(text);}
+        }
+    }
+    Ok(format!("[{}]",out.join(",")))
+}
+
+#[unconfined]
+pub fn target(device:&str)->Res<String>{
+    if let json::Value::Array(items)=json::parse(&devices()?)? {
+        for item in items {if item.field("device")?==device{return Ok(item.field("label")?.to_string());}}
+    }
+    Err("Computer disconnected. Reconnect and select it again.".to_string())
+}
+
+#[unconfined]
+pub fn act(device:&str,command:&str,screen:&str)->Res<String>{
+    let label=target(device)?;
+    let kind=device.split('-').next().unwrap_or("");
+    let verb=command.split(' ').next().unwrap_or("");
+    if command.len()>2048 || command.chars().any(|c|c.is_control()) ||
+       !(matches!(verb,"inspect"|"click"|"fill") || (kind=="browser" && matches!(verb,"open"|"press"|"scroll"))){
+        return Err("Unsupported computer command.".to_string());
+    }
+    let mut target_info=String::new();
+    if matches!(verb,"click"|"fill") {
+        let n=command.split(' ').nth(1).unwrap_or("").parse::<usize>().unwrap_or(0);
+        let prefix=format!("{n} ");
+        let element=screen.lines().rev().find(|line|line.starts_with(prefix.as_str())).ok_or("Inspect the window first.".to_string())?;
+        target_info=format!("\n{element}");
+    }
+    if matches!(verb,"press"|"scroll") && screen.is_empty(){return Err("Inspect the window first.".to_string());}
+    let provider=crate::config::get()?.provider;
+    let approval=format!("{{\"tool\":\"computer\",\"path\":{},\"input\":{}}}",q(&format!("{label} · {provider}{target_info}")),q(command));
+    crate::approval::ask(&json::parse(&approval)?)?;
+    relay::cancelled()?;
+    target(device)?;
+    let id=now_ms();
+    let req=path(kind,"request");
+    let result=path(kind,"result");
+    let _=fs::remove_file(&result);
+    store::save(&req,&format!("{{\"id\":\"{id}\",\"device\":{},\"expires\":{},\"input\":{}}}",q(device),id+3000,q(command)))?;
+    let answer=wait(&result,&id.to_string());
+    let _=fs::remove_file(&req);
+    let _=fs::remove_file(&result);
+    answer
+}
+
+#[unconfined]
+fn wait(file:&str,id:&str)->Res<String>{
+    for _ in 0..200 {
+        relay::cancelled()?;
+        let data=store::optional(file,65536)?;
+        if !data.is_empty(){
+            let item=json::parse(&data)?;
+            if item.field("id")?==id {return Ok(item.field("text")?.to_string());}
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Err("Computer did not respond. Check the connection.".to_string())
+}

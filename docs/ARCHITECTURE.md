@@ -1,0 +1,64 @@
+# How Ratchet runs a task
+
+[User guide](GUIDE.md) · [Development](DEVELOPMENT.md) · [Kubernetes](../deploy/README.md)
+
+```mermaid
+flowchart LR
+    UI[Browser] --> Web[nginx]
+    Web --> API[Rattle API]
+    API --> Auth[Identity and tenant]
+    Auth --> Loop[Agent loop]
+    Clock[Scheduler] --> Loop
+    Clock --> Runner[Isolated Rattle runner]
+    Loop <--> Model[Model or operator]
+    Loop --> Gate[Tool checks and approval]
+    Gate --> Files[Tenant workspace]
+    Gate --> Root[Optional project service]
+    Gate --> Device[Optional computer adapter]
+    Loop --> Store[Storage RPC]
+    API --> Store
+    Store --> DB[(PostgreSQL)]
+```
+
+## From prompt to answer
+
+1. [main.rt](../src/main.rt) accepts the request. [auth.rt](../src/auth.rt) validates the session and [scope.rt](../src/scope.rt) selects the tenant for the request thread.
+2. [api.rt](../src/api.rt) routes direct commands or starts a run. One mutation at a time holds the tenant lock. Reads, cancellation and pending approval decisions use separate paths.
+3. [agent.rt](../src/agent.rt) combines active instructions, matching knowledge, available tools and up to 12 complete conversation turns within 32 KiB. [memory.rt](../src/memory.rt) ranks distinct notes by cosine similarity over character trigram counts.
+4. [http.rt](../src/http.rt) calls the configured provider. [calls.rt](../src/calls.rt) parses native function calls for Muse. Other models can return a JSON request. [relay.rt](../src/relay.rt) supports an interactive operator.
+5. The engine validates tool access at execution time. Delegation has a read-only context and shares the parent budget. The last step is reserved for an answer with tools disabled. A budget of one therefore allows an answer only.
+
+[context.rt](../src/context.rt) evicts complete exchanges as the serialized request approaches 128 KiB. Older lookups go before successful write receipts. A single large exchange can use the 192 KiB transport limit less a 1 KiB reserve. These are byte limits. Each provider has its own token limit. Eviction leaves the stored chat trace intact. An immediate duplicate read, search, list, recall or skill lookup triggers finalization.
+
+## Trust boundaries
+
+- **People.** A tenant shares chats, files, tools and knowledge. Viewers can read, operators can also run read-only tasks, and administrators can change settings. The default administrator provisions tenants. Role changes revoke sessions. A request already in progress may finish.
+- **Credentials.** PostgreSQL handles password checks, session records and provider settings. The encryption key lives outside the database. Use `RATCHET_SECURE_COOKIE=1` behind HTTPS. Keep the default local listener private.
+- **Files.** A workspace is a tenant-specific mount. [project.rt](../src/project.rt) restricts the optional project service to listing names and applying reviewed moves. It checks paths and recalculates the plan before moving. A batch is not atomic.
+- **Devices.** [computer.rt](../src/computer.rt) sends approved commands to a foreground adapter over standard I/O. The adapter exposes element IDs. The model sees the selected interface text. The chat records a status in place of its raw screen observation.
+- **Providers.** A provider may receive notes, tools, selected source files and conversation context. Configure a trusted external plugin using `RATCHET_PLUGIN_URL` and `RATCHET_PLUGIN_DESCRIPTION`. Enabling it allows approved HTTP POST requests carrying an `input` string.
+- **Availability.** Temporary locks, pending approvals and cancellation signals live in memory. Restarting does not resume a partially executed action. Recheck effects before retrying. Keep one engine replica until scheduling and locking are coordinated across replicas.
+
+## Scheduled code
+
+[plans.rt](../src/plans.rt) stores a checked draft in chat. The administrator must confirm its current token. [jobs.rt](../src/jobs.rt) checks submitted scripts again and reserves the next due time before a scheduled run. The job chat records results and failures. Repeated failures do not trigger immediate catch-up loops.
+
+[hex.rt](../src/hex.rt) wraps the script with an entry point and connects to the [runner](../runtime/runner). The Go adapter starts separate compiler and program processes with isolated roots, restricted system calls and time limits. It receives no application mounts, provider credentials or Docker socket. Its container requires SYS_CHROOT. A bounded cache reuses compiled programs. Script output is untrusted. Ratchet validates SDK operations against current permissions, then performs any final model call after execution. Keep the runner network private.
+
+## Persistent state
+
+The engine calls [db.rt](../src/db.rt) over HTTP. Compose provisions separate PostgreSQL 16 and PostgREST services. An external adapter can use `RATCHET_DB_URL` and `RATCHET_DB_TOKEN`. It must implement the [RPC contract](../deploy/postgres/init.sql), including auth, statistics and atomic evaluation. A PostgreSQL connection string belongs in the database gateway configuration. PostgreSQL is the tested backend.
+
+A request such as `{"op":"get","ns":"default","k":"memory","v":""}` returns `{"value":"..."}`. The current state lives in objects and history in events. The browser requests up to 256 recent events per chat within 4 MiB. Usage records survive chat deletion without storing the prompt.
+
+`memory-state` returns the text and revision. `memory-save` and `memory-restore` compare the current revision to `k` before using the replacement text or snapshot ID in `v`. A stale request returns `stale`. Writes through `put` also preserve the previous contents. A single transaction trims the journal to 12 snapshots. Only administrators can fetch or clear the history. Retrieval uses current notes.
+
+## Improving behavior
+
+Feedback drafts a rule and example for review. The separate [evaluation loop](../src/evolve.rt) compares instructions on saved examples, checks regressions across repeated runs and records the decision. Holdouts participate in evaluation but stay out of the optimizer prompt. [changes.rt](../src/changes.rt) creates reviewable source replacements. Installation remains a separate human step.
+
+The contracts in [gate](../gate/src/lib.rt) specify decisions over counts and booleans. They do not prove the correctness of inputs, authorization plumbing, sandbox isolation or model behavior. See [development](DEVELOPMENT.md) for the actual test commands.
+
+## Design references
+
+Ratchet adapts ideas from Ouroboros for [knowledge history](https://github.com/razzant/ouroboros/blob/6c21473b74007d93dcd2b13f58215c66f116f217/ouroboros/knowledge_versions.py), [context management](https://github.com/razzant/ouroboros/blob/6c21473b74007d93dcd2b13f58215c66f116f217/ouroboros/context_compaction.py) and [forced finalization](https://github.com/razzant/ouroboros/blob/6c21473b74007d93dcd2b13f58215c66f116f217/ouroboros/loop_forced_finalization.py).

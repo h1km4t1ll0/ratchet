@@ -1,0 +1,38 @@
+use std::cell::RefCell;
+use crate::{Res, http, store};
+
+thread_local! {
+    static TENANT: RefCell<String> = RefCell::new(String::new());
+    static ROLE: RefCell<String> = RefCell::new(String::new());
+}
+
+#[unconfined]
+pub fn enter(tenant: &str, role: &str) -> Res<()> {
+    store::name(tenant)?;
+    TENANT.set(tenant.to_string());
+    ROLE.set(role.to_string());
+    Ok(())
+}
+
+pub fn tenant() -> String { TENANT.with_borrow(|s| s.clone()) }
+pub fn admin() -> bool { ROLE.with_borrow(|s| s.as_str() == "admin") }
+
+#[unconfined]
+pub fn base() -> String { http::env("RATCHET_NAMESPACE", "default") }
+
+#[unconfined]
+pub fn namespace() -> Res<String> {
+    let t = tenant();
+    store::name(&t)?;
+    let base = base();
+    if t == "default" { return Ok(base); }
+    Ok(format!("{base}:{t}"))
+}
+
+pub fn workspace() -> String {
+    let t = tenant();
+    if t == "default" { return "workspace".to_string(); }
+    format!("tenants/{t}")
+}
+
+pub fn temp(name: &str) -> String { format!(".ratchet/{}-{name}", tenant()) }

@@ -1,0 +1,1004 @@
+import { controls, route, locationFor, copyLink } from './inside.js'
+import { tr, setupLanguages } from './i18n.js'
+import { styleChoices } from './choices.js'
+import { mountReasoning, readReasoning } from './reasoning.js'
+import { workflow, flows } from './learning.js'
+import { composer } from './composer.js'
+import { pick, label } from './models.js'
+import { preview } from './chat.js'
+import * as access from './access.js'
+import * as ui from './ui.js'
+import { icon } from './art.js'
+const { h, button, ib, field, submit } = ui
+const $ = (s) => document.querySelector(s)
+const modal = $('#modal')
+let me,
+  s,
+  page = 'chat',
+  id = crypto.randomUUID(),
+  messages = [],
+  pending = false,
+  checkingScript = false,
+  timer,
+  toastTimer,
+  draft = ''
+const drafts = new Map()
+const hex = flows({
+  state: () => s,
+  api,
+  dialog,
+  notice,
+  render,
+  modal,
+  plainMessage(text) {
+    modal.close()
+    return send(text, true)
+  },
+  clearChat(original) {
+    const input = $('#compose textarea')
+    if (input?.value === original) {
+      input.value = ''
+      input.style.height = ''
+      draft = ''
+      drafts.delete(id)
+      quick.close()
+    }
+  },
+})
+const quick = composer({
+  state: () => s,
+  user: () => me,
+  api,
+  notice,
+  tools: ui.tools,
+  allowed: commandAllowed,
+  picker: openPicker,
+})
+const modes = controls({ api, modal, dialog, notice, user: () => me, readOnly: quick.readOnly })
+async function api(op, args = {}, question) {
+  const res = await fetch('/api', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Ratchet': '1' },
+    body: JSON.stringify({ op, ...args }),
+  })
+  const result = question && res.headers.get('content-type')?.includes('application/x-ndjson')
+    ? await readReasoning(res, args.id, question, () => {
+        if (page === 'chat' && args.id === id) thread()
+      })
+    : await res.json().catch(() => ({ error: tr('Ratchet server unavailable') }))
+  if (result.error === 'AUTH' && me?.authenticated) {
+    location.reload()
+    throw Error(tr('Session expired'))
+  }
+  if (result.error) throw Error(tr(result.error))
+  return result.data
+}
+function notice(text) {
+  clearTimeout(toastTimer)
+  const toast = $('#toast')
+  if (modal.open) modal.append(toast)
+  else document.body.append(toast)
+  toast.textContent = text
+  toastTimer = setTimeout(() => (toast.textContent = ''), 4500)
+}
+function dialog(title, content) {
+  quick.close()
+  if (modal.open) modal.close()
+  document.body.append($('#toast'))
+  modal.innerHTML = `<div class="row"><h2 class="grow">${h(title)}</h2>${ib('close', 'close', tr('Close'))}</div>${content}`
+  styleChoices(modal)
+  modal.showModal()
+}
+modal.addEventListener('click', (e) => {
+  if (e.target !== modal) return
+  const r = modal.getBoundingClientRect()
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) modal.close()
+})
+function chrome() {
+  const top = $('.recent')?.scrollTop || 0
+  const railTop = $('#rail').scrollTop
+  const unsent = [...drafts]
+    .filter(([key]) => !s.sessions.some((c) => c.id === key))
+    .map(([key, text]) => ({ id: key, title: `${tr('Draft')} · ` + text.trim().slice(0, 64) }))
+  $('#rail').innerHTML = ui.rail({ ...s, sessions: [...unsent, ...s.sessions] }, page, id, me)
+  $('.recent').scrollTop = top
+  $('#rail').scrollTop = railTop
+  $('#top').innerHTML = ui.top(s, page, id)
+  if (page !== 'chat' || s.sessions.some((x) => x.id === id))
+    $('#top .online')?.insertAdjacentHTML('beforebegin', copyLink(locationFor(page, id)))
+  if (me.role !== 'admin') $('#top [data-act="operator"]')?.remove()
+  if ((pending || s.busy) && page !== 'chat' && me.role !== 'viewer')
+    $('#top').insertAdjacentHTML('beforeend', button('stop', 'stop', tr('Stop task')))
+}
+function commandAllowed(k) {
+  return (
+    Object.hasOwn(ui.tools, k) &&
+    s.config.tools.split(',').includes(k) &&
+    k !== 'edit' &&
+    (k !== 'organize' || (s.project && s.config.tools.split(',').includes('list'))) &&
+    !(quick.readOnly() && ['write', 'move', 'mkdir', 'organize', 'remember', 'plugin', 'propose'].includes(k)) &&
+    (k !== 'propose' || (me.role === 'admin' && ['mlx', 'relay'].includes(s.config.provider))) &&
+    (me.role === 'admin' || (me.role === 'operator' && !['write', 'move', 'mkdir', 'organize', 'remember', 'plugin'].includes(k)))
+  )
+}
+function thread(force = false) {
+  if (!$('#feed')) return
+  const feed = $('#feed')
+  const pin = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 140
+  const previousY = feed.scrollTop
+  const expanded = Array.from(feed.querySelectorAll('details')).map((x) => x.open)
+  const fragment = document.createElement('template')
+  fragment.innerHTML = ui.feed(s, messages, pending, me.role === 'admin', id, checkingScript)
+  const current = feed.querySelector('.thread'),
+    next = fragment.content.querySelector('.thread')
+  if (current && next) {
+    const from = Array.from(current.children),
+      to = Array.from(next.children)
+    for (let i = 0; i < Math.max(from.length, to.length); i++) {
+      if (!to[i]) from[i].remove()
+      else if (!from[i]) current.append(to[i])
+      else if (from[i].dataset.thought && from[i].dataset.thought === to[i].dataset.thought) continue
+      else if (
+        !from[i].isEqualNode(to[i]) &&
+        !(from[i].open && to[i].tagName === 'DETAILS' && from[i].innerHTML === to[i].innerHTML)
+      )
+        from[i].replaceWith(to[i])
+    }
+  } else feed.replaceChildren(fragment.content)
+  if (!force) feed.querySelectorAll('details').forEach((el, i) => (el.open = !!expanded[i]))
+  mountReasoning(feed, id)
+  hex.bind($('#chatPlan'))
+  restrict()
+  feed.scrollTop = pin || force ? feed.scrollHeight : previousY
+  const send = $('.send')
+  if (!send) return
+  const running = pending || s.busy
+  send.innerHTML = icon(running ? 'stop' : 'arrow', 21)
+  send.type = running ? 'button' : 'submit'
+  send.ariaLabel = running ? tr('Stop') : tr('Send')
+  if (running) send.dataset.act = 'stop'
+  else delete send.dataset.act
+}
+function restrict() {
+  if (me.role === 'admin') return
+  for (const x of document.querySelectorAll(
+    '[data-act="chatSchedule"],[data-act="makeJob"],[data-act="picker"],[data-act="rename"],[data-act="deleteChat"],[data-act="feedback"],[data-id="settings"],[data-id="memory"],[data-id="tool"],[data-act="operator"]',
+  ))
+    x.remove()
+  if (me.role === 'viewer') {
+    $('#compose')?.remove()
+    document.querySelectorAll('[data-act="commands"]').forEach((x) => x.remove())
+    document.querySelectorAll('[data-act="run"],[data-act="new"]').forEach((x) => x.remove())
+  }
+}
+let pageData,
+  renderId = 0,
+  settingsTab = 'model'
+async function render(next = page, reset = false) {
+  if (me.role !== 'admin' && !['chat', 'access', 'stats', 'history'].includes(next)) next = 'history'
+  if (next !== page || reset) quick.close()
+  const n = ++renderId,
+    same = page === next && !reset,
+    chatId = id
+  const wasExtensions = next === 'settings' && settingsTab === 'extensions'
+  document.body.classList.remove('open')
+  if (modal.open) modal.close()
+  const [state, extra] = await Promise.all([
+    api('state'),
+    next === 'chat'
+      ? api('messages', { id: chatId })
+      : next === 'stats'
+        ? api('stats')
+        : next === 'access' && me.role === 'admin'
+          ? api('members')
+          : wasExtensions
+            ? api('patches')
+            : null,
+  ])
+  if (n !== renderId || chatId !== id) return
+  const scroller = $('#view .scroll')
+  const y = same ? scroller?.scrollTop || 0 : 0
+  if (!reset && $('#compose')) draft = $('#compose textarea').value
+  if (page !== next) modes.choose(null)
+  page = next
+  s = state
+  const hash = locationFor(page, id)
+  if (!routing && !same && location.hash !== hash) history.pushState(null, '', hash)
+  s.extensions = wasExtensions
+  if (wasExtensions) s.patches = extra
+  pageData = extra
+  paint(same, y)
+  if (!same) enterPage()
+}
+
+function paint(same, y) {
+  const extra = pageData
+  chrome()
+  if (page === 'chat') {
+    const keep = same && $('#feed') && $('#compose')
+    if (!keep) {
+      $('#view').innerHTML = ui.chat()
+      $('#compose textarea').value = draft
+      if (draft) $('#compose textarea').dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    messages = extra
+    thread(!keep)
+    modes.paint()
+    quick.refresh()
+  } else {
+    $('#view').innerHTML =
+      page === 'access'
+        ? access.access(me, extra)
+        : page === 'stats'
+          ? access.stats(extra, s)
+          : ['evolve', 'clock'].includes(page)
+            ? workflow(s, page)
+            : ui.page(s, page)
+    styleChoices($('#view'))
+    $('#view .scroll').scrollTop = y
+    if (page === 'settings' && !s.extensions) connectionStatus()
+  }
+  restrict()
+}
+async function connectionStatus() {
+  const target = $('#probeResult')
+  const { provider, model } = s.config
+  if (!target || !['mlx', 'local'].includes(provider)) return
+  target.textContent = tr('Checking availability…')
+  try {
+    const ids = await api('models', { provider })
+    if (target.dataset.probed) return
+    target.textContent = ids.includes(model) ? tr('Model available') : tr('Server available, select a model')
+    if (ids.includes(model)) target.classList.add('live')
+  } catch (e) {
+    if (!target.dataset.probed) target.textContent = e.message
+  }
+}
+let stepTimer
+async function saveSteps(el = $('#steps')) {
+  clearTimeout(stepTimer)
+  if (!el || !el.reportValidity() || el.value === s.config.steps) return
+  const steps = el.value
+  try {
+    await api('limits', { steps })
+    s.config.steps = steps
+  } catch (e) {
+    el.value = s.config.steps
+    notice(e.message)
+  }
+}
+function openPicker(show = dialog, dismiss = () => modal.close()) {
+  if (me.role !== 'admin') return
+  if (s.busy || pending) return notice(tr('Wait for the task to complete'))
+  if (!modal.open) modal.querySelector('#picker')?.remove()
+  pick(s.config, api, show, async (data) => {
+    const f = $('#picker')
+    if (!f || (f.closest('dialog') && !modal.open)) return
+    await api('connection', data)
+    if (f.isConnected) dismiss()
+    await render()
+    notice(`${tr('Selected')} · ` + label(s.config))
+  })
+}
+
+async function long(task, schedule = false) {
+  if (pending) throw Error(tr('Wait for the current run to finish'))
+  checkingScript = schedule
+  pending = true
+  s.busy = true
+  chrome()
+  thread()
+  let active = false
+  timer = setInterval(async () => {
+    if (active || page !== 'chat') return
+    const session = id
+    active = true
+    try {
+      const rows = await api('messages', { id })
+      if (
+        pending &&
+        page === 'chat' &&
+        id === session &&
+        (rows.length !== messages.length || rows.at(-1)?.time !== messages.at(-1)?.time)
+      ) {
+        messages = rows
+        thread()
+      }
+    } catch (e) {
+      notice(e.message)
+    } finally {
+      active = false
+    }
+  }, 800)
+  try {
+    return await task()
+  } finally {
+    clearInterval(timer)
+    pending = false
+    checkingScript = false
+    if (page === 'chat' || page === 'evolve' || page === 'settings') await render()
+    else {
+      s.busy = false
+      chrome()
+      restrict()
+    }
+  }
+}
+async function send(input, ordinary = false) {
+  if (!input.trim() || pending) return
+  if (s.busy) {
+    s.busy = (await api('state')).busy
+    if (s.busy) return notice(tr('Finish the current task first'))
+  }
+  if (page !== 'chat') await render('chat')
+  const admin = me.role === 'admin'
+  let intent
+  if (admin && !ordinary && !modes.current()) {
+    if (
+      /^(?:хекс[,\s]+)?(?:дай|пришли|покажи|скинь|открой|где|найди|ссылк|show|give|link).{0,30}(?:ссылк|баз[ауые] знаний|список навыков|мои скрипты|(?:internal )?link|knowledge base)/i.test(
+        input,
+      ) &&
+      /(?:знани|памят|навык|скилл|скрипт|расписани|инструмент|чат|настройк|ratchet|skills?|scripts?|knowledge)/i.test(
+        input,
+      )
+    )
+      intent = 'links'
+    else if (
+      $('#chatPlan') &&
+      /^(?:а |нет[,\s]+)?(?:давай|лучше|перенеси|измени|поменяй|сдвинь|сделай|добавь|убери|в \d|по будням|на \d|вместо|change |instead )/i.test(
+        input,
+      )
+    )
+      modes.actions.revisePlan($('#chatPlan').dataset.token)
+    else {
+      const kind = hex.chat(input)
+      if (kind === true) return
+      if (kind) intent = kind
+    }
+  }
+  if (quick.readOnly() && (modes.current() || intent === 'schedule')) return notice(tr('Read only'))
+  if (modes.current()?.device && input.trim().startsWith('/')) return notice(tr('Type a message'))
+  if (s.config.provider === 'offline' && !input.startsWith('/') && intent !== 'links') {
+    draft = input
+    if (me.role !== 'admin') return notice(tr('No model connected yet. Type / for commands.'))
+    dialog(
+      tr('Connect a model'),
+      `<p>${tr('Select a provider for free chat. The draft will remain in the chat. Tool commands work without a model.')}</p>${button('picker', 'model', tr('Select model'), '', 'primary')} ${button('commands', 'terminal', tr('Commands'))}`,
+    )
+    return
+  }
+  $('#compose textarea').value = ''
+  $('#compose textarea').style.height = '66px'
+  $('.tools').innerHTML = ''
+  draft = ''
+  drafts.delete(id)
+  const question = { role: 'user', content: input, time: Date.now() }
+  messages.push(question)
+  thread(true)
+  const options = quick.consume()
+  const context = modes.consume()
+  const chatId = id
+  await long(
+    () => api('chat', {
+      id: chatId,
+      input,
+      ...options,
+      ...context,
+      intent: context.intent || intent,
+      offset: String(-new Date().getTimezoneOffset()),
+      stream: 'reasoning',
+    }, question),
+    (context.intent || intent) === 'schedule' || input.startsWith('/cron '),
+  )
+}
+function skillForm(name = '', text = '') {
+  dialog(
+    name ? tr('Edit skill') : tr('New skill'),
+    `<form id="saveSkill">${field(tr('Name in Latin characters'), 'id', name, 'text', name ? 'readonly' : 'required pattern="[a-zA-Z0-9_\\-]{1,64}"') + field(tr('Instruction'), 'input', text, 'area', 'required style="min-height:180px"')}${submit(tr('Save skill'))}</form>`,
+  )
+}
+function showPatch(text, status = 'ready') {
+  const cmd =
+    (me.tenant === 'default' ? '' : 'RATCHET_TENANT=' + me.tenant + ' ') + './ratchet review ' + text.id
+  const next =
+    status === 'ready'
+      ? `<p>${tr('Build separately')}</p><section class="snippet"><div class="row"><small class="grow">${tr('Terminal')}</small>${ib('snippet', 'copy', tr('Copy command'))}</div><pre>${h(cmd)}</pre></section>`
+      : `<p>${status === 'present' ? tr('The proposed snippet is already in the code.') : tr('Source code has changed. Request a new edit.')}</p>`
+  return dialog(
+    `${tr('Change')} ` + text.module + '.rt',
+    `${text.task ? '<p>' + h(text.task) + '</p>' : ''}<p>${tr('Before')}</p><pre class="removed">${h(text.old)}</pre><p>${tr('Suggestion')}</p><pre class="added">${h(text.input)}</pre><p>${tr('How to verify')}</p><div class="pre">${h(text.test)}</div>${next}`,
+  )
+}
+async function action(a, k, btn) {
+  if (quick.click(a, k, btn)) return
+  if (a === 'copyLink') {
+    await navigator.clipboard.writeText(new URL(k, location.href).href)
+    return notice(tr('Link copied'))
+  }
+  if (me.role === 'admin' && Object.hasOwn(modes.actions, a)) {
+    quick.close()
+    return modes.actions[a](k)
+  }
+  if (a === 'cancelPlan' && me.role === 'admin') return decidePlan($('#chatPlan'), 'cancel')
+  if (Object.hasOwn(hex.actions, a) && me.role === 'admin') return hex.actions[a](k, btn)
+  if (a === 'backChat') return render('chat')
+  if (a === 'picker') {
+    if (page === 'chat' && $('.provider')) {
+      modal.close()
+      return quick.click('quickModel', '', $('.provider'))
+    }
+    return openPicker()
+  }
+  if (a === 'settingsTab') {
+    if (k === settingsTab) return
+    settingsTab = k
+    return render('settings', true)
+  }
+  if (a === 'minus' || a === 'plus') {
+    const el = $('#steps')
+    if (a === 'minus') el.stepDown()
+    else el.stepUp()
+    clearTimeout(stepTimer)
+    stepTimer = setTimeout(() => saveSteps(el), 220)
+    return
+  }
+  if (a === 'patch')
+    return showPatch(await api('patch', { id: k }), s.patches.find((x) => x.id === k)?.status)
+  if (a === 'reveal') {
+    const el = document.activeElement.closest('.password')?.querySelector('input')
+    if (el) {
+      el.type = el.type === 'text' ? 'password' : 'text'
+      const btn = document.activeElement
+      btn.title = btn.ariaLabel =
+        el.name === 'token'
+          ? el.type === 'text'
+            ? tr('Hide key')
+            : tr('Show key')
+          : el.type === 'text'
+            ? tr('Hide password')
+            : tr('Show password')
+      btn.ariaPressed = String(el.type === 'text')
+    }
+    return
+  }
+  if (a === 'logout') {
+    await api('logout')
+    location.reload()
+    return
+  }
+  if (['changePass', 'createTenant', 'addMember'].includes(a))
+    return dialog(
+      {
+        changePass: tr('Change password'),
+        createTenant: tr('Create tenant'),
+        addMember: tr('Add member'),
+      }[a],
+      access.invite(a),
+    )
+  if (a === 'manageMember') {
+    const member = (await api('members')).members.find((u) => u.username === k)
+    if (!member) return render()
+    return dialog(`${tr('Access')} · ` + k, access.manage(member))
+  }
+  if (['removeMember', 'revokeSessions'].includes(a)) {
+    if (
+      confirm(
+        (a === 'removeMember'
+          ? `${tr('Revoke access and close all user sessions')} `
+          : `${tr('End all user sessions')} `) +
+          k +
+          '?',
+      )
+    ) {
+      await api(a, { username: k })
+      await render()
+    }
+    return
+  }
+  if (['approve', 'deny'].includes(a)) {
+    await api(a, { id: k })
+    modal.close()
+    return
+  }
+  if (a === 'menu') {
+    quick.close()
+    $('#toast').textContent = ''
+    document.body.classList.toggle(innerWidth <= 800 ? 'open' : 'closed')
+    return
+  }
+  if (a === 'close') return modal.close()
+  if (a === 'refresh' && !me?.authenticated) return init()
+  if (a === 'page' && k === 'settings') settingsTab = 'model'
+  if (a === 'page' || a === 'refresh') return render(k || page)
+  if (a === 'probe') {
+    const result = $('#probeResult')
+    const btn = $('[data-act=probe]')
+    result.dataset.probed = '1'
+    result.className = 'model-status'
+    btn.disabled = true
+    result.textContent = tr('Waiting for model response…')
+    try {
+      const response = await api('probe')
+      result.textContent = `${tr('Response received in')} ` + (response / 1000).toFixed(2) + ` ${tr('s')}`
+      result.className = 'model-status live'
+    } catch (e) {
+      result.className = 'model-status danger'
+      result.textContent = e.message
+    } finally {
+      btn.disabled = false
+    }
+    return
+  }
+  if (a === 'new' || a === 'open') {
+    if (pending) throw Error(tr('Finish the current task first'))
+    const next = k || crypto.randomUUID()
+    const previous = $('#compose textarea')?.value ?? draft
+    if (previous) drafts.set(id, previous)
+    else drafts.delete(id)
+    if (id !== next) {
+      quick.reset()
+      modes.choose(null)
+    }
+    id = next
+    draft = drafts.get(id) || ''
+    await render('chat', true)
+    if (innerWidth > 800) return $('#compose textarea')?.focus({ preventScroll: true })
+    return
+  }
+  if (a === 'run') {
+    modal.close()
+    const original = $('#compose textarea')?.value
+    if (original?.trim()) {
+      notice(tr('Send a message or clear the field first'))
+      return $('#compose textarea').focus()
+    }
+    return send(k)
+  }
+  if (a === 'commands') {
+    modal.close()
+    if (page !== 'chat') await render('chat')
+    return quick.click('quickCommands', '', $('[data-act=quickCommands]'))
+  }
+  if (a === 'insert') {
+    modal.close()
+    if (page !== 'chat') await render('chat')
+    const t = $('#compose textarea')
+    const existing = t.value.replace(/^\/[a-z]*$/, '')
+    if (k === 'list' && !existing) return send('/list')
+    if (k === 'organize' && !existing) return send('/organize')
+    if (k === 'move') notice('/move a.txt -> docs/a.txt')
+    t.value = '/' + k + ' ' + existing
+    if (k === 'propose')
+      notice(tr('/propose memory edit description · Modules agent, memory, jobs, api, evolve'))
+    $('.tools').innerHTML = ''
+    t.focus()
+    return
+  }
+  if (a === 'events')
+    return dialog(
+      tr('Activity log'),
+      messages
+        .map(
+          (m) =>
+            `<details><summary>${ui.date(m.time)} · ${h(m.role)}</summary><pre>${h(m.content)}</pre></details>`,
+        )
+        .join('') || `<p>${tr('No events in this chat yet.')}</p>`,
+    )
+  if (a === 'snippet') return
+  if (a === 'operator') {
+    const req = await api('request')
+    if (!req)
+      return dialog(
+        tr('Operator'),
+        `<p>${tr('No pending requests.')}</p>` + button('operator', 'history', tr('Refresh')),
+      )
+    return dialog(
+      tr('Operator response'),
+      `<details open><summary>${tr('Request context')}</summary><pre>${h(JSON.stringify(req.messages, null, 2))}</pre></details><form id="answer"><input type="hidden" name="id" value="${h(req.id)}">${field(tr('Response or tool JSON'), 'input', '', 'area', 'required') + submit(tr('Reply'))}</form>`,
+    )
+  }
+  if (a === 'rename')
+    return dialog(
+      tr('Chat title'),
+      `<form id="rename"><input type="hidden" name="id" value="${h(k)}">${field(tr('Name'), 'input', s.sessions.find((x) => x.id === k)?.title, 'text', 'required') + submit(tr('Save'))}</form>`,
+    )
+  if (a === 'skillForm') return skillForm(k, k ? await api('skill', { id: k }) : '')
+  if (a === 'copy') {
+    await navigator.clipboard.writeText(messages[k].content)
+    return notice(tr('Response copied'))
+  }
+  if (a === 'noteDraft') {
+    const note = messages[k].content.replace(/\s+/gu, ' ').trim()
+    dialog(tr('Add to memory'), `<form id="saveNote">
+      ${field(tr('Knowledge base'), 'input', note, 'area', 'required')}
+      <small>${tr('Members of a tenant share history, files, and memory.')}</small>
+      <div class="row"><output class="grow"></output>${submit(tr('Save'))}</div></form>`)
+    const input = $('#saveNote textarea')
+    input.oninput = () => {
+      const bytes = new TextEncoder().encode(input.value.replace(/\s+/gu, ' ').trim()).length
+      $('#saveNote output').textContent = bytes + ' / 4096 B'
+      $('#saveNote .primary').disabled = !bytes || bytes > 4096
+    }
+    input.oninput()
+    return input.focus()
+  }
+  if (a === 'memoryHistory') {
+    const rows = await api(a)
+    if (btn.isConnected) dialog(tr('Version history'), ui.memoryHistory(rows))
+    return
+  }
+  if (a === 'clearMemoryHistory') {
+    if (!confirm(tr('Delete all previous versions?'))) return
+    await api(a)
+    return modal.close()
+  }
+  if (a === 'restoreMemory') {
+    const editor = $('#memory textarea')
+    if (editor.value !== editor.defaultValue) return notice(tr('Save your changes first.'))
+    await api(a, { id: k, base: s.memoryRevision })
+    await render()
+    return notice(tr('Saved'))
+  }
+  if (a === 'feedback') {
+    const question =
+      messages[k].job ||
+      messages
+        .slice(0, +k)
+        .reverse()
+        .find((x) => x.role === 'user')?.content ||
+      ''
+    return hex.start('evolve', '', { feedback: { question, previous: messages[k].content } })
+  }
+  if (a === 'stop') {
+    await api('stop')
+    return notice(tr('Stop after current request'))
+  }
+  if (['unschedule', 'deleteSkill', 'deleteChat', 'rollback'].includes(a)) {
+    if (
+      !confirm(a === 'rollback' ? tr('Return to previous instruction?') : tr('Delete selected entry?'))
+    )
+      return
+    await api(a, k ? { id: k } : {})
+    if (a === 'deleteChat') {
+      drafts.delete(k)
+      if (k === id) {
+        id = crypto.randomUUID()
+        quick.reset()
+        draft = ''
+      }
+    }
+    await render()
+  }
+}
+async function decidePlan(f, decision, data = {}) {
+  if (!f || pending) return
+  const chatId = id
+  return hex.wait(f, f.querySelector('.primary'), tr('Saving'), async () => {
+    await api('decidePlan', { ...data, id: chatId, token: f.dataset.token, decision })
+    if (id === chatId && page === 'chat') {
+      modes.choose(null)
+      await render()
+      thread(true)
+    }
+  })
+}
+async function form(f) {
+  const data = Object.fromEntries(new FormData(f))
+  const op = f.getAttribute('id')
+  if (['login', 'bootstrap'].includes(op)) {
+    try {
+      await api(op, data)
+      await init()
+    } catch (e) {
+      f.querySelector('.form-error').textContent = e.message
+    }
+    return
+  }
+  if (op === 'password') {
+    await api(op, data)
+    location.reload()
+    return
+  }
+  if (op === 'compose') return send(data.input)
+  if (op === 'memory') data.base = s.memoryRevision
+  if (op === 'saveNote') {
+    await api(op, data)
+    modal.close()
+    return notice(tr('Saved'))
+  }
+  if (op === 'chatPlan') return decidePlan(f, 'save', data)
+  if (op === 'recall') {
+    $('#results').textContent = (await api(op, data)) || tr('Nothing matched')
+    return
+  }
+  if (op === 'limits') return saveSteps()
+  if (op === 'answer') {
+    await api(op, data)
+    modal.close()
+    return
+  }
+  if (op === 'generate') {
+    const text = await long(() => api('generate', data))
+    if (data.module) return showPatch(text)
+    return skillForm('', text)
+  }
+  if (f.matches('.hex-request,.hex-panel')) return hex.submit(f, data)
+  await api(op, data)
+  await render()
+  notice(tr('Saved'))
+}
+function playHex(hex) {
+  const next = { ready: 'dive', dive: 'found', found: 'ready' }[hex.dataset.pose]
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    hex.dataset.pose = next
+    return
+  }
+  if (hex.getAnimations().length) return
+  // Change pose below the edge of the button, out of sight.
+  const jump = [
+    { transform: 'translateY(0)', easing: 'ease-out' },
+    { transform: 'translateY(-7%)', offset: 0.35, easing: 'ease-in' },
+    { transform: 'translateY(105%)' },
+  ]
+  const drop = hex.animate(jump, { duration: 250, fill: 'forwards' })
+  drop.onfinish = () => {
+    hex.dataset.pose = next
+    drop.cancel()
+    hex.animate(jump, { duration: 310, direction: 'reverse' })
+  }
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-act]')
+  if (b?.dataset.act === 'hex') return playHex(b.querySelector('.hex'))
+  if (b?.dataset.act === 'snippet') {
+    navigator.clipboard
+      .writeText(b.closest('.snippet').querySelector('pre').textContent)
+      .then(() => notice(tr('Copied')))
+    return
+  }
+  if (b?.dataset.act === 'reveal') b.focus()
+  if (b) action(b.dataset.act, b.dataset.id || '', b).catch((err) => notice(err.message))
+})
+document.addEventListener('submit', (e) => {
+  e.preventDefault()
+  form(e.target).catch((err) => notice(err.message))
+})
+document.addEventListener('change', async (e) => {
+  const el = e.target
+  if (el.id === 'steps') return saveSteps()
+  if (el.name === 'module')
+    $('#generate .primary').textContent = el.value ? tr('Prepare patch') : tr('Prepare skill')
+  if (!el.dataset.tool) return
+  const tools = [...document.querySelectorAll('[data-tool]:checked')].map((x) => x.dataset.tool).join(',')
+  try {
+    await api('permissions', { tools })
+    s.config.tools = tools
+  } catch (err) {
+    el.checked = !el.checked
+    notice(err.message)
+  }
+})
+document.addEventListener('input', (e) => {
+  if (e.target.name === 'tenant' && e.target.closest('.tenant'))
+    $('.tenant summary').textContent = `${tr('Workspace')} · ` + e.target.value
+  if (e.target.id === 'filter')
+    for (const x of document.querySelectorAll('.page .item'))
+      x.classList.toggle('hide', !x.textContent.toLowerCase().includes(e.target.value.toLowerCase()))
+  if (e.target.closest('#compose')) {
+    e.target.style.height = 'auto'
+    e.target.style.height = Math.max(66, e.target.scrollHeight) + 'px'
+    const term = e.target.value.toLowerCase()
+    const hits = /^\/[a-z]*$/.test(term)
+      ? s.config.tools.split(',').filter((k) => commandAllowed(k) && ('/' + k).startsWith(term))
+      : []
+    $('.tools').innerHTML = hits
+      .map(
+        (k, n) =>
+          `<button role="option" aria-selected="${n === 0}" type="button" data-act="insert" data-id="${k}">${icon(ui.tools[k][0], 16)} <code>/${k}</code> ${h(ui.tools[k][1])}</button>`,
+      )
+      .join('')
+  }
+})
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') document.body.classList.remove('open')
+  if (!me?.authenticated || me.role === 'viewer' || modal.open) return
+  if ((e.metaKey || e.ctrlKey) && e.code === 'KeyK') {
+    e.preventDefault()
+    action('new').catch((err) => notice(err.message))
+  }
+  const selected = $('.tools [aria-selected=true]')
+  if (selected && e.target.matches('#compose textarea')) {
+    if (e.key === 'Escape') {
+      $('.tools').innerHTML = ''
+      return
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const next = e.key === 'ArrowDown' ? selected.nextElementSibling : selected.previousElementSibling
+      if (next) {
+        selected.ariaSelected = 'false'
+        next.ariaSelected = 'true'
+        next.scrollIntoView({ block: 'nearest' })
+      }
+      return
+    }
+    if (['Enter', 'Tab'].includes(e.key) && !e.shiftKey) {
+      e.preventDefault()
+      selected.click()
+      return
+    }
+  }
+  if (e.target.matches('#compose textarea') && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault()
+    $('#compose').requestSubmit()
+  }
+})
+function enterPage() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  $('#view .scroll')?.animate(
+    [
+      { opacity: 0.3, transform: 'translateY(6px)' },
+      { opacity: 1, transform: 'none' },
+    ],
+    { duration: 180, easing: 'ease-out' },
+  )
+}
+
+// Repaint from memory. Don't resend chat requests or reset one-shot permissions.
+function redrawLanguage() {
+  quick.close()
+  const view = $('#view')
+  const y = view.querySelector('.scroll')?.scrollTop || 0
+  const fields = 'textarea, input:not([type=checkbox]), select'
+  const values = Array.from(view.querySelectorAll(fields), (field) => field.value)
+  const open = [...view.querySelectorAll('details')].map((el) => el.open)
+  const agentOpen = $('.agent-nav')?.open
+  const pose = $('.hex-play .hex')?.dataset.pose
+  if (me?.authenticated) {
+    if (page === 'chat') {
+      draft = $('#compose textarea')?.value || ''
+      pageData = messages
+    }
+    paint(false, y)
+    if ($('.agent-nav')) $('.agent-nav').open = agentOpen
+    if (pose && $('.hex-play .hex')) $('.hex-play .hex').dataset.pose = pose
+  } else view.innerHTML = access.login(me.setup)
+  view.querySelectorAll(fields).forEach((field, i) => {
+    if (values[i] === undefined || field.value === values[i]) return
+    field.value = values[i]
+    if (field.id === 'filter' || field.name === 'tenant')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    if (field.name === 'module') field.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  view.querySelectorAll('details').forEach((el, i) => (el.open = !!open[i]))
+  const scroll = view.querySelector('.scroll')
+  if (scroll) scroll.scrollTop = y
+  enterPage()
+}
+
+let routing = false
+async function follow() {
+  if (!me?.authenticated) return
+  if (pending) {
+    history.replaceState(null, '', locationFor(page, id))
+    return notice(tr('Finish the current task first'))
+  }
+  const parsed = route(location.hash)
+  const target = parsed?.page || (me.role === 'viewer' ? 'history' : 'chat')
+  const key = parsed?.key
+  routing = true
+  try {
+    if (target === 'chat' && key && key !== id) await action('open', key)
+    else await render(target)
+    if (page !== target) {
+      history.replaceState(null, '', locationFor(page, id))
+      return notice(tr('Administrator privileges required'))
+    }
+    if (!parsed) history.replaceState(null, '', locationFor(page, id))
+    if (!key || target === 'chat') return
+    const row =
+      target === 'clock'
+        ? document.querySelector(`article[data-job="${key}"]`)
+        : document.querySelector(`[data-act="copyLink"][data-id="${location.hash}"]`)?.closest('.item')
+    if (!row) return notice(tr('Item not found'))
+    row.classList.add('target')
+    row.scrollIntoView({ block: 'center' })
+    if (target === 'skill') return await action('skillForm', key)
+    if (target === 'clock' && s.jobs.find((j) => j.id === key)?.script) {
+      hex.actions.editJob(key)
+      const area = modal.querySelector('[name=script]')
+      if (area) area.closest('details').open = true
+    }
+  } finally {
+    routing = false
+  }
+}
+window.addEventListener('hashchange', () => follow().catch((e) => notice(e.message)))
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a.deep-link')
+  if (a && a.hash === location.hash && !e.metaKey && !e.ctrlKey) {
+    e.preventDefault()
+    follow().catch((e) => notice(e.message))
+  }
+})
+modal.addEventListener('close', () => {
+  if (
+    !routing &&
+    !modal.open &&
+    ['skill', 'clock'].includes(page) &&
+    route(location.hash)?.page === page &&
+    route(location.hash)?.key
+  )
+    history.replaceState(null, '', locationFor(page, id))
+})
+
+async function init() {
+  me = await api('me')
+  if (!me.authenticated) {
+    document.body.classList.add('locked')
+    $('#view').innerHTML = access.login(me.setup)
+    return
+  }
+  if (me.role === 'admin') await api('autoLocal').catch(() => {})
+  await follow()
+  document.body.classList.remove('locked')
+}
+let polling = false
+setInterval(async () => {
+  if (polling || !me?.authenticated || modal.open || !(pending || s?.busy)) return
+  polling = true
+  try {
+    if (!pending && s.busy) {
+      const state = await api('state')
+      if (!state.busy) {
+        await render()
+        return
+      }
+    }
+    if (me.role !== 'admin') return
+    const req = await api('approval')
+    if (!req || modal.open) return
+    const { id } = req
+    dialog(
+      tr('Allow action?'),
+      `${preview(req)}<div class="row">${button('deny', 'close', tr('Deny'), id)}${button('approve', 'shield', tr('Allow once'), id, 'primary')}</div>`,
+    )
+  } catch (e) {
+    notice(e.message)
+  } finally {
+    polling = false
+  }
+}, 600)
+setupLanguages(redrawLanguage, notice)
+  .then(init)
+  .catch((e) => {
+    $('#view').innerHTML =
+      `<div class="empty"><p>${h(e.message)}</p>${button('refresh', 'history', tr('Retry'))}</div>`
+  })
+
+// A scheduled report can arrive while a different conversation is open.
+setInterval(async () => {
+  if (
+    !s ||
+    pending ||
+    modal.open ||
+    document.hidden ||
+    !s.jobs.some((j) => j.next > 0 && j.next <= Date.now())
+  )
+    return
+  try {
+    const previous = s,
+      latest = await api('state')
+    if (s !== previous || latest.busy || pending || modal.open) return
+    if (!latest.jobs.every((j) => !j.next || j.next > Date.now())) return
+    if (page === 'clock' && !$('.hex-request')) return render()
+    if (page === 'chat' && s.jobs.some((j) => 'job-' + j.id === id)) return render()
+    s.jobs = latest.jobs
+    s.sessions = latest.sessions
+    s.history = latest.history
+    chrome()
+    restrict()
+  } catch (e) {
+    notice(e.message)
+  }
+}, 15000)

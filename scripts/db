@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+docker compose up -d --wait db
+docker compose exec -T db psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < deploy/postgres/init.sql
+# The API process cannot log in as the migration owner.
+password=$(sed -n 's/^RATCHET_GATEWAY_PASSWORD=//p' .env)
+case "$password" in ''|*[!0-9a-f]*) echo "Expected a hex gateway password" >&2; exit 1 ;; esac
+docker compose exec -T db psql -q -v ON_ERROR_STOP=1 -U postgres ratchet <<SQL
+DO \$\$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='ratchet_gateway') THEN
+    CREATE ROLE ratchet_gateway NOINHERIT LOGIN;
+  END IF;
+END \$\$;
+ALTER ROLE ratchet_gateway PASSWORD '$password';
+GRANT ratchet_api TO ratchet_gateway;
+SQL
+docker compose up -d dbapi

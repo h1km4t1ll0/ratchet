@@ -1,0 +1,132 @@
+import { icon } from './art.js'
+import { tr, locale } from './i18n.js'
+
+// Only this tab receives the provider's optional field. Match the timestamp of
+// the stored question even when tool messages arrive between it and the answer.
+const turns = new Map()
+const key = (session, time) => session + ':' + time
+
+export function reasoningSlot(session, time) {
+  const turn = turns.get(key(session, time))
+  return turn ? `<section class="thought" data-thought="${turn.time}"></section>` : ''
+}
+
+function update(turn) {
+  const root = turn.element?.deref()
+  if (!root?.isConnected) return
+  const feed = root.closest('#feed')
+  const pin = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 72
+  const body = root.querySelector('.thought-body')
+  const follow = body.scrollHeight - body.scrollTop - body.clientHeight < 24
+  root.classList.toggle('is-thinking', turn.live)
+  root.classList.toggle('writing', turn.writing)
+  const title = turn.live ? (turn.writing ? tr('Preparing the answer') : tr('Thinking')) : tr('Reasoning')
+  const label = root.querySelector('.thought-label')
+  if (label.textContent !== title) label.textContent = title
+  root.querySelector('.thought-toggle').ariaExpanded = String(turn.open)
+  root.querySelector('.hex').dataset.pose = turn.live && !turn.writing ? 'dive' : 'found'
+  const clock = root.querySelector('time')
+  const elapsed = turn.duration + (turn.since == null ? 0 : performance.now() - turn.since)
+  // An all-at-once response carries no observable reasoning duration.
+  clock.hidden = elapsed < 100
+  const formatted = turn.format.format(elapsed / 1000)
+  if (clock.textContent !== formatted) clock.textContent = formatted
+  body.hidden = !turn.open
+  // Plain text only. Never interpret provider output as markup or controls.
+  const text = body.firstChild
+  if (text.length < turn.text.length) text.appendData(turn.text.slice(text.length))
+  if (follow && turn.open) body.scrollTop = body.scrollHeight
+  if (pin && turn.live) feed.scrollTop = feed.scrollHeight
+}
+
+export function mountReasoning(feed, session) {
+  for (const root of feed.querySelectorAll('.thought')) {
+    const turn = turns.get(key(session, root.dataset.thought))
+    if (!turn || turn.element?.deref() === root) continue
+    turn.element = new WeakRef(root)
+    turn.format = new Intl.NumberFormat(locale, {
+      style: 'unit',
+      unit: 'second',
+      unitDisplay: 'short',
+      maximumFractionDigits: 1,
+    })
+    root.innerHTML = `<button type="button" class="thought-toggle" aria-controls="reason-${turn.time}">
+      <span class="hex" aria-hidden="true"></span>
+      <span class="thought-label" role="status"></span>
+      <span class="thought-pulse" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      <time></time>${icon('down', 16)}</button>
+      <div class="thought-body" id="reason-${turn.time}" tabindex="0" role="region" aria-label="${tr('Reasoning')}" dir="auto"></div>`
+    root.querySelector('.thought-body').append(document.createTextNode(''))
+    root.querySelector('button').onclick = () => {
+      turn.open = !turn.open
+      update(turn)
+    }
+    update(turn)
+  }
+}
+
+function pause(turn) {
+  if (turn.since != null) turn.duration += performance.now() - turn.since
+  turn.since = null
+  turn.writing = true
+}
+
+// Newline-delimited JSON on the existing authenticated chat response.
+// A UTF-8 character or an event may span several network packets.
+export async function readReasoning(res, session, question, redraw) {
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = '',
+    turn,
+    timer,
+    result
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      buffer += decoder.decode(value, { stream: !done })
+      const lines = buffer.split('\n')
+      buffer = lines.pop()
+      for (const line of lines) {
+        if (!line.trim()) continue
+        const part = JSON.parse(line)
+        if ('data' in part || 'error' in part) result = part
+        else if (part.reasoningDone && turn) {
+          pause(turn)
+          update(turn)
+        } else if (typeof part.reasoning === 'string' && part.reasoning && Number.isSafeInteger(part.turn)) {
+          if (!turn) {
+            if (!part.reasoning.trim()) continue
+            question.time = part.turn
+            turn = { time: part.turn, text: '', live: true, open: true, duration: 0 }
+            turns.set(key(session, part.turn), turn)
+            if (turns.size > 32) turns.delete(turns.keys().next().value)
+            timer = setInterval(() => update(turn), 250)
+            redraw()
+          }
+          if (turn.writing) turn.text += '\n\n'
+          turn.writing = false
+          turn.since ??= performance.now()
+          if (!turn.truncated) {
+            turn.text += part.reasoning
+            if (turn.text.length > 131072) {
+              turn.text = turn.text.slice(0, 131072) + '…'
+              turn.truncated = true
+            }
+          }
+          update(turn)
+        }
+      }
+      if (done) break
+    }
+    if (!result || buffer.trim()) throw Error(tr('Ratchet server unavailable'))
+    return result
+  } finally {
+    clearInterval(timer)
+    reader.releaseLock()
+    if (turn) {
+      pause(turn)
+      turn.live = turn.open = turn.writing = false
+      update(turn)
+    }
+  }
+}

@@ -1,0 +1,74 @@
+// The persistent chat trace is independent of the model's working window.
+// Keep complete exchanges: a native tool result must always have its call ID.
+use crate::{http, json};
+
+const WINDOW: usize = 131072;
+const RESERVE: usize = 1024;
+pub const INCOMPLETE: &str = "Hex stopped without a final answer. The last tool request was not executed. Earlier results are available in the chat.";
+
+#[derive(Drop)]
+pub struct Window {
+    prefix: String,
+    exchanges: Vec<(String, bool)>,
+    last_lookup: String,
+    omitted: usize,
+}
+
+pub fn new(prefix: String) -> Window {
+    Window { prefix, exchanges: Vec::new(), last_lookup: String::new(), omitted: 0 }
+}
+
+impl Window {
+    pub fn push(&mut self, exchange: String, keep: bool) {
+        self.exchanges.push((exchange, keep));
+        let mut size = self.prefix.len() + self.exchanges.iter().map(|entry| entry.0.len()).sum::<usize>();
+        // Allow one unusually large observation up to the transport ceiling.
+        while size + RESERVE > WINDOW && (self.exchanges.len() > 1 || size + RESERVE > http::MAX_CONTEXT) {
+            // Evict old lookups before receipts for changes. Preserve chronological
+            // order and always keep the latest exchange if it fits the hard limit.
+            let mut index = 0;
+            while index + 1 < self.exchanges.len() && self.exchanges[index].1 { index += 1; }
+            if index + 1 == self.exchanges.len() { index = 0; }
+            size -= self.exchanges.remove(index).0.len();
+            self.omitted += 1;
+        }
+    }
+
+    pub fn request(&self, finishing: bool, repeated: bool) -> String {
+        let mut messages = self.prefix.clone();
+        if self.omitted > 0 {
+            let count = self.omitted;
+            let note = format!("{count} older exchanges omitted for space. Do not infer success or repeat side effects from missing results.");
+            messages.push_str(&format!(",{}", http::message("system", &note)));
+        }
+        for pair in &self.exchanges { messages.push_str(&pair.0); }
+        if finishing {
+            let reason = if repeated { "Duplicate lookup skipped." } else { "Last step." };
+            let note = format!("{reason} Tools are unavailable. Give a final answer in the user's language using confirmed results only. State any unfinished work and why. Never output a tool request.");
+            messages.push_str(&format!(",{}", http::message("system", &note)));
+        }
+        messages
+    }
+
+    // Only consecutive identical lookups. A write in between invalidates the match.
+    pub fn repeated(&mut self, tool: &str, action: &json::Value) -> bool {
+        if !matches!(tool, "list" | "search" | "read" | "recall" | "skill") {
+            self.last_lookup.clear();
+            return false;
+        }
+        let path = action.field("path").unwrap_or(if tool == "list" { "." } else { "" });
+        let input = action.field("input").unwrap_or("");
+        let key = format!("{tool}:{}:{}", json::quote(path), json::quote(input));
+        if self.last_lookup == key { return true; }
+        self.last_lookup = key;
+        false
+    }
+}
+
+pub fn printed_call(response: &str) -> bool {
+    let text = response.trim().strip_suffix("```").unwrap_or(response).trim();
+    if let Some(start) = text.find('{') {
+        return json::parse(&text[start..]).is_ok_and(|v| v.get("tool").is_ok());
+    }
+    false
+}

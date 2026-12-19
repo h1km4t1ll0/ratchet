@@ -1,0 +1,53 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - deploy/ratchet.yaml
+configMapGenerator:
+  - name: ratchet-ui
+    files:
+      - web/index.html
+      - web/app.js
+      - web/inside.js
+      - web/inside.css
+      - web/i18n.js
+      - web/locale.css
+      - web/choices.css
+      - web/choices.js
+      - web/reasoning.js
+      - web/reasoning.css
+      - web/composer.js
+      - web/learning.js
+      - web/learning.css
+      - web/models.js
+      - web/chat.js
+      - web/controls.css
+      - web/controls.js
+      - web/ui.js
+      - web/access.js
+      - web/art.js
+      - web/mark.svg
+      - web/hex.webp
+      - web/whisk.svg
+      - web/style.css
+      - web/access.css
+  - name: ratchet-locales
+    files:
+      - web/locales/cs.json
+      - web/locales/de.json
+      - web/locales/ru.json
+      - web/locales/es.json
+      - web/locales/fr.json
+      - web/locales/hi.json
+      - web/locales/it.json
+      - web/locales/ja.json
+      - web/locales/nl.json
+      - web/locales/pl.json
+      - web/locales/pt.json
+      - web/locales/sv.json
+      - web/locales/tr.json
+      - web/locales/uk.json
+      - web/locales/zh.json
+  - name: ratchet-nginx
+    files: [deploy/nginx.conf]
+  - name: ratchet-schema
+    files: [deploy/postgres/init.sql]

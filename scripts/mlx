@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+model="${RATCHET_MLX_MODEL:-$HOME/Models/lmstudio-community/Qwen3.8-27B-MLX-4bit}"
+for shard in 1 2 3; do
+    [ -s "$model/model-0000$shard-of-00003.safetensors" ] || { echo "Missing model shard $shard in $model" >&2; exit 1; }
+done
+if [ ! -x .toolchain/mlx/bin/mlx_lm.server ]; then
+    uv venv --python 3.12 .toolchain/mlx
+    uv pip install --python .toolchain/mlx/bin/python 'mlx-lm==0.32.2'
+fi
+export HF_HUB_OFFLINE=1
+# mlx_lm scans this directory even when loading weights from an absolute path.
+mkdir -p "${HF_HUB_CACHE:-${HF_HOME:-$HOME/.cache/huggingface}/hub}"
+exec .toolchain/mlx/bin/mlx_lm.server --model "$model" --host 127.0.0.1 --port 17343 \
+    --prompt-cache-size 3 --prompt-cache-bytes 1000000000 \
+    --max-tokens 2048 --chat-template-args '{"enable_thinking":false}' --allowed-origins http://127.0.0.1:17343

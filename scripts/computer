@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Pair a local, foreground adapter with this installation through Docker stdio."""
+import ipaddress
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess as sp
+import sys
+import re
+from urllib.parse import urlsplit
+
+os.chdir(Path(__file__).resolve().parents[1])
+kind = sys.argv[1] if len(sys.argv)>1 else ''
+arg = sys.argv[2] if len(sys.argv)>2 else ''
+tenant = os.environ.get('RATCHET_TENANT','default')
+if not re.fullmatch('[a-zA-Z0-9_-]{1,64}',tenant):
+    sys.exit('Invalid tenant')
+if kind == 'mac' and re.fullmatch('[a-zA-Z0-9.-]{1,180}',arg):
+    if sys.platform != 'darwin':
+        sys.exit('This mode requires macOS.')
+    Path('build').mkdir(exist_ok=True)
+    exe=Path('build/hex-mac')
+    if not exe.exists() or exe.stat().st_mtime < Path('runtime/computer/mac.swift').stat().st_mtime:
+        sp.run(['swiftc','runtime/computer/mac.swift','-o',str(exe)],check=True)
+    worker=[str(exe),arg]
+    label='Mac · '+arg
+elif kind == 'browser':
+    origin = ''
+    pin = ''
+    if arg:
+        u=urlsplit(arg)
+        host=u.hostname or ''
+        if u.scheme!='https' or u.netloc!=host or not re.fullmatch(r'[a-z0-9.-]+',host) or u.path not in ('','/') or u.query or u.fragment:
+            sys.exit('Specify one HTTPS origin without a path, e.g. https://example.org')
+        ips=[ipaddress.ip_address(a[4][0]) for a in socket.getaddrinfo(host,443,socket.AF_INET)]
+        # A local DNS proxy may assign synthetic benchmark addresses. Only
+        # accept them for a named origin after a verified TLS handshake.
+        synthetic=ipaddress.ip_network('198.18.0.0/15')
+        if ips and all(a in synthetic for a in ips) and re.fullmatch(r'[a-z0-9.-]+[.][a-z]{2,63}', host):
+            handshake=sp.run(['curl','-q','--head','--silent','--max-time','7','--noproxy','*',
+                              '--resolve',host+':443:'+str(ips[0]),'--output',os.devnull,'https://'+host])
+            if handshake.returncode:
+                sys.exit('Could not verify the site certificate through the DNS proxy.')
+        elif not ips or not all(a.is_global and not a.is_multicast for a in ips):
+            sys.exit('Only public addresses are allowed.')
+        origin='https://'+host
+        pin=str(ips[0])
+    directory=Path('.toolchain/computer').resolve()
+    directory.mkdir(parents=True,exist_ok=True)
+    for name in ('package.json','package-lock.json','browser.mjs'):
+        (directory/name).write_bytes((Path('runtime/computer')/name).read_bytes())
+    marker=directory/'installed'
+    lock=(directory/'package-lock.json').read_bytes()
+    if not marker.exists() or marker.read_bytes()!=lock or not (directory/'node_modules/node-linux-x64/bin/node').exists():
+        # This bundle runs inside linux/amd64, independent of the host platform.
+        sp.run(['npm','ci','--force','--ignore-scripts','--no-audit','--no-fund'],cwd=directory,check=True)
+        marker.write_bytes(lock)
+    libraries=directory/'lib'
+    libraries.mkdir(exist_ok=True)
+    if origin and not all((libraries/name).is_file() for name in ['libsqlite3.so.0','libnssckbi.so']):
+        sp.run(['docker','run','--rm','-i','--platform','linux/amd64','--tmpfs','/var/lib/apt',
+                '--tmpfs','/var/cache/apt','--tmpfs','/tmp:exec','-v',str(libraries)+':/out',
+                'ubuntu:24.04','sh','-es'],input=Path('runtime/computer/runtime.sh').read_text(),text=True,check=True)
+    worker=['docker','run','--rm','-i','--init','--platform','linux/amd64','--user','1000:1000',
+        '--network','bridge' if origin else 'none','--read-only','--cap-drop=ALL','--security-opt=no-new-privileges',
+        '--pids-limit','128','--memory','1250m','--tmpfs','/tmp:rw,exec,nosuid,size=700m',
+        '-e','LD_LIBRARY_PATH=/opt/hex/lib','-e','HOME=/tmp','-e','AWS_EXECUTION_ENV=AWS_Lambda_nodejs22.x',
+        '-v',str(directory)+':/opt/hex:ro','-w','/opt/hex','ubuntu:24.04',
+        '/opt/hex/node_modules/node-linux-x64/bin/node','browser.mjs',origin,pin]
+    label='Chromium · '+(origin or 'offline')
+else:
+    sys.exit('Usage: ./ratchet computer browser [https://example.org] | ./ratchet computer mac com.apple.TextEdit')
+def launch(cmd):
+    return sp.Popen(cmd,stdin=sp.PIPE,stdout=sp.PIPE,text=True,bufsize=1)
+adapter=launch(worker)
+broker=None
+announced=False
+try:
+    if adapter.stdout.readline().strip()!='ready':
+        sys.exit('Device disconnected.')
+    test=os.environ.get('RATCHET_TEST_ENGINE','')
+    docker=['docker','exec','-i'] if re.fullmatch('test_[a-f0-9]{16}',test) else ['docker','compose','exec','-T']
+    broker=launch(docker+['-e','RATCHET_TENANT='+tenant,test or 'engine','/app/bin/ratchet','bridge',kind,label])
+    for line in broker.stdout:
+        msg=json.loads(line)
+        if adapter.poll() is not None:
+            break
+        if msg.get('ping'):
+            reply='ok\n'
+        else:
+            adapter.stdin.write(line)
+            reply=adapter.stdout.readline()
+            if not reply:
+                break
+        broker.stdin.write(reply)
+        if msg.get('ping') and not announced:
+            print(label+' · '+tenant+' · Connected until Ctrl+C',flush=True)
+            announced=True
+except KeyboardInterrupt:
+    pass
+finally:
+    for child in (broker,adapter):
+        if child is None: continue
+        child.stdin.close()
+        try: child.wait(timeout=4)
+        except sp.TimeoutExpired: child.terminate()

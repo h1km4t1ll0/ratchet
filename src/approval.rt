@@ -1,0 +1,49 @@
+// A model may request an effect. Only an authenticated admin can approve that exact request.
+use crate::{Res, store, scope, json, ioerr, relay};
+use std::fs;
+
+#[unconfined]
+pub fn ask(action: &json::Value) -> Res<()> {
+    let id = crate::now_ms().to_string();
+    let mut args = Vec::new();
+    for field in ["tool", "path", "old", "input"] {
+        if let Ok(value) = action.field(field) {
+            args.push(format!("\"{field}\":{}", json::quote(value)));
+        }
+    }
+    let req = scope::temp("approval");
+    let answer = scope::temp("decision");
+    let _ = fs::remove_file(&answer);
+    store::save(&req, &format!("{{\"id\":\"{id}\",{}}}", args.join(",")))?;
+    let result = wait(&id, &answer);
+    let _ = fs::remove_file(&req);
+    let _ = fs::remove_file(&answer);
+    result
+}
+
+#[unconfined]
+fn wait(id: &str, path: &str) -> Res<()> {
+    for _ in 0..1200 {
+        relay::cancelled()?;
+        if fs::exists(path).map_err(ioerr)? {
+            if store::load(path, 64)? == id { return Ok(()); }
+            return Err("Action rejected".to_string());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Err("Permission request expired".to_string())
+}
+
+#[unconfined]
+pub fn pending() -> Res<String> {
+    let data = store::optional(&scope::temp("approval"), 524288)?;
+    Ok(if data.is_empty() || fs::exists(scope::temp("decision")).map_err(ioerr)? { "null".to_string() } else { data })
+}
+
+#[unconfined]
+pub fn decide(id: &str, allow: bool) -> Res<()> {
+    let _guard = store::lock_named("deciding")?;
+    let current = json::parse(&pending()?)?;
+    if current.field("id").unwrap_or("") != id { return Err("Request already closed".to_string()); }
+    store::save(&scope::temp("decision"), if allow { id } else { "deny" })
+}

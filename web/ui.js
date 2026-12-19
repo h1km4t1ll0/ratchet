@@ -1,0 +1,202 @@
+import { tr, localized, languageButton } from './i18n.js'
+import { connection } from './models.js'
+import { copyLink } from './inside.js'
+import { chatPlan } from './learning.js'
+import { markdown } from './chat.js'
+import { reasoningSlot } from './reasoning.js'
+import { icon as i } from './art.js'
+import { h, button, ib, date } from './controls.js'
+export { h, button, ib, date } from './controls.js'
+export const nav = localized(() => ({
+  history: tr('All chats'),
+  tool: tr('Tools'),
+  skill: tr('Skills'),
+  memory: tr('Knowledge base'),
+  evolve: tr('How Hex responds'),
+  clock: tr('Schedule'),
+  settings: tr('Settings'),
+  stats: tr('Statistics'),
+  access: tr('Access'),
+}))
+export const tools = localized(() => ({
+  list: ['folder', tr('List files'), tr('Displays the contents of the workspace folder.')],
+  read: ['copy', tr('Read a file'), tr('Reads text files up to 64 KB.')],
+  search: ['search', tr('Search a file'), tr('Returns matches with line numbers.')],
+  write: ['plus', tr('Create a file'), tr('Writes a new file to the workspace.')],
+  edit: ['edit', tr('Edit a file'), tr('Replaces an exact fragment if it occurs only once.')],
+  organize: ['folder', tr('Organize files'), tr('Project root')],
+  move: ['right', tr('Move file'), 'workspace · /move a.txt -> docs/a.txt'],
+  mkdir: ['folder', tr('Create folder'), 'workspace · /mkdir docs'],
+  skill: ['skill', tr('Load a skill'), tr('Opens a saved instruction by name.')],
+  recall: ['memory', tr('Search memory'), tr('Adds up to eight relevant notes to the request.')],
+  remember: ['memory', tr('Save to memory'), tr('Allows the agent to save notes.')],
+  delegate: ['chat', tr('Delegate'), tr('Runs a subtask in a separate context without writing.')],
+  propose: [
+    'evolve',
+    tr('Suggest Ratchet edit'),
+    tr(
+      'Via MLX or operator in chat. The model receives the code of the selected module. Only the suggestion is saved for review.',
+    ),
+  ],
+  plugin: ['bolt', tr('External tool'), tr('Invokes the HTTP handler from RATCHET_PLUGIN_URL.')],
+}))
+export function rail(s, page, id, me) {
+  const link = (k) => button('page', k, nav[k], k, k === page ? 'active' : '')
+  const pages = ['tool', 'skill', 'memory', 'evolve', 'stats']
+  const admin = me.role === 'admin'
+  return `<div class="brand"><img src="/mark.svg" alt="">Ratchet<button class="icon mobile" data-act="menu" aria-label="${tr('Close')}">${i('close')}</button></div>
+    <button class="new" data-act="new">${i('plus', 20)}${tr('New chat')}<kbd>⌘ K</kbd></button>
+    ${button('page', 'search', tr('All chats'), 'history', page === 'history' ? 'active' : '')}
+    <div class="navtitle">${tr('Recent chats')}</div>
+    <div class="recent">${
+      s.sessions
+        .map((c) =>
+          button('open', null, c.title || c.id, c.id, page === 'chat' && c.id === id ? 'active' : ''),
+        )
+        .join('') || `<div class="tip">${tr('Your conversations will appear here')}</div>`
+    }</div>
+    <div class="foot">
+     ${admin ? `${link('clock')}<details class="agent-nav" ${pages.includes(page) ? 'open' : ''}><summary>${i('model')}<span class="grow">${tr('Agent')}</span>${i('down', 16)}</summary><div>${pages.map(link).join('')}</div></details>${link('settings')}` : link('stats')}
+     <button class="account" data-act="page" data-id="access"><span class="avatar">${h(me.username[0].toUpperCase())}</span><span class="grow"><b>${h(me.username)}</b><small>${h(me.tenant)} · ${tr('Access')}</small></span>${i('shield', 16)}</button></div>`
+}
+export function top(s, page, id) {
+  const chat = s.sessions.find((x) => x.id === id)
+  return `${ib('menu', 'panel', tr('Menu'))}${page !== 'chat' ? ib('backChat', 'left', tr('Return to chat')) : ''}<span class="clip">${h(nav[page] || chat?.title || tr('New chat'))}</span>
+    ${page === 'chat' && chat ? ib('rename', 'edit', tr('Rename'), id) : ''}<div class="grow"></div>
+    <span class="online ${s.busy ? 'busy' : ''}">${s.busy ? tr('Working') : tr('Server online')}</span>
+    ${s.config.provider === 'relay' ? button('operator', 'terminal', tr('Operator')) : ''}
+    ${page === 'chat' ? ib('events', 'log', tr('Activity log')) : ib('refresh', 'refresh', tr('Refresh'))}
+    ${languageButton()}`
+}
+export function chat() {
+  const trigger = 'type="button" aria-haspopup="dialog" aria-controls="quick" aria-expanded="false"'
+  return `<div class="scroll" id="feed"></div>
+  <form class="composer" id="compose">
+    <div class="box"><div id="intent" hidden></div><textarea name="input" aria-label="${tr('Message')}" placeholder="${tr('Type a message')}" maxlength="16000" rows="2" required></textarea>
+    <div class="tools" role="listbox" aria-label="${tr('Commands')}"></div><div class="bar">
+      <button ${trigger} data-act="quickCommands" aria-label="${tr('Commands and tools')}">${i('plus', 22)}</button>
+      <button ${trigger} class="mode-btn" data-act="permissions"></button>
+      <div class="grow"></div>
+      <button ${trigger} class="provider" data-act="quickModel"></button>
+      <button class="send" aria-label="${tr('Send')}">${i('arrow', 21)}</button>
+    </div></div>
+  </form><div id="quick" class="quick" role="dialog" hidden></div>`
+}
+export function feed(s, messages, waiting, admin, session, checkingScript = false) {
+  if (!messages.length && !waiting)
+    return `<div class="empty">
+   <button type="button" class="hex-play" data-act="hex" title="${tr('Hex · Ferret mechanic')}" aria-label="${tr('Change Hex’s pose')}"><span class="hex" data-pose="ready" aria-hidden="true"></span></button>
+   <h1>${tr('What can Hex do for you?')}</h1>
+   <p>${s.config.provider === 'offline' ? tr('Start with tools or connect a model.') : tr('Ask a question or schedule a recurring task.')}</p>
+   <div class="suggestions">${button('chatSchedule', 'clock', tr('Schedule a task'))}${s.config.tools.split(',').includes('list') ? (s.project ? button('run', 'folder', tr('Project root'), '/project') : button('run', 'folder', tr('Show files'), '/list')) : ''}${s.config.provider === 'offline' ? button('picker', 'model', tr('Connect model')) : button('commands', 'terminal', tr('All commands'))}</div></div>`
+  return `<div class="thread">${messages
+    .map((m, n) => {
+      const text = h(m.content)
+      if (m.role === 'plan') {
+        const { token } = JSON.parse(m.content)
+        const job = messages.some((row) => row.decision === token) && s.jobs.find((j) => j.id === token)
+        return chatPlan(
+          m,
+          admin && n === messages.findLastIndex((row) => row.role === 'plan' || row.decision),
+          job,
+          admin,
+        )
+      }
+      if (m.role === 'user') return `<div class="msg user pre">${text}</div>${reasoningSlot(session, m.time)}`
+      if (m.role === 'assistant')
+        return `<div class="msg"><div class="author"><img src="/mark.svg" alt="">Ratchet <small>${date(m.time)}</small><div class="grow"></div>${ib('copy', 'copy', tr('Copy'), n)}${admin ? ib('noteDraft', 'memory', tr('Add to memory'), n) : ''}${button('feedback', 'evolve', tr('Improve'), n, 'quiet feedback', tr('How should Hex respond differently?'))}</div><div class="pre">${markdown(m.content)}</div></div>`
+      if (m.role === 'error') return `<div class="msg danger pre">${h(tr(m.content))}</div>`
+      if (m.role === 'observation') return ''
+      let tool = ''
+      let path = ''
+      try {
+        const action = JSON.parse(m.content)
+        tool = action.tool
+        path = typeof action.path === 'string' ? action.path : tool === 'list' ? '.' : ''
+      } catch {}
+      const observation = messages[n + 1]?.role === 'observation' ? messages[n + 1].content : ''
+      const outside = path.startsWith('/') && observation.startsWith('error: ')
+      const label = path === '.' ? 'workspace' : path
+      const warning = outside ? `<div class="msg danger pre">${h(tr(observation.slice(7)))}</div>` : ''
+      return `<details><summary>${tr('Tool')} · ${h(tool)}${label ? ' · ' + h(label) : ''}</summary><pre>${text}</pre><pre>${h(observation)}</pre></details>${warning}`
+    })
+    .join(
+      '',
+    )}${waiting ? `<p class="row" role="status"><span class="hex" data-pose="dive" aria-hidden="true"></span>${checkingScript ? tr('Writing and checking the script') : tr('Working on it…')}</p>` : ''}</div>`
+}
+export const field = (title, key, value = '', type = 'text', extra = '') =>
+  `<label>${title}${type === 'area' ? `<textarea rows="4" name="${key}" ${extra}>${h(value)}</textarea>` : `<input type="${type}" name="${key}" value="${h(value)}" ${extra}>`}</label>`
+export const submit = (text) => `<button class="primary">${text}</button>`
+export const item = (icon, title, desc, actions = '') =>
+  `<div class="item"><div class="symbol">${i(icon)}</div><div class="grow"><h3>${h(title)}</h3>${desc ? `<p>${h(desc)}</p>` : ''}</div>${actions}</div>`
+const form = (op, inside, label) => `<form class="card" id="${op}">${inside}${submit(label)}</form>`
+export function page(s, key) {
+  const c = s.config
+  const layout = (desc, body) =>
+    `<div class="scroll"><div class="page"><h1>${nav[key]}</h1><p>${desc}</p>${body}</div></div>`
+  switch (key) {
+    case 'history':
+      return layout(
+        tr('Conversation history in this workspace.'),
+        `<input id="filter" type="search" aria-label="${tr('Search chats')}" placeholder="${tr('Search by name')}">${s.sessions.map((x) => `<div class="item"><button class="grow" data-act="open" data-id="${h(x.id)}">${i('chat')}<span class="grow clip">${h(x.title || x.id)}</span></button>${ib('rename', 'edit', tr('Rename'), x.id)}${ib('deleteChat', 'trash', tr('Delete chat'), x.id)}</div>`).join('') || `<p>${tr('No chats yet.')}</p>`}`,
+      )
+    case 'tool':
+      return layout(
+        tr(
+          'Select tools for the entire workspace. You can change the action confirmation order in the chat below the message field.',
+        ),
+        `<div class="card">${Object.entries(tools)
+          .filter(([key]) => key !== 'organize' || s.project)
+          .map(([k, [ic, t, d]]) =>
+            item(
+              ic,
+              t + ' · ' + k,
+              k === 'organize' ? d + ' · ' + s.project : d,
+              copyLink('#/tools/' + k) +
+                `<input type="checkbox" class="switch"  aria-label="${t}" data-tool="${k}" ${c.tools.split(',').includes(k) ? 'checked' : ''} ${(k === 'plugin' && !s.plugin) || (k === 'propose' && !['mlx', 'relay'].includes(c.provider)) ? 'disabled' : ''}>`,
+            ),
+          )
+          .join('')}</div>${button('commands', 'terminal', tr('Run tool'))}`,
+      )
+    case 'skill':
+      return layout(
+        tr('Save instructions that the agent can invoke by name.'),
+        `${button('skillForm', 'plus', tr('Add skill'), '', 'primary')}${s.skills.map((x) => item('skill', x, '', copyLink('#/skills/' + x) + ib('skillForm', 'edit', tr('Edit'), x) + ib('deleteSkill', 'trash', tr('Delete'), x))).join('')}`,
+      )
+    case 'memory':
+      return layout(
+        tr(
+          'Each line is a separate note. Start a line with ! to give it priority. Up to eight different notes will be included in the context.',
+        ),
+        `${form('memory', field(tr('Long-term memory'), 'input', s.memory, 'area', `style="min-height:220px" placeholder="${tr('Preferences, decisions, project facts')}"`), tr('Save memory'))}
+  ${button('memoryHistory', 'history', tr('Version history'))}
+  <h2>${tr('Vector search')}</h2><p>${tr('Cosine similarity by character trigrams. Search runs locally.')}</p>${form('recall', field(tr('What to find'), 'input', '', 'text', 'required'), tr('Find notes'))}<div id="results" class="pre"></div>`,
+      )
+    case 'settings':
+      return `<div class="scroll"><div class="page preferences">
+      <div class="switch-tabs" aria-label="${tr('Settings section')}">
+      <button data-act="settingsTab" data-id="model" aria-pressed="${!s.extensions}">${i('model', 16)}${tr('Model')}</button>
+      <button data-act="settingsTab" data-id="extensions" aria-pressed="${!!s.extensions}">${i('evolve', 16)}${tr('Extensions')}</button>
+      </div>
+      ${
+        s.extensions
+          ? `  <h2>${tr('New extension')}</h2><p>${tr('Create a skill or request a source code change.')}</p>
+  ${form('generate', `<label>${tr('Extension type')}<select name="module"><option value="">${tr('Skill')}</option>${['agent', 'memory', 'jobs', 'api', 'evolve'].map((v) => `<option value="${v}">${tr('Code')} · ${v}.rt</option>`).join('')}</select><small>${tr('To modify code, the selected file is sent to the provider. The agent will prepare a patch for review.')}</small></label>` + field(tr('What’s missing'), 'input', '', 'area', `required placeholder="${tr('For example, checking pull request descriptions against team rules')}"`), tr('Prepare skill'))}
+    <h2>${tr('Code suggestions')}</h2><p>${tr('Last 15 suggestions from settings and chat. Installation is manual only after review.')}</p>
+    ${(s.patches || []).map((x) => item('evolve', x.module + '.rt · ' + date(Number(x.id)), { ready: tr('Ready for review'), present: tr('Fragment already in code'), stale: tr('Source changed') }[x.status], button('patch', 'eye', tr('Open'), x.id))).join('') || `<p>${tr('No suggestions yet.')}</p>`}`
+          : connection({ ...s, totalTools: Object.keys(tools).length })
+      }
+      </div></div>`
+  }
+}
+
+export function memoryHistory(rows) {
+  if (!rows.length) return `<p>${tr('No previous versions.')}</p>`
+  return `<div class="versions">${rows.map(({ id, time, text }) =>
+    `<details name="version">
+      <summary>${date(time)}<small class="clip">${h(text.trim().slice(0, 100) || '∅')}</small></summary>
+      <div class="pre">${h(text || '∅')}</div>
+      ${button('restoreMemory', 'history', tr('Restore'), id)}
+    </details>`).join('')}</div>
+    ${button('clearMemoryHistory', 'trash', tr('Clear history'), '', 'quiet danger')}`
+}

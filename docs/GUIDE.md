@@ -1,0 +1,104 @@
+# Working with Hex
+
+[Quick start](../README.md#quick-start) · [Scheduling](#schedule-a-script) · [Models](#connect-a-model) · [Development](DEVELOPMENT.md)
+
+## Your first chat
+
+After `./ratchet up`, visit [Ratchet](http://127.0.0.1:7341). The first account becomes the administrator of the `default` tenant. Choose a password of at least 12 characters and at most 72 bytes. The language selector is available before sign-in. Language preferences stay in your browser.
+
+Try a file task before connecting a model. From the repository root, create a sample inside the workspace.
+
+```sh
+printf '%s\n' 'Review the migration plan' > workspace/example.txt
+```
+
+Open a new chat. Send each of these commands separately.
+
+```text
+/list
+/read example.txt
+/search example.txt migration
+```
+
+Use `/help` for the tools available to you. Use `/links` as an administrator to get links to the knowledge base, skills, schedules and other pages. Links like `#/knowledge`, `#/skills/review`, `#/scripts/ID` and `#/chats/ID` require a session in the right tenant.
+
+## Connect a model
+
+Click the model below the composer or use **Settings → Model**. With no saved configuration, Ratchet tries MLX and then the local API. Choose a discovered model, or enter a model ID manually for a custom server. The connection check sends a short request and may incur charges.
+
+| Provider | Setup |
+| --- | --- |
+| Local API | The default endpoint is `http://host.docker.internal:11434/v1/chat/completions`. Set `RATCHET_URL` in `.env` and rerun `./ratchet up` to change it. |
+| MLX | Start the [Mac model server](../tests/MLX.md) separately. Override `RATCHET_MLX_URL` if needed. |
+| OpenAI, DeepSeek or OpenRouter | Enter a provider key and select a model. Switching providers requires entering the corresponding key. |
+| Operator | A person or a local client can answer model requests. Inspect the proposed context before sending replies. |
+| Offline | Use direct commands and deterministic scripts. |
+
+Only use plain HTTP on a trusted network. Files, retrieved notes, chat history and tool output can enter model requests. The reasoning control is a provider hint. Supported models can show a separate reasoning stream. The browser keeps up to 32 blocks in tab memory until reload. Ratchet excludes these blocks from shared chat history and subsequent model requests.
+
+## Permissions and people
+
+The administrator configures tools for the tenant. The composer applies a second limit to the next message.
+
+| Mode | Effect |
+| --- | --- |
+| Read only | Inspect visible resources without writing. |
+| Ask | Review proposed model changes before execution. |
+| Auto | Allow the model to remember notes. Other changes still need review. |
+| Full access | Also allow enabled workspace file writes and moves. Plugins, project organization, computer actions and source proposals have separate checks. |
+
+Auto and Full access reset to Ask after sending. Direct slash commands are explicit requests and may act immediately. An account menu lets administrators add members, change roles and revoke sessions. Operators can run read-only tasks. Viewers can inspect shared information. The default administrator can create separate tenants.
+
+## Workspace and project root
+
+Relative paths refer to the tenant workspace. Enable the corresponding tools to use `/mkdir docs`, `/write draft.txt Example` and `/move draft.txt -> docs/draft.txt`. A move fails if the destination exists.
+
+To organize a host directory, set `RATCHET_PROJECT` in the local `.env` to its absolute path and run `./ratchet up`. This gives the optional project service a writable mount. Keep the scope narrow. The default tenant administrator can enable **list** and **organize**.
+
+- Use `/project` to inspect the connected root. `/list .` still shows the workspace.
+- Use `/organize` to review moves into docs, images, archives, logs, reports and media. Hidden entries, symlinks, existing destinations and protected project files are skipped. A changed plan requires another review.
+- A batch can stop after some moves. Read the report before retrying. Remove the setting and restart to disconnect.
+
+## Schedule a script
+
+Send `/cron Every weekday at 9, report changes in my workspace`. Hex proposes a title, cron expression and source. Review the preview and next runs. Request a revision, use **Test run**, or click **Enable**. A preview can consume model tokens. It does not activate a job or advance the saved snapshot.
+
+For a deterministic report, open the schedule editor, choose Rattle and try this script with `0 9 * * 1-5`.
+
+```rust
+fn run() {
+    let names = hex::files(".");
+    let count = names.lines().count();
+    hex::post(&format!("Workspace entries: {count}"));
+}
+```
+
+| SDK | Result |
+| --- | --- |
+| `hex::files`, `hex::load`, `hex::diff`, `hex::memory` | Read a directory, file, changes or matching notes as a string. Up to eight reads per script. |
+| `hex::list`, `hex::read`, `hex::changes`, `hex::recall` | Append results directly to the report. The initial scan is the baseline. |
+| `hex::post`, `println!` | Append text. |
+| `hex::ask` | Analyze the collected report with a final model call. |
+| `hex::agent` | Run a standalone read-only task instead of collecting data first. |
+
+Cron accepts five numeric fields with lists, ranges and steps. Sunday is 0 or 7. The UTC offset is fixed at creation. Review schedules after daylight saving changes. Manual runs leave the next scheduled time intact. The schedule page lets you pause, edit, resume or delete a task. Results and errors appear in its own chat.
+
+## Memory and feedback
+
+Click the database icon on an answer, edit the proposed note and save. This administrative action needs no model call. Each line is a separate note. Start a line with `!` to prioritize it. The limit is 4 KiB per note and 64 KiB per tenant. The knowledge base uses local character trigram similarity and retrieves up to eight distinct notes.
+
+**Version history** keeps the last 12 versions of the whole knowledge base, including agent edits. Restoring preserves the current version for undo. To remove an old note from the journal, save the edited memory and clear history. Original conversations and backups are separate.
+
+Click **Improve** to give feedback such as *“Start with the decision and put the evidence below it.”* Inspect the example, edit the rule and save it if it helps. You can roll back the last instruction change. For code changes see [reviewing proposals](DEVELOPMENT.md#review-a-code-proposal).
+
+## Optional computer access
+
+Run one foreground adapter from the repository root. Set `RATCHET_TENANT` for a different tenant. Python 3 and Docker are required. The browser uses npm and the Mac adapter uses Swift.
+
+```sh
+./ratchet computer browser
+./ratchet computer browser https://example.org
+./ratchet computer mac com.apple.TextEdit
+```
+
+The first command starts an offline test page. The second uses a temporary Chromium profile for a single HTTPS origin. The third controls a selected application and requires macOS Accessibility access. Select the device in chat and confirm each action. Visible text goes to the selected model. Keep sensitive windows closed. Press Ctrl+C in the terminal to disconnect.

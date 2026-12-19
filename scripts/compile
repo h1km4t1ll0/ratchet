@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+out=${RATCHET_OUT:-build/runtime}
+mkdir -p "$out"
+scripts/setup
+docker run --rm --platform linux/amd64 --network none \
+  -v "$PWD/.toolchain:/tc:ro" -v "$PWD/.rattle/rattle/library:/libsrc:ro" \
+  -v "$PWD/gate:/gate:ro" -v "$PWD/${RATCHET_SRC:-src}:/src:ro" -v "$PWD/$out:/out" ubuntu:24.04 \
+  /tc/rattle build --unproved --crate-name ratchet --output /out/ratchet.next \
+  --library-crates core,os,access,heap,global,alloc,std \
+  core=/libsrc/core/src/lib.rt os=/libsrc/os/src/lib.rt,core \
+  access=/libsrc/access/src/lib.rt,core,os heap=/libsrc/heap/src/lib.rt,core,os,access \
+  global=/libsrc/global/src/lib.rt,core alloc=/libsrc/alloc/src/lib.rt,core,global \
+  std=/libsrc/std/src/lib.rt,core,os,access,heap,global,alloc gate=/gate/src/lib.rt,core ratchet=/src/main.rt,core,std,gate
+mv "$out/ratchet.next" "$out/ratchet"

@@ -1,0 +1,32 @@
+// An interactive provider for driving the actual tool loop from an external client.
+use crate::{Res, store, ioerr, json};
+use std::fs;
+
+#[unconfined]
+pub fn cancelled() -> Res<()> {
+    if fs::exists(&crate::scope::temp("stop")).map_err(ioerr)? { return Err("Stopped".to_string()); }
+    Ok(())
+}
+
+#[unconfined]
+pub fn ask(messages: &str) -> Res<String> {
+    let _ = fs::remove_file(&crate::scope::temp("answer"));
+    let id = crate::now_ms().to_string();
+    store::save(&crate::scope::temp("request"), &format!("{{\"id\":\"{id}\",\"messages\":[{messages}]}}"))?;
+    let result = wait(&id);
+    let _ = fs::remove_file(&crate::scope::temp("request"));
+    result
+}
+
+#[unconfined]
+fn wait(id: &str) -> Res<String> {
+    for _ in 0..3000 {
+        cancelled()?;
+        if fs::exists(&crate::scope::temp("answer")).map_err(ioerr)? {
+            let data = json::parse(&store::load(&crate::scope::temp("answer"), 131072)?)?;
+            if data.field("id")? == id { return Ok(data.field("answer")?.to_string()); }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Err("Operator wait time expired".to_string())
+}

@@ -1,0 +1,41 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+umask 077
+export RATCHET_UID=$(id -u) RATCHET_GID=$(id -g)
+for key in RATCHET_PG_PASSWORD RATCHET_GATEWAY_PASSWORD RATCHET_KEY; do
+    if ! grep -qs "^$key=" .env; then printf '\n%s=%s\n' "$key" "$(openssl rand -hex 32)" >>.env; fi
+done
+mkdir -p "${RATCHET_TENANTS:-.tenants}" "${RATCHET_WORK:-workspace}"
+case "${1:-up}" in
+  down) exec docker compose --profile project down ;;
+  logs) exec docker compose --profile project logs --tail 100 ;;
+  build) scripts/compile; exec scripts/runner ;;
+  computer) shift; exec scripts/computer "$@" ;;
+  mlx) exec scripts/mlx ;;
+  test) exec scripts/test ;;
+  prove) exec scripts/prove ;;
+  review) shift; exec scripts/review "$@" ;;
+  up|serve)
+    if [ ! -x build/runtime/ratchet ] || [ -n "$(find src gate -newer build/runtime/ratchet -print -quit)" ]; then scripts/compile; fi
+    if [ -z "${RATCHET_DB_URL:-}" ] && ! grep -q '^RATCHET_DB_URL=.' .env; then scripts/db; fi
+    scripts/runner
+    set -- runner engine web
+    if [ -n "${RATCHET_PROJECT:-}" ] || grep -q '^RATCHET_PROJECT=.' .env; then
+        set -- project "$@"
+    else
+        docker compose --profile project rm -sf project >/dev/null
+    fi
+    docker compose up -d --no-deps --force-recreate "$@"
+    port=$(docker compose port web 8080)
+    for attempt in $(seq 1 40); do
+        if curl -sf --max-time 2 -H 'X-Ratchet: 1' -d '{"op":"me"}' "http://$port/api" >/dev/null; then
+            echo "Ratchet  http://$port"
+            exit 0
+        fi
+        sleep 1
+    done
+    echo "Ratchet did not become ready, see ./ratchet logs" >&2
+    exit 1 ;;
+  *) exec docker compose exec -T -e RATCHET_TENANT="${RATCHET_TENANT:-default}" engine /app/bin/ratchet "$@" ;;
+esac

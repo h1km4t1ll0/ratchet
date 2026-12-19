@@ -1,0 +1,46 @@
+# Kubernetes deployment
+
+Use a private namespace, a Linux amd64 node with AVX2, a default StorageClass and a network plugin that enforces NetworkPolicy. Provision PostgreSQL separately. Run commands from the repository root after verifying your kubectl context.
+
+## Build the images
+
+```sh
+./ratchet build
+# Also build the Linux amd64 runner when developing on Apple Silicon.
+scripts/runner amd64
+docker build --platform linux/amd64 -t ratchet:local .
+kubectl kustomize . > build/deployment.yml
+```
+
+Load both `ratchet:local` and `ratchet-runner:local` into your cluster nodes or adjust the image references. The runner listens on pod loopback. It requires executable tmpfs and SYS_CHROOT, which conflict with the Restricted Pod Security Standard. Review [the manifest](ratchet.yaml) before deploying.
+
+## Database and secrets
+
+Create a dedicated PostgreSQL 16 database with pgcrypto in public. The migration role must be able to create the schema and functions. Have a database administrator provision these roles once. Skip existing roles.
+
+```sql
+CREATE ROLE ratchet_api NOLOGIN;
+CREATE ROLE ratchet_gateway NOINHERIT LOGIN;
+GRANT ratchet_api TO ratchet_gateway;
+```
+
+Use `\password ratchet_gateway` in psql. Keep the gateway role separate from the migration owner and grant it no direct table access. Both URIs must address the same database. Configure TLS with a trusted CA and hostname verification.
+
+Set `RATCHET_SECRETS` to a directory outside the checkout. Prepare three files without trailing newlines. Use the migration owner's PostgreSQL URI for `migration-uri`, the gateway URI for `application-uri` and 32 random bytes encoded in hex for `encryption-key`. Retain the original key on recovery.
+
+```sh
+kubectl create namespace ratchet
+kubectl -n ratchet create secret generic ratchet-postgres \
+  --from-file=migration-uri="$RATCHET_SECRETS/migration-uri" \
+  --from-file=application-uri="$RATCHET_SECRETS/application-uri" \
+  --from-file=encryption-key="$RATCHET_SECRETS/encryption-key"
+kubectl -n ratchet apply -k .
+kubectl -n ratchet rollout status deployment/ratchet
+kubectl -n ratchet port-forward service/ratchet 7341:8080
+```
+
+Keep port forwarding private. Open the [admin console](http://127.0.0.1:7341) and register the first account. The policy blocks inbound pod traffic. There is no public Ingress. For a cluster-local model set `RATCHET_URL` on the engine container and select the local provider.
+
+## Operations
+
+An init container runs [the migration](postgres/init.sql) at startup. PostgREST listens on loopback. Back up PostgreSQL, the workspace PVC and the encryption key. Keep a single replica with Recreate deployment strategy. Locks and approvals are process-local. Check database connectivity with a POST to `/api` using header `X-Ratchet: 1` and body `{"op":"me"}` in addition to the service probes.

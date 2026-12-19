@@ -1,0 +1,507 @@
+// Run only against the isolated service created by scripts/test.
+import { testMemory, testLoop } from './resilience.mjs'
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const url = process.env.TEST_API
+if (!url || !url.startsWith('http://127.0.0.1:')) throw Error('Run scripts/test')
+const password = randomBytes(22).toString('hex')
+const suffix = randomBytes(4).toString('hex')
+function client() {
+  let session = ''
+  return async (op, args = {}) => {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'X-Ratchet': '1', 'Content-Type': 'application/json', Cookie: session },
+      body: JSON.stringify({ op, ...args }),
+      signal: AbortSignal.timeout(45000),
+    })
+    const cookie = res.headers.get('set-cookie')
+    if (cookie) {
+      assert.match(cookie, /HttpOnly/)
+      assert.match(cookie, /SameSite=Strict/)
+      session = cookie.split(';')[0]
+    }
+    const result = res.headers.get('content-type')?.includes('application/x-ndjson')
+      ? JSON.parse((await res.text()).trim().split('\n').at(-1))
+      : await res.json()
+    if (!res.ok || result.error) throw Error(result.error || res.status)
+    return result.data
+  }
+}
+const root = client(),
+  other = client(),
+  reader = client(),
+  operator = client()
+const credentials = { username: 'root', password }
+assert.equal((await root('me')).setup, true)
+await assert.rejects(root('state'), /AUTH/)
+await root('bootstrap', credentials)
+await assert.rejects(root('bootstrap', credentials))
+assert.equal((await root('me')).role, 'admin')
+await root('createTenant', { tenant: 'team', ...credentials })
+await other('login', { tenant: 'team', ...credentials })
+for (const role of ['operator', 'viewer']) {
+  await root('addMember', { username: role, password, role })
+  await (role === 'operator' ? operator : reader)('login', { username: role, password })
+}
+assert.equal((await root('members')).members.length, 3)
+await assert.rejects(reader('chat', { input: '/list' }))
+await assert.rejects(operator('memory', { input: 'bad' }))
+await assert.rejects(operator('approve', { id: '1' }))
+for (const op of ['connection', 'limits', 'models', 'autoLocal', 'permissions']) {
+  await assert.rejects(operator(op, { provider: 'mlx', steps: '3' }), /Insufficient/)
+}
+await assert.rejects(root('models', { provider: 'openai' }), /API key/)
+await assert.rejects(root('models', { provider: 'unknown' }), /provider/)
+if (process.env.RATCHET_TEST_MLX === '1') {
+  assert.equal((await root('autoLocal')).provider, 'mlx')
+  assert.deepEqual(await root('models', { provider: 'mlx' }), ['Qwen3.8-27B · MLX'])
+}
+for (const [provider, model, levels] of [
+  ['mlx', '', ['off', 'low', 'medium', 'xhigh']],
+  ['local', 'Muse-Glimmer-1.5-30B', ['low', 'medium', 'high', 'xhigh']],
+  ['local', 'another-model', []],
+]) {
+  await root('connection', { provider, model, token: '' })
+  assert.deepEqual((await root('state')).config.efforts, levels)
+}
+await root('connection', { provider: 'offline', model: '', token: '' })
+await root('limits', { steps: '17' })
+await root('permissions', { tools: 'read,search' })
+const preserved = await root('autoLocal')
+assert.equal(preserved.provider, 'offline')
+assert.equal(preserved.tools, 'read,search')
+assert.equal(preserved.steps, '17')
+console.log('PASS  model discovery, explicit offline mode and independent settings')
+await assert.rejects(other('createTenant', { tenant: 'third', ...credentials }))
+await assert.rejects(operator('changeRole', { username: 'viewer', role: 'admin' }))
+await assert.rejects(root('changeRole', { username: 'root', role: 'viewer' }))
+await assert.rejects(other('changeRole', { username: 'viewer', role: 'admin' }))
+await root('changeRole', { username: 'viewer', role: 'operator' })
+await assert.rejects(reader('state'), /AUTH/)
+await reader('login', { username: 'viewer', password })
+assert.equal((await reader('me')).role, 'operator')
+assert.equal((await root('members')).members.find((u) => u.username === 'viewer').sessions, 1)
+await root('revokeSessions', { username: 'viewer' })
+await assert.rejects(reader('state'), /AUTH/)
+await reader('login', { username: 'viewer', password })
+await root('removeMember', { username: 'viewer' })
+await assert.rejects(reader('state'), /AUTH/)
+console.log('PASS  password sessions, tenant provisioning, roles, revocation')
+const tools = 'read,list,write,edit,search,recall,remember,skill,delegate'
+const cfg = { provider: 'relay', model: '', steps: '8', token: '', tools }
+await root('config', cfg)
+await testMemory(root, operator, other)
+await root('memory', { input: 'Checking projects in Rattle\n!Local build' })
+assert.match(await root('recall', { input: 'projects' }), /Rattle/)
+const repeated = '!pinned note\n'.repeat(8) + 'unique relevant note'
+await root('memory', { input: repeated })
+assert.equal(await root('recall', { input: 'unique relevant note' }), '!pinned note\nunique relevant note\n')
+assert.equal((await root('state')).memory, repeated)
+await root('memory', { input: 'first' })
+await root('chat', { input: '/remember second' })
+await root('chat', { input: '/remember third' })
+assert.equal((await root('state')).memory, 'first\nsecond\nthird\n')
+const full = ('x'.repeat(4095) + '\n').repeat(15) + 'y'.repeat(4094)
+await root('memory', { input: full })
+await assert.rejects(root('chat', { input: '/remember z' }), /64 KiB/)
+assert.equal((await root('state')).memory, full)
+await root('memory', { input: '' })
+console.log('PASS  unique recall results, note boundaries, memory byte limit')
+assert.equal((await other('state')).memory, '')
+await root('saveSkill', { id: 'check', input: 'Review changes' })
+assert.equal(await root('chat', { input: '/skill check' }), 'Review changes')
+await assert.rejects(other('skill', { id: 'check' }))
+await assert.rejects(operator('chat', { input: '/write denied.txt abc' }))
+await assert.rejects(root('chat', { input: '/read ../secrets' }))
+await assert.rejects(root('chat', { input: '/read link' }))
+await assert.rejects(root('chat', { input: '/read /proc/self/mem' }))
+await root('chat', { input: '/write text.txt HELLO' })
+const { testProject } = await import("./project.mjs")
+await testProject(root, other, operator, tools)
+assert.equal(await root('chat', { input: '/list .' }), await root('chat', { input: '/list' }))
+for (const path of ['..', '.hidden', '/', 'link']) {
+  await assert.rejects(root('chat', { input: '/list ' + path }))
+}
+assert.equal(await root('chat', { input: '/search text.txt hello' }), '1: HELLO\n')
+assert.equal(await operator('chat', { input: '/read text.txt' }), 'HELLO')
+await assert.rejects(other('chat', { input: '/read text.txt' }))
+assert.ok((await root('state')).sessions.length)
+assert.equal((await other('state')).skills.length, 0)
+await root('schedule', { id: 'check', minutes: '60', input: '/evolve' })
+assert.equal((await root('state')).jobs.length, 1)
+await root('unschedule', { id: 'check' })
+const job = {
+  id: 'test-job',
+  title: 'Report',
+  cron: '15 9 * * 1-5',
+  offset: '330',
+  script: 'fn run() {\n    hex::post("Check");\n}',
+}
+const upcoming = await root('cronPreview', job)
+assert.equal(upcoming.length, 3)
+for (const [i, t] of upcoming.entries()) {
+  const day = new Date(t)
+  assert.ok(t > (upcoming[i - 1] || 0))
+  assert.ok(day.getUTCDay() >= 1 && day.getUTCDay() <= 5)
+  assert.equal(day.toISOString().slice(11, 19), '03:45:00')
+}
+for (const cron of ['0 0 31 2 *', '*/0 * * * *', '0 25 * * *', '* * *', '0 9 * * 7-1'])
+  await assert.rejects(root('cronPreview', { ...job, cron }))
+const leaps = await root('cronPreview', { ...job, cron: '0 0 29 2 *', offset: '-60' })
+assert.ok(leaps.every((t) => new Date(t).toISOString().slice(5, 16) === '02-29T01:00'))
+for (const op of [
+  'plan',
+  'testScript',
+  'createJob',
+  'editJob',
+  'runJob',
+  'pauseJob',
+  'resumeJob',
+  'addRule',
+  'replaceRules',
+  'suggestRule',
+])
+  await assert.rejects(operator(op, job), /Insufficient/)
+for (const script of [
+  'fn run() { hex::read("../x"); }',
+  'fn run() { hex::write("a"); }',
+  'fn run() { hex::read("link"); }',
+  'fn run() { std::fs::read("secret"); }',
+])
+  await assert.rejects(root('createJob', { ...job, script }))
+assert.equal(await root('testScript', job), 'Check')
+const compiled = `fn sum(n: u64) -> u64 {
+  let mut total = 0;
+  for i in 1..=n { total += i; }
+  total
+}
+fn run() {
+  let data = hex::load("text.txt");
+  if data.contains("HELLO") {
+    let n = sum(10);
+    hex::post(&format!("Result {n}"));
+  }
+}`
+assert.equal(await root('testScript', { script: compiled }), 'Result 55')
+await assert.rejects(other('testScript', { script: compiled }))
+await assert.rejects(root('testScript', { script: 'fn run() { loop {} }' }), /Rattle execution failed/)
+const sandbox = `#[unconfined]
+fn run() {
+  assert!(std::env::var("RATCHET_KEY").is_err());
+  assert!(std::fs::read("/proc/self/environ").is_err());
+  assert!(std::fs::write("/file", b"test").is_err());
+  assert!(std::net::TcpStream::connect("127.0.0.1:7881").is_err());
+  println!("isolated");
+}`
+assert.equal(await root('testScript', { script: sandbox }), 'isolated')
+console.log('PASS  native Rattle, data flow, tenant isolation, runtime timeout and sandbox')
+assert.equal((await root('state')).jobs.length, 0)
+await root('createJob', job)
+await assert.rejects(root('createJob', job))
+await assert.rejects(other('runJob', job))
+const nextJob = async () => (await root('state')).jobs[0]
+await assert.rejects(root('schedule', { id: job.id, minutes: '5', input: 'legacy' }))
+const due = (await nextJob()).next
+await root('runJob', job)
+assert.equal((await nextJob()).next, due)
+assert.equal((await root('messages', { id: 'job-' + job.id })).at(-1).content, 'Check')
+await root('pauseJob', job)
+await assert.rejects(root('editJob', { ...job, cron: 'bad' }))
+await root('editJob', { ...job, script: 'fn run() { hex::changes("."); }' })
+assert.equal((await nextJob()).next, 0)
+await root('runJob', job)
+assert.match((await root('state')).history.at(-1).result, /Initial scan/)
+await root('runJob', job)
+assert.match((await root('state')).history.at(-1).result, /No changes/)
+await root('resumeJob', job)
+assert.ok((await nextJob()).next > Date.now())
+await root('unschedule', job)
+await root('addRule', { input: 'Be concise', base: '' })
+await assert.rejects(root('replaceRules', { input: 'Error', base: '' }))
+assert.equal((await root('state')).policy, 'Be concise')
+await root('rollback')
+console.log('PASS  cron, scripts, permissions, reports, isolation, pause/edit/resume, feedback and undo')
+
+await root('config', { ...cfg, tools: 'list' })
+await assert.rejects(root('testScript', { script: 'fn run() { hex::read("text.txt"); }' }), /disabled|disconnected/)
+await assert.rejects(root('chat', { input: '/read text.txt' }))
+await root('config', cfg)
+await root('memory', { input: '' })
+await root('deleteSkill', { id: 'check' })
+console.log('PASS  isolated storage, memory recall, skills, scheduled jobs, tool permissions')
+async function drive(op, args, reply, allow = false, tool = 'write') {
+  let done = false,
+    previous = '',
+    count = 0,
+    result,
+    error
+  const task = root(op, args)
+    .then(
+      (x) => {
+        result = x
+      },
+      (e) => {
+        error = e
+      },
+    )
+    .finally(() => (done = true))
+  for (let loop = 0; !done && loop < 700; loop++) {
+    const approval = await root('approval')
+    if (approval) {
+      assert.equal(approval.tool, tool)
+      if (tool === 'propose') assert.equal(approval.path, 'memory')
+      await root(allow ? 'approve' : 'deny', { id: approval.id })
+      await assert.rejects(root('approve', { id: approval.id }))
+    }
+    const req = await root('request')
+    if (req && req.id !== previous) {
+      previous = req.id
+      const input = reply(req.messages, count++)
+      await root('answer', { id: req.id, input })
+    }
+    await delay(38)
+  }
+  if (!done) await root('stop')
+  await task
+  if (error) throw error
+  return result
+}
+await testLoop(root, drive, cfg)
+const planId = 'in-chat'
+const planCommand = { id: planId, input: 'Set a reminder', offset: '420' }
+const replyPlan = () =>
+  JSON.stringify({ title: 'Tea', cron: '0 9 * * *', script: 'fn run() { hex::post("Tea time"); }' })
+await assert.rejects(operator('chat', { ...planCommand, intent: 'schedule' }))
+await assert.rejects(root('chat', { ...planCommand, intent: 'schedule', access: 'read' }))
+const proposed = JSON.parse(
+  await drive('chat', planCommand, (m, i) =>
+    i ? replyPlan() : JSON.stringify({ tool: 'schedule', input: 'Drink tea daily at 9' }),
+  ),
+)
+assert.equal(proposed.offset, '420')
+assert.equal(proposed.checked, 'post')
+assert.equal(proposed.sample, 'Tea time')
+assert.equal((await root('state')).jobs.length, 0)
+const updated = JSON.parse(
+  await drive('chat', { ...planCommand, intent: 'schedule', revision: proposed.token }, (m, i) => {
+    if (!i) return JSON.stringify({ ...JSON.parse(replyPlan()), script: 'fn run() { missing(); }' })
+    assert.match(m.at(-1).content, /rattle build/)
+    return replyPlan()
+  }),
+)
+const save = { ...updated, id: planId, decision: 'save' }
+await assert.rejects(root('decidePlan', { ...save, token: proposed.token }))
+await assert.rejects(other('decidePlan', save))
+await assert.rejects(operator('decidePlan', save))
+await assert.rejects(root('decidePlan', { ...save, script: 'fn run() { missing(); }' }), /rattle build/)
+assert.equal((await root('state')).jobs.length, 0)
+await root('decidePlan', save)
+await assert.rejects(root('decidePlan', save))
+assert.equal((await root('state')).jobs.length, 1)
+assert.ok((await root('messages', { id: planId })).at(-1).content.includes('#/scripts/' + updated.token))
+assert.equal(
+  await root('chat', { id: planId, intent: 'links', input: 'Give me a link to the knowledge base' }),
+  '[Knowledge base](#/knowledge)',
+)
+await root('unschedule', { id: updated.token })
+if (process.env.RATCHET_TEST_CRON === '1') {
+  const script = 'fn run() { let mut n = 0; for i in 1..=10 { n += i; } println!("{n}"); }'
+  const draft = JSON.parse(await drive('chat', { id: 'clock', input: '/cron Every minute add the numbers 1 to 10' },
+    () => JSON.stringify({ title: 'Sum', cron: '* * * * *', script })))
+  assert.equal(draft.sample, '55')
+  await root('decidePlan', { ...draft, id: 'clock', decision: 'save' })
+  const due = (await nextJob()).next
+  const report = { id: 'job-' + draft.token }
+  let rows = []
+  while (!rows.length && Date.now() < due + 30000) {
+    await delay(1500)
+    rows = await root('messages', report)
+  }
+  assert.equal(rows.at(-1)?.content, '55')
+  assert.ok((await nextJob()).next > due)
+  await root('unschedule', { id: draft.token })
+  console.log('PASS  /cron → chat approval → actual scheduler tick → report 55')
+}
+console.log('PASS  model-created plan, revision, explicit approval, replay protection, internal links')
+if (process.env.RATCHET_TEST_COMPUTER === '1') {
+  const { testComputer } = await import('./computer.mjs')
+  await testComputer(root, other, operator, drive)
+}
+await drive('chat', { id: 'job-' + job.id, input: 'What changed?' }, (messages) => {
+  assert.ok(
+    messages.some((m) => m.content.includes('Scheduled task report') && m.content.includes('No changes')),
+  )
+  return 'Report read'
+})
+await assert.rejects(operator('chat', { input: '/write denied.txt abc', access: 'full' }), /Insufficient/)
+await assert.rejects(root('chat', { input: '/write denied.txt abc', access: 'read' }), /Permission denied/)
+await assert.rejects(root('chat', { input: '/help', access: 'invalid' }), /Unknown chat mode/)
+await assert.rejects(root('chat', { input: '/help', effort: 'invalid' }), /Unknown chat mode/)
+assert.doesNotMatch(await root('chat', { input: '/help', access: 'read' }), /remember|write/)
+await drive(
+  'chat',
+  { id: 'ch', input: 'Save once', access: 'full' },
+  (m, i) => (i ? 'OK' : JSON.stringify({ tool: 'write', path: 'once.txt', input: 'saved' })),
+  false,
+  'unexpected',
+)
+assert.ok((await root('state')).files.includes('once.txt'))
+await drive(
+  'chat',
+  { id: 'notes', input: 'Take a note', access: 'auto' },
+  (m, i) => {
+    if (!i) return JSON.stringify({ tool: 'remember', input: 'test note' })
+    assert.match(m.at(-1).content, /remembered/)
+    return 'OK'
+  },
+  false,
+  'unexpected',
+)
+await root('memory', { input: '' })
+console.log('PASS  per-message permissions, read-only commands and role checks')
+for (const allow of [false, true]) {
+  const name = 'effect-' + allow
+  const result = await drive(
+    'chat',
+    { id: 'ch', input: 'Save a note' },
+    (m, i) => {
+      assert.doesNotMatch(m[0].content, /recall \(|skill \(/)
+      if (!i) return JSON.stringify({ tool: 'write', path: name, input: 'done' })
+      assert.match(m.at(-1).content, allow ? /saved/ : /rejected/)
+      return 'confirmed'
+    },
+    allow,
+  )
+  assert.equal(result, 'confirmed')
+  assert.equal((await root('state')).files.includes(name), allow)
+}
+assert.equal(
+  await drive('chat', { id: 'ch', input: 'Read' }, (m, i) => {
+    if (!i) {
+      assert.ok(m.some((x) => x.content === 'confirmed'))
+      return '{"tool":"delegate","input":"find text"}'
+    }
+    if (i === 1) return '{"tool":"read","path":"text.txt"}'
+    if (i === 2) {
+      assert.match(m.at(-1).content, /HELLO/)
+      return 'found'
+    }
+    assert.match(m.at(-1).content, /found/)
+    return 'OK'
+  }),
+  'OK',
+)
+console.log('PASS  action approval and denial, multi-turn history, read-only delegation')
+await assert.rejects(root('chat', { input: '/propose memory optimize' }), /disabled/)
+await root('config', { ...cfg, tools: tools + ',propose' })
+assert.match(await root('chat', { input: '/help' }), /\/propose/)
+assert.doesNotMatch(await operator('chat', { input: '/help' }), /propose|remember|write/)
+await assert.rejects(operator('chat', { input: '/propose memory optimize' }), /Permission denied/)
+await assert.rejects(root('chat', { input: '/propose auth change' }))
+await assert.rejects(operator('patches'))
+for (const allow of [false, true]) {
+  const result = await drive(
+    'chat',
+    { id: 'review', input: 'Improve Ratchet', access: 'full' },
+    (m, i) => {
+      if (!i) return JSON.stringify({ tool: 'propose', path: 'memory', input: 'Revise a comment' })
+      if (allow && i === 1) {
+        assert.match(m.at(-1).content, /File memory.rt/)
+        return JSON.stringify({
+          old: 'Signed-free character trigram counts',
+          input: 'Character trigram counts',
+          test: 'Compare recall results',
+        })
+      }
+      assert.match(m.at(-1).content, allow ? /saved/ : /rejected/)
+      return 'done'
+    },
+    allow,
+    'propose',
+  )
+  assert.equal(result, 'done')
+  assert.equal((await root('patches')).length, Number(allow))
+}
+const [patch] = await root('patches')
+assert.equal(patch.status, 'ready')
+assert.equal((await root('patch', { id: patch.id })).task, 'Revise a comment')
+assert.equal((await root('patch', { id: patch.id })).base, undefined)
+await assert.rejects(operator('patch', { id: patch.id }))
+assert.deepEqual(await other('patches'), [])
+await assert.rejects(other('patch', { id: patch.id }))
+await root('config', cfg)
+console.log('PASS  code proposals, approval, role checks and tenant separation')
+await root('teach', { input: 'convert blue', expected: 'Blue' })
+const original = (await root('state')).cases[0]
+const edit = { id: '0', original, input: 'convert blue', expected: 'BLUE' }
+await assert.rejects(operator('editCase', edit), /Insufficient/)
+await root('editCase', edit)
+await assert.rejects(root('deleteCase', { id: '0', original }), /list changed/)
+await assert.rejects(root('editCase', edit), /list changed/)
+await assert.rejects(root('holdout', { input: ' convert blue ', expected: 'BLUE' }), /already exists/)
+await root('holdout', { input: 'keep green', expected: 'GREEN' })
+function respond(m) {
+  const system = m[0].content
+  if (system.includes('Improve the workspace')) {
+    assert.ok(!JSON.stringify(m).includes('GREEN'))
+    return 'Capitalize the result'
+  }
+  if (m.at(-1).content === 'keep green') return system.includes('regress') ? 'wrong' : 'GREEN'
+  return system.includes('Capitalize') || system.includes('regress') ? 'BLUE' : 'blue'
+}
+assert.equal(await drive('try', { input: 'regress' }, respond), false)
+assert.equal((await root('state')).policy, '')
+assert.equal(await drive('evolve', {}, respond), true)
+const accepted = await root('state')
+assert.equal(accepted.policy, 'Capitalize the result')
+assert.equal(accepted.report[0].time, accepted.evaluations.at(-1).time)
+assert.deepEqual(
+  accepted.report[0].results.map((x) => [x.holdout, x.actual, x.trial, x.trialOk]),
+  [
+    [false, 'blue', 'BLUE', true],
+    [true, 'GREEN', 'GREEN', true],
+  ],
+)
+assert.equal(await drive('eval', {}, respond), true)
+await root('rollback')
+assert.equal((await root('state')).policy, '')
+assert.equal((await root('state')).evaluations.length, 2)
+assert.ok((await root('stats')).runs > 0)
+if (process.env.RATCHET_TEST_MLX === '1') {
+  const phrase = 'North star ' + randomBytes(3).toString('hex')
+  await root('chat', { input: '/write note.txt Test phrase: ' + phrase })
+  await root('config', { ...cfg, provider: 'mlx', tools: 'read,list,recall,search,skill' })
+  const id = 'mlx'
+  const answer = await root('chat', {
+    id,
+    input: 'Use read on note.txt and return only the phrase after the colon.',
+  })
+  const trace = await root('messages', { id })
+  assert.ok(trace.some((x) => x.role === 'action' && JSON.parse(x.content).tool === 'read'))
+  assert.equal(answer, phrase)
+  const short = await root('chat', { id: 'effort', input: 'Reply with only the word OK.', effort: 'low' })
+  assert.match(short.trim(), /^OK[.!]?$/i)
+  const usage = (await root('stats')).usage
+  assert.ok(usage.count >= 2 && usage.tokens > 0 && usage.failed === 0)
+  if (process.env.RATCHET_TEST_UI === '1') {
+    const { testComposer } = await import('./composer.mjs')
+    for (const index of ['1', '0']) await root('deleteCase', { id: index, original: accepted.cases[index] })
+    await testComposer(url, credentials)
+  }
+  console.log('PASS  local MLX inference, tool call, observation, exact answer, usage metrics')
+}
+if (process.env.RATCHET_TEST_MUSE === '1') {
+  const { testMuse } = await import('./muse.mjs')
+  await testMuse(root)
+}
+await root('password', { current: password, password: password + suffix })
+await assert.rejects(root('state'), /AUTH/)
+await root('login', { username: 'root', password: password + suffix })
+await root('logout')
+await assert.rejects(root('state'), /AUTH/)
+console.log(
+  'PASS  regression rejection, two-round promotion, holdout separation, rollback, statistics, password rotation',
+)

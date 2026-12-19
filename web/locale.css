@@ -1,0 +1,197 @@
+/* Language controls are available before and after signing in. */
+.language,
+#languages button {
+  gap: 8px;
+  min-height: 36px;
+  color: #dddfe4;
+}
+.language {
+  flex: none;
+  padding: 5px 8px;
+  border: 1px solid #ffffff14;
+  border-radius: 12px;
+}
+.language b {
+  font-size: 12px;
+  font-weight: 550;
+}
+.language span,
+#languages span {
+  font:
+    18px/1 'Apple Color Emoji',
+    'Segoe UI Emoji',
+    'Noto Color Emoji',
+    sans-serif;
+}
+.language svg {
+  color: var(--dim);
+}
+.auth-wrap > .language {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+}
+.auth-wrap {
+  position: relative;
+  padding-top: max(64px, env(safe-area-inset-top));
+}
+#languages {
+  margin: 0;
+  inset: auto;
+  width: min(340px, calc(100vw - 20px));
+  padding: 7px;
+  border: 1px solid #414348;
+  border-radius: 17px;
+  background: #26272a;
+  box-shadow: 0 14px 36px #0006;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+#languages:popover-open {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+}
+#languages button {
+  justify-content: flex-start;
+  font-size: 14px;
+  padding: 10px 9px;
+  border-radius: 11px;
+}
+#languages button:focus-visible {
+  outline-offset: -2px;
+}
+#languages button[aria-pressed='true'] {
+  color: #ffae80;
+  background: #ff884d16;
+}
+#languages svg {
+  margin-left: auto;
+}
+#languages[aria-busy='true'] {
+  cursor: progress;
+}
+@media (max-width: 550px) {
+  header .language {
+    padding: 6px;
+    gap: 3px;
+  }
+  header .language b {
+    display: none;
+  }
+  #top .secondary {
+    max-width: 30vw;
+  }
+  .bar .mode-btn {
+    min-width: 0;
+    max-width: 35vw;
+  }
+  .bar .mode-btn span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+@media (max-width: 350px) {
+  #languages button {
+    font-size: 13px;
+    gap: 5px;
+    padding-inline: 5px;
+  }
+}
+
+/* Keep popups anchored to their controls. Never animate the fixed-position container. */
+@media (prefers-reduced-motion: no-preference) {
+  .quick:not([hidden]),
+  #languages:popover-open,
+  .composer .tools:not(:empty) {
+    animation: unfold 165ms cubic-bezier(0.22, 0.75, 0.22, 1);
+    transform-origin: bottom left;
+  }
+  .quick.depth,
+  .quick.catalog-pop {
+    transform-origin: bottom right;
+  }
+  #languages:popover-open {
+    transform-origin: top right;
+  }
+  dialog[open] {
+    animation: unfold 180ms ease-out;
+  }
+  dialog[open]::backdrop,
+  body.open #veil {
+    animation: shade 160ms ease-out;
+  }
+  .agent-nav summary svg:last-child {
+    transition: transform 170ms ease-out;
+  }
+  details[open] > :not(summary) {
+    animation: disclose 160ms ease-out;
+  }
+  @media (max-width: 800px) {
+    #rail {
+      transition:
+        transform 210ms cubic-bezier(0.22, 0.8, 0.25, 1),
+        visibility 210ms;
+    }
+  }
+  @media (min-width: 801px) {
+    body:not(.locked) #rail {
+      transition:
+        margin-left 200ms ease,
+        visibility 200ms;
+    }
+    body.closed #rail {
+      display: flex;
+      margin-left: -264px;
+      visibility: hidden;
+    }
+  }
+}
+@keyframes unfold {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.97);
+  }
+}
+@keyframes disclose {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@keyframes shade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 500px) {
+  #top .secondary {
+    padding-inline: 7px;
+  }
+  #top .secondary .clip {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
+  #top {
+    gap: 2px;
+    padding-inline: 4px;
+  }
+  #top .online {
+    display: none;
+  }
+}
+#levelHint {
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+#quick .depth-top > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#languages button,
+.language {
+  letter-spacing: normal;
+}

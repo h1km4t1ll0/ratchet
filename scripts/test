@@ -1,0 +1,42 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+node tests/locales.mjs
+scripts/compile
+scripts/runner
+ns="test_$(openssl rand -hex 8)"
+dir="$PWD/build/$ns"
+mkdir -p "$dir/workspace" "$dir/tenants" "$dir/project/docs"
+printf test > "$dir/project/Project guide.md"
+printf keep > "$dir/project/README.md"
+printf private > "$dir/project/.env"
+printf keep > "$dir/project/dupe.pdf"
+printf original > "$dir/project/docs/dupe.pdf"
+ln -s .env "$dir/project/link.md"
+ln -s docs "$dir/project/images"
+printf protected > "$dir/project/photo.jpg"
+ln -s /etc/passwd "$dir/workspace/link"
+cleanup() {
+  docker container rm -f "$ns" "$ns-runner" "$ns-project" >/dev/null 2>&1 || true
+  docker compose exec -T db psql -q -U postgres ratchet <<SQL
+DELETE FROM ratchet_private.events WHERE space IN ('$ns','$ns:team');
+DELETE FROM ratchet_private.objects WHERE space IN ('$ns','$ns:team');
+DELETE FROM ratchet_private.accounts WHERE installation='$ns';
+DELETE FROM ratchet_private.audit WHERE installation='$ns';
+SQL
+}
+trap cleanup EXIT
+export RATCHET_PROJECT="$dir/project"
+export RATCHET_WORK="$dir/workspace" RATCHET_TENANTS="$dir/tenants"
+export RATCHET_UID=$(id -u) RATCHET_GID=$(id -g)
+if [ "${RATCHET_TEST_MUSE:-}" = 1 ]; then
+  export RATCHET_URL=http://host.docker.internal:19874/v1/chat/completions
+fi
+docker compose run --name "$ns-project" -d --no-deps project >/dev/null
+docker compose run --name "$ns-runner" -d --no-deps runner >/dev/null
+docker compose run --name "$ns" -d --no-deps -e RATCHET_PROJECT_ADDR="$ns-project:7882" -e RATCHET_RUNNER="$ns-runner:7881" -e RATCHET_NAMESPACE="$ns" -p 127.0.0.1::7000 engine serve >/dev/null
+address=$(docker port "$ns" 7000/tcp)
+export RATCHET_TEST_ENGINE="$ns"
+export TEST_API="http://$address/api"
+sleep 1
+node tests/integration.mjs || { docker logs "$ns"; exit 1; }

@@ -1,0 +1,161 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ratchet-files
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ratchet
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: ratchet}
+  template:
+    metadata:
+      labels: {app: ratchet}
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/arch: amd64
+        kubernetes.io/os: linux
+      securityContext:
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: migrate
+          image: postgres:16-alpine
+          command: ["/bin/sh", "-ec"]
+          args: ['exec psql "$MIGRATION_URI" -v ON_ERROR_STOP=1 -f /sql/init.sql']
+          env:
+            - name: MIGRATION_URI
+              valueFrom:
+                secretKeyRef: {name: ratchet-postgres, key: migration-uri}
+          volumeMounts:
+            - {name: schema, mountPath: /sql, readOnly: true}
+          securityContext:
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+        - name: prepare
+          image: nginx:alpine
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              mkdir -p /data/workspace /data/tenants
+              DNS=$(awk '/^nameserver /{print $2; exit}' /etc/resolv.conf)
+              sed -e "s/127.0.0.11/$DNS/g" -e 's/engine:7000/127.0.0.1:7000/g' /config/nginx.conf >/conf/default.conf
+          securityContext:
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: files, mountPath: /data}
+            - {name: nginx, mountPath: /config, readOnly: true}
+            - {name: conf, mountPath: /conf}
+      containers:
+        - name: engine
+          image: ratchet:local
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: RATCHET_DB_URL, value: "http://127.0.0.1:3000/rpc/ratchet"}
+            - {name: RATCHET_RUNNER, value: "127.0.0.1:7881"}
+            - {name: RATCHET_TLS, value: "http://127.0.0.1:8091"}
+            - name: RATCHET_KEY
+              valueFrom:
+                secretKeyRef: {name: ratchet-postgres, key: encryption-key}
+          readinessProbe:
+            tcpSocket: {port: 7000}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 96Mi}
+            limits: {cpu: "2", memory: 512Mi}
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: files, mountPath: /app/workspace, subPath: workspace}
+            - {name: files, mountPath: /app/tenants, subPath: tenants}
+            - {name: transient, mountPath: /app/.ratchet}
+        - name: runner
+          image: ratchet-runner:local
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: RUNNER_LISTEN, value: "127.0.0.1:7881"}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "2", memory: 1Gi}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"], add: ["SYS_CHROOT"]}
+          volumeMounts:
+            - {name: script-work, mountPath: /jail/work}
+        - name: database-adapter
+          image: postgrest/postgrest:v13.0.7
+          env:
+            - name: PGRST_DB_URI
+              valueFrom:
+                secretKeyRef: {name: ratchet-postgres, key: application-uri}
+            - {name: PGRST_DB_ANON_ROLE, value: ratchet_api}
+            - {name: PGRST_SERVER_HOST, value: "127.0.0.1"}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+        - name: web
+          image: nginx:alpine
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+              httpHeaders: [{name: Host, value: localhost}]
+          volumeMounts:
+            - {name: conf, mountPath: /etc/nginx/conf.d, readOnly: true}
+            - {name: ui, mountPath: /usr/share/nginx/html, readOnly: true}
+            - {name: locales, mountPath: /usr/share/nginx/html/locales, readOnly: true}
+      volumes:
+        - name: files
+          persistentVolumeClaim: {claimName: ratchet-files}
+        - name: script-work
+          emptyDir: {medium: Memory, sizeLimit: 32Mi}
+        - name: transient
+          emptyDir: {medium: Memory, sizeLimit: 32Mi}
+        - name: conf
+          emptyDir: {}
+        - name: nginx
+          configMap: {name: ratchet-nginx}
+        - name: ui
+          configMap: {name: ratchet-ui}
+        - name: locales
+          configMap: {name: ratchet-locales}
+        - name: schema
+          configMap: {name: ratchet-schema}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ratchet
+spec:
+  selector: {app: ratchet}
+  ports:
+    - {port: 8080, targetPort: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ratchet-local
+spec:
+  podSelector:
+    matchLabels: {app: ratchet}
+  policyTypes: [Ingress]
+  ingress: []

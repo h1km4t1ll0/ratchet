@@ -1,0 +1,258 @@
+body.locked aside,
+body.locked header,
+body.locked #veil {
+  display: none;
+}
+.auth-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  padding: 24px;
+  background: radial-gradient(ellipse at 50% 30%, #222326, #151618 75%);
+}
+.auth-panel {
+  width: min(100%, 400px);
+  margin: auto;
+  padding: 34px;
+  background: #1e1f22;
+  border: 1px solid #343539;
+  box-shadow: 0 12px 48px #0002;
+  border-radius: 20px;
+}
+.auth-panel .brand {
+  height: auto;
+  padding: 0;
+  margin-bottom: 30px;
+  font-weight: 650;
+  font-size: 20px;
+}
+.auth-panel .brand img {
+  width: 27px;
+}
+.auth-panel .hex {
+  margin-left: auto;
+  height: 82px;
+  margin-block: -18px -24px;
+}
+.auth-panel h1 {
+  font-size: 25px;
+  letter-spacing: -0.7px;
+  line-height: 1.26;
+}
+.auth-panel p {
+  margin: 8px 0 23px;
+  font-size: 14px;
+}
+.auth-panel .primary {
+  width: 100%;
+  min-height: 44px;
+}
+.auth-panel .tenant {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  margin: 3px 0 0;
+}
+.tenant summary {
+  color: var(--dim);
+  font-size: 13px;
+}
+.tenant label {
+  margin-top: 12px;
+}
+.form-error {
+  font-size: 13px;
+  line-height: 1.35;
+  min-height: 26px;
+  padding-block: 4px;
+}
+.auth-panel label {
+  margin-bottom: 14px;
+  font-size: 14px;
+}
+.auth-panel small {
+  display: block;
+  margin-top: -6px;
+}
+.auth-panel input {
+  height: 44px;
+}
+.password {
+  position: relative;
+}
+.password input {
+  padding-right: 44px;
+}
+.password button {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+}
+select {
+  appearance: none;
+  cursor: pointer;
+  background-image:
+    linear-gradient(45deg, transparent 50%, #bec3ca 50%),
+    linear-gradient(135deg, #bec3ca 50%, transparent 50%);
+  background-position:
+    calc(100% - 19px) 52%,
+    calc(100% - 14px) 52%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  padding-right: 37px;
+}
+input:hover,
+textarea:hover,
+select:hover {
+  border-color: #66696d;
+}
+.account {
+  margin-top: 5px;
+  line-height: 1.35;
+}
+.account small,
+.account b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account b {
+  font-weight: 550;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  min-width: 31px;
+  height: 31px;
+  border-radius: 50%;
+  background: #463126;
+  color: #ffb487;
+  font-weight: 650;
+}
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin-bottom: 22px;
+  gap: 12px;
+}
+.metrics > div {
+  padding: 17px;
+  border-radius: 14px;
+  background: #212326;
+  border: 1px solid var(--line);
+}
+.metrics .row {
+  color: #bfc2c7;
+  font-size: 13px;
+  gap: 6px;
+  min-height: 40px;
+}
+.metrics b {
+  font-size: 30px;
+  font-weight: 550;
+  letter-spacing: -0.04em;
+}
+.chart {
+  margin-top: 18px;
+  height: 200px;
+  display: flex;
+  gap: 2%;
+  background: repeating-linear-gradient(#ffffff08 0 1px, transparent 1px 41px);
+}
+.chart > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: end;
+  gap: 6px;
+}
+.chart b {
+  font-size: 12px;
+  font-weight: 500;
+}
+.chart span {
+  background: var(--hot);
+  border-radius: 4px 4px 0 0;
+  width: 85%;
+  max-width: 38px;
+  min-width: 6px;
+}
+.chart > div:hover span {
+  background: #ffbb98;
+}
+.usage {
+  margin: 18px 0 5px;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+.usage code {
+  width: 90px;
+  color: var(--ink);
+}
+.usage > div {
+  flex: 1;
+  background: #34373b;
+  height: 7px;
+  border-radius: 10px;
+}
+.usage span {
+  display: block;
+  background: var(--hot);
+  border-radius: 10px;
+  height: 100%;
+}
+.usage b {
+  font-weight: 500;
+  text-align: right;
+  min-width: 40px;
+}
+nav[hidden],
+[hidden] {
+  display: none !important;
+}
+@media (max-width: 800px) {
+  .metrics {
+    grid-template-columns: 1fr 1fr;
+  }
+  .chart {
+    gap: 4px;
+  }
+  .chart small {
+    font-size: 10px;
+  }
+}
+@media (max-width: 540px) {
+  .auth-wrap {
+    background: var(--bg);
+    padding: 24px clamp(22px, 6.6vw, 34px);
+  }
+  .auth-panel {
+    background: transparent;
+    box-shadow: none;
+    border: 0;
+    padding: 0;
+    max-width: 380px;
+  }
+  .auth-panel .brand {
+    margin-bottom: 24px;
+  }
+}
+@media (max-height: 520px) {
+  .auth-panel .hex {
+    height: 54px;
+    margin-block: -12px;
+  }
+  .auth-panel .brand {
+    margin-bottom: 14px;
+  }
+  .auth-panel p {
+    margin-block: 4px 14px;
+  }
+  .auth-wrap {
+    padding-block: 14px;
+  }
+}

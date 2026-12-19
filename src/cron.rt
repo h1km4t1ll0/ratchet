@@ -1,0 +1,89 @@
+// Five numeric cron fields in a fixed local UTC offset. All times are Unix milliseconds.
+use crate::Res;
+
+fn integer(raw: &str, low: usize, high: usize) -> Res<usize> {
+    let n = raw.parse::<usize>().unwrap_or(1000);
+    if n < low || n > high { return Err(format!("Enter a schedule value between {low} and {high}.")); }
+    Ok(n)
+}
+
+fn field(text: &str, low: usize, high: usize) -> Res<Vec<bool>> {
+    let mut bits = vec![false; high + 1];
+    for part in text.split(',') {
+        let (base, step) = match part.split_once('/') {
+            Some((b,s)) => (b,integer(s,1,high + 1)?),
+            None => (part,1),
+        };
+        let (a,b) = if base == "*" { (low,high) }
+        else if let Some((a,b)) = base.split_once('-') { (integer(a,low,high)?,integer(b,low,high)?) }
+        else {
+            let start = integer(base,low,high)?;
+            (start,if part.contains('/') {high} else {start})
+        };
+        if a > b { return Err("Start of range is greater than end.".to_string()); }
+        let mut i = a;
+        while i <= b { bits[i] = true; i += step; }
+    }
+    Ok(bits)
+}
+
+fn days(year: u64, month: usize) -> u64 {
+    match month {
+        2 if year%4 == 0 && (year%100 != 0 || year%400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+pub fn next(expr: &str, offset: &str, now: u64) -> Res<u64> {
+    let shift = offset.parse::<i64>().unwrap_or(9000);
+    if shift < -720 || shift > 840 || now < 86400000 || now > 4102444800000 {
+        return Err("Check the time zone or date.".to_string());
+    }
+    let parts: Vec<&str> = expr.split_whitespace().collect();
+    if parts.len()!=5 || expr.len()>128 { return Err("Cron requires five fields. Example: 0 9 * * 1-5.".to_string()); }
+    let minutes=field(parts[0],0,59)?;
+    let hours=field(parts[1],0,23)?;
+    let dates=field(parts[2],1,31)?;
+    let months=field(parts[3],1,12)?;
+    let week=field(parts[4],0,7)?;
+    let and_days=parts[2].starts_with('*') || parts[4].starts_with('*');
+    let start=((now/60000) as i64+shift+1) as u64;
+    let mut day=start/1440;
+    let mut year=1970;
+    let mut month=1;
+    let mut d=day+1;
+    while d > days(year,month) {
+        d-=days(year,month);
+        month+=1;
+        if month==13 { year+=1;month=1; }
+    }
+    // Skip entire days for sparse schedules, including leap day across a century.
+    for _ in 0..3000 {
+        let wd=((day+4)%7) as usize;
+        let dow=week[wd] || (wd==0 && week[7]);
+        let dom=dates[d as usize];
+        let match_day=if and_days {dom && dow} else {dom || dow};
+        if months[month] && match_day {
+            for hour in 0..24 {
+                if !hours[hour] { continue; }
+                for minute in 0..60 {
+                    let local=day*1440+(hour*60+minute) as u64;
+                    if local>=start && minutes[minute] {return Ok(((local as i64-shift) as u64)*60000);}
+                }
+            }
+        }
+        day+=1;
+        d+=1;
+        if d>days(year,month) { d=1; month+=1; if month==13 {year+=1;month=1;} }
+    }
+    Err("No run date for this schedule. Check the day and month.".to_string())
+}
+
+pub fn preview(expr: &str, offset: &str, now: u64) -> Res<String> {
+    let a=next(expr,offset,now)?;
+    let b=next(expr,offset,a)?;
+    let c=next(expr,offset,b)?;
+    Ok(format!("[{a},{b},{c}]"))
+}

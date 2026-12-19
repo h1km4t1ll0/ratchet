@@ -1,0 +1,111 @@
+// Chat-completions function calls for Muse. Only a structured call can trigger
+// an action. Text, examples, and reasoning never supply tool arguments.
+use crate::{Res, json, http};
+use crate::json::{Value, quote as q};
+
+pub const INVALID: &str = "The model sent an invalid tool call. No action was taken.";
+pub const STREAM_ERROR: &str = "The model server interrupted generation. Please try again.";
+
+fn parameters(name: &str) -> &'static str {
+    match name {
+        "list" | "read" | "mkdir" | "organize" => "path",
+        "search" | "write" | "propose" | "move" => "path,input",
+        "edit" => "path,old,input",
+        _ => "input",
+    }
+}
+
+// The same list that describes enabled tools to the legacy protocol determines
+// the functions offered to Muse, including device mode and delegated runs.
+pub fn definitions(available: &[&str]) -> String {
+    let mut defs = Vec::new();
+    for description in available {
+        let name = description.split_whitespace().next().unwrap_or("");
+        let keys = parameters(name);
+        let mut properties = Vec::new();
+        let mut required = Vec::new();
+        for key in keys.split(',') {
+            let hint = match key {
+                "path" if name=="organize"=>"Use @project for the connected project root.",
+                "path" if name=="list"=>"Relative workspace path, . for workspace or exact connected project root.",
+                "path" => "Relative workspace path.",
+                "input" if name=="move"=>"Destination path including the new filename, relative to workspace.",
+                "old" => "Exact unique text to replace",
+                _ => "Text argument for this function",
+            };
+            properties.push(format!("{}:{{\"type\":\"string\",\"description\":{}}}",q(key),q(hint)));
+            if name != "list" { required.push(q(key)); }
+        }
+        let params = format!("{{\"type\":\"object\",\"properties\":{{{}}},\"required\":[{}],\"additionalProperties\":false}}",properties.join(","),required.join(","));
+        defs.push(format!("{{\"type\":\"function\",\"function\":{{\"name\":{},\"description\":{},\"parameters\":{params}}}}}",q(name),q(description)));
+    }
+    if defs.is_empty() { return String::new(); }
+    format!("\"tools\":[{}],\"parallel_tool_calls\":false,",defs.join(","))
+}
+
+#[derive(Drop)]
+pub struct Call {
+    pub id: String,
+    pub name: String,
+    pub arguments: String,
+}
+
+impl Call {
+    pub fn new() -> Call { Call { id:String::new(), name:String::new(), arguments:String::new() } }
+
+    // One tool per step. Reject interleaved calls rather than merging their arguments.
+    pub fn append(&mut self, values: &Value) -> Res<()> {
+        let Value::Array(items) = values else { return Err(INVALID.to_string()); };
+        if items.is_empty() { return Ok(()); }
+        if items.len() != 1 { return Err(INVALID.to_string()); }
+        let item = &items[0];
+        if item.field("type").unwrap_or("function") != "function" { return Err(INVALID.to_string()); }
+        if let Ok(index) = item.get("index") {
+            if index.number().ok() != Some(0) { return Err(INVALID.to_string()); }
+        }
+        if let Ok(id) = item.field("id") {
+            if !self.id.is_empty() && self.id != id { return Err(INVALID.to_string()); }
+            self.id = id.to_string();
+        }
+        let function = item.get("function").map_err(|_| INVALID.to_string())?;
+        if let Ok(name) = function.field("name") {
+            if !self.name.is_empty() && self.name != name { return Err(INVALID.to_string()); }
+            self.name = name.to_string();
+        }
+        if function.get("arguments").is_ok() {
+            self.arguments.push_str(function.field("arguments").map_err(|_| INVALID.to_string())?);
+        }
+        if self.arguments.len() > 65536 || self.name.len() > 64 || self.id.len() > 256 {
+            return Err(INVALID.to_string());
+        }
+        Ok(())
+    }
+
+    pub fn wire(&self) -> String {
+        format!("{{\"type\":\"function\",\"id\":{},\"function\":{{\"name\":{},\"arguments\":{}}}}}",q(&self.id),q(&self.name),q(&self.arguments))
+    }
+
+    pub fn action(&self) -> Res<String> {
+        if self.id.is_empty() || self.name.is_empty() { return Err(INVALID.to_string()); }
+        let args = json::parse(&self.arguments).map_err(|_| INVALID.to_string())?;
+        let Value::Object(fields) = &args else { return Err(INVALID.to_string()); };
+        let keys = parameters(&self.name);
+        if self.name != "list" && keys.split(',').any(|key| args.field(key).is_err()) {
+            return Err(INVALID.to_string());
+        }
+        let mut parts = vec![format!("\"tool\":{}",q(&self.name))];
+        for (key,value) in fields {
+            if !keys.split(',').any(|k| k == key.as_str()) { return Err(INVALID.to_string()); }
+            let Value::Text(text) = value else { return Err(INVALID.to_string()); };
+            parts.push(format!("{}:{}",q(key),q(text)));
+        }
+        Ok(format!("{{{}}}",parts.join(",")))
+    }
+}
+
+pub fn feedback(call: &Option<Call>, response: &str, observation: &str) -> String {
+    if let Some(c) = call {
+        return format!(",{{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{}]}},{{\"role\":\"tool\",\"tool_call_id\":{},\"content\":{}}}",c.wire(),q(&c.id),q(observation));
+    }
+    format!(",{},{}",http::message("assistant",response),http::message("user",observation))
+}

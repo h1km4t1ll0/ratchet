@@ -1,0 +1,45 @@
+# Developing Ratchet
+
+Run commands from the repository root. Start with the [local setup](../README.md#quick-start). Node.js 20+ runs the test suite. A local Go installation speeds up runner builds. Without Go, the build uses a container.
+
+## Build and test
+
+```sh
+./ratchet build
+./ratchet up
+node tests/checks.mjs
+./ratchet test
+./ratchet prove
+```
+
+The [setup script](../scripts/setup) fetches a [pinned Rattle revision](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) and verifies SHA-256 digests of the [compiler distribution](https://github.com/suryarajendhran/rattle-builds). The application uses `--unproved`. The separate proof command downloads checked artifacts and runs theorem and typing checks on [gate](../gate/src/lib.rt) only. Treat the [Rattle toolchain](https://github.com/anthropics/rattle#security-considerations) as experimental.
+
+Integration tests use a running Compose database, a new namespace, disposable containers and temporary workspaces. Never point them at production data. The default suite uses a scripted operator. Additional tests are opt-in.
+
+| Command | Coverage |
+| --- | --- |
+| `RATCHET_TEST_MUSE=1 ./ratchet test` | Local fake streaming server, tool calls, malformed output and finalization |
+| `RATCHET_TEST_COMPUTER=1 ./ratchet test` | Offline Chromium adapter, tenant checks, confirmation and redaction |
+| `RATCHET_TEST_CRON=1 ./ratchet test` | Wall-clock scheduling |
+| `RATCHET_TEST_MLX=1 ./ratchet test` | Real model, file read and usage on a [running MLX server](../tests/MLX.md) |
+
+Use `./ratchet logs` for service logs. The CLI runs with administrator privileges. Set `RATCHET_TENANT` explicitly before running a command for another tenant. Never publish raw state or test artifacts.
+
+## Review a code proposal
+
+1. In a separate tenant, use MLX or Operator and enable the proposal tool. Alternatively request a change under Settings. The selected provider receives the complete module.
+2. In chat try `/propose memory Explain how pinned notes affect ranking`. Supported modules are `agent`, `memory`, `jobs`, `api` and `evolve`.
+3. Inspect the literal replacement and proposed regression test. Run `./ratchet review PATCH_ID` with the numeric ID. This exports a source copy, shows the diff, builds it with networking disabled and checks the decision contracts.
+4. Review `build/review-PATCH_ID/change.diff`. The proposed test is text. Inspect it before deciding how to test the change. The review command never installs the candidate.
+
+The API checks that the original fragment is unique and the stored base still matches. Recent proposals remain visible in settings. Creating a skill instead produces editable instructions.
+
+## Working on the UI
+
+The browser loads ES modules directly from `web/`. English labels are the translation keys. Use literal `tr('...')` calls and update each of the 15 catalogs in `web/locales/`. Keep the Kubernetes file list in sync. Run `node tests/checks.mjs` before committing.
+
+For browser tests install Playwright in the ignored toolchain directory with `npm install --prefix .toolchain/ui playwright`. Install Chrome and run `RATCHET_TEST_MLX=1 RATCHET_TEST_UI=1 ./ratchet test` against a running MLX server.
+
+## Change discipline
+
+Keep one behavior change per commit. Include a regression test, update affected guides and use a concise English subject. Keep local secrets, model weights, database files and generated artifacts out of Git.

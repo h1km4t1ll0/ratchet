@@ -1,0 +1,86 @@
+// A proposal is a chat event. Only an authenticated user can commit it via decidePlan.
+use crate::{Res, db, store, hex, json, jobs, scope, now_ms};
+use crate::json::{Value,quote as q};
+
+#[unconfined]
+fn pending(chat:&str, token:&str) -> Res<Value> {
+    let events=db::optional(&format!("sessions/{}",store::name(chat)?),16777216)?;
+    for line in events.lines().rev() {
+        let msg=json::parse(line)?;
+        if msg.get("decision").is_ok() { break; }
+        if msg.field("role")?=="plan" {
+            let plan=json::parse(msg.field("content")?)?;
+            if plan.field("token")?==token {return Ok(plan);}
+            break;
+        }
+    }
+    Err("This plan was closed or replaced. Refresh the chat.".to_string())
+}
+
+#[unconfined]
+pub fn draft(chat:&str, prompt:&str, offset:&str, revision:&str)->Res<String>{
+    if !scope::admin() {return Err("Insufficient permissions".to_string());}
+    if prompt.len()>4096 {return Err("Describe the task up to 4 KB.".to_string());}
+    let mut request=prompt.to_string();
+    let mut shift=offset.to_string();
+    if !revision.is_empty(){
+        let old=pending(chat,revision)?;
+        shift=old.field("offset")?.to_string();
+        request=format!("Original request: {}\nCurrent cron: {}\nCurrent script:\n{}\nApply this correction, keep everything else: {prompt}",old.field("prompt")?,old.field("cron")?,old.field("script")?);
+    }
+    let raw=hex::generate(&request,&shift)?;
+    let fields=json::parse(&raw)?;
+    let token=format!("task-{}",now_ms());
+    let summary=prompt;
+    let text=format!("{{\"token\":{},\"offset\":{},\"prompt\":{},\"title\":{},\"cron\":{},\"script\":{},\"checked\":{},\"sample\":{}}}",q(&token),q(&shift),q(summary),q(fields.field("title")?),q(fields.field("cron")?),q(fields.field("script")?),q(fields.field("checked")?),q(fields.field("sample")?));
+    store::log(chat,"plan",&text)?;
+    Ok(text)
+}
+
+#[unconfined]
+pub fn decide(chat:&str,v:&Value)->Res<()>{
+    let token=v.field("token")?;
+    let plan=pending(chat,token)?;
+    let message=match v.field("decision")? {
+        "cancel"=>"Task cancelled. The schedule is unchanged.".to_string(),
+        "save"=>{
+            let title=v.field("title")?;
+            let job=format!("{{\"title\":{},\"offset\":{},\"prompt\":{},\"cron\":{},\"script\":{}}}",q(title),q(plan.field("offset")?),q(plan.field("prompt")?),q(v.field("cron")?),q(v.field("script")?));
+            jobs::create(token,&json::parse(&job)?)?;
+            format!("Task enabled. [Open script](#/scripts/{token}) · [Schedule](#/scripts)")
+        }
+        _=>return Err("Unknown action".to_string()),
+    };
+    db::append(&format!("sessions/{chat}"),&format!("{{\"role\":\"assistant\",\"time\":{},\"content\":{},\"decision\":{}}}",now_ms(),q(&message),q(token)))
+}
+
+#[unconfined]
+pub fn links(query:&str)->Res<String>{
+    let mut links=vec!["[Knowledge base](#/knowledge)".to_string(),"[Skills](#/skills)".to_string(),"[Scripts and schedules](#/scripts)".to_string(),"[Tools](#/tools)".to_string(),"[Rules](#/rules)".to_string(),"[Settings](#/settings)".to_string(),"[Chats](#/chats)".to_string(),"[Statistics](#/stats)".to_string()];
+    let search=query.to_lowercase();
+    let mut hits=Vec::new();
+    if !search.is_empty(){
+        for (i,words) in ["знани|памят|knowledge","навык|скилл|skill","скрипт|расписани|script","инструмент|tool","правил|rules","настройк|settings","чат|chats","статистик|stats"].iter().enumerate(){
+            if words.split('|').any(|word|search.contains(word)){hits.push(links[i].clone());}
+        }
+    }
+    let mut direct=Vec::new();
+    for id in db::list("skills")?.iter().take(512){
+        store::name(id)?;
+        let line=format!("[Skill {id}](#/skills/{id})");
+        if search.split(|c:char| !c.is_ascii_alphanumeric() && c!='-' && c!='_').any(|part|part==id.to_lowercase()){direct.push(line.clone());}
+        if links.len()<58{links.push(line);}
+    }
+    for id in db::list("jobs")? {
+        store::name(&id)?;
+        let job=json::parse(&db::load(&format!("jobs/{id}"),32768)?)?;
+        let title=job.field("title").unwrap_or(&id).replace(']',"").replace('\n'," ");
+        let cleaned:String=title.replace('[',"").chars().take(120).collect();
+        let line=format!("[{cleaned}](#/scripts/{id})");
+        if (!cleaned.is_empty() && search.contains(cleaned.to_lowercase().as_str())) || search.contains(id.as_str()) {direct.push(line.clone());}
+        links.push(line);
+    }
+    if !direct.is_empty(){return Ok(direct.join("\n"));}
+    if !hits.is_empty(){return Ok(hits.join("\n"));}
+    Ok(links.join("\n"))
+}

@@ -1,0 +1,145 @@
+.thread:has(> .thought.is-thinking) > p[role='status'] {
+  display: none;
+}
+.thought {
+  width: min(100%, 660px);
+  margin: 0 0 16px;
+  color: #b6b8bf;
+}
+.thought-toggle {
+  gap: 9px;
+  padding: 2px 6px 2px 2px;
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.35;
+  font-weight: 520;
+  max-width: 100%;
+}
+.thought-toggle .hex {
+  height: 34px;
+  margin-right: 2px;
+}
+.thought-toggle time {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 450;
+  white-space: nowrap;
+  color: #a7aab2;
+}
+.thought-toggle svg {
+  color: #a7aab2;
+}
+.thought-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.thought.is-thinking .hex {
+  height: 46px;
+}
+.thought.is-thinking .thought-label {
+  color: #ffb389;
+}
+.thought-pulse {
+  display: none;
+}
+.is-thinking .thought-pulse {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 18px;
+  margin-inline: 1px 3px;
+  color: var(--hot);
+}
+.thought-pulse i {
+  height: 6px;
+  width: 2px;
+  background: currentColor;
+  border-radius: 4px;
+}
+.thought-pulse i:nth-child(2) {
+  height: 11px;
+  animation-delay: -0.45s;
+}
+.thought-pulse i:nth-child(3) {
+  height: 15px;
+  animation-delay: -0.25s;
+}
+.thought-pulse i:nth-child(4) {
+  height: 10px;
+  animation-delay: -0.6s;
+}
+.thought-pulse i:nth-child(5) {
+  animation-delay: -0.15s;
+}
+.thought-body {
+  margin: 6px 0 7px 12px;
+  padding: 3px 14px 5px 19px;
+  max-height: min(32dvh, 15rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #505258 transparent;
+  scrollbar-width: thin;
+  border-inline-start: 2px solid #444549;
+  color: #bfc1c9;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.67;
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.thought-body:focus-visible {
+  outline: 1px solid var(--hot);
+  outline-offset: 3px;
+}
+.thought.is-thinking .thought-body {
+  margin-left: 16px;
+  border-inline-start-color: #a86441;
+  padding-inline-start: 24px;
+}
+.thought.is-thinking:not(.writing) .thought-body::after {
+  content: '';
+  display: inline-block;
+  vertical-align: -1px;
+  height: 1em;
+  width: 2px;
+  margin-inline: 3px;
+  border-radius: 2px;
+  background: #ff965d;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .thought-toggle svg {
+    transition: transform 150ms ease-out;
+  }
+  .thought-body:not([hidden]) {
+    animation: disclose 160ms ease-out;
+  }
+  .thought-pulse i {
+    animation: hex-wave 900ms ease-in-out infinite alternate;
+  }
+  .thought.is-thinking .thought-body::after {
+    animation: hex-blink 0.75s ease-in-out infinite alternate;
+  }
+  @keyframes hex-wave {
+    from {
+      transform: scaleY(0.38);
+      opacity: 0.62;
+    }
+    to {
+      transform: scaleY(1.12);
+      opacity: 1;
+    }
+  }
+  @keyframes hex-blink {
+    to {
+      opacity: 0.25;
+    }
+  }
+}
+@media (max-width: 480px) {
+  .thought-toggle {
+    gap: 7px;
+  }
+  .thought.is-thinking .thought-body {
+    padding-inline: 16px 3px;
+  }
+}

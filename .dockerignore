@@ -1,0 +1,9 @@
+**
+!Dockerfile
+!src/
+!src/*.rt
+!build/
+build/*
+!build/runtime/
+build/runtime/*
+!build/runtime/ratchet

@@ -1,0 +1,120 @@
+use crate::{Res, json, store, ioerr, now_ms, agent, evolve, hex, cron, db};
+use crate::json::{Value,quote as q};
+use std::fs;
+
+fn path(id:&str) -> Res<String> {
+    if id.len()>58 {return Err("Task name is too long.".to_string());}
+    Ok(format!("jobs/{}",store::name(id)?))
+}
+
+#[unconfined]
+pub fn save(id: &str, prompt: &str, minutes: u64) -> Res<()> {
+    if prompt.trim().is_empty() || prompt.len() > 4096 || minutes == 0 || minutes > 43200 {
+        return Err("Task and interval from 1 to 43200 minutes required".to_string());
+    }
+    let file=path(id)?;
+    let existing=db::optional(&file,32768)?;
+    if !existing.is_empty() && json::parse(&existing)?.get("script").is_ok() {
+        return Err("A cron task already uses this name.".to_string());
+    }
+    let next=now_ms()+minutes*60000;
+    db::save(&file,&format!("{{\"id\":{},\"prompt\":{},\"minutes\":\"{minutes}\",\"next\":{next}}}",q(id),q(prompt)))
+}
+
+#[unconfined]
+fn persist(id:&str, v:&Value, paused:bool, check:bool) -> Res<()> {
+    let file=path(id)?;
+    let title=v.field("title")?.trim();
+    let script=v.field("script")?;
+    let expr=v.field("cron")?;
+    let offset=v.field("offset")?;
+    let prompt=v.field("prompt").unwrap_or("");
+    if title.is_empty() || title.len()>256 || prompt.len()>4096 || offset.len()>5 {return Err("Check the task name and description.".to_string());}
+    if check {hex::check(script)?;}
+    let due=cron::next(expr,offset,now_ms())?;
+    let next=if paused {0} else {due};
+    let text=format!("{{\"id\":{},\"title\":{},\"prompt\":{},\"script\":{},\"cron\":{},\"offset\":{},\"paused\":{paused},\"next\":{next}}}",q(id),q(title),q(prompt),q(script),q(expr),q(offset));
+    if text.len()>30000 {return Err("Script is too long.".to_string());}
+    db::save(&file,&text)
+}
+
+#[unconfined]
+pub fn create(id:&str,v:&Value) -> Res<()> {
+    if !db::optional(&path(id)?,32768)?.is_empty() || !db::optional(&format!("titles/job-{id}"),1024)?.is_empty(){
+        return Err("This task already exists.".to_string());
+    }
+    if db::list("jobs")?.len()>=64 {return Err("Limit of 64 tasks reached.".to_string());}
+    persist(id,v,false,true)
+}
+
+#[unconfined]
+pub fn edit(id:&str,v:&Value)->Res<()> {
+    let old=json::parse(&db::load(&path(id)?,32768)?)?;
+    let changed=old.field("script")?!=v.field("script")?;
+    persist(id,v,old.get("next")?.number()?==0,true)?;
+    if changed {
+        for n in 0..8 {db::delete(&format!("snapshot/{id}/{n}"))?;}
+    }
+    Ok(())
+}
+
+#[unconfined]
+pub fn pause(id:&str,paused:bool)->Res<()> {
+    let job=json::parse(&db::load(&path(id)?,32768)?)?;
+    persist(id,&job,paused,!paused)
+}
+
+#[unconfined]
+pub fn run(id:&str,scheduled:bool)->Res<()> {
+    let job=json::parse(&db::load(&path(id)?,32768)?)?;
+    let prompt=job.field("prompt")?;
+    let session=format!("job-{id}");
+    let title=job.field("title").unwrap_or(id);
+    // Reserve the next occurrence before starting. Manual runs do not move the clock.
+    if scheduled {
+        let next=job.get("next")?.number()?;
+        if next==0 || next>now_ms() {return Ok(());}
+        if job.get("script").is_ok(){persist(id,&job,false,false)?;}
+        else {save(id,prompt,job.field("minutes")?.parse::<u64>().unwrap_or(0))?;}
+    }
+    let _=fs::remove_file(&crate::scope::temp("stop"));
+    let start=now_ms();
+    let result=if let Ok(script)=job.field("script"){
+        hex::execute(script,id,true)
+    }else if prompt=="/evolve" {
+        evolve::evaluate("evolve","").map(|v|format!("Instructions updated: {v}"))
+    }else{agent::run(&session,prompt,false,"read","off")};
+    let ok=result.is_ok();
+    let text=match result {Ok(v)=>v,Err(e)=>format!("Task failed. {e}")};
+    if job.get("script").is_ok() || prompt=="/evolve" {
+        let name=format!("titles/{session}");
+        if db::optional(&name,1024)?.is_empty(){db::save(&name,&format!("Hex · {title}"))?;}
+        let role=if ok {"assistant"} else {"error"};
+        db::append(&format!("sessions/{session}"),&format!("{{\"time\":{},\"role\":{},\"job\":{},\"content\":{}}}",now_ms(),q(role),q(title),q(&text)))?;
+    }
+    db::append("jobs",&format!("{{\"time\":{start},\"ok\":{ok},\"id\":{},\"title\":{},\"result\":{}}}",q(id),q(title),q(&text)))
+}
+
+#[unconfined]
+pub fn tick()->Res<()> {
+    // Don't lock an idle tenant on every poll. Re-read under lock before dispatch.
+    for id in db::list("jobs")? {
+        let source=db::optional(&path(&id)?,32768)?;
+        if source.is_empty() {continue;}
+        let next=json::parse(&source)?.get("next")?.number()?;
+        if next==0 || next>now_ms(){continue;}
+        let _guard=store::lock()?;
+        if let Err(e)=run(&id,true){eprintln!("job {id}: {e}");}
+    }
+    Ok(())
+}
+
+#[unconfined]
+pub fn remove(id:&str)->Res<()> {
+    let file=path(id)?;
+    let job=json::parse(&db::load(&file,32768)?)?;
+    if job.get("script").is_ok(){
+        for n in 0..8 {db::delete(&format!("snapshot/{id}/{n}"))?;}
+    }
+    db::delete(&file)
+}

@@ -1,0 +1,55 @@
+// Database boundary. No file fallback. One namespace belongs to one engine.
+use crate::{Res, http, json};
+use crate::json::quote as q;
+
+#[unconfined]
+pub fn rpc(op: &str, key: &str, value: &str) -> Res<String> {
+    let ns = if matches!(op, "auth" | "tenants" | "health") { crate::scope::base() } else { crate::scope::namespace()? };
+
+    let endpoint = http::env("RATCHET_DB_URL", "http://dbapi:3000/rpc/ratchet");
+
+    let body = format!("{{\"op\":{},\"ns\":{},\"k\":{},\"v\":{}}}", q(op), q(&ns), q(key), q(value));
+    let raw = http::post_limit(&endpoint, &body, &http::env("RATCHET_DB_TOKEN", ""), 12582912)
+        .map_err(|e| format!("Database unavailable ({e})"))?;
+    Ok(json::parse(&raw)?.field("value")?.to_string())
+}
+
+#[unconfined]
+pub fn health() -> Res<String> { rpc("health", "", "") }
+
+#[unconfined]
+pub fn optional(key: &str, limit: usize) -> Res<String> {
+    let text = rpc("get", key, "")?;
+    if text.len() > limit { return Err(format!("record exceeds {limit} bytes")); }
+    Ok(text)
+}
+
+#[unconfined]
+pub fn load(key: &str, limit: usize) -> Res<String> {
+    let text = optional(key, limit)?;
+    if text.is_empty() { return Err(format!("missing record {key}")); }
+    Ok(text)
+}
+
+#[unconfined]
+pub fn save(key: &str, value: &str) -> Res<()> {
+    rpc("put", key, value)?;
+    Ok(())
+}
+
+#[unconfined]
+pub fn append(key: &str, line: &str) -> Res<()> {
+    rpc("append", key, &format!("{line}\n"))?;
+    Ok(())
+}
+
+#[unconfined]
+pub fn delete(key: &str) -> Res<()> {
+    rpc("delete", key, "")?;
+    Ok(())
+}
+
+#[unconfined]
+pub fn list(prefix: &str) -> Res<Vec<String>> {
+    Ok(rpc("list", &format!("{prefix}/"), "")?.lines().map(|s| s.to_string()).collect())
+}

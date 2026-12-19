@@ -1,0 +1,35 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+commit=3237c1496bb7566637d2bacf51c67d8c984d4e56
+if [ ! -d .rattle ]; then
+    git init -q .rattle
+    git -C .rattle remote add origin https://github.com/anthropics/rattle.git
+fi
+if ! git -C .rattle rev-parse --verify HEAD >/dev/null 2>&1; then
+    git -C .rattle fetch --depth=1 origin "$commit"
+    git -C .rattle checkout -q --detach "$commit"
+fi
+[ "$(git -C .rattle rev-parse HEAD)" = "$commit" ] || { echo "Expected .rattle at $commit" >&2; exit 1; }
+mkdir -p .toolchain
+cd .toolchain
+fetch() {
+    if [ ! -f "$1" ]; then
+        curl -fLsS --retry 3 "https://github.com/suryarajendhran/rattle-builds/releases/download/rattle-3237c1496/$2" -o "$1.part"
+        mv "$1.part" "$1"
+    fi
+    echo "$3  $1" | shasum -a 256 -c -
+}
+if [ ! -x rattle ]; then
+    fetch compiler.tgz rattle-x86_64-unknown-linux-musl.tar.gz 509ed75e6e466a3a7220822d75ddd119bac5bd3feea1ca69dd84c620b00d9859
+    tar xzf compiler.tgz --strip-components=1
+fi
+echo 'f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  rattle' | shasum -a 256 -c -
+if [ "${1:-}" = prove ]; then
+    fetch checked.tgz checked.tar.gz 5e7eba556b6e8ea40790132df99c77328b25a58ea0beb02f2bbf1f9613d0f785
+    logic=checked/14907df3b95b7166f63955715e0ac3f0e70c463bf953463ce060a34268a09e10.tar
+    core=checked/ee5ceae95479afadbdb2a790ca0670ed6c9afebe6ee48aea686eb71ecf4a52d2.tar
+    tar xzf checked.tgz "$logic" "$core"
+    tar xf "$logic"
+    tar xf "$core"
+fi

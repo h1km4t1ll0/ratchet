@@ -1,0 +1,166 @@
+use crate::db;
+use crate::{Res, store, http, json};
+use crate::json::quote as q;
+
+pub const TOOLS: [&str; 14] = ["list", "read", "search", "write", "edit", "skill", "recall", "remember", "delegate", "plugin", "propose", "organize", "move", "mkdir"];
+
+#[derive(Drop)]
+pub struct Settings {
+    pub provider: String,
+    pub model: String,
+    pub token: String,
+    pub tools: String,
+    pub steps: usize,
+}
+
+impl Settings {
+    pub fn muse(&self) -> bool {
+        self.provider == "local" && self.model.eq_ignore_ascii_case("Muse-Glimmer-1.5-30B")
+    }
+
+    pub fn enabled(&self, name: &str) -> bool {
+        self.tools.split(',').any(|item| item == name)
+    }
+
+    pub fn public(&self) -> String {
+        let efforts = if self.muse() { "[\"low\",\"medium\",\"high\",\"xhigh\"]" }
+            else if self.provider == "mlx" { "[\"off\",\"low\",\"medium\",\"xhigh\"]" }
+            else { "[]" };
+        format!("{{\"provider\":{},\"model\":{},\"tools\":{},\"steps\":\"{}\",\"key\":{},\"efforts\":{efforts}}}",
+            q(&self.provider), q(&self.model), q(&self.tools), self.steps, !self.token.is_empty())
+    }
+
+    #[unconfined]
+    pub fn endpoint(&self) -> Res<String> {
+        match self.provider.as_str() {
+            "mlx" => Ok(http::env("RATCHET_MLX_URL", "http://host.docker.internal:17343/v1/chat/completions")),
+            "local" => Ok(http::env("RATCHET_URL", "http://host.docker.internal:11434/v1/chat/completions")),
+            "openai" | "deepseek" | "openrouter" => Ok(format!("{}/{}", http::env("RATCHET_TLS", "http://web:8091"), self.provider)),
+            _ => Err("Select a provider in settings or use commands via /".to_string()),
+        }
+    }
+}
+
+#[unconfined]
+pub fn get() -> Res<Settings> {
+    let data = db::rpc("load-settings", "", &http::env("RATCHET_KEY",""))?;
+    if data.is_empty() {
+        let model = http::env("RATCHET_MODEL", "");
+        let provider = if model.is_empty() { "offline" } else { "local" };
+        return Ok(Settings { provider: provider.to_string(), model, token: String::new(),
+            tools: "list,read,search,recall,skill,delegate".to_string(), steps: 12 });
+    }
+    let v = json::parse(&data)?;
+    Ok(Settings {
+        provider: v.field("provider")?.to_string(), model: v.field("model")?.to_string(),
+        token: v.field("token")?.to_string(), tools: v.field("tools")?.to_string(),
+        steps: v.field("steps")?.parse::<usize>().map_err(|_| "invalid step limit".to_string())?,
+    })
+}
+
+#[unconfined]
+pub fn update(v: &json::Value) -> Res<()> {
+    let old = get()?;
+    let op = v.field("op").unwrap_or("config");
+    let connect = matches!(op, "config" | "connection");
+    let provider = if connect { v.field("provider")? } else { &old.provider };
+    let model = if !connect { old.model.as_str() }
+        else if provider == "mlx" { "Qwen3.8-27B · MLX" }
+        else { v.field("model")?.trim() };
+    let steps = if matches!(op, "config" | "limits") { v.field("steps")?.parse::<usize>().unwrap_or(0) } else { old.steps };
+    let mut token = if connect { v.field("token")?.trim() } else { &old.token };
+    let tools = if matches!(op, "config" | "permissions") { v.field("tools")? } else { &old.tools };
+    if !matches!(provider, "offline" | "mlx" | "local" | "openai" | "deepseek" | "openrouter" | "relay") ||
+       steps == 0 || steps > 40 || model.len() > 160 || tools.len() > 512 || token.len() > 4096 ||
+       !token.chars().all(|c| c.is_ascii_graphic()) {
+        return Err("Check model parameters and step limit (1–40)".to_string());
+    }
+    if token.is_empty() && old.provider == provider { token = &old.token; }
+    if provider == "offline" || provider == "relay" || provider == "mlx" { token = ""; }
+    else if model.is_empty() || (token.is_empty() && provider != "local") {
+        return Err("Specify the model and provider key".to_string());
+    }
+    let data = format!(
+        "{{\"provider\":{},\"model\":{},\"token\":{},\"tools\":{},\"steps\":\"{steps}\"}}",
+        q(provider), q(model), q(token), q(tools));
+    let key = http::env("RATCHET_KEY", "");
+    if key.len() < 32 { return Err("Missing RATCHET_KEY".to_string()); }
+    db::rpc("save-settings", "", &format!("{{\"key\":{},\"data\":{}}}",q(&key),q(&data)))?;
+    Ok(())
+}
+
+// Discover only through the configured bridges. A browser cannot supply a host.
+#[unconfined]
+pub fn models(provider: &str, supplied: &str) -> Res<Vec<String>> {
+    let saved = get()?;
+    let token = if provider == "mlx" { "" }
+        else if supplied.trim().is_empty() && saved.provider == provider { &saved.token }
+        else { supplied.trim() };
+    if token.len() > 4096 || !token.chars().all(|c| c.is_ascii_graphic()) {
+        return Err("Check the API key".to_string());
+    }
+    let url = match provider {
+        "local" | "mlx" => {
+            let endpoint = if provider == "mlx" {
+                http::env("RATCHET_MLX_URL", "http://host.docker.internal:17343/v1/chat/completions")
+            } else {
+                http::env("RATCHET_URL", "http://host.docker.internal:11434/v1/chat/completions")
+            };
+            let root = endpoint.strip_suffix("/chat/completions").ok_or("Server does not support model search".to_string())?;
+            format!("{root}/models")
+        }
+        "openai" | "deepseek" | "openrouter" => {
+            if token.is_empty() { return Err("Enter the API key".to_string()); }
+            format!("{}/{provider}/models", http::env("RATCHET_TLS", "http://web:8091"))
+        }
+        _ => return Err("Unknown provider".to_string()),
+    };
+    let raw = http::models(&url, token).map_err(|e| {
+        if e.starts_with("HTTP 401") || e.starts_with("HTTP 403") { "The provider rejected the API key".to_string() }
+        else if provider == "mlx" { "MLX is unavailable. Run ./ratchet mlx".to_string() }
+        else { "Model list unavailable. Check your connection.".to_string() }
+    })?;
+    let response = json::parse(&raw)?;
+    let mut ids = Vec::new();
+    if let json::Value::Array(items) = response.get("data")? {
+        for item in items {
+            let Ok(id) = item.field("id") else { continue; };
+            if id.is_empty() { continue; }
+            // MLX runs one pinned model. Never expose a filesystem path or accept a
+            // model name that would make mlx_lm load another set of weights.
+            if provider == "mlx" { return Ok(vec!["Qwen3.8-27B · MLX".to_string()]); }
+            if id.len() > 160 || !id.chars().all(|c| c.is_ascii_graphic()) { continue; }
+            let name = id.to_lowercase();
+            if ["embedding", "rerank", "moderation", "whisper", "transcribe", "realtime", "dall-e", "tts-", "gpt-image", "audio-", "codex", "sora-", "text-to-image"].iter().any(|k| name.contains(*k)) { continue; }
+            if provider == "openai" && !(name.starts_with("gpt-") || name.starts_with("o1") || name.starts_with("o3") || name.starts_with("o4")) { continue; }
+            if provider == "openrouter" {
+                if let Ok(mode) = item.get("architecture").and_then(|a| a.field("modality")) {
+                    if !mode.ends_with("->text") { continue; }
+                }
+            }
+            if !ids.iter().any(|k: &String| k.as_str() == id) { ids.push(id.to_string()); }
+            if ids.len() == 1024 { break; }
+        }
+    }
+    if ids.is_empty() { return Err("Server returned no models for chat".to_string()); }
+    Ok(ids)
+}
+
+// Called once on sign-in by an administrator. Preserve every explicit choice,
+// including offline mode. Never auto-enrol a tenant in a cloud provider.
+#[unconfined]
+pub fn auto_local() -> Res<String> {
+    let old = get()?;
+    if old.provider != "offline" || !db::optional("settings", 65536)?.is_empty() {
+        return Ok(old.public());
+    }
+    for provider in ["mlx", "local"] {
+        if let Ok(ids) = models(provider, "") {
+            let data = format!("{{\"provider\":{},\"model\":{},\"tools\":{},\"steps\":\"{}\",\"token\":\"\"}}",
+                q(provider), q(&ids[0]), q(&old.tools), old.steps);
+            update(&json::parse(&data)?)?;
+            return Ok(get()?.public());
+        }
+    }
+    Ok(old.public())
+}

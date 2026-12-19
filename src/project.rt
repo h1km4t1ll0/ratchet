@@ -1,0 +1,222 @@
+// A separate process sees the project. Its protocol has no read, write,
+// delete, arbitrary target path, or command execution operation.
+use crate::{Res, http, ioerr, json, scope, config};
+use crate::json::quote as q;
+use std::io::{BufRead,BufReader,Read,Write};
+use std::net::{TcpListener,TcpStream};
+use std::fs;
+use std::os::unix::fs::MetadataExt;
+
+#[unconfined]
+pub fn root()->String{
+    if scope::admin() && scope::tenant()=="default" {
+        return http::env("RATCHET_PROJECT","").trim_end_matches('/').to_string();
+    }
+    String::new()
+}
+
+fn category(name:&str)->&'static str {
+    let lower=name.to_lowercase();
+    if lower.starts_with("readme") || lower.starts_with("license") ||
+       lower.starts_with("changelog") || lower.starts_with("contributing") ||
+       matches!(lower.as_str(),"agents.md"|"claude.md"|"security.md"|"code_of_conduct.md"|"notice"|"notice.txt"){
+        return "";
+    }
+    match lower.rsplit_once('.').map(|(_,ext)|ext).unwrap_or("") {
+        "md"|"pdf"|"docx"|"rst"|"odt"=>"docs",
+        "png"|"jpg"|"jpeg"|"gif"|"webp"|"heic"=>"images",
+        "zip"|"tar"|"gz"|"7z"|"rar"=>"archives",
+        "log"=>"logs",
+        "mov"|"mp4"|"mp3"|"wav"=>"media",
+        "csv"|"xlsx"=>"reports",
+        _=>"",
+    }
+}
+
+#[unconfined]
+fn directory(path:&str,create:bool)->Res<()>{
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() && !meta.is_symlink()=>Ok(()),
+        Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{
+            if create {fs::create_dir(path).map_err(ioerr)?;}
+            Ok(())
+        }
+        _=>Err(format!("Directory {path} is unavailable or is a symlink.")),
+    }
+}
+
+#[unconfined]
+pub fn vacant(path:&str)->Res<()>{
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(()),
+        _=>Err(format!("Path already exists or is inaccessible: {path}")),
+    }
+}
+
+// linkat refuses existing destinations, including dangling links. Never
+// overwrite a competing file with rename. On unlink failure keep both copies.
+#[unconfined]
+pub fn relocate(from:&str,to:&str)->Res<()>{
+    let meta=fs::symlink_metadata(from).map_err(ioerr)?;
+    if !meta.is_file() || meta.is_symlink() || meta.nlink()!=1 {return Err("Expected a regular file without links.".to_string());}
+    fs::hard_link(from,to).map_err(ioerr)?;
+    let dest=fs::symlink_metadata(to).map_err(ioerr)?;
+    let src=fs::symlink_metadata(from).map_err(ioerr)?;
+    if !dest.is_file() || meta.ino()!=dest.ino() || src.ino()!=dest.ino() || meta.dev()!=dest.dev() {
+        return Err("File changed. The original path was preserved.".to_string());
+    }
+    fs::remove_file(from).map_err(|_|format!("Both paths remain: {from} and {to}"))
+}
+
+#[unconfined]
+fn scan()->Res<String>{
+    let mut names=Vec::new();
+    for entry in fs::read_dir("/project").map_err(ioerr)? {
+        let item=entry.map_err(ioerr)?;
+        if let Ok(name)=item.file_name().into_string(){
+            if name.starts_with('.') || name.chars().any(|c|c.is_control() || c=='\\' || c=='`') {continue;}
+            if names.len()>=256 {return Err("Too many entries at the project root. The limit is 256.".to_string());}
+            names.push(name);
+        }
+    }
+    names.sort();
+    let mut entries=Vec::new();
+    let mut moves=Vec::new();
+    let mut skipped=Vec::new();
+    let mut stamps=Vec::new();
+    for name in names {
+        let file=format!("/project/{name}");
+        let m=fs::symlink_metadata(&file).map_err(ioerr)?;
+        if m.is_symlink() {continue;}
+        if m.is_dir(){entries.push(format!("{name}/"));continue;}
+        if !m.is_file(){continue;}
+        entries.push(name.clone());
+        let dir=category(&name);
+        if dir.is_empty(){continue;}
+        let dest=format!("{dir}/{name}");
+        if m.nlink()!=1 || directory(&format!("/project/{dir}"),false).is_err() ||
+            vacant(&format!("/project/{dest}")).is_err(){
+            skipped.push(name);
+            continue;
+        }
+        let stamp=format!("{}:{}:{}:{}:{}",m.dev(),m.ino(),m.len(),m.mtime(),m.mtime_nsec());
+        stamps.push(format!("[{},{},{}]",q(&name),q(dir),q(&stamp)));
+        moves.push(format!("{name} → {dest}"));
+    }
+    Ok(format!("{{\"entries\":{},\"moves\":{},\"skipped\":{},\"plan\":[{}]}}",q(&entries.join("\n")),q(&moves.join("\n")),q(&skipped.join(", ")),stamps.join(",")))
+}
+
+#[unconfined]
+fn handle(request:&str)->Res<String>{
+    let current=scan()?;
+    if request=="preview"{return Ok(current);}
+    // The client must echo exactly the previously displayed snapshot.
+    // Always use paths recomputed here and never paths supplied by the client.
+    if current!=request {return Err("Folder contents changed. Request a new plan.".to_string());}
+    let parsed=json::parse(&current)?;
+    let mut moved:Vec<String>=Vec::new();
+    if let json::Value::Array(items)=parsed.get("plan")? {
+        for item in items {
+            let json::Value::Array(fields)=item else {return Err("plan".to_string());};
+            let json::Value::Text(name)=&fields[0] else {return Err("file".to_string());};
+            let dir=category(name);
+            let folder=format!("/project/{dir}");
+            let from=format!("/project/{name}");
+            let to=format!("{folder}/{name}");
+            let result=directory(&folder,true).and_then(|_|relocate(&from,&to));
+            if let Err(e)=result {return Err(format!("Stopped at {name}. {e}\nAlready moved: {}",moved.join(", ")));}
+            moved.push(name.clone());
+        }
+    }
+    Ok(current)
+}
+
+#[unconfined]
+fn respond(mut conn:TcpStream)->Res<()>{
+    http::configure(&conn,10)?;
+    let mut line=String::new();
+    BufReader::new((&mut conn).take(262144)).read_line(&mut line).map_err(ioerr)?;
+    let reply=match handle(line.trim_end_matches('\n')){Ok(body)=>body,Err(e)=>format!("{{\"error\":{}}}",q(&e))};
+    conn.write_all(format!("{reply}\n").as_bytes()).map_err(ioerr)
+}
+
+#[unconfined]
+pub fn serve()->Res<()>{
+    let listener=TcpListener::bind("0.0.0.0:7882").map_err(ioerr)?;
+    for incoming in listener.incoming(){if let Ok(conn)=incoming {let _=respond(conn);}}
+    Ok(())
+}
+
+#[unconfined]
+fn exchange(request:&str)->Res<String>{
+    let address=http::env("RATCHET_PROJECT_ADDR","project:7882");
+    let mut conn=TcpStream::connect(address.as_str()).map_err(|_|"No project root is connected.".to_string())?;
+    http::configure(&conn,20)?;
+    conn.write_all(format!("{request}\n").as_bytes()).map_err(ioerr)?;
+    let mut reply=String::new();
+    BufReader::new(conn.take(262144)).read_line(&mut reply).map_err(ioerr)?;
+    if let Ok(e)=json::parse(&reply)?.field("error"){return Err(e.to_string());}
+    Ok(reply.trim_end().to_string())
+}
+
+#[unconfined]
+pub fn run(path:&str,organize:bool,access:&str)->Res<String>{
+    let folder=root();
+    if folder.is_empty() || (path!="@project" && path.trim_end_matches('/')!=folder) {
+        return Err("This folder is not connected. No other folder was checked.".to_string());
+    }
+    let cfg=config::get()?;
+    if !cfg.enabled("list"){return Err("Tool disabled: list".to_string());}
+    let raw=exchange("preview")?;
+    let snapshot=json::parse(&raw)?;
+    let entries=snapshot.field("entries")?;
+    let moves=snapshot.field("moves")?;
+    let skipped=snapshot.field("skipped")?;
+    let mut text=format!("Project root `{folder}`\n");
+    if !skipped.is_empty(){text.push_str(&format!("Skipped occupied paths or symlinks: {skipped}\n"));}
+    if !organize || moves.is_empty() {
+        if organize {text.push_str("No files to sort by type. Startup files and project folders were left in place.\n");}
+        return Ok(format!("{text}\n{entries}"));
+    }
+    if !cfg.enabled("organize") || access=="read" {
+        return Ok(format!("{text}Read-only access. Nothing moved.\n{moves}\n[Tools](#/tools/organize)"));
+    }
+    let action=json::parse(&format!("{{\"tool\":\"organize\",\"path\":{},\"input\":{}}}",q(&folder),q(moves)))?;
+    crate::approval::ask(&action)?;
+    crate::relay::cancelled()?;
+    exchange(&raw)?;
+    Ok(format!("{text}Moved:\n{moves}"))
+}
+
+// Resolve only an exact mounted path (never a prefix like /project-other).
+pub fn mentions(prompt:&str,folder:&str)->bool{
+    if folder.is_empty(){return false;}
+    if let Some((before,after))=prompt.split_once(folder){
+        let left=before.chars().last().map(|c|c.is_whitespace() || "([«:‘'`\"".contains(c)).unwrap_or(true);
+        let rest=after.trim_start_matches('/');
+        let right=rest.chars().next().map(|c|c.is_whitespace() || ")]»’'`\"".contains(c)).unwrap_or(true) ||
+            rest.trim_start_matches(|c:char|".,!?:;".contains(c)).chars().next().map(|c|c.is_whitespace()).unwrap_or(true);
+        return left && right;
+    }
+    false
+}
+
+#[unconfined]
+pub fn intent(prompt:&str)->&'static str{
+    let folder=root();
+    if folder.is_empty(){return "";}
+    let lower=prompt.to_lowercase().replace('ё',"е");
+    let sort=["разлож","расклад","рассорт","упорядоч","причеш","причес","наведи порядок","навести порядок","organize","sort files"];
+    let show=["покажи","список файлов","что лежит","какие файлы","что в корн","list files","show files"];
+    let intent=if sort.iter().any(|key|lower.contains(*key)){"organize"}
+        else if show.iter().any(|key|lower.contains(*key)){"project"}else{return "";};
+    if prompt.contains('/') {
+        if mentions(prompt,&folder){return intent;}
+        if prompt.contains(" /") || prompt.contains("`/"){return "outside";}
+        return "";
+    }
+    if ["в корн","из корн","корнев","корень проекта","корень папки","project root"].iter().any(|key|lower.contains(*key)){
+        return intent;
+    }
+    ""
+}

@@ -1,0 +1,71 @@
+<div align="center">
+
+<img src="web/hex.webp" width="344" alt="Hex, the Ratchet mascot, dives into a gear and comes back with a nut.">
+
+# Ratchet
+
+**A self-hosted AI agent that turns chat requests into tested, scheduled Rattle scripts.**
+
+[![Checks](https://github.com/h1km4t1ll0/ratchet/actions/workflows/checks.yml/badge.svg)](https://github.com/h1km4t1ll0/ratchet/actions/workflows/checks.yml)
+[![Core](https://img.shields.io/badge/core-Rattle-FF884D?style=flat-square&labelColor=25282D)](https://github.com/anthropics/rattle)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white&labelColor=25282D)](deploy/postgres/init.sql)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white&labelColor=25282D)](compose.yaml)
+[![Kubernetes](https://img.shields.io/badge/Kubernetes-Kustomize-326CE5?style=flat-square&logo=kubernetes&logoColor=white&labelColor=25282D)](deploy/README.md)
+
+[Quick start](#quick-start) · [User guide](docs/GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [Development](docs/DEVELOPMENT.md)
+
+</div>
+
+Meet **Hex**, the agent inside Ratchet. Give Hex a task in chat, inspect the proposed code and its sample output, then decide whether to run it on a schedule. Each job gets a conversation of its own. Ask *“What changed since Friday?”* in that conversation and Hex can use the previous reports.
+
+> Every weekday at 9, list the files that changed in my workspace. Keep it short.
+
+Hex generates a five-field cron expression and a Rattle program. Ratchet compiles it, runs a preview, and shows the next three run times before you enable it. A simple file report can run without a model once scheduled.
+
+```rust
+// 0 9 * * 1-5
+fn run() {
+    hex::changes(".");
+}
+```
+
+## Quick start
+
+Install Git, Docker with Compose v2, curl, OpenSSL and shasum. The compiler runs on Linux amd64 with AVX2. On Apple Silicon, enable compatible amd64 emulation in Docker Desktop. The first build downloads a pinned toolchain and container images.
+
+```sh
+git clone https://github.com/h1km4t1ll0/ratchet.git
+cd ratchet
+./ratchet up
+```
+
+1. Open [localhost:7341](http://127.0.0.1:7341) and create the first administrator. Keep the port local during registration.
+2. Try `/help` and `/list` in a new chat. These work without model weights or an API key.
+3. For natural language tasks, select a model under the message box. Ratchet checks for local MLX and OpenAI-compatible servers. You can also connect OpenAI, DeepSeek or OpenRouter.
+4. Send the weekday request above. Inspect the preview and click **Enable** when it looks right.
+
+Compose starts a separate PostgreSQL database. Run `./ratchet down` to stop the stack. Back up the database, workspace directories and generated `.env` together. The key in `.env` is required to recover saved provider credentials.
+
+## What you control
+
+| Goal | How it works |
+| --- | --- |
+| Remember a decision | Edit an answer into a shared note. Search locally and restore up to 12 past versions of the knowledge base. |
+| Teach a preference | Click **Improve**, describe the change, compare the response and approve or roll back the rule. |
+| Organize files | Connect a project root, preview every move and approve the plan in chat. |
+| Automate a report | Inspect the Rattle source, test it, schedule it and pause or revise it from the job chat. |
+| Delegate safely | Choose a permission mode per message. Configure tools and roles per tenant. Browser and macOS control are opt-in. |
+| Review agent changes | Ask Hex for a source patch, inspect the diff and compile it separately from the running engine. |
+
+## Inside the repository
+
+| Directory | Responsibility |
+| --- | --- |
+| [src](src) | Rattle HTTP server, agent loop, memory, scheduling and change proposals |
+| [gate](gate) | Access and regression checks with separate proof contracts |
+| [runtime](runtime) | Isolated Linux script runner and optional browser and macOS adapters |
+| [web](web) | Browser interface with 16 languages and no frontend build step |
+| [deploy](deploy) | PostgreSQL schema, nginx configuration and Kubernetes manifests |
+| [scripts](scripts) · [tests](tests) | Toolchain setup, builds, review commands and isolated tests |
+
+**Project status** · Experimental. The application builds with `--unproved`. The separate proof command covers the small decision functions in [gate](gate/src/lib.rt). Review generated code and restrict access to sensitive files. Model providers receive the selected context. Read the [trust boundaries](docs/ARCHITECTURE.md#trust-boundaries) before giving Hex access to shared systems.

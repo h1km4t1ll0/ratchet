@@ -1,0 +1,90 @@
+// Produce reviewable source edits. The live process never writes its own executable.
+use crate::{Res, db, http, json, store};
+use crate::json::quote as q;
+
+pub fn allowed(module: &str) -> bool {
+    matches!(module, "agent" | "memory" | "jobs" | "evolve" | "api")
+}
+
+#[unconfined]
+fn load(id: &str) -> Res<String> {
+    db::load(&format!("patches/{}", store::name(id)?), 524288)
+}
+
+#[unconfined]
+pub fn get(id: &str) -> Res<String> {
+    let data = json::parse(&load(id)?)?;
+    Ok(format!("{{\"id\":{},\"module\":{},\"old\":{},\"input\":{},\"test\":{},\"task\":{}}}",
+        q(id), q(data.field("module")?), q(data.field("old")?), q(data.field("input")?),
+        q(data.field("test")?), q(data.field("task").unwrap_or(""))))
+}
+
+fn applicable(patch: &json::Value, source: &str) -> Res<bool> {
+    let old = patch.field("old")?;
+    Ok(!old.is_empty() && source.matches(old).count() == 1 && patch.field("base").unwrap_or(source) == source)
+}
+
+#[unconfined]
+pub fn recent() -> Res<String> {
+    let mut list = Vec::new();
+    for id in db::list("patches")?.iter().take(15) {
+        let patch = json::parse(&load(id)?)?;
+        let module = patch.field("module")?;
+        if !allowed(module) { continue; }
+        let source = store::load(&format!("source/{module}.rt"), 65536)?;
+        let new = patch.field("input")?;
+        let ready = applicable(&patch, &source)?;
+        let status = if ready { "ready" } else if !new.is_empty() && source.contains(new) { "present" } else { "stale" };
+        list.push(format!("{{\"id\":{},\"module\":{},\"status\":{}}}", q(id), q(module), q(status)));
+    }
+    Ok(format!("[{}]", list.join(",")))
+}
+
+#[unconfined]
+pub fn generate(task: &str, module: &str) -> Res<String> {
+    if task.trim().is_empty() || task.len() > 8192 { return Err("Describe the improvement up to 8 KB".to_string()); }
+    if module.is_empty() {
+        let prompt = http::message("system", "Write a concise Ratchet skill as plain instructions in the user's language. Return only the skill. Available tools: list, read, search, write, edit, recall, remember, delegate.");
+        let text = http::complete(&format!("{prompt},{}", http::message("user", task)))?;
+        if text.len() > 8192 { return Err("Instruction exceeds 8 KB".to_string()); }
+        return Ok(q(&text));
+    }
+    if !allowed(module) {
+        return Err("unknown module".to_string());
+    }
+    let source = store::load(&format!("source/{module}.rt"), 65536)?;
+    let rule = "Modify this Rattle module. Reply as one JSON object with string fields old, input and test. \
+old must be a nonempty unique literal substring of the file. input is the replacement. test describes the regression test. \
+Preserve contracts, permissions and step budgets. Use only APIs shown in the module. \
+Ratchet uses its own JSON Value enum. get(key) returns Res<&Value>, field(key) returns Res<&str>. \
+Match Value::Text(s) before using s.as_str(). Value itself has no as_str or to_string method.";
+    let prompt = http::message("user", &format!("{task}\nFile {module}.rt\n{source}"));
+    let reply = http::complete(&format!("{},{prompt}", http::message("system", rule)))?;
+    let raw = reply.strip_prefix("```json").unwrap_or(&reply);
+    let patch = json::parse(raw.strip_suffix("```").unwrap_or(raw).trim())?;
+    let old = patch.field("old")?;
+    let new = patch.field("input")?;
+    let test = patch.field("test")?;
+    if old.is_empty() || old == new || test.trim().is_empty() || source.matches(old).count() != 1 {
+        return Err("Change not applicable to current source".to_string());
+    }
+    let id = crate::now_ms();
+    let saved = format!("{{\"base\":{},\"task\":{},\"id\":\"{id}\",\"module\":{},\"old\":{},\"input\":{},\"test\":{}}}",
+        q(&source), q(task), q(module), q(old), q(new), q(test));
+    db::save(&format!("patches/{id}"), &saved)?;
+    get(&id.to_string())
+}
+
+#[unconfined]
+pub fn export(id: &str, part: &str) -> Res<String> {
+    let patch = json::parse(&load(id)?)?;
+    let module = patch.field("module")?;
+    if !allowed(module) { return Err("unknown module".to_string()); }
+    if part == "module" { return Ok(module.to_string()); }
+    let source = store::load(&format!("source/{module}.rt"), 65536)?;
+    let old = patch.field("old")?;
+    if !applicable(&patch, &source)? {
+        return Err("stale patch".to_string());
+    }
+    Ok(source.replace(old, patch.field("input")?))
+}

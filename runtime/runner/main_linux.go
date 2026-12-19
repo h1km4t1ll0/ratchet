@@ -1,0 +1,201 @@
+// One client at a time, one disposable filesystem. The engine is the sole
+// authority on the meaning and permissions of any output from a script.
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+const work = "/jail/work/"
+const compiler = "/rattle build --unproved --crate-name job --output /work/bin --library-crates core,os,access,heap,global,alloc,std " +
+	"core=/libsrc/core/src/lib.rt os=/libsrc/os/src/lib.rt,core access=/libsrc/access/src/lib.rt,core,os " +
+	"heap=/libsrc/heap/src/lib.rt,core,os,access global=/libsrc/global/src/lib.rt,core " +
+	"alloc=/libsrc/alloc/src/lib.rt,core,global std=/libsrc/std/src/lib.rt,core,os,access,heap,global,alloc job=/work/main.rt,core,std"
+
+type diagnostic []byte
+
+func (d *diagnostic) Write(p []byte) (int, error) {
+	*d = append(*d, p[:min(len(p), 4096-len(*d))]...)
+	return len(p), nil
+}
+
+func clean() error {
+	entries, err := os.ReadDir(work)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if err := os.Remove(work + entry.Name()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Cache only successful builds, never output, inputs, or process state.
+// The image pins both the compiler and SDK. Replacing it drops the cache.
+type builder struct {
+	sdk    []byte
+	images map[string][]byte
+}
+
+func (b *builder) compile(src string) error {
+	if image, ok := b.images[src]; ok {
+		return os.WriteFile(work+"bin", image, 0500)
+	}
+	if err := os.WriteFile(work+"main.rt", []byte(src), 0400); err != nil {
+		return err
+	}
+	if err := os.WriteFile(work+"hex.rt", b.sdk, 0400); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/runner", strings.Fields(compiler)...)
+	var d diagnostic
+	cmd.Stderr = &d
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("rattle build (%w) %s", err, strings.TrimSpace(string(d)))
+	}
+	image, err := os.ReadFile(work + "bin")
+	if err != nil {
+		return err
+	}
+	if len(b.images) >= 64 {
+		clear(b.images)
+	}
+	if len(image) < 512<<10 {
+		b.images[src] = image
+	}
+	return cleanSource()
+}
+
+func cleanSource() error {
+	if err := os.Remove(work + "main.rt"); err != nil {
+		return err
+	}
+	return os.Remove(work + "hex.rt")
+}
+
+func run(client *bufio.Reader, out *json.Encoder) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/runner", "/bin")
+	var d diagnostic
+	cmd.Stderr = &d
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	done := false
+	defer func() {
+		if !done {
+			cancel()
+			_ = cmd.Wait()
+		}
+	}()
+	scan := bufio.NewScanner(stdout)
+	scan.Buffer(make([]byte, 4096), 256<<10)
+	total := 0
+	for n := 0; scan.Scan(); n++ {
+		line := scan.Text()
+		total += len(line)
+		if n >= 1024 || total > 256<<10 || !utf8.ValidString(line) {
+			return fmt.Errorf("invalid or excessive output")
+		}
+		if err := out.Encode(map[string]string{"line": line}); err != nil {
+			return err
+		}
+		if strings.HasPrefix(line, "@hex\t") {
+			answer, err := client.ReadSlice('\n')
+			if err != nil {
+				return err
+			}
+			if _, err := stdin.Write(answer); err != nil {
+				return err
+			}
+		}
+	}
+	if err := scan.Err(); err != nil {
+		return err
+	}
+	err = cmd.Wait()
+	done = true
+	if ctx.Err() != nil {
+		return fmt.Errorf("time limit")
+	}
+	if err != nil {
+		return fmt.Errorf("%w %s", err, strings.TrimSpace(string(d)))
+	}
+	return nil
+}
+
+func (b *builder) serve(c net.Conn) {
+	defer c.Close()
+	if err := c.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		return
+	}
+	in := bufio.NewReaderSize(c, 512<<10)
+	data, err := in.ReadSlice('\n')
+	var src string
+	if err != nil || json.Unmarshal(data, &src) != nil || len(src) > 20000 {
+		return
+	}
+	if err := c.SetDeadline(time.Now().Add(45 * time.Second)); err != nil {
+		return
+	}
+	defer func() { check(clean()) }()
+	check(clean())
+	out := json.NewEncoder(c)
+	out.SetEscapeHTML(false)
+	if err := b.compile(src); err != nil {
+		_ = out.Encode(map[string]string{"build": err.Error()})
+		return
+	}
+	if err := c.SetDeadline(time.Now().Add(9 * time.Second)); err != nil {
+		return
+	}
+	if err := run(in, out); err != nil {
+		_ = out.Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	_, _ = io.WriteString(c, "{\"done\":true}\n")
+}
+
+func main() {
+	if len(os.Args) > 1 {
+		launch(os.Args[1:])
+		return
+	}
+	sdk, err := os.ReadFile("/hex.rt")
+	check(err)
+	b := builder{sdk, make(map[string][]byte)}
+	address := os.Getenv("RUNNER_LISTEN")
+	if address == "" {
+		address = ":7881"
+	}
+	listener, err := net.Listen("tcp", address)
+	check(err)
+	for {
+		c, err := listener.Accept()
+		check(err)
+		b.serve(c)
+	}
+}

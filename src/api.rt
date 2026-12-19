@@ -1,0 +1,277 @@
+use crate::db;
+use crate::{Res, agent, config, evolve, http, ioerr, jobs, json, store};
+use crate::json::{Value, quote as q};
+use std::fs;
+
+#[unconfined]
+fn records(file: &str, limit: usize) -> Res<String> {
+    let data = db::optional(file, 16777216)?;
+    let mut items: Vec<&str> = data.lines().rev().take(limit).collect();
+    items.reverse();
+    Ok(format!("[{}]", items.join(",")))
+}
+
+fn strings(values: &[String]) -> String {
+    let items: Vec<String> = values.iter().map(|s| q(s)).collect();
+    format!("[{}]", items.join(","))
+}
+
+#[unconfined]
+fn state() -> Res<String> {
+    let database = q(&db::health()?);
+    let project=q(&crate::project::root());
+    let sessions = db::rpc("session-list", "", "")?;
+    let mut jobs = Vec::new();
+    for id in db::list("jobs")? {
+        jobs.push(db::load(&format!("jobs/{}", store::name(&id)?), 32768)?);
+    }
+    let cfg = config::get()?;
+    let skills = strings(&db::list("skills")?);
+    let files = strings(&store::list(&crate::scope::workspace())?);
+    let snapshot = json::parse(&db::rpc("memory-state", "", "")?)?;
+    let memory = q(snapshot.field("text")?);
+    let revision = q(snapshot.field("revision")?);
+    let report = records("checks", 1)?;
+    let cases = records("cases", 32)?;
+    let evaluations = records("evaluations", 50)?;
+    let history = records("jobs", 10)?;
+    let policy = q(&evolve::current()?);
+    let previous = !db::optional("policy",65536)?.is_empty();
+    let plugin = !http::env("RATCHET_PLUGIN_URL", "").is_empty();
+    let busy = store::lock().is_err();
+    Ok(format!("{{\"database\":{database},\"project\":{project},\"config\":{},\"skills\":{skills},\"files\":{files},\"memory\":{memory},\"memoryRevision\":{revision},\"sessions\":{sessions},\"jobs\":[{}],\"history\":{history},\"report\":{report},\"cases\":{cases},\"evaluations\":{evaluations},\"policy\":{policy},\"previous\":{previous},\"plugin\":{plugin},\"busy\":{busy}}}",
+        cfg.public(), jobs.join(",")))
+}
+
+#[unconfined]
+pub fn chat(id: &str, prompt: &str) -> Res<String> {
+    chat_options(id, prompt, "ask", "off", &json::parse("{}")?, &mut http::silent())
+}
+
+#[unconfined]
+fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Value, out: &mut http::Live) -> Res<String> {
+    if !matches!(access,"ask"|"read"|"auto"|"full") || !matches!(effort,"off"|"low"|"medium"|"high"|"xhigh") {
+        return Err("Unknown chat mode".to_string());
+    }
+    if matches!(access,"auto"|"full") && !crate::scope::admin() {
+        return Err("Insufficient permissions".to_string());
+    }
+    let writable = crate::scope::admin() && access != "read";
+    store::name(id)?;
+    if prompt.trim().is_empty() || prompt.len() > 16384 { return Err("Enter a message up to 16 KB".to_string()); }
+    let file = format!("titles/{id}");
+    if db::optional(&file,1024)?.is_empty() {
+        let title: String = prompt.chars().take(64).collect();
+        db::save(&file, &title)?;
+    }
+    let shift=options.field("offset").unwrap_or("0");
+    let device=options.field("device").unwrap_or("");
+    if !device.is_empty(){
+        if prompt.starts_with('/') || options.get("intent").is_ok(){return Err("Send the computer task in a separate message.".to_string());}
+        if !writable {return Err("Insufficient permissions".to_string());}
+        crate::computer::target(device)?;
+    }
+    if options.field("intent").unwrap_or("")=="schedule" || prompt.starts_with("/cron ") {
+        if !writable{return Err("Insufficient permissions".to_string());}
+        store::log(id,"user",prompt)?;
+        let result=crate::plans::draft(id,prompt.strip_prefix("/cron ").unwrap_or(prompt),shift,options.field("revision").unwrap_or(""));
+        if let Err(e)=&result {store::log(id,"error",e)?;}
+        return result;
+    }
+    if prompt=="/links" || options.field("intent").unwrap_or("")=="links" {
+        if !crate::scope::admin(){return Err("Insufficient permissions".to_string());}
+        store::log(id,"user",prompt)?;
+        let text=crate::plans::links(prompt)?;
+        store::log(id,"assistant",&text)?;
+        return Ok(text);
+    }
+    let project_intent=if prompt=="/organize" || prompt.starts_with("/organize "){"organize"}
+        else if prompt=="/project" {"project"}
+        else if device.is_empty() && !prompt.starts_with('/') {crate::project::intent(prompt)}
+        else {""};
+    if !project_intent.is_empty() {
+        let folder=crate::project::root();
+        if folder.is_empty(){return Err("No project root is connected to this account.".to_string());}
+        let target=prompt.strip_prefix("/organize ").unwrap_or(&folder);
+        store::log(id,"user",prompt)?;
+        let result=if project_intent=="outside" {
+            Err(format!("That folder is not connected. The available project root is {folder}. No other folder was checked."))
+        }else{crate::project::run(target,project_intent=="organize",access)};
+        match &result {
+            Ok(text)=>store::log(id,"assistant",text)?,
+            Err(e)=>store::log(id,"error",e)?,
+        }
+        return result;
+    }
+    if let Some(command) = prompt.strip_prefix('/') {
+        let (tool, arg) = command.split_once(' ').unwrap_or((command, ""));
+        let action = match tool {
+            "propose" => {
+                let (module, task) = arg.split_once(' ').ok_or("/propose memory change description".to_string())?;
+                format!("{{\"tool\":\"propose\",\"path\":{},\"input\":{}}}",q(module),q(task))
+            }
+            "list" if arg.is_empty() => "{\"tool\":\"list\"}".to_string(),
+            "search" => {
+                let (path, term) = arg.split_once(' ').ok_or("/search file text".to_string())?;
+                format!("{{\"tool\":\"search\",\"path\":{},\"input\":{}}}", q(path), q(term))
+            }
+            "move" => {
+                let (from,to)=arg.split_once(" -> ").ok_or("/move file -> folder/file".to_string())?;
+                format!("{{\"tool\":\"move\",\"path\":{},\"input\":{}}}",q(from),q(to))
+            }
+            "write" => {
+                let (path, text) = arg.split_once(' ').ok_or("/write file text".to_string())?;
+                format!("{{\"tool\":\"write\",\"path\":{},\"input\":{}}}", q(path), q(text))
+            }
+            "help" => {
+                let cfg = config::get()?;
+                let admin = writable;
+                let mut commands = Vec::new();
+                for name in config::TOOLS {
+                    if !cfg.enabled(name) { continue; }
+                    commands.push(match name {
+                        "list" => "/list [folder]",
+                        "organize" if admin && !crate::project::root().is_empty()=>"/organize",
+                        "mkdir" if admin=>"/mkdir folder",
+                        "move" if admin=>"/move file -> folder/file",
+                        "read" => "/read file",
+                        "search" => "/search file text",
+                        "skill" => "/skill name",
+                        "recall" => "/recall query",
+                        "delegate" => "/delegate task",
+                        "write" if admin => "/write file text",
+                        "remember" if admin => "/remember text",
+                        "plugin" if admin && !http::env("RATCHET_PLUGIN_URL", "").is_empty() => "/plugin text",
+                        "propose" if admin && matches!(cfg.provider.as_str(), "mlx" | "relay") => "/propose module task",
+                        _ => continue,
+                    });
+                }
+                let help = if commands.is_empty() { "No commands available".to_string() } else { commands.join("\n") };
+                store::log(id, "user", prompt)?;
+                store::log(id, "assistant", &help)?;
+                return Ok(help);
+            }
+            _ => format!("{{\"tool\":{},\"path\":{},\"input\":{}}}", q(tool), q(arg), q(arg)),
+        };
+        let mut run = agent::Run {
+            session: id.to_string(), policy: evolve::current()?, write: writable,
+            access: access.to_string(), effort: effort.to_string(),
+            plugin: writable && !http::env("RATCHET_PLUGIN_URL", "").is_empty(), steps: config::get()?.steps,
+        };
+        store::log(id, "user", prompt)?;
+        store::log(id, "action", &action)?;
+        match run.tool(&json::parse(&action)?, false) {
+            Ok(raw) => {
+                let result = if raw.is_empty() { "No results".to_string() } else { raw };
+                store::log(id, "observation", &result)?;
+                store::log(id, "assistant", &result)?;
+                return Ok(result);
+            }
+            Err(e) => { store::log(id, "error", &e)?; return Err(e); }
+        }
+    }
+    agent::interactive(id,prompt,writable,access,effort,device,shift,out)
+}
+
+#[unconfined]
+pub fn dispatch(v: &Value) -> Res<String> {
+    dispatch_to(v, &mut http::silent())
+}
+
+#[unconfined]
+pub fn dispatch_to(v: &Value, out: &mut http::Live) -> Res<String> {
+    let op = v.field("op")?;
+    let input = v.field("input").unwrap_or("");
+    let id = store::name(v.field("id").unwrap_or("main"))?;
+    let skill = format!("skills/{id}");
+    let session = format!("sessions/{id}");
+    let title = format!("titles/{id}");
+    match op {
+        "approval" => return crate::approval::pending(),
+        "approve" | "deny" => {
+            crate::approval::decide(id,op=="approve")?;
+            return Ok("true".to_string());
+        }
+        "state" => return state(),
+        "devices" => return crate::computer::devices(),
+        "cronPreview" => return crate::cron::preview(v.field("cron")?,v.field("offset")?, crate::now_ms()),
+        "models" if crate::scope::admin() => return Ok(strings(&config::models(v.field("provider")?, v.field("token").unwrap_or(""))?)),
+        "patches" if crate::scope::admin() => return crate::changes::recent(),
+        "patch" if crate::scope::admin() => return crate::changes::get(id),
+        "memoryHistory" if crate::scope::admin() => return db::rpc("memory-history", "", ""),
+        "stats" => return db::rpc("stats", "", ""),
+        "messages" => return records(&session, 256),
+        "recall" => return Ok(q(&crate::memory::recall(input)?)),
+        "skill" => return Ok(q(&db::load(&skill, 8192)?)),
+        "request" => {
+            let raw = store::optional(&crate::scope::temp("request"), 2097152)?;
+            return Ok(if raw.is_empty() || fs::exists(crate::scope::temp("answer")).map_err(ioerr)? { "null".to_string() } else { raw });
+        }
+        "answer" => {
+            let _guard = store::lock_named("answering")?;
+            if fs::exists(crate::scope::temp("answer")).map_err(ioerr)? { return Err("Response already received".to_string()); }
+            let req = json::parse(&store::load(&crate::scope::temp("request"), 2097152)?)?;
+            if req.field("id")? != id || input.is_empty() || input.len() > 65536 {
+                return Err("Request already closed or response is empty".to_string());
+            }
+            store::save(&crate::scope::temp("answer"), &format!("{{\"id\":{},\"answer\":{}}}", q(id), q(input)))?;
+            return Ok("true".to_string());
+        }
+        "stop" => { store::save(&crate::scope::temp("stop"), "stop")?; return Ok("true".to_string()); }
+        _ => {}
+    }
+    let _guard = store::lock()?;
+    let _ = fs::remove_file(&crate::scope::temp("stop"));
+    match op {
+        "autoLocal" if crate::scope::admin() => return config::auto_local(),
+        "probe" => {
+            let start = std::time::Instant::now();
+            let _ = http::complete(&http::message("user", "Answer with the single word OK."))?;
+            return Ok(start.elapsed().as_millis().to_string());
+        }
+        "suggestRule" => return evolve::suggest(input,v.field("question").unwrap_or(""),v.field("previous").unwrap_or("")),
+        "addRule" | "replaceRules" => evolve::adopt(input,v.field("base")?,op=="replaceRules")?,
+        "plan" => return crate::hex::generate(input,v.field("offset")?),
+        "testScript" => return Ok(q(&crate::hex::execute(v.field("script")?,id,false)?)),
+        "decidePlan" => crate::plans::decide(id,v)?,
+        "createJob" => jobs::create(id,v)?,
+        "editJob" => jobs::edit(id,v)?,
+        "runJob" => jobs::run(id,false)?,
+        "pauseJob" | "resumeJob" => jobs::pause(id,op=="pauseJob")?,
+        "generate" => return crate::changes::generate(input, v.field("module").unwrap_or("")),
+        "chat" => return Ok(q(&chat_options(id, input, v.field("access").unwrap_or("ask"), v.field("effort").unwrap_or("off"),v,out)?)),
+        "config" | "limits" | "permissions" | "connection" => config::update(v)?,
+        "rename" if !input.trim().is_empty() && input.len() <= 256 => db::save(&title, input)?,
+        "deleteChat" => {
+            db::rpc("delete-chat",id,"")?;
+        }
+        "memory" if input.len() <= 65536 && input.lines().all(|s| s.len() <= 4096) => {
+            if let Ok(base) = v.field("base") {
+                memory_change("memory-save", base, input)?;
+            } else {
+                db::save("memory", input)?;
+            }
+        }
+        "saveNote" if crate::scope::admin() => agent::memory(&input.split_whitespace().collect::<Vec<_>>().join(" "))?,
+        "restoreMemory" if crate::scope::admin() => memory_change("memory-restore", v.field("base")?, v.field("id")?)?,
+        "clearMemoryHistory" if crate::scope::admin() => db::delete("memory-history")?,
+        "saveSkill" if !input.trim().is_empty() && input.len() <= 8192 => db::save(&skill, input)?,
+        "deleteSkill" => db::delete(&skill)?,
+        "teach" | "holdout" => evolve::add(input, v.field("expected")?, if op == "teach" { "train" } else { "holdout" })?,
+        "editCase" | "deleteCase" => evolve::change(id.parse::<usize>().unwrap_or(99), v, op == "deleteCase")?,
+        "eval" | "evolve" | "try" => return Ok(evolve::evaluate(op, input)?.to_string()),
+        "rollback" => evolve::rollback()?,
+        "schedule" if id.len() <= 58 => jobs::save(id, input, v.field("minutes")?.parse::<u64>().unwrap_or(0))?,
+        "unschedule" => jobs::remove(id)?,
+        _ => return Err("Unknown command or invalid data size".to_string()),
+    }
+    Ok("true".to_string())
+}
+
+#[unconfined]
+fn memory_change(op: &str, base: &str, value: &str) -> Res<()> {
+    if !db::rpc(op, base, value)?.is_empty() {
+        return Err("Memory has changed. Refresh the page.".to_string());
+    }
+    Ok(())
+}

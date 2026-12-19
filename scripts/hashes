@@ -1,0 +1,21 @@
+#!/bin/bash
+set -eo pipefail
+cd /upstream/rattle
+source bootstrap/steps.sh
+hash_logic
+for folder in antt/lib/native-text logic/checker logic/linux/descriptors logic/reordering logic/linux/host; do
+    case "$folder" in
+      antt/*) name=text ;;
+      logic/checker) name=RattleChecker ;;
+      logic/linux/descriptors) name=RattleLinuxDescriptors ;;
+      logic/reordering) name=RattleReordering ;;
+      logic/linux/host) name=RattleLinuxHost ;;
+    esac
+    bash bazel/hash_library.sh "$name" "$folder/src" $(find -L "$folder/src" -name '*.antt' -printf '%P\n' | sort)
+done
+sed -En 's|.*"//([a-z:/]+)": "([a-zA-Z]+)".*|\1 \2|p' bazel/BUILD.bazel |
+    sed 's|^antt:std|antt/lib|; s|^antt:native|antt/lib/native|; s|^antt:reals|antt/lib/reals|; s|^antt:text|antt/lib/native-text|; s|^antt:|antt/port/|; s|^logic/linux/table|build/call-table|' |
+    while read -r folder library; do
+        echo "--logic $library=/upstream/rattle/$folder/src" | sed "s|/upstream/rattle/build/|/out/|"
+    done > /out/roots
+cp -r build/call-table /out/

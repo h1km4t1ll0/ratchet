@@ -1,0 +1,27 @@
+#![targets("x86_64-linux")]
+
+/// The candidate must gain a pass without losing any existing pass.
+#[total]
+pub fn promote(before: usize, after: usize, lost: usize) -> bool
+    ensures { result ≡ (ltb before after && eqb lost 0) }
+{
+    after > before && lost == 0
+}
+
+/// Only an enabled effect from a top-level admin with explicit consent may run.
+#[total]
+pub fn permit(admin: bool, top: bool, enabled: bool, capable: bool, confirmed: bool) -> bool
+    ensures { result ≡ ((((admin && top) && enabled) && capable) && confirmed) }
+    ensures privileged { result ≡ true → admin ≡ true }
+    ensures approved { result ≡ true → confirmed ≡ true }
+{
+    admin && top && enabled && capable && confirmed
+}
+
+/// A passing baseline in either repeat must be preserved in both candidate runs.
+#[total]
+pub fn regression(old1: bool, old2: bool, new1: bool, new2: bool) -> bool
+    ensures { result ≡ ((old1 || old2) && not (new1 && new2)) }
+{
+    (old1 || old2) && !(new1 && new2)
+}

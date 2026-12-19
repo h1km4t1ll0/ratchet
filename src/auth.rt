@@ -1,0 +1,51 @@
+// Trusted entry point for HTTP. CLI access requires local Docker privileges.
+use crate::{Res, db, scope, store, json, api, http};
+
+pub fn cookie(header: &str) -> String {
+    for pair in header.split(';') {
+        if let Some(value) = pair.trim().strip_prefix("ratchet_session=") {
+            if value.len() == 64 && value.chars().all(|c| c.is_ascii_hexdigit()) { return value.to_string(); }
+        }
+    }
+    String::new()
+}
+
+#[unconfined]
+fn session(value: &str) -> String {
+    let tls = if http::env("RATCHET_SECURE_COOKIE", "") == "1" { "; Secure" } else { "" };
+    let seconds = if value.is_empty() { 0 } else { 43200 };
+    format!("Set-Cookie: ratchet_session={value}; Path=/; Max-Age={seconds}; HttpOnly; SameSite=Strict{tls}\r\n")
+}
+
+#[unconfined]
+pub fn route(raw: &str, ticket: &str, out: &mut http::Live) -> Res<(String, String)> {
+    let request = json::parse(raw)?;
+    let op = request.field("op")?;
+    let empty = String::new();
+    if matches!(op, "bootstrap" | "me" | "login" | "logout" | "password" | "createTenant" | "members" | "addMember" | "removeMember" | "changeRole" | "revokeSessions") {
+        let reply = db::rpc("auth", ticket, raw)?;
+        let data = json::parse(&reply)?;
+        if let Ok(e) = data.field("error") { return Err(e.to_string()); }
+        if let Ok(token) = data.field("cookie") {
+            if token.len() != 64 || !token.chars().all(|c| c.is_ascii_hexdigit()) {
+                return Err("invalid session".to_string());
+            }
+            return Ok((session(token), "true".to_string()));
+        }
+        if op == "logout" || data.get("logout").is_ok() { return Ok((session(""), "true".to_string())); }
+        if op != "me" && data.get("authenticated").is_ok() { return Err("AUTH".to_string()); }
+        return Ok((empty, reply));
+    }
+    let identity = json::parse(&db::rpc("auth", ticket, "{\"op\":\"me\"}")?)?;
+    let role = identity.field("role").map_err(|_| "AUTH".to_string())?;
+    if !matches!(role, "admin" | "operator" | "viewer") { return Err("AUTH".to_string()); }
+    scope::enter(identity.field("tenant")?, role)?;
+    let view = matches!(op, "state" | "messages" | "recall" | "skill" | "stats");
+    let run = role == "operator" && matches!(op, "chat" | "stop");
+    if !scope::admin() && !view && !run { return Err("Insufficient permissions".to_string()); }
+    store::setup()?;
+    if op == "chat" && request.field("stream").unwrap_or("") == "reasoning" {
+        return Ok((empty, api::dispatch_to(&request, out)?));
+    }
+    Ok((empty, api::dispatch(&request)?))
+}
