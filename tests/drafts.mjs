@@ -43,6 +43,47 @@ fn transform(input: &str) -> String { empty(input.len()).to_string() }`
       assert.equal(calls, error === changed ? 2 : 1, id)
       assert.ok(!(await root('messages', { id })).some(row => row.role === 'plan'), id)
     }
+    // The entry point is a caller even when it has its own postcondition.
+    // A verdict on a rewritten caller alone would not keep that connection.
+    const annotated = tool
+      ? source.replace('String {', 'String ensures { true ≡ true } {')
+      : source.replace('fn run() {', 'fn run() ensures { true ≡ true } {')
+    const entry = tool ? 'transform' : 'run'
+    for (const [style, before] of [
+      ['plain', annotated],
+      ['spaced', annotated.replace('fn ' + entry + '(', 'fn  ' + entry + '  (')],
+    ]) {
+      const id = kind + '-caller-' + style
+      const after = tool ? before.replace('empty(input.len())', 'true') : before.replace('if deny()', 'if true')
+      assert.notEqual(after, before)
+      let attempts = 0
+      await assert.rejects(drive('chat', { ...request, id }, (messages, i) => {
+        attempts++
+        if (!i) return JSON.stringify({ script: before })
+        assert.match(messages.at(-1).content, /Keep run and transform unchanged/)
+        return draft(after)
+      }), changed)
+      assert.equal(attempts, 2)
+      assert.ok(!(await root('messages', { id })).some(row => row.role === 'plan'))
+    }
+    // Similar names are still editable helpers. Keep the exact annotated
+    // caller while fixing the helper under its original nontrivial contract.
+    const prefixed = tool
+      ? annotated.replaceAll('empty(', 'transform_empty(')
+      : annotated.replaceAll('deny()', 'run_check()')
+    const incorrect = tool ? prefixed.replace('n == 0', 'n != 0') : prefixed.replace('{ false }', '{ true }')
+    const pinnedId = kind + '-caller-repaired'
+    const pinned = JSON.parse(await drive('chat', { ...request, id: pinnedId }, (messages, i) => {
+      if (!i) return JSON.stringify({ script: incorrect })
+      assert.equal(i, 1)
+      assert.ok(messages.at(-1).content.includes(JSON.stringify(incorrect)))
+      return draft(prefixed)
+    }))
+    assert.equal(pinned.script, prefixed)
+    assert.match(pinned.proof, /^[a-f0-9]{64}$/)
+    assert.equal(pinned.sample, tool ? 'false' : 'ok')
+    await root('decidePlan', { id: pinnedId, token: pinned.token, decision: 'cancel' })
+    console.log('PASS  ' + kind + ' keeps annotated callers fixed while allowing verified helper repairs')
     const id = kind + '-recovered'
     let calls = 0
     const plan = JSON.parse(await drive('chat', { ...request, id }, (messages, i) => {

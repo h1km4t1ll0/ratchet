@@ -130,6 +130,17 @@ pub fn retry_lookup(native: bool, top: bool, used: bool, remaining: usize) -> bo
     native && top && !used && remaining > 1
 }
 
+/// A repair may replace a contracted helper's implementation. Both Hex
+/// entry points must keep the original calls even if they have contracts.
+#[total]
+pub fn repair_body(contracted: bool, schedule: bool, transform: bool) -> bool
+    ensures { result ≡ ((contracted && not schedule) && not transform) }
+    ensures helper { result ≡ true → contracted ≡ true }
+    ensures entry { (schedule || transform) ≡ true → result ≡ false }
+{
+    contracted && !schedule && !transform
+}
+
 /// A skill change requires an admin and an exact match to the editor's
 /// starting text. An empty starting text represents a new name.
 #[total]
