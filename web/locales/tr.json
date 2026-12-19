@@ -487,5 +487,8 @@
   "Deep reasoning": "Derin akıl yürütme",
   "The model sent an invalid tool call. No action was taken.": "Model geçersiz bir araç çağrısı gönderdi. İşlem yapılmadı.",
   "The model server interrupted generation. Please try again.": "Model sunucusu yanıt üretimini durdurdu. Tekrar deneyin.",
-  "Only the workspace folder is accessible. Use a relative path inside it.": "Yalnızca workspace klasörüne erişilebilir. Bu klasör içinde göreli bir yol belirtin."
+  "Only the workspace folder is accessible. Use a relative path inside it.": "Yalnızca workspace klasörüne erişilebilir. Bu klasör içinde göreli bir yol belirtin.",
+  "Rattle tools": "Rattle araçları",
+  "Create tool": "Araç oluştur",
+  "Text and calculations only. No file or network access.": "Yalnızca metin ve hesaplamalar. Dosya ve ağ erişimi yok."
 }

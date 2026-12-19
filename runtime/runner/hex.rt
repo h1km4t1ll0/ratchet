@@ -32,3 +32,7 @@ pub fn files(arg: &str) -> String { exchange("files",arg) }
 pub fn diff(arg: &str) -> String { exchange("diff",arg) }
 #[unconfined]
 pub fn memory(arg: &str) -> String { exchange("memory",arg) }
+
+// A tool's input travels over stdin, never through generated source or the build cache.
+#[unconfined]
+pub fn input() -> String { exchange("input", "") }

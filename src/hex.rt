@@ -22,7 +22,7 @@ fn candidate(reply:&str,offset:&str)->Res<String>{
     let cron=parsed.field("cron")?;
     let next=crate::cron::preview(cron,offset,crate::now_ms())?;
     let script=parsed.field("script")?;
-    let (trace,sample)=dispatch(script,"",false,true)?;
+    let (trace,sample)=dispatch(script,"",false,true,None)?;
     Ok(format!("{{\"title\":{},\"cron\":{},\"script\":{},\"next\":{next},\"checked\":{},\"sample\":{}}}",q(title),q(cron),q(script),q(&trace),q(&sample)))
 }
 
@@ -85,16 +85,24 @@ fn changes(dir: &str, key: &str) -> Res<(String,String)> {
 // validation only local reads are permitted, model calls are deferred.
 #[unconfined]
 pub fn check(script:&str)->Res<()>{
-    dispatch(script,"",false,true).map(|_|())
+    dispatch(script,"",false,true,None).map(|_|())
 }
 
 #[unconfined]
 pub fn execute(script:&str,id:&str,commit:bool)->Res<String>{
-    dispatch(script,id,commit,false).map(|(_,text)|text)
+    dispatch(script,id,commit,false,None).map(|(_,text)|text)
 }
 
 #[unconfined]
-fn dispatch(script:&str,id:&str,commit:bool,checking:bool)->Res<(String,String)>{
+pub fn transform(script: &str, input: &str) -> Res<String> {
+    if input.len() > 16384 { return Err("Tool input exceeds 16 KiB.".to_string()); }
+    let (_, output) = dispatch(script, "", false, false, Some(input))?;
+    if output.trim().is_empty() { return Err("Tool returned no output.".to_string()); }
+    Ok(output)
+}
+
+#[unconfined]
+fn dispatch(script:&str,id:&str,commit:bool,checking:bool,input:Option<&str>)->Res<(String,String)>{
     if script.trim().is_empty() || script.len()>16384 {return Err("Provide a Rattle script of up to 16 KiB.".to_string());}
     crate::relay::cancelled()?;
     let cfg=config::get()?;
@@ -102,7 +110,10 @@ fn dispatch(script:&str,id:&str,commit:bool,checking:bool)->Res<(String,String)>
     let address=http::env("RATCHET_RUNNER","runner:7881");
     let mut pipe=TcpStream::connect(address.as_str()).map_err(|_|"Rattle runner unavailable. Run ./ratchet up.".to_string())?;
     http::configure(&pipe,65)?;
-    let source=format!("#![targets(\"x86_64-linux\")]\nmod hex;\n#[unconfined]\nfn main() {{ run(); }}\n{script}\n");
+    let entry = if input.is_some() {
+        "let input = hex::input(); hex::post(&transform(&input));"
+    } else { "run();" };
+    let source=format!("#![targets(\"x86_64-linux\")]\nmod hex;\n#[unconfined]\nfn main() {{ {entry} }}\n{script}\n");
     pipe.write_all(format!("{}\n",q(&source)).as_bytes()).map_err(ioerr)?;
     let mut reader=BufReader::new(pipe.try_clone().map_err(ioerr)?.take(2097152));
     let mut output=String::new();
@@ -123,17 +134,23 @@ fn dispatch(script:&str,id:&str,commit:bool,checking:bool)->Res<(String,String)>
         let line=msg.field("line")?;
         if let Some(frame)=line.strip_prefix("@hex\t") {
             let (call,encoded)=frame.split_once('\t').ok_or("Hex protocol error.".to_string())?;
+            if input.is_some() && !matches!(call, "input" | "post") {
+                return Err("Custom tools can only transform the supplied input.".to_string());
+            }
             let arg=encoded.replace("%0A","\n").replace("%0D","\r").replace("%25","%");
             let tool=match call {
                 "files"|"list"|"changes"|"diff"=>"list",
                 "load"|"read"=>"read",
                 "memory"|"recall"=>"recall",
+                "input" if input.is_some() => "input",
                 "post"|"ask"|"agent"=>call,
                 _=>return Err("Unknown Hex call.".to_string()),
             };
-            if call!="post" && (arg.trim().is_empty() || arg.len()>4096){return Err("Invalid Hex argument.".to_string());}
+            if call!="input" && call!="post" && (arg.trim().is_empty() || arg.len()>4096){return Err("Invalid Hex argument.".to_string());}
             let mut answer=String::new();
-            if tool=="ask" || tool=="agent" {
+            if tool=="input" {
+                answer=input.unwrap_or("").to_string();
+            } else if tool=="ask" || tool=="agent" {
                 if tool=="agent" && (!output.is_empty() || reads>0){return Err("Use ask to analyze collected data.".to_string());}
                 if matches!(cfg.provider.as_str(),"offline"|"relay"){return Err("Connect a model for this task.".to_string());}
                 instruction=arg;

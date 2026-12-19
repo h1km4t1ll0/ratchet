@@ -93,11 +93,14 @@ export function feed(s, messages, waiting, admin, session, checkingScript = fals
     .map((m, n) => {
       const text = h(m.content)
       if (m.role === 'plan') {
-        const { token } = JSON.parse(m.content)
+        const plan = JSON.parse(m.content)
+        const { token } = plan
+        const active = admin && n === messages.findLastIndex((row) => row.role === 'plan' || row.decision)
+        if (plan.kind === 'tool') return toolPlan(plan, active)
         const job = messages.some((row) => row.decision === token) && s.jobs.find((j) => j.id === token)
         return chatPlan(
           m,
-          admin && n === messages.findLastIndex((row) => row.role === 'plan' || row.decision),
+          active,
           job,
           admin,
         )
@@ -145,7 +148,10 @@ export function page(s, key) {
         tr(
           'Select tools for the entire workspace. You can change the action confirmation order in the chat below the message field.',
         ),
-        `<div class="card">${Object.entries(tools)
+        `<div class="row"><h2 class="grow">${tr('Rattle tools')}</h2>${button('insert', 'plus', tr('Create tool'), 'tool')}</div>
+        <p>${tr('Text and calculations only. No file or network access.')}</p>
+        ${(s.custom || []).map(k => item('tool', k, '/use ' + k, ib('insert', 'play', tr('Run tool'), 'use ' + k) + ib('deleteTool', 'trash', tr('Delete'), k))).join('')}
+        <div class="card">${Object.entries(tools)
           .filter(([key]) => key !== 'organize' || s.project)
           .map(([k, [ic, t, d]]) =>
             item(
@@ -199,4 +205,18 @@ export function memoryHistory(rows) {
       ${button('restoreMemory', 'history', tr('Restore'), id)}
     </details>`).join('')}</div>
     ${button('clearMemoryHistory', 'trash', tr('Clear history'), '', 'quiet danger')}`
+}
+
+function toolPlan(plan, active) {
+  const title = h(plan.title)
+  const code = `<details><summary>${tr('Code')} · Rattle</summary><pre>${h(plan.script)}</pre></details>`
+  if (!active) return `<details><summary>${tr('Tool')} · ${title}</summary><pre>${h(plan.script)}</pre></details>`
+  return `<form id="toolPlan" class="hex-panel in-plan" data-token="${h(plan.token)}">
+    <div class="row"><span class="job-icon">${i('tool', 18)}</span><strong class="grow clip">${title}</strong></div>
+    <div class="build-ok">${i('check', 16)}${tr('Script compiled and checked')}</div>
+    <div class="build-preview pre">/use ${title} ${h(plan.example)}<br>→ ${h(plan.sample)}</div>
+    ${code}<small>${tr('Text and calculations only. No file or network access.')}</small>
+    <div class="hex-error" role="alert"></div>
+    <div class="hex-bottom">${button('cancelTool', null, tr('Cancel'), '', 'quiet')}<button class="primary">${tr('Enable')}</button></div>
+  </form>`
 }

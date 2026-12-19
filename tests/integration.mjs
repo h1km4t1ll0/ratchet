@@ -274,6 +274,13 @@ async function drive(op, args, reply, allow = false, tool = 'write') {
   return result
 }
 await testLoop(root, drive, cfg)
+const { testCustom } = await import('./custom.mjs')
+await testCustom(root, other, operator, drive)
+if (process.env.RATCHET_TEST_UI === '1') {
+  const { withChat } = await import('./composer.mjs')
+  const { testCustomUI } = await import('./custom.mjs')
+  await withChat(url, credentials, (page, click) => testCustomUI(page, click, root))
+}
 const planId = 'in-chat'
 const planCommand = { id: planId, input: 'Set a reminder', offset: '420' }
 const replyPlan = () =>

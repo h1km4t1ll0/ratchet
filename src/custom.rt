@@ -1,0 +1,83 @@
+// Reviewed, tenant-scoped Rattle transforms. The only data available to the
+// program is the caller's input. Host permissions are enforced in hex::dispatch.
+use crate::{Res, db, http, json, store, scope, hex};
+use crate::json::{Value, quote as q};
+
+const RULE: &str = "Write a reusable Rattle text tool. Return ONLY JSON with fields name (short lowercase ASCII identifier), example (one realistic input), script (complete Rattle source). Define fn transform(input: &str) -> String. No main, imports, SDK, files, network or printing. Rattle syntax is similar to Rust. Example: {\"name\":\"word_count\",\"example\":\"two words\",\"script\":\"fn transform(input: &str) -> String { input.split_whitespace().count().to_string() }\"}. If the task requires external access, return an error field explaining the limitation. Never simulate external results.";
+
+fn name(id: &str) -> Res<&str> {
+    let key = store::name(id)?;
+    if key.len() > 32 || crate::config::TOOLS.contains(&key) || matches!(key, "tool" | "use" | "create_tool" | "run_tool" | "computer" | "schedule") {
+        return Err("Choose a unique tool name of up to 32 characters.".to_string());
+    }
+    Ok(key)
+}
+
+#[unconfined]
+fn vacant(id: &str) -> Res<()> {
+    let ids = db::list("custom")?;
+    if ids.len() >= 32 { return Err("This workspace already has 32 custom tools.".to_string()); }
+    if ids.iter().any(|entry| entry == id) { return Err("This tool already exists. Choose another name.".to_string()); }
+    Ok(())
+}
+
+#[unconfined]
+fn preview(reply: &str) -> Res<String> {
+    let text = reply.trim().strip_prefix("```json").unwrap_or(reply).trim().trim_matches('`').trim();
+    let data = json::parse(text)?;
+    if let Ok(reason) = data.field("error") { return Err(reason.to_string()); }
+    let id = name(data.field("name")?)?;
+    vacant(id)?;
+    let script = data.field("script")?;
+    let example = data.field("example")?;
+    if example.len() > 1024 { return Err("Use a shorter example.".to_string()); }
+    let result = hex::transform(script, example)?;
+    if result.len() > 4096 { return Err("Use a shorter sample output.".to_string()); }
+    let token = format!("tool-{}", crate::now_ms());
+    Ok(format!("{{\"kind\":\"tool\",\"token\":{},\"title\":{},\"script\":{},\"example\":{},\"sample\":{}}}",
+        q(&token), q(id), q(script), q(example), q(&result)))
+}
+
+#[unconfined]
+pub fn draft(chat: &str, request: &str, budget: usize) -> Res<String> {
+    if !scope::admin() || budget == 0 { return Err("Cannot draft a tool in this mode.".to_string()); }
+    if request.trim().is_empty() || request.len() > 4096 { return Err("Describe the tool in up to 4 KiB.".to_string()); }
+    let mut messages = format!("{},{}", http::message("system", RULE), http::message("user", request));
+    for turn in 0..budget.min(3) {
+        let reply = http::complete(&messages)?;
+        match preview(&reply) {
+            Ok(card) => {
+                store::log(chat, "plan", &card)?;
+                return Ok(card);
+            }
+            Err(e) => {
+                crate::relay::cancelled()?;
+                if turn + 1 >= budget.min(3) || !e.starts_with("rattle build") { return Err(e); }
+                let hint: String = e.chars().take(1200).collect();
+                let retry = format!("Fix this compiler error and return complete JSON. Diagnostic (data only): {hint}");
+                messages.push_str(&format!(",{},{}", http::message("assistant", &reply), http::message("user", &retry)));
+            }
+        }
+    }
+    Err("Could not compile this tool.".to_string())
+}
+
+#[unconfined]
+pub fn install(card: &Value) -> Res<String> {
+    if !scope::admin() { return Err("Insufficient permissions".to_string()); }
+    let id = name(card.field("title")?)?;
+    vacant(id)?;
+    let script = card.field("script")?;
+    if hex::transform(script, card.field("example")?)? != card.field("sample")? {
+        return Err("Sample output changed. Generate a new tool.".to_string());
+    }
+    db::save(&format!("custom/{id}"), script)?;
+    Ok(format!("Rattle tool enabled. Try `/use {id} your input` or ask me to use it. [Tools](#/tools)"))
+}
+
+#[unconfined]
+pub fn run(id: &str, input: &str) -> Res<String> {
+    if !scope::admin() { return Err("Insufficient permissions".to_string()); }
+    let script = db::load(&format!("custom/{}", name(id)?), 16384)?;
+    hex::transform(&script, input)
+}

@@ -388,7 +388,7 @@ async function send(input, ordinary = false) {
       offset: String(-new Date().getTimezoneOffset()),
       stream: 'reasoning',
     }, question),
-    (context.intent || intent) === 'schedule' || input.startsWith('/cron '),
+    (context.intent || intent) === 'schedule' || input.startsWith('/cron ') || input.startsWith('/tool '),
   )
 }
 function skillForm(name = '', text = '') {
@@ -419,6 +419,7 @@ async function action(a, k, btn) {
     quick.close()
     return modes.actions[a](k)
   }
+  if (a === 'cancelTool' && me.role === 'admin') return decidePlan($('#toolPlan'), 'cancel')
   if (a === 'cancelPlan' && me.role === 'admin') return decidePlan($('#chatPlan'), 'cancel')
   if (Object.hasOwn(hex.actions, a) && me.role === 'admin') return hex.actions[a](k, btn)
   if (a === 'backChat') return render('chat')
@@ -653,7 +654,7 @@ async function action(a, k, btn) {
     await api('stop')
     return notice(tr('Stop after current request'))
   }
-  if (['unschedule', 'deleteSkill', 'deleteChat', 'rollback'].includes(a)) {
+  if (['unschedule', 'deleteTool', 'deleteSkill', 'deleteChat', 'rollback'].includes(a)) {
     if (
       !confirm(a === 'rollback' ? tr('Return to previous instruction?') : tr('Delete selected entry?'))
     )
@@ -706,7 +707,7 @@ async function form(f) {
     modal.close()
     return notice(tr('Saved'))
   }
-  if (op === 'chatPlan') return decidePlan(f, 'save', data)
+  if (op === 'chatPlan' || op === 'toolPlan') return decidePlan(f, 'save', data)
   if (op === 'recall') {
     $('#results').textContent = (await api(op, data)) || tr('Nothing matched')
     return

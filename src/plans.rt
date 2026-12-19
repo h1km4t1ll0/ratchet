@@ -42,6 +42,8 @@ pub fn decide(chat:&str,v:&Value)->Res<()>{
     let token=v.field("token")?;
     let plan=pending(chat,token)?;
     let message=match v.field("decision")? {
+        "cancel" if plan.field("kind").unwrap_or("") == "tool" => "Tool draft discarded.".to_string(),
+        "save" if plan.field("kind").unwrap_or("") == "tool" => crate::custom::install(&plan)?,
         "cancel"=>"Task cancelled. The schedule is unchanged.".to_string(),
         "save"=>{
             let title=v.field("title")?;

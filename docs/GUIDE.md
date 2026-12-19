@@ -59,6 +59,16 @@ To organize a host directory, set `RATCHET_PROJECT` in the local `.env` to its a
 - Use `/organize` to review moves into docs, images, archives, logs, reports and media. Hidden entries, symlinks, existing destinations and protected project files are skipped. A changed plan requires another review.
 - A batch can stop after some moves. Read the report before retrying. Remove the setting and restart to disconnect.
 
+## Build a tool in chat
+
+As an administrator, connect a model and ask Hex to build a reusable tool. For example, “Make a tool called word_count that counts words separated by whitespace.” To request a draft directly, use **+ → Create tool** or send `/tool` followed by your description.
+
+Hex compiles the Rattle code and runs an example in isolation. Inspect the input, output and **Code** in the chat. The example is a smoke test. Check that the result matches your intent. Choose **Cancel** to discard it or **Enable** to make it available across chats in the same tenant.
+
+Try `/use word_count one two three` in another chat. The direct command runs without a model. You can also pick the tool from **+** or ask Hex to use it by name. Remove it under **Tools → Rattle tools**.
+
+These tools transform text and perform calculations. They cannot read workspace files, access the network, call models or run other tools. Only administrators outside read-only mode can create or invoke them. Each tenant can keep up to 32 tools. For a recurring file report, [schedule a script](#schedule-a-script). For changes to the engine itself, request a source patch and review it separately.
+
 ## Schedule a script
 
 Send `/cron Every weekday at 9, report changes in my workspace`. Hex proposes a title, cron expression and source. Review the preview and next runs. Request a revision, use **Test run**, or click **Enable**. A preview can consume model tokens. It does not activate a job or advance the saved snapshot.

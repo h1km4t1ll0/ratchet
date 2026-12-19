@@ -487,5 +487,8 @@
   "Deep reasoning": "Hluboké uvažování",
   "The model sent an invalid tool call. No action was taken.": "Model odeslal neplatné volání nástroje. Akce nebyla provedena.",
   "The model server interrupted generation. Please try again.": "Server modelu přerušil generování. Zkuste to znovu.",
-  "Only the workspace folder is accessible. Use a relative path inside it.": "Přístupná je pouze složka workspace. Zadejte relativní cestu v této složce."
+  "Only the workspace folder is accessible. Use a relative path inside it.": "Přístupná je pouze složka workspace. Zadejte relativní cestu v této složce.",
+  "Rattle tools": "Nástroje Rattle",
+  "Create tool": "Vytvořit nástroj",
+  "Text and calculations only. No file or network access.": "Pouze text a výpočty. Bez přístupu k souborům a síti."
 }

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 
 // The isolated engine serves only /api. Fulfil static requests from this checkout.
-export async function testComposer(url, credentials) {
+export async function withChat(url, credentials, test) {
   const require = createRequire(new URL('../.toolchain/ui/package.json', import.meta.url))
   const { chromium } = require('playwright')
   const browser = await chromium.launch({ channel: 'chrome' })
@@ -26,6 +26,19 @@ export async function testComposer(url, credentials) {
     await page.fill('#login [name=username]', credentials.username)
     await page.fill('#login [name=password]', credentials.password)
     await click('#login .primary')
+    await test(page, click)
+    assert.deepEqual(errors, [])
+  } catch (e) {
+    const page = browser.contexts()[0]?.pages()[0]
+    if (page) console.error(await page.locator('.hex-error,#toast').allTextContents())
+    throw e
+  } finally {
+    await browser.close()
+  }
+}
+
+export async function testComposer(url, credentials) {
+  await withChat(url, credentials, async (page, click) => {
     const text = page.locator('#compose textarea')
     await text.fill('Draft')
     await click('.provider')
@@ -163,15 +176,8 @@ export async function testComposer(url, credentials) {
     await testKnowledge(page)
     console.log('PASS  links, browser history, inline jobs and opt-in device picker')
     console.log('PASS  chat feedback, preview, adoption, rollback, mobile schedule and paused edits')
-    assert.deepEqual(errors, [])
     console.log('PASS  composer, responsive layout, in-chat controls, real MLX request, draft')
-  } catch (e) {
-    const page = browser.contexts()[0]?.pages()[0]
-    if (page) console.error(await page.locator('.hex-error,#toast').allTextContents())
-    throw e
-  } finally {
-    await browser.close()
-  }
+  })
 }
 
 // Requires an authenticated chat with at least one assistant message.

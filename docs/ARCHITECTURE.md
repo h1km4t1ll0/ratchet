@@ -39,6 +39,12 @@ flowchart LR
 - **Providers.** A provider may receive notes, tools, selected source files and conversation context. Configure a trusted external plugin using `RATCHET_PLUGIN_URL` and `RATCHET_PLUGIN_DESCRIPTION`. Enabling it allows approved HTTP POST requests carrying an `input` string.
 - **Availability.** Temporary locks, pending approvals and cancellation signals live in memory. Restarting does not resume a partially executed action. Recheck effects before retrying. Keep one engine replica until scheduling and locking are coordinated across replicas.
 
+## Reusable Rattle tools
+
+[custom.rt](../src/custom.rt) asks the model for a named `fn transform(input: &str) -> String` and an example. The runner compiles the source and executes the example before the server stores a draft in chat. Activation requires an administrator and the current chat token. The engine retrieves the stored source, repeats the sample and checks its output before saving the tool under `custom/<name>` in the tenant database.
+
+The runner receives input as data over its standard I/O protocol. [hex.rt](../src/hex.rt) accepts only the `input` and `post` operations for a transform. The model can request an installed tool through `run_tool`, while `/use` executes it directly. A custom tool grants no additional host permissions.
+
 ## Scheduled code
 
 [plans.rt](../src/plans.rt) stores a checked draft in chat. The administrator must confirm its current token. [jobs.rt](../src/jobs.rt) checks submitted scripts again and reserves the next due time before a scheduled run. The job chat records results and failures. Repeated failures do not trigger immediate catch-up loops.

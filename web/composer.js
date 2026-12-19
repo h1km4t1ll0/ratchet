@@ -166,6 +166,10 @@ export function composer({ state, user, api, notice, tools, allowed, picker }) {
     const links = Object.entries(tools)
       .filter(([key]) => allowed(key))
       .map(([k, [ic, t]]) => button('insert', ic, k === 'list' && state().project ? t + ' · workspace' : t, k, 'quick-link'))
+    if (admin() && mode !== 'read') {
+      if (state().config.provider !== 'offline') links.unshift(button('insert', 'plus', tr('Create tool'), 'tool', 'quick-link'))
+      for (const name of state().custom || []) links.push(button('insert', 'tool', name, 'use ' + name, 'quick-link'))
+    }
     if (state().project && allowed('list'))
       links.unshift(button('run', 'folder', tr('Project root'), '/project', 'quick-link'))
     open(

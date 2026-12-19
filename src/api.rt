@@ -26,6 +26,7 @@ fn state() -> Res<String> {
         jobs.push(db::load(&format!("jobs/{}", store::name(&id)?), 32768)?);
     }
     let cfg = config::get()?;
+    let custom = if crate::scope::admin() { strings(&db::list("custom")?) } else { "[]".to_string() };
     let skills = strings(&db::list("skills")?);
     let files = strings(&store::list(&crate::scope::workspace())?);
     let snapshot = json::parse(&db::rpc("memory-state", "", "")?)?;
@@ -39,7 +40,7 @@ fn state() -> Res<String> {
     let previous = !db::optional("policy",65536)?.is_empty();
     let plugin = !http::env("RATCHET_PLUGIN_URL", "").is_empty();
     let busy = store::lock().is_err();
-    Ok(format!("{{\"database\":{database},\"project\":{project},\"config\":{},\"skills\":{skills},\"files\":{files},\"memory\":{memory},\"memoryRevision\":{revision},\"sessions\":{sessions},\"jobs\":[{}],\"history\":{history},\"report\":{report},\"cases\":{cases},\"evaluations\":{evaluations},\"policy\":{policy},\"previous\":{previous},\"plugin\":{plugin},\"busy\":{busy}}}",
+    Ok(format!("{{\"database\":{database},\"project\":{project},\"config\":{},\"skills\":{skills},\"custom\":{custom},\"files\":{files},\"memory\":{memory},\"memoryRevision\":{revision},\"sessions\":{sessions},\"jobs\":[{}],\"history\":{history},\"report\":{report},\"cases\":{cases},\"evaluations\":{evaluations},\"policy\":{policy},\"previous\":{previous},\"plugin\":{plugin},\"busy\":{busy}}}",
         cfg.public(), jobs.join(",")))
 }
 
@@ -70,6 +71,13 @@ fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Val
         if prompt.starts_with('/') || options.get("intent").is_ok(){return Err("Send the computer task in a separate message.".to_string());}
         if !writable {return Err("Insufficient permissions".to_string());}
         crate::computer::target(device)?;
+    }
+    if let Some(request) = prompt.strip_prefix("/tool ") {
+        if !writable { return Err("Insufficient permissions".to_string()); }
+        store::log(id, "user", prompt)?;
+        let result = crate::custom::draft(id, request, config::get()?.steps);
+        if let Err(e) = &result { store::log(id, "error", e)?; }
+        return result;
     }
     if options.field("intent").unwrap_or("")=="schedule" || prompt.starts_with("/cron ") {
         if !writable{return Err("Insufficient permissions".to_string());}
@@ -106,6 +114,10 @@ fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Val
     if let Some(command) = prompt.strip_prefix('/') {
         let (tool, arg) = command.split_once(' ').unwrap_or((command, ""));
         let action = match tool {
+            "use" if writable => {
+                let (name, input) = arg.split_once(' ').unwrap_or((arg, ""));
+                format!("{{\"tool\":\"run_tool\",\"path\":{},\"input\":{}}}", q(name), q(input))
+            }
             "propose" => {
                 let (module, task) = arg.split_once(' ').ok_or("/propose memory change description".to_string())?;
                 format!("{{\"tool\":\"propose\",\"path\":{},\"input\":{}}}",q(module),q(task))
@@ -145,6 +157,10 @@ fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Val
                         "propose" if admin && cfg.can_propose() => "/propose module task",
                         _ => continue,
                     });
+                }
+                if admin {
+                    if cfg.provider != "offline" { commands.push("/tool description"); }
+                    commands.push("/use name input");
                 }
                 let help = if commands.is_empty() { "No commands available".to_string() } else { commands.join("\n") };
                 store::log(id, "user", prompt)?;
@@ -256,6 +272,7 @@ pub fn dispatch_to(v: &Value, out: &mut http::Live) -> Res<String> {
         "restoreMemory" if crate::scope::admin() => memory_change("memory-restore", v.field("base")?, v.field("id")?)?,
         "clearMemoryHistory" if crate::scope::admin() => db::delete("memory-history")?,
         "saveSkill" if !input.trim().is_empty() && input.len() <= 8192 => db::save(&skill, input)?,
+        "deleteTool" if crate::scope::admin() => db::delete(&format!("custom/{id}"))?,
         "deleteSkill" => db::delete(&skill)?,
         "teach" | "holdout" => evolve::add(input, v.field("expected")?, if op == "teach" { "train" } else { "holdout" })?,
         "editCase" | "deleteCase" => evolve::change(id.parse::<usize>().unwrap_or(99), v, op == "deleteCase")?,

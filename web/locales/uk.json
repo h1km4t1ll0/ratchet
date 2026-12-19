@@ -487,5 +487,8 @@
   "Deep reasoning": "Глибоке міркування",
   "The model sent an invalid tool call. No action was taken.": "Модель надіслала некоректний виклик інструмента. Дію не виконано.",
   "The model server interrupted generation. Please try again.": "Сервер моделі перервав генерацію. Спробуйте ще раз.",
-  "Only the workspace folder is accessible. Use a relative path inside it.": "Доступна лише робоча папка workspace. Укажіть відносний шлях у ній."
+  "Only the workspace folder is accessible. Use a relative path inside it.": "Доступна лише робоча папка workspace. Укажіть відносний шлях у ній.",
+  "Rattle tools": "Інструменти Rattle",
+  "Create tool": "Створити інструмент",
+  "Text and calculations only. No file or network access.": "Лише текст і обчислення. Без доступу до файлів і мережі."
 }

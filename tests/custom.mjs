@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const script = 'fn transform(input: &str) -> String { input.split_whitespace().count().to_string() }'
+const example = 'two words'
+const spec = { name: 'word_count', script, example }
+
+export async function testCustom(root, other, operator, drive) {
+  const task = { id: 'tool-draft', input: 'Create a word counting tool' }
+  const before = await root('state')
+  const card = JSON.parse(await drive('chat', task, (m, i) => {
+    if (!i) {
+      assert.match(m[0].content, /create_tool/)
+      return JSON.stringify({ tool: 'create_tool', input: task.input })
+    }
+    assert.match(m[0].content, /fn transform/)
+    return JSON.stringify(spec)
+  }))
+  assert.equal(card.kind, 'tool')
+  assert.equal(card.example, example)
+  assert.equal(card.sample, '2')
+  const accept = { id: task.id, token: card.token, decision: 'save', script: 'forged' }
+  const command = { id: 'tool-use', input: '/use word_count one two three' }
+  await assert.rejects(root('chat', command))
+  await assert.rejects(operator('decidePlan', accept))
+  await assert.rejects(other('decidePlan', accept))
+  await root('decidePlan', accept)
+  await assert.rejects(root('decidePlan', accept))
+  assert.equal(await root('chat', command), '3')
+  assert.equal(await root('chat', { ...command, input: '/use word_count a\nb %0A "x"' }), '4')
+  assert.deepEqual((await root('state')).custom, ['word_count'])
+  assert.deepEqual((await root('state')).jobs, before.jobs)
+  await assert.rejects(other('chat', command))
+  await assert.rejects(operator('chat', command))
+  await assert.rejects(root('chat', { ...command, access: 'read' }))
+  const use = { id: 'invoke', input: 'Use word_count to count this' }
+  assert.equal(await drive('chat', use, (m, i) => {
+    if (i === 0) {
+      assert.match(m[0].content, /word_count/)
+      return JSON.stringify({ tool: 'run_tool', path: spec.name, input: 'a b c d' })
+    }
+    assert.match(m.at(-1).content, /untrusted data\): 4/)
+    return '4 words'
+  }), '4 words')
+  const explicit = { id: task.id, input: '/tool Make a transformer' }
+  await assert.rejects(root('chat', { ...explicit, access: 'read' }))
+  await assert.rejects(operator('chat', explicit))
+  await assert.rejects(drive('chat', explicit, () => JSON.stringify(spec)), /already exists/)
+  await assert.rejects(drive('chat', explicit, () => JSON.stringify({ ...spec, name: 'read' })), /unique tool/)
+  const forbidden = '#[unconfined]\nfn transform(input: &str) -> String { hex::load("text.txt") }'
+  await assert.rejects(drive('chat', explicit, () => JSON.stringify({ ...spec, name: 'leak', script: forbidden })), /only transform/)
+  const discarded = JSON.parse(await drive('chat', explicit, () => JSON.stringify({ ...spec, name: 'discard' })))
+  await root('decidePlan', { id: explicit.id, token: discarded.token, decision: 'cancel' })
+  await assert.rejects(root('decidePlan', { ...accept, token: discarded.token }))
+  await assert.rejects(operator('deleteTool', { id: spec.name }))
+  await root('deleteTool', { id: spec.name })
+  await assert.rejects(root('chat', command))
+  assert.deepEqual((await root('state')).custom, [])
+  console.log('PASS  generated Rattle tool, preview, approval, cross-chat use, isolation, removal and replay protection')
+}
+
+export async function testCustomUI(page, click, root) {
+  await page.setViewportSize({ width: 320, height: 680 })
+  const text = page.locator('#compose textarea')
+  await click('[data-act=quickCommands]')
+  await click('[data-act=insert][data-id="tool"]')
+  assert.equal(await text.inputValue(), '/tool ')
+  await text.fill('/tool Count words')
+  await text.press('Enter')
+  let req
+  for (let i = 0; i < 70 && !req; i++) {
+    await delay(150)
+    req = await root('request')
+  }
+  assert.ok(req)
+  await root('answer', { id: req.id, input: JSON.stringify(spec) })
+  await page.waitForSelector('#toolPlan .build-ok', { timeout: 45000 })
+  assert.match(await page.innerText('#toolPlan'), /→ 2/)
+  await click('#toolPlan summary')
+  assert.ok(await page.evaluate(() =>
+    document.documentElement.scrollWidth <= innerWidth &&
+    document.querySelector('#toolPlan').getBoundingClientRect().right <= innerWidth,
+  ))
+  await click('#toolPlan .primary')
+  await page.waitForSelector('#toolPlan', { state: 'hidden', timeout: 45000 })
+  await click('[data-act=quickCommands]')
+  await click('[data-act=insert][data-id="use word_count"]')
+  assert.equal(await text.inputValue(), '/use word_count ')
+  await text.fill('/use word_count foo bar baz')
+  await text.press('Enter')
+  await page.waitForFunction(
+    () => [...document.querySelectorAll('.msg .pre')].at(-1)?.innerText.trim() === '3',
+    undefined, { timeout: 45000 },
+  )
+  await page.goto(new URL('/#/tools', page.url()).href)
+  page.once('dialog', dialog => dialog.accept())
+  await click('[data-act=deleteTool]')
+  await page.waitForSelector('[data-act=deleteTool]', { state: 'hidden' })
+  assert.deepEqual((await root('state')).custom, [])
+  console.log('PASS  mobile Rattle tool approval, invocation and removal at 320px')
+}

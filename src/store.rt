@@ -133,7 +133,7 @@ pub fn history(session: &str) -> Res<String> {
         let content = item.field("content")?;
         if role=="plan" && !pending.is_empty(){
             let card=json::parse(content)?;
-            let description=format!("Draft only, awaiting user confirmation: {} ({})",card.field("title")?,card.field("cron")?);
+            let description=format!("Draft only, awaiting user confirmation: {} ({})",card.field("title")?,card.field("cron").unwrap_or("Rattle tool"));
             turns.push(format!("{pending},{},",crate::http::message("assistant",&description)));
             pending.clear();
             if turns.len()>12{turns.remove(0);}

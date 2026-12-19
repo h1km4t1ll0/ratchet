@@ -487,5 +487,8 @@
   "Deep reasoning": "Raisonnement approfondi",
   "The model sent an invalid tool call. No action was taken.": "Le modèle a envoyé un appel d’outil incorrect. Aucune action effectuée.",
   "The model server interrupted generation. Please try again.": "Le serveur du modèle a interrompu la génération. Réessayez.",
-  "Only the workspace folder is accessible. Use a relative path inside it.": "Seul le dossier workspace est accessible. Indiquez un chemin relatif dans ce dossier."
+  "Only the workspace folder is accessible. Use a relative path inside it.": "Seul le dossier workspace est accessible. Indiquez un chemin relatif dans ce dossier.",
+  "Rattle tools": "Outils Rattle",
+  "Create tool": "Créer un outil",
+  "Text and calculations only. No file or network access.": "Texte et calculs uniquement. Aucun accès aux fichiers ni au réseau."
 }

@@ -487,5 +487,8 @@
   "Deep reasoning": "Fördjupat resonemang",
   "The model sent an invalid tool call. No action was taken.": "Modellen skickade ett ogiltigt verktygsanrop. Ingen åtgärd utfördes.",
   "The model server interrupted generation. Please try again.": "Modellservern avbröt genereringen. Försök igen.",
-  "Only the workspace folder is accessible. Use a relative path inside it.": "Endast mappen workspace är tillgänglig. Ange en relativ sökväg i den."
+  "Only the workspace folder is accessible. Use a relative path inside it.": "Endast mappen workspace är tillgänglig. Ange en relativ sökväg i den.",
+  "Rattle tools": "Rattle-verktyg",
+  "Create tool": "Skapa verktyg",
+  "Text and calculations only. No file or network access.": "Endast text och beräkningar. Ingen åtkomst till filer eller nätverk."
 }

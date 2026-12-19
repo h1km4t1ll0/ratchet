@@ -487,5 +487,8 @@
   "Deep reasoning": "Diepgaand redeneren",
   "The model sent an invalid tool call. No action was taken.": "Het model stuurde een ongeldige toolaanroep. Er is geen actie uitgevoerd.",
   "The model server interrupted generation. Please try again.": "De modelserver heeft het genereren onderbroken. Probeer het opnieuw.",
-  "Only the workspace folder is accessible. Use a relative path inside it.": "Alleen de map workspace is toegankelijk. Geef een relatief pad binnen die map op."
+  "Only the workspace folder is accessible. Use a relative path inside it.": "Alleen de map workspace is toegankelijk. Geef een relatief pad binnen die map op.",
+  "Rattle tools": "Rattle-tools",
+  "Create tool": "Tool maken",
+  "Text and calculations only. No file or network access.": "Alleen tekst en berekeningen. Geen toegang tot bestanden of het netwerk."
 }

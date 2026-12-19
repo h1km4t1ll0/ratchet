@@ -4,7 +4,7 @@
 
 # Ratchet · Built with Rattle
 
-**A self-hosted AI agent that turns chat requests into tested, scheduled Rattle scripts.**
+**A self-hosted AI agent that builds reusable tools and scheduled scripts in Rattle.**
 
 [![Checks](https://github.com/h1km4t1ll0/ratchet/actions/workflows/checks.yml/badge.svg)](https://github.com/h1km4t1ll0/ratchet/actions/workflows/checks.yml)
 [![Core](https://img.shields.io/badge/core-Rattle-FF884D?style=flat-square&labelColor=25282D)](https://github.com/anthropics/rattle)
@@ -28,6 +28,8 @@ fn run() {
     hex::changes(".");
 }
 ```
+
+Hex can also build a tool you can call from any chat in the same workspace. Try `/tool Count words in text. Call it word_count.` Review the Rattle code and sample result, click **Enable**, then send `/use word_count one two three`. The answer is `3`. [How custom tools work](docs/GUIDE.md#build-a-tool-in-chat)
 
 ## Quick start
 

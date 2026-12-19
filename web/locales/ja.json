@@ -487,5 +487,8 @@
   "Deep reasoning": "深い思考",
   "The model sent an invalid tool call. No action was taken.": "モデルのツール呼び出しが無効です。操作は実行されませんでした。",
   "The model server interrupted generation. Please try again.": "モデルサーバーが生成を中断しました。もう一度お試しください。",
-  "Only the workspace folder is accessible. Use a relative path inside it.": "アクセスできるのは workspace フォルダーのみです。その中の相対パスを指定してください。"
+  "Only the workspace folder is accessible. Use a relative path inside it.": "アクセスできるのは workspace フォルダーのみです。その中の相対パスを指定してください。",
+  "Rattle tools": "Rattle ツール",
+  "Create tool": "ツールを作成",
+  "Text and calculations only. No file or network access.": "テキストと計算のみ。ファイルやネットワークにはアクセスできません。"
 }

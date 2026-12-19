@@ -38,7 +38,7 @@ The API checks that the original fragment is unique and the stored base still ma
 
 The browser loads ES modules directly from `web/`. English labels are the translation keys. Use literal `tr('...')` calls and update each of the 15 catalogs in `web/locales/`. Keep the Kubernetes file list in sync. Run `node tests/checks.mjs` before committing.
 
-For browser tests install Playwright in the ignored toolchain directory with `npm install --prefix .toolchain/ui playwright`. Install Chrome and run `RATCHET_TEST_MLX=1 RATCHET_TEST_UI=1 ./ratchet test` against a running MLX server.
+For browser tests install Playwright in the ignored toolchain directory with `npm install --prefix .toolchain/ui playwright`. Install Chrome and run `RATCHET_TEST_UI=1 ./ratchet test` for the mobile tool workflow with a scripted model. Add `RATCHET_TEST_MLX=1` to exercise the full composer against a running MLX server.
 
 ## Change discipline
 

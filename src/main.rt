@@ -4,6 +4,7 @@ mod json;
 mod http;
 mod calls;
 mod context;
+mod custom;
 mod store;
 mod project;
 mod agent;

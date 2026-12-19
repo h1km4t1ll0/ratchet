@@ -487,5 +487,8 @@
   "Deep reasoning": "गहन विचार",
   "The model sent an invalid tool call. No action was taken.": "मॉडल ने अमान्य टूल कॉल भेजी। कोई कार्रवाई नहीं हुई।",
   "The model server interrupted generation. Please try again.": "मॉडल सर्वर ने उत्तर बनाना रोक दिया। फिर कोशिश करें।",
-  "Only the workspace folder is accessible. Use a relative path inside it.": "केवल workspace फ़ोल्डर उपलब्ध है। उसके अंदर का सापेक्ष पथ दें।"
+  "Only the workspace folder is accessible. Use a relative path inside it.": "केवल workspace फ़ोल्डर उपलब्ध है। उसके अंदर का सापेक्ष पथ दें।",
+  "Rattle tools": "Rattle टूल",
+  "Create tool": "टूल बनाएँ",
+  "Text and calculations only. No file or network access.": "केवल टेक्स्ट और गणना। फ़ाइल या नेटवर्क का ऐक्सेस नहीं है।"
 }
