@@ -128,6 +128,39 @@ pub fn memory(note: &str) -> Res<()> {
     db::save("memory", &notes)
 }
 
+// Narrow the native function list only for a single JSON document. Keep
+// case-sensitive paths distinct. A dotted number can be a version.
+fn single_json_edit(prompt: &str) -> bool {
+    let mut target: Option<&str> = None;
+    let mut inplace = false;
+    let mut previous = String::new();
+    let mut negative = false;
+    for raw in prompt.split(|c: char| !c.is_alphanumeric() && !matches!(c, '.' | '_' | '-' | '/')) {
+        let token = raw.trim_end_matches('.');
+        if token.is_empty() { continue; }
+        if let Some((stem, extension)) = token.rsplit_once('.') {
+            if !stem.is_empty() && !extension.bytes().all(|c| c.is_ascii_digit()) {
+                if !extension.eq_ignore_ascii_case("json") || target.is_some_and(|seen| seen != token) {
+                    return false;
+                }
+                target = Some(token);
+            }
+        }
+        let word = token.to_lowercase();
+        if matches!(word.as_str(), "not" | "never" | "no" | "не" | "без") { negative = true; }
+        if matches!(word.as_str(), "and" | "then" | "also" | "и" | "затем") { negative = false; }
+        if !negative && (matches!(word.as_str(), "backup" | "copy" | "копию" | "копия") || (previous == "back" && word == "up")) {
+            return false;
+        }
+        if word == "in-place" || (previous == "in" && word == "place") || (previous == "на" && word == "месте") {
+            inplace = true;
+        }
+        if raw.ends_with('.') { negative = false; }
+        previous = word;
+    }
+    target.is_some() && inplace
+}
+
 impl Run {
     #[unconfined]
     fn trace(&self, role: &str, text: &str) -> Res<()> {
@@ -289,12 +322,9 @@ impl Run {
         let scoped = crate::ini::requested(prompt) && device.is_empty();
         // In-place edits of JSON documents use the existing edit path.
         // Omit creation and table calls from both the schema and dispatch.
-        let lower = prompt.to_lowercase();
         let inplace_json = native && live && self.write && device.is_empty() && !scoped && !tabular
             && cfg.enabled("read") && cfg.enabled("edit")
-            && ["in place", "in-place", "на месте"].iter().any(|phrase| lower.contains(*phrase))
-            && lower.split(|c: char| !c.is_alphanumeric() && !matches!(c, '.' | '_' | '-' | '/'))
-                .any(|word| word.trim_end_matches('.').ends_with(".json"));
+            && single_json_edit(prompt);
         let mut target = if scoped { crate::ini::target(prompt) } else { None };
         let mut available = Vec::new();
         for name in crate::config::TOOLS {

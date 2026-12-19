@@ -431,6 +431,7 @@ await root('memory', { input: '' })
 await root('deleteSkill', { id: 'check', base: 'Review changes' })
 console.log('PASS  isolated storage, memory recall, skills, scheduled jobs, tool permissions')
 async function drive(op, args, reply, allow = false, tool = 'write') {
+  let approvedSteps = 0
   let done = false,
     previous = '',
     count = 0,
@@ -450,7 +451,7 @@ async function drive(op, args, reply, allow = false, tool = 'write') {
   while (!done && Date.now() < deadline) {
     const approval = await root('approval')
     if (approval) {
-      assert.equal(approval.tool, tool)
+      assert.equal(approval.tool, Array.isArray(tool) ? tool[approvedSteps++] : tool)
       if (tool === 'propose') assert.equal(approval.path, 'memory')
       const grant = typeof allow === 'function' ? allow(approval) : allow
       await root(grant ? 'approve' : 'deny', { id: approval.id })
@@ -467,6 +468,7 @@ async function drive(op, args, reply, allow = false, tool = 'write') {
   if (!done) await root('stop')
   await task
   if (error) throw error
+  if (Array.isArray(tool)) assert.equal(approvedSteps, tool.length)
   return result
 }
 await testLoop(root, drive, cfg)

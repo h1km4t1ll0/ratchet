@@ -206,12 +206,74 @@ export async function testMuse(root, drive) {
         ['mixed', 'Use prices.csv to edit options.JSON in place.'],
         ['copy', 'Create a copy of options.JSON.'],
         ['suffix', 'Update options.json.bak in place.'],
+        ['backup', 'Create a backup in copy.json and edit options.JSON in place.'],
+        ['case', 'Edit options.JSON in place and save the original to options.json.'],
+        ['audit', 'Edit options.JSON in place and write a summary to note.txt.'],
+        ['unspecified', 'Edit options.JSON in place and keep a backup.'],
+        ['ru', 'Исправь options.JSON на месте и сохрани копию.'],
+        ['fragment', 'Create log.json in placeholder mode.'],
       ]) {
         local.push({ content: 'Ready.' })
         assert.equal(await change('json-' + id, input), 'Ready.')
         const names = requests.at(-1).tools.map(t => t.function.name)
         for (const name of ['write', 'sum_csv', 'select_csv']) assert.ok(names.includes(name))
       }
+      // A single-document edit can mention a version, the same path twice or
+      // a ban on copies. Keep the narrow set for all three forms.
+      for (const [id, input] of [
+        ['release', 'Bump options.JSON to 7.2.0. Save options.JSON in-place. Do not create a backup.'],
+        ['quoted', 'Edit `options.JSON` in place. Do not make a copy.'],
+        ['local', 'Сохрани «options.JSON» на месте.'],
+      ]) {
+        local.push({ content: 'Ready.' })
+        await change('json-' + id, input)
+        const names = requests.at(-1).tools.map(t => t.function.name)
+        assert.ok(names.includes('edit') && !names.includes('write'))
+      }
+      const backup = 'snapshot.json'
+      const target = process.env.RATCHET_WORK + '/' + backup
+      const verifyAbsent = () => assert.throws(() => readFileSync(target), { code: 'ENOENT' })
+      const compound = 'Back up options.JSON to snapshot.json and edit options.JSON in place.'
+      const copy = invoke('write', { path: backup, input: doc })
+      const denyRelay = () => assert.fail('Unexpected relay')
+      for (const stop of ['write', 'edit', 'neither']) {
+        const id = 'json-review-' + stop
+        writeFileSync(docFile, doc)
+        verifyAbsent()
+        const ids = []
+        local.push(inspect, copy)
+        if (stop !== 'write') local.push(replace, inspect)
+        local.push({ content: 'Reviewed.' })
+        const sequence = stop === 'write' ? ['write'] : ['write', 'edit']
+        assert.equal(await drive('chat', { id, input: compound, access: 'ask' }, denyRelay, approval => {
+          assert.ok(!ids.includes(approval.id))
+          ids.push(approval.id)
+          assert.equal(readFileSync(docFile, 'utf8'), doc)
+          if (approval.tool === 'write') {
+            assert.deepEqual(approval, { id: approval.id, tool: 'write', path: backup, input: doc })
+            verifyAbsent()
+          } else {
+            assert.deepEqual(approval, { id: approval.id, tool: 'edit', path: docPath, old: '"port": 80', input: '"port": 81' })
+            assert.equal(readFileSync(target, 'utf8'), doc)
+          }
+          return approval.tool !== stop
+        }, sequence), 'Reviewed.')
+        assert.equal(ids.length, sequence.length)
+        assert.equal(readFileSync(docFile, 'utf8'), stop === 'neither' ? after : doc)
+        if (stop === 'write') verifyAbsent()
+        else {
+          assert.equal(readFileSync(target, 'utf8'), doc)
+          unlinkSync(target)
+        }
+        const observations = (await trace(id)).filter(m => m.role === 'observation')
+        if (stop !== 'neither') assert.match(observations[stop === 'write' ? 1 : 2].content, /rejected/)
+        if (stop !== 'write') assert.equal(observations.at(-1).content, stop === 'edit' ? doc : after)
+      }
+      local.push(invoke('write', { path: backup, input: doc }))
+      await assert.rejects(change('json-no-grant', compound, 'read'), /invalid tool call/)
+      verifyAbsent()
+      assert.equal(readFileSync(docFile, 'utf8'), after)
+      console.log('PASS  compound JSON edits preserve separate backup and edit approvals, denial and read-only scope')
     } finally {
       unlinkSync(docFile)
     }
