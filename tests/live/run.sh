@@ -40,7 +40,7 @@ for n in 1 2 3 4 5; do
 done
 test -S "$work/llm.sock"
 for task in "$@"; do
-  case "$task" in invoice|incident|handoff|returns) ;; *) exit 2 ;; esac
+  case "$task" in maintenance|invoice|incident|handoff|returns) ;; *) exit 2 ;; esac
   echo "BEGIN $agent $task $variant"
   if test "$agent" = ratchet; then
     sh tests/live/ratchet.sh "$task" "$variant"

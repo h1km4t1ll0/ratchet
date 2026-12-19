@@ -6,6 +6,7 @@ import threading
 
 from bridge import serve
 from cases import cases, grade, seed
+from evidence import ouro_trace, supported
 from ouroboros import config
 from ouroboros.agent import make_agent
 from supervisor import state
@@ -38,7 +39,7 @@ case = sys.argv[1]
 changed = sys.argv[2:] == ["--changed"]
 # A folderless turn's active workspace is its own task drive.
 root = config.DATA_DIR / "task_drives" / "bench1"
-seed(root, changed)
+seed(root, changed, case)
 task = {
     "id": "bench1",
     "type": "task",
@@ -51,6 +52,7 @@ events = agent.handle_task(task)
 messages = [e["text"] for e in events if e["type"] == "send_message"]
 usage = next((e for e in events if e["type"] == "task_metrics"), {})
 answer = (messages or [""])[-1]
+trace = ouro_trace(case, config.DATA_DIR / "logs" / "tools.jsonl")
 print(
     "SCORE",
     json.dumps(
@@ -60,6 +62,8 @@ print(
             "ok": grade(case, answer, root, changed),
             "text": answer,
             "actions": usage.get("tool_call_counts"),
+            "trace": trace,
+            "trace_ok": supported(case, trace),
             "reason": usage.get("reason_code"),
             "seconds": usage.get("duration_sec"),
         }

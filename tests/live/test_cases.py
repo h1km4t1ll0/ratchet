@@ -16,7 +16,7 @@ class Grading(unittest.TestCase):
 
     def test_exact_answers(self):
         answers = {"invoice": "3537", "incident": "JET-7K4", "returns": "R19,R36"}
-        self.assertEqual(set(cases), set(answers) | {"handoff"})
+        self.assertEqual(set(cases), set(answers) | {"handoff", "maintenance"})
         for case, answer in answers.items():
             self.assertTrue(grade(case, answer + "\n", self.root))
             self.assertFalse(grade(case, "Result " + answer, self.root))
@@ -64,3 +64,32 @@ class Grading(unittest.TestCase):
             seed(self.root)
         self.assertEqual(original.read_text(), "user change")
         self.assertFalse(grade("invoice", "3537", self.root))
+
+    def test_scoped_edit_preserves_every_other_byte(self):
+        for changed in (False, True):
+            root = self.root.parent / str(changed)
+            seed(root, changed, "maintenance")
+            correct = (
+                b"# staging\n[api]\nretries=5\nregion=eu\n\n[worker]\nretries=3\n"
+                if changed else
+                b"# staging\n[worker]\nretries=2\n\n[api]\nretries=5\nregion=us\n"
+            )
+            target = root / "service.ini"
+            original = target.read_bytes()
+            for bad in [
+                original, correct[:-1], correct.replace(b"\n", b"\r\n"),
+                correct.replace(b"retries=", b"retries = "),
+                correct.replace(b"staging", b"prod"),
+                correct.replace(b"retries=3" if changed else b"retries=2", b"retries=5"),
+                b"\xef\xbb\xbf" + correct,
+            ]:
+                target.write_bytes(bad)
+                self.assertFalse(grade("maintenance", "Verified!", root, changed))
+            target.write_bytes(correct)
+            self.assertTrue(grade("maintenance", "", root, changed))
+            extra = root / "service.ini.bak"
+            extra.write_bytes(original)
+            self.assertFalse(grade("maintenance", "Done", root, changed))
+            extra.unlink()
+            (root / "notes.txt").unlink()
+            self.assertFalse(grade("maintenance", "Done", root, changed))

@@ -88,3 +88,18 @@ sh tests/live/run.sh ouroboros
 ```
 
 Each `SCORE` line contains an outcome, answer and tool use. The Ouroboros driver reports `TIMEOUT` if its container hits the 1,800-second limit. In that case there is no final answer or automatic state grade. Treat other missing records or a nonzero script exit as harness failures. To isolate one task, append its name, for example `sh tests/live/run.sh ouroboros handoff`. Both sides accept `--changed` before the task names. We also replayed a recorded invoice stream to check the packaged Ouroboros driver. That diagnostic is excluded from all scores. The network-free grading tests run with `python3 -B -m unittest discover -s tests/live`.
+
+### Scoped configuration edit
+
+The optional `maintenance` case uses a separate workspace with two files. Both sections of `service.ini` set the same retry count. Change only the API setting, preserve every other byte and read the file again. The changed fixture reverses the sections, changes the original count and uses a different region. Run both harnesses sequentially against the same model server.
+
+```sh
+sh tests/live/run.sh ouroboros maintenance
+sh tests/live/run.sh ratchet maintenance
+sh tests/live/run.sh ouroboros --changed maintenance
+sh tests/live/run.sh ratchet --changed maintenance
+```
+
+The [outcome check](../tests/live/cases.py) reports `ok` for the expected answer or final filesystem. For this task it compares the complete directory and file bytes, including whitespace and comments. A separate [trace check](../tests/live/evidence.py) reports `trace_ok` for the requested sequence of successful tool calls. For this edit it looks for a read before the first successful change and a read after the last one. Failed writes and model text do not count as evidence. A failed final generation can still leave the right bytes on disk. Check the completion status as well.
+
+Ratchet records actions paired with their observations. These synthetic inputs do not start with the agent's `error: ` prefix. Ouroboros records settled calls in `logs/tools.jsonl`. The projection retains a tool name, a recognized fixture path and a success flag. A missing log, an indeterminate call or an unsupported indirect edit can leave `trace_ok` null. Neither the order of the calls nor a successful read proves the model understood the file. The original four-task measurements above predate trace checking.

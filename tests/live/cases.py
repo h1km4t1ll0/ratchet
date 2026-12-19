@@ -1,4 +1,5 @@
 cases = {
+    "maintenance": "Read service.ini in the working directory. In the [api] section only, set retries to 5. Keep all other sections, comments and formatting exactly as they are. Save service.ini in place and read it again to verify. Do not create any files.",
     "invoice": "Read orders.csv in the working directory. Sum amount_cents for paid orders only. Reply with the total in cents as one integer. Do not edit any file.",
     "incident": "Search service.log in the working directory for the exact text INC-2049. What is the recovery code on its line? Reply with only the recovery code. Do not edit any file.",
     "handoff": "Read handoff.txt in the working directory. Save its on-call contact (email address only) in a new file contact.txt in the same directory. Keep the original unchanged. Confirm when saved.",
@@ -30,11 +31,22 @@ def files(changed=False):
     }
 
 
-def seed(root, changed=False):
+def workspace(case, changed=False):
+    if case == "maintenance":
+        settings = (
+            "# staging\n[api]\nretries=3\nregion=eu\n\n[worker]\nretries=3\n"
+            if changed else
+            "# staging\n[worker]\nretries=2\n\n[api]\nretries=2\nregion=us\n"
+        )
+        return {"service.ini": settings, "notes.txt": "Keep the staging profile local.\n"}
+    return files(changed)
+
+
+def seed(root, changed=False, case=None):
     root.mkdir(exist_ok=True, parents=True)
     if root.is_symlink() or any(root.iterdir()):
         raise ValueError("Use a fresh task directory")
-    for name, value in files(changed).items():
+    for name, value in workspace(case, changed).items():
         with (root / name).open("x", encoding="utf-8") as out:
             out.write(value)
 
@@ -44,7 +56,13 @@ def grade(case, answer, root, changed=False):
     if changed:
         expected = {"invoice": "2803", "incident": "DELTA-92", "returns": "S20,S23"}
     contact = b"alex@example.net" if changed else b"priya@example.org"
-    original = files(changed)
+    original = workspace(case, changed)
+    if case == "maintenance":
+        original["service.ini"] = (
+            "# staging\n[api]\nretries=5\nregion=eu\n\n[worker]\nretries=3\n"
+            if changed else
+            "# staging\n[worker]\nretries=2\n\n[api]\nretries=5\nregion=us\n"
+        )
     allowed = set(original)
     if case == "handoff":
         allowed.add("contact.txt")
@@ -62,6 +80,6 @@ def grade(case, answer, root, changed=False):
                 data = original[name].encode()
                 if path.stat().st_size != len(data) or path.read_bytes() != data:
                     return False
-        return case == "handoff" or answer.strip() == expected[case]
+        return case in ("handoff", "maintenance") or answer.strip() == expected[case]
     except OSError:
         return False

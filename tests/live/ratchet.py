@@ -9,12 +9,13 @@ import time
 from pathlib import Path
 
 from cases import cases, grade, seed
+from evidence import ratchet_trace, supported
 
 case = sys.argv[1]
 changed = sys.argv[2:] == ["--changed"]
 root = Path(os.environ["RATCHET_WORK"])
 assert not any(root.iterdir())
-seed(root, changed)
+seed(root, changed, case)
 cookie = ""
 
 
@@ -51,15 +52,17 @@ call(
     tools="read,list,search,write,edit,skill",
 )
 started = time.monotonic()
+completed = True
 try:
     text = call(
-        "chat", id="bench1", input=cases[case], access="full" if case == "handoff" else "read"
+        "chat", id="bench1", input=cases[case], access="full" if case in ("handoff", "maintenance") else "read"
     )
 except RuntimeError as err:
+    completed = False
     text = str(err)
 elapsed = time.monotonic() - started
 messages = call("messages", id="bench1")
-actions = [json.loads(m["content"])["tool"] for m in messages if m["role"] == "action"]
+trace = ratchet_trace(case, messages)
 print(
     "SCORE",
     json.dumps(
@@ -68,7 +71,10 @@ print(
             "changed": changed,
             "ok": grade(case, text, root, changed),
             "text": text,
-            "actions": actions,
+            "actions": [entry["tool"] for entry in trace],
+            "completed": completed,
+            "trace": trace,
+            "trace_ok": supported(case, trace),
             "seconds": round(elapsed, 2),
         }
     ),

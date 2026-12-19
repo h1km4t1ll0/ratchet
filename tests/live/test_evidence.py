@@ -1,0 +1,88 @@
+"""A claim, a proposed action and a completed tool call are different events."""
+
+import ast
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from evidence import ouro_trace, ratchet_trace, supported
+
+
+def pair(tool, path, result="ok"):
+    return [
+        {"role": "action", "content": json.dumps({"tool": tool, "path": path, "input": "private"})},
+        {"role": "observation", "content": result},
+    ]
+
+
+def checked(case, messages):
+    return supported(case, ratchet_trace(case, messages))
+
+
+class Evidence(unittest.TestCase):
+    def test_driver_syntax_without_model_dependencies(self):
+        for path in Path(__file__).parent.glob("*.py"):
+            ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+
+    def test_error_claim_or_orphan_is_not_a_success(self):
+        read = pair("read", "orders.csv")
+        self.assertTrue(checked("invoice", read))
+        self.assertTrue(checked("invoice", pair("sum_csv", "./orders.csv")))
+        self.assertFalse(checked("invoice", pair("read", "orders.csv", "error: denied")))
+        self.assertFalse(checked("invoice", [{"role": "assistant", "content": read[0]["content"]}]))
+        self.assertFalse(checked("invoice", pair("read", "returns.txt")))
+        self.assertIsNone(checked("invoice", read[:1]))
+        self.assertIsNone(checked("invoice", read[:1] + pair("read", "returns.txt")))
+        self.assertTrue(checked("incident", pair("search", "service.log")))
+        self.assertFalse(checked("returns", pair("read", "returns.txt")))
+        self.assertTrue(checked("returns", pair("read", "policy.txt") + pair("select_csv", "returns.txt")))
+
+    def test_order_and_readback(self):
+        source = pair("read", "handoff.txt")
+        write = pair("write", "contact.txt")
+        self.assertTrue(checked("handoff", source + write))
+        self.assertFalse(checked("handoff", write + source))
+        read = pair("read", "service.ini")
+        edit = pair("edit", "service.ini")
+        self.assertTrue(checked("maintenance", read + edit + read))
+        for bad in [
+            read + edit, edit + read, read + edit + read + edit,
+            read + pair("edit", "service.ini", "error: ambiguous") + read,
+            read + edit + pair("read", "notes.txt"),
+        ]:
+            self.assertFalse(checked("maintenance", bad))
+
+    def test_redaction(self):
+        read = pair("read", "/private/unrelated", "private")
+        projection = ratchet_trace("handoff", read)
+        self.assertEqual(projection, [{"tool": "read", "path": None, "success": True}])
+
+    def test_ouroboros_settlements(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "tools.jsonl"
+            self.assertIsNone(ouro_trace("maintenance", log))
+            read = dict(type="tool_call", task_id="bench1", tool="read_file", invocation_id="a",
+                        args={"path": "service.ini"}, result_preview="private", is_error=False)
+            edit = dict(read, tool="edit_text", invocation_id="b")
+            rows = [
+                dict(read, type="tool_call_started"), read, read,
+                dict(edit, task_id="other"), edit,
+                dict(read, type="tool_call_timeout", invocation_id="c"),
+                dict(read, invocation_id="d", is_error=True),
+            ]
+
+            def project():
+                log.write_text("".join(json.dumps(row) + "\n" for row in rows))
+                return ouro_trace("maintenance", log)
+
+            trace = project()
+            self.assertEqual([item["success"] for item in trace], [True, True, False])
+            self.assertNotIn("private", json.dumps(trace))
+            self.assertFalse(supported("maintenance", trace))
+            rows.append(dict(read, invocation_id="e"))
+            self.assertTrue(supported("maintenance", project()))
+            rows.append(dict(read, tool="run_command", invocation_id="f"))
+            self.assertIsNone(supported("maintenance", project()))
+            log.write_text("{")
+            self.assertIsNone(ouro_trace("maintenance", log))
