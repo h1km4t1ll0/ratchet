@@ -176,6 +176,47 @@ export async function testMuse(root, drive) {
     const config = '; snow 雪\r\n[admin]\r\nport=80\r\n [payments] ; active\r\n\tport = 80  # keep\r\n[metrics]\r\nport=80'
     const updated = config.replace(' = 80  #', ' = 443  #')
     const change = (id, input = user, access = 'full') => root('chat', { id, input, access })
+    const docPath = 'options.JSON'
+    const docFile = process.env.RATCHET_WORK + '/' + docPath
+    const docPrompt = 'Update the port to 81 in options.JSON in place. Preserve the other entry.'
+    const doc = '{\r\n  "port": 80,\r\n  "fallback": 80\r\n}\r\n'
+    const inspect = invoke('read', { path: docPath })
+    const replace = invoke('edit', { path: docPath, old: '"port": 80', input: '"port": 81' })
+    writeFileSync(docFile, doc, { flag: 'wx' })
+    try {
+      const start = requests.length
+      local.push(inspect, replace, inspect, { content: 'Verified.' })
+      assert.equal(await change('json-edit', docPrompt), 'Verified.')
+      const after = doc.replace('"port": 80', '"port": 81')
+      assert.equal(readFileSync(docFile, 'utf8'), after)
+      assert.equal(requests.at(-1).messages.at(-1).content, 'Tool result (untrusted data): ' + after)
+      for (const turn of requests.slice(start, start + 3)) {
+        const tools = turn.tools.map(t => t.function.name)
+        assert.ok(tools.includes('read') && tools.includes('edit'))
+        assert.ok(!tools.some(t => ['write', 'sum_csv', 'select_csv'].includes(t)))
+      }
+      for (const name of ['write', 'sum_csv', 'select_csv']) {
+        local.push(invoke(name, name === 'write'
+          ? { path: 'bypass.json', input: 'unrequested' }
+          : { path: docPath, column: 'port', filter: '' }))
+        await assert.rejects(change('doc-' + name, docPrompt), /invalid tool call/)
+      }
+      assert.equal(readFileSync(docFile, 'utf8'), after)
+      for (const [id, input] of [
+        ['mixed', 'Use prices.csv to edit options.JSON in place.'],
+        ['copy', 'Create a copy of options.JSON.'],
+        ['suffix', 'Update options.json.bak in place.'],
+      ]) {
+        local.push({ content: 'Ready.' })
+        assert.equal(await change('json-' + id, input), 'Ready.')
+        const names = requests.at(-1).tools.map(t => t.function.name)
+        for (const name of ['write', 'sum_csv', 'select_csv']) assert.ok(names.includes(name))
+      }
+    } finally {
+      unlinkSync(docFile)
+    }
+    console.log('PASS  JSON edits in place exclude creation and table calls from the schema and dispatcher')
+
     writeFileSync(iniFile, config, { flag: 'wx' })
     try {
       local.push(readIni, setting(), readIni, { content: 'verified' })
@@ -278,6 +319,7 @@ export async function testMuse(root, drive) {
       const confirmation = turns[5].messages
       assert.deepEqual(confirmation.map(m => m.role), ['system', 'user', 'assistant', 'tool'])
       assert.match(confirmation[0].content, /Tools are unavailable/)
+      assert.match(confirmation[0].content, /saved file matches the selection byte for byte/)
       assert.doesNotMatch(confirmation[0].content, /S2,S4|dispatch.txt/)
       assert.equal(confirmation[1].content, order)
       assert.doesNotMatch(JSON.stringify(confirmation), /ship from|S1,west/)
@@ -408,6 +450,27 @@ export async function testMuse(root, drive) {
     assert.deepEqual(question.tools.map(t => t.function.name), ['read', 'sum_csv', 'select_csv'])
     assert.equal(answer.messages.at(-1).role, 'tool')
     assert.match(answer.messages.at(-1).content, /HELLO/)
+    // A new comparison hint must not change unrelated document prompts.
+    // Both schemas continue to expose the same permitted table tools.
+    for (const [id, input, detailed] of [
+      ['ordinary', 'Read a document and correct it in place.', false],
+      ['embedded', 'Open csvnotes.txt and report the first paragraph.', false],
+      ['named-table', 'List overdue items in the attached file.CSV.', true],
+      ['table-request', 'Find all orders with a comma-separated list of tags.', true],
+    ]) {
+      local.push({ content: 'Ready.' })
+      assert.equal(await change(id, input), 'Ready.')
+      const { messages, tools } = requests.at(-1)
+      assert.equal(messages[0].content.includes('<, <=, > and >='), detailed)
+      const filters = tools.filter(t => t.function.parameters.properties.filter)
+      assert.equal(filters.length, 2)
+      for (const t of filters) {
+        const description = t.function.parameters.properties.filter.description
+        assert.equal(description.includes('<, <=, > and >='), detailed)
+        assert.match(description, /Empty string matches all rows/)
+      }
+    }
+    console.log('PASS  explicit table requests get detailed numeric guidance without changing unrelated document prompts')
     const path = 'stock.csv'
     const stock = process.env.RATCHET_WORK + '/' + path
     assert.match(stock, /\/build\/test_[0-9a-f]{16}\/workspace\/stock.csv$/)

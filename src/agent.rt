@@ -282,12 +282,25 @@ impl Run {
         if live && !project.is_empty() && cfg.enabled("list") && device.is_empty(){
             system.push_str(" A project root is connected separately. Use list with path @project for that root, never list . as a substitute. An absolute path must match exactly. Workspace read, move, mkdir, write and edit cannot access the project root.");
         }
+        // Keep table-specific vocabulary out of unrelated editing guidance.
+        // These hints never change the set of permitted calls or comparisons.
+        let tabular = prompt.split(|c: char| !c.is_alphanumeric()).any(|word| word.eq_ignore_ascii_case("csv"))
+            || prompt.to_lowercase().contains("comma-separated");
         let scoped = crate::ini::requested(prompt) && device.is_empty();
+        // In-place edits of JSON documents use the existing edit path.
+        // Omit creation and table calls from both the schema and dispatch.
+        let lower = prompt.to_lowercase();
+        let inplace_json = native && live && self.write && device.is_empty() && !scoped && !tabular
+            && cfg.enabled("read") && cfg.enabled("edit")
+            && ["in place", "in-place", "на месте"].iter().any(|phrase| lower.contains(*phrase))
+            && lower.split(|c: char| !c.is_alphanumeric() && !matches!(c, '.' | '_' | '-' | '/'))
+                .any(|word| word.trim_end_matches('.').ends_with(".json"));
         let mut target = if scoped { crate::ini::target(prompt) } else { None };
         let mut available = Vec::new();
         for name in crate::config::TOOLS {
             let allowed = match name {
                 "edit" if scoped => false,
+                "write" if inplace_json => false,
                 "remember" | "edit" | "write" | "move" | "mkdir" => live && self.write,
                 "organize" => live && self.write && !project.is_empty() && cfg.enabled("list"),
                 "delegate" => live,
@@ -317,10 +330,16 @@ impl Run {
                 _ => continue,
             });
         }
-        if cfg.enabled("read") {
+        if inplace_json {
+            system.push_str(" Read the existing JSON file, change one unique excerpt with edit, then read the same file to verify. Preserve all unrelated bytes.");
+        } else if cfg.enabled("read") {
             available.push("sum_csv (path, column, filter) calculate the exact sum of a nonnegative integer column in a comma-separated text file.");
             available.push("select_csv (path, column, filter) list values of a column for rows matching all conditions, in file order, in a comma-separated text file.");
-            system.push_str(" For tabular data, read column names first. Use sum_csv for totals and select_csv to filter rows by rules. Filters use column=value for exact matches or <, <=, > and >= for numbers. Separate conditions with commas. Do not calculate by hand. Follow the requested output format exactly.");
+            if tabular {
+                system.push_str(" For tabular data, read column names first. Use sum_csv for totals and select_csv to filter rows by rules. Filters use column=value for exact matches or <, <=, > and >= for numbers. Separate conditions with commas. Do not calculate by hand. Follow the requested output format exactly.");
+            } else {
+                system.push_str(" For tabular data, read column names first. Use sum_csv for totals and select_csv to filter rows by rules. Filters use column=value, column<=number or column>=number, separated by commas. Do not calculate by hand. Follow the requested output format exactly.");
+            }
         }
         let admin=live && crate::scope::admin();
         if admin {
@@ -363,7 +382,7 @@ impl Run {
         if export.is_some() {
             system.push_str("\nExport one column. Read the input files first. Use select_csv with the table path and all requested conditions. Copy its exact result into a new file via write, read it back and confirm.");
         }
-        let tools = if native { calls::definitions(&available, None) } else { String::new() };
+        let tools = if native { calls::definitions(&available, None, tabular) } else { String::new() };
         if tools.is_empty() { system.push_str(&format!(" Enabled tools: {}.", available.join(", "))); }
         if live && self.plugin && cfg.enabled("plugin") {
             system.push_str(&format!(" Plugin description: {}", http::env("RATCHET_PLUGIN_DESCRIPTION","custom action")));
@@ -400,7 +419,7 @@ impl Run {
             else if let Some(step) = next {
                 // Narrow both the advertised functions and the dispatch check.
                 let allowed: Vec<&str> = available.iter().copied().filter(|d| d.split_whitespace().next() == Some(step)).collect();
-                reduced = calls::definitions(&allowed, export.as_ref().and_then(|plan| plan.bound_path()));
+                reduced = calls::definitions(&allowed, export.as_ref().and_then(|plan| plan.bound_path()), true);
                 reduced.as_str()
             } else { tools.as_str() };
             let completion = http::complete_with_effort(&messages, &self.effort, out, offered);
