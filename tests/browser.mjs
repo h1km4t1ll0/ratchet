@@ -218,12 +218,20 @@ async function check(page, click) {
   await search.press('ArrowUp')
   assert.equal(await selected.getAttribute('data-id'), 'review_48')
   assert.equal(await selected.getAttribute('id'), await search.getAttribute('aria-activedescendant'))
-  assert.ok(await selected.evaluate(el => {
-    const rect = el.getBoundingClientRect()
-    return rect.top >= document.querySelector('.command-search').getBoundingClientRect().bottom
-      && rect.bottom <= document.querySelector('#quick').getBoundingClientRect().bottom
-      && el === document.elementFromPoint(rect.x + 5, rect.y + 5)?.closest('button')
-  }), 'last selection must be above the fold and outside the search field')
+  // Wait for the opening transform and nested scrolling to finish before
+  // hit-testing. A transformed corner may lie outside the button radius.
+  await page.waitForFunction(() => {
+    const menu = document.querySelector('#quick')
+    if (menu.getAnimations().some(animation => animation.playState === 'running')) return false
+    const option = menu.querySelector('[aria-selected=true]')
+    if (option?.dataset.id !== 'review_48') return false
+    const rect = option.getBoundingClientRect()
+    const grid = option.parentElement.getBoundingClientRect()
+    const top = menu.querySelector('.command-search').getBoundingClientRect().bottom
+    const bottom = menu.getBoundingClientRect().bottom
+    return rect.top >= Math.max(grid.top, top) - 0.5 && rect.bottom <= Math.min(grid.bottom, bottom) + 0.5
+      && option === document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.closest('button')
+  })
   await search.press('ArrowDown')
   assert.equal(await selected.getAttribute('data-id'), 'review_1')
   await search.fill('/use WORD_count')

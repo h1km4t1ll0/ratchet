@@ -1060,6 +1060,7 @@ dialog:has(#picker) {
   overflow: auto;
 }
 .saved-commands .quick-link {
+  scroll-margin-block: 4px;
   min-width: 0;
   background: #ffffff08;
 }
