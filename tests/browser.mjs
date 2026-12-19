@@ -166,6 +166,60 @@ async function setup(page) {
   })
 }
 
+async function checkChatSwitch(page, click) {
+  const compose = page.locator('#compose textarea')
+  const send = async () => {
+    const request = page.waitForRequest(r => r.method() === 'POST' && r.postDataJSON().op === 'chat')
+    await compose.press('Enter')
+    const { id, input } = (await request).postDataJSON()
+    await page.waitForFunction(text =>
+      [...document.querySelectorAll('#feed .user')].some(el => el.textContent.includes(text)) &&
+      !!document.querySelector('#compose .send[type=submit]'), input)
+    return id
+  }
+  await compose.fill('Start a conversation')
+  const original = await send()
+  const note = 'Keep this in the original chat'
+  await compose.fill(note)
+  let attempted
+  let release
+  const held = new Promise(resolve => { release = resolve })
+  const holdNext = async route => {
+    const req = route.request().postDataJSON()
+    if (req.op !== 'messages' || req.id === original) return route.fallback()
+    attempted = req.id
+    await held
+    const error = req.id === 'missing-session' ? 'Missing conversation' : 'Could not load conversation'
+    await route.fulfill({ json: { error } })
+  }
+  await page.route(base + '/api', holdNext)
+  const loading = page.waitForRequest(r => r.method() === 'POST' &&
+    r.postDataJSON().op === 'messages' && r.postDataJSON().id !== original)
+  let blocked
+  try {
+    await click('#rail [data-act=new]')
+    await loading
+    blocked = await compose.evaluate(input => !!input.closest('[inert]'))
+  } finally {
+    release()
+  }
+  await page.locator('#toast', { hasText: 'Could not load conversation' }).waitFor()
+  assert.notEqual(attempted, original)
+  assert.equal(await compose.inputValue(), note)
+  await page.evaluate(() => { location.hash = '#/chats/missing-session' })
+  await page.locator('#toast', { hasText: 'Missing conversation' }).waitFor()
+  await page.unroute(base + '/api', holdNext)
+  assert.equal(new URL(page.url()).hash, '#/chats/' + original)
+  assert.equal(await compose.inputValue(), note)
+  assert.equal(await send(), original, 'a failed navigation must not redirect the pending draft')
+  assert.ok(blocked)
+  messages.length = 0
+  await click('#rail [data-act=new]')
+  await page.locator('.suggestions').waitFor()
+  assert.equal(await compose.inputValue(), '')
+  console.log('PASS  a failed chat switch leaves the draft and subsequent message in the original chat')
+}
+
 async function checkChangedPreview(page, click) {
   for (const [width, tool] of [[320, true], [1280, false]]) {
     await page.setViewportSize({ width, height: 720 })
@@ -744,6 +798,7 @@ async function check(page, click) {
   await click('#rail [data-act=new]')
   await checkReceipt(page, click)
   await checkChangedPreview(page, click)
+  await checkChatSwitch(page, click)
   await click('.suggestions [data-act=writeScript]')
   const code = page.locator('#jobPlan [name=script]')
   const badge = page.locator('#jobPlan .build-ok')

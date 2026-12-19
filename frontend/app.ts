@@ -202,15 +202,22 @@ function restrict() {
 let pageData: { messages?: Message[]; members?: Members; stats?: Stats; patches?: Patch[] },
   renderId = 0,
   settingsTab = 'model'
-async function render(next = page, reset = false) {
+async function render(next = page, reset = false, destination?: string) {
   if (me.role !== 'admin' && !['chat', 'access', 'stats', 'history'].includes(next)) next = 'history'
   if (next !== page || reset) quick.close()
   const n = ++renderId,
     same = page === next && !reset,
-    chatId = id
+    origin = id,
+    chatId = destination ?? origin
   const wasExtensions = next === 'settings' && settingsTab === 'extensions'
   document.body.classList.remove('open')
   if (modal.open) modal.close()
+  // Until both requests succeed, the visible thread, draft and commands
+  // belong to the original chat. Only the newest render may unlock it.
+  const view = required('#view')
+  view.inert = chatId !== origin
+  if (view.inert) view.setAttribute('aria-busy', 'true')
+  else view.removeAttribute('aria-busy')
   const [state, extra] = await Promise.all([
     api('state'),
     next === 'chat'
@@ -222,8 +229,24 @@ async function render(next = page, reset = false) {
           : wasExtensions
             ? api('patches').then(patches => ({ patches }))
             : {},
-  ])
-  if (n !== renderId || chatId !== id) return
+  ]).finally(() => {
+    if (n === renderId) {
+      view.inert = false
+      view.removeAttribute('aria-busy')
+    }
+  })
+  if (n !== renderId || origin !== id) return
+  if (destination !== undefined) {
+    const previous = $<HTMLTextAreaElement>('#compose textarea')?.value ?? draft
+    if (previous) drafts.set(id, previous)
+    else drafts.delete(id)
+    if (id !== chatId) {
+      quick.reset()
+      modes.choose(null)
+    }
+    id = chatId
+    draft = drafts.get(id) || ''
+  }
   const scroller = $('#view .scroll')
   const y = same ? scroller?.scrollTop || 0 : 0
   if (!reset && $<HTMLFormElement>('#compose')) draft = required<HTMLTextAreaElement>('#compose textarea').value
@@ -650,16 +673,7 @@ async function action(a: string, k = '', btn?: HTMLButtonElement) {
   if (a === 'new' || a === 'open') {
     if (pending) throw Error(tr('Finish the current task first'))
     const next = k || crypto.randomUUID()
-    const previous = $<HTMLTextAreaElement>('#compose textarea')?.value ?? draft
-    if (previous) drafts.set(id, previous)
-    else drafts.delete(id)
-    if (id !== next) {
-      quick.reset()
-      modes.choose(null)
-    }
-    id = next
-    draft = drafts.get(id) || ''
-    await render('chat', true)
+    await render('chat', true, next)
     if (innerWidth > 800) return $<HTMLTextAreaElement>('#compose textarea')?.focus({ preventScroll: true })
     return
   }
@@ -960,7 +974,7 @@ document.addEventListener('click', (e) => {
 })
 document.addEventListener('submit', (e) => {
   e.preventDefault()
-  if (e.target instanceof HTMLFormElement) form(e.target).catch((err) => notice(errorMessage(err)))
+  if (e.target instanceof HTMLFormElement && !e.target.closest('[inert]')) form(e.target).catch((err) => notice(errorMessage(err)))
 })
 document.addEventListener('change', async (e) => {
   const el = e.target
@@ -1133,6 +1147,12 @@ async function follow() {
       const area = modal.querySelector('[name=script]')
       if (area) area.closest('details')!.open = true
     }
+  } catch (err) {
+    // A hash change updates the URL before the requested messages arrive.
+    // Restore the visible chat on failure without replacing a newer route.
+    if (target === 'chat' && key && key !== id && route(location.hash)?.key === key && $('#compose'))
+      history.replaceState(null, '', locationFor(page, id))
+    throw err
   } finally {
     routing = false
   }

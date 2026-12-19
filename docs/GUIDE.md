@@ -6,6 +6,8 @@
 
 After `./ratchet up`, visit [Ratchet](http://127.0.0.1:7341). The first account becomes the administrator of the `default` tenant. Choose a password of at least 12 characters and at most 72 bytes. The language selector is available before sign-in. Language preferences stay in your browser.
 
+When you switch chats, Hex waits for the new messages before moving your draft or changing where **Send** goes. If the conversation fails to load, the current chat and its draft stay open. Drafts are local to this tab and can be lost on reload.
+
 Try a file task before connecting a model. From the repository root, create a sample inside the workspace.
 
 ```sh
