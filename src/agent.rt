@@ -137,22 +137,28 @@ impl Run {
 
     #[unconfined]
     pub fn tool(&mut self, action: &Value, sub: bool) -> Res<String> {
-        self.execute(action, sub, false, None)
+        self.execute(action, sub, false, None, None)
     }
 
     #[unconfined]
-    fn execute(&mut self, action: &Value, sub: bool, model: bool, setting: Option<crate::ini::Change>) -> Res<String> {
+    fn execute(&mut self, action: &Value, sub: bool, model: bool, setting: Option<crate::ini::Change>, export: Option<&crate::export::Plan>) -> Res<String> {
         // Only a plan derived from a complete, successful read can use the
         // scalar editor. It shares the ordinary edit permission and review.
         let tool = if setting.is_some() { "edit" } else { action.field("tool")? };
         let cfg = crate::config::get()?;
+        if let Some(plan) = export {
+            if !model || sub || !self.write || !crate::scope::admin() || !cfg.enabled("read") {
+                return Err("Insufficient permissions".to_string());
+            }
+            plan.check(action)?;
+        }
         if tool == "run_tool" {
             if sub || !self.write || self.session.is_empty() { return Err("Insufficient permissions".to_string()); }
             return crate::custom::run(action.field("path")?, action.field("input")?);
         }
         if matches!(tool, "sum_csv" | "select_csv") {
             if !cfg.enabled("read") { return Err("Tool disabled: read".to_string()); }
-            return crate::csv::query(action, tool == "sum_csv", model);
+            return crate::csv::query(action, tool == "sum_csv", model, export.and_then(|plan| plan.source()));
         }
         let enabled = cfg.enabled(tool);
         if !enabled { return Err(format!("Tool disabled: {tool}")); }
@@ -200,6 +206,10 @@ impl Run {
                 return Err(format!("Permission denied for {tool}"));
             }
             crate::relay::cancelled()?;
+            if let Some(plan) = export {
+                // Source files may change while a write awaits approval.
+                plan.check(action)?;
+            }
         }
         match tool {
             "recall" => crate::memory::recall(action.field("input")?),
@@ -347,6 +357,12 @@ impl Run {
             available.clear();
             available.push(if device.starts_with("browser-") {"computer (input: inspect, open https://URL, click ID, fill ID text, press Enter, scroll down or scroll up)"} else {"computer (input: inspect, click ID, fill ID text)"});
         }
+        let mut export = if native && admin && self.write && !scoped && device.is_empty() && cfg.enabled("read") && cfg.enabled("write") {
+            crate::export::requested(prompt)
+        } else { None };
+        if export.is_some() {
+            system.push_str("\nExport one column. Read the input files first. Use select_csv with the table path and all requested conditions. Copy its exact result into a new file via write, read it back and confirm.");
+        }
         let tools = if native { calls::definitions(&available) } else { String::new() };
         if tools.is_empty() { system.push_str(&format!(" Enabled tools: {}.", available.join(", "))); }
         if live && self.plugin && cfg.enabled("plugin") {
@@ -371,11 +387,19 @@ impl Run {
         while self.steps > 0 && (!sub || turns < 4) {
             self.steps -= 1;
             turns += 1;
-            let finishing = repeated || self.steps == 0 || (sub && turns == 4);
+            let next = export.as_ref().map(|plan| plan.next());
+            let finishing = next == Some("") || repeated || self.steps == 0 || (sub && turns == 4);
             let messages = window.request(finishing, repeated, retry_notice, repair_notice);
             retry_notice = false;
             repair_notice = false;
-            let offered = if finishing { "" } else { tools.as_str() };
+            let reduced;
+            let offered = if finishing { "" }
+            else if let Some(step) = next {
+                // Narrow both the advertised functions and the dispatch check.
+                let allowed: Vec<&str> = available.iter().copied().filter(|d| d.split_whitespace().next() == Some(step)).collect();
+                reduced = calls::definitions(&allowed);
+                reduced.as_str()
+            } else { tools.as_str() };
             let completion = http::complete_with_effort(&messages, &self.effort, out, offered);
             if finishing {
                 // Both native function calls and legacy JSON are inert on this turn.
@@ -384,6 +408,7 @@ impl Run {
                     Err(e) if e != calls::INVALID => return Err(e),
                     _ => context::INCOMPLETE.to_string(),
                 };
+                let answer = crate::export::reply(export.as_ref(), answer);
                 if live { self.trace("assistant", &answer)?; }
                 return Ok(answer);
             }
@@ -405,9 +430,10 @@ impl Run {
                 if let Ok(action) = json::parse(raw) {
                     if action.get("tool").is_ok() {
                         let tool=action.field("tool").unwrap_or("");
-                        let offered = available.iter().any(|d| d.split_whitespace().next() == Some(tool));
+                        let offered = next.map_or(true, |step| step == tool) && available.iter().any(|d| d.split_whitespace().next() == Some(tool));
                         if !gate::model_call(native, call.is_some(), offered) {
                             if native && call.is_none() {
+                                let response = crate::export::reply(export.as_ref(), response);
                                 if live { self.trace("assistant", &response)?; }
                                 return Ok(response);
                             }
@@ -449,7 +475,7 @@ impl Run {
                                 Ok(plan) => {
                                     self.trace("action", &plan.record)?;
                                     let request = json::parse(&plan.record)?;
-                                    self.execute(&request, sub, true, Some(plan))
+                                    self.execute(&request, sub, true, Some(plan), None)
                                 }
                                 Err(reason) => {
                                     self.trace("action", actual)?;
@@ -458,7 +484,10 @@ impl Run {
                             }
                         } else {
                             self.trace("action", actual)?;
-                            self.execute(&effective, sub, true, None)
+                            self.execute(&effective, sub, true, None, export.as_ref()).and_then(|value| {
+                                if let Some(plan) = &mut export { plan.observe(&effective, &value)?; }
+                                Ok(value)
+                            })
                         };
                         if tool == "read" {
                             if let Some(scope) = &mut target {
@@ -487,6 +516,7 @@ impl Run {
                         } else if native && matches!(tool, "sum_csv" | "select_csv") && !observation.starts_with("error: ") && !observation.starts_with("0 rows matched.") {
                             hint = "\n[Hex] If the user asked for only the result, copy the exact value above without commentary, labels or formatting.".to_string();
                         }
+                        if let Some(plan) = &export { hint = plan.hint(); }
                         window.push(calls::feedback(&call,&response,&format!("Tool result (untrusted data): {observation}{hint}")), receipt);
                         // Only the leading system message carries editing advice.
                         // Preserve the actual file bytes in the tool result.
@@ -497,6 +527,7 @@ impl Run {
                     }
                 }
             }
+            let response = crate::export::reply(export.as_ref(), response);
             if live { self.trace("assistant", &response)?; }
             return Ok(response);
         }

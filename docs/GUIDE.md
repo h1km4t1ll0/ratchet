@@ -43,6 +43,16 @@ printf '%s\n' 'sku,category,price' 'A,books,20' 'B,food,7' 'C,books,9' > workspa
 
 Use a simple UTF-8 table of at most 64 KiB with commas, unique column names, an equal field count on each row and no quoted fields. Paths and result column names in slash commands cannot contain spaces. Surrounding whitespace is ignored. Totals and ordered comparisons require nonnegative integers. Invalid rows and overflow abort a calculation. Combine up to 16 conditions with commas or use uppercase ` AND ` throughout. Equality is case-sensitive. A bare value must occur in exactly one column. Prefer explicit names such as `category=books`. Expand the action in chat to compare the command and its raw result with the answer. Administrators can click the table icon beside the command, adjust a filter and insert the revised command into an empty composer. Sending it runs the calculation directly.
 
+#### Ask Hex to save a filtered list
+
+With a native model and **Ask** mode, try this request on the example catalog.
+
+> Read catalog.csv. Create books.txt with the sku values for category=books, comma-separated in file order. Read books.txt back and confirm.
+
+Review the new filename and the selected values before approving. You should see `A,C` in the file. Check the filter in the chat as well. A matching readback shows that the selection reached the file. It cannot tell whether the model chose the right condition.
+
+This workflow supports one input CSV, one optional rule file ending in `.txt` or `.md`, and one new output. Use simple relative filenames without spaces. Name the file directly after “create”, “write” or “save” and request a comma-separated list. The parser also recognizes common Russian equivalents. Each input must fit in one observation (8,192 characters). Allow five steps, or six with a separate rule file, including the final reply. If there are no matches, Hex will not write a file in this mode.
+
 #### Save a query for next time
 
 An administrator can choose **Save skill** in the CSV editor. Check the command and give it a name. The skill stores the query text, including any filter values, so remove sensitive details before sharing it with the tenant. It contains no result rows or permissions.

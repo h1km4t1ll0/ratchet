@@ -76,9 +76,12 @@ pub fn mentions(text: &str, request: &str) -> String {
 }
 
 #[unconfined]
-pub fn query(action: &Value, sum: bool, model: bool) -> Res<String> {
+pub fn query(action: &Value, sum: bool, model: bool, expected: Option<&str>) -> Res<String> {
     let path = store::path(action.field("path")?, false)?;
     let source = store::load(&path, 65536)?;
+    if expected.is_some_and(|snapshot| source != snapshot) {
+        return Err("Table changed after reading.".to_string());
+    }
     if source.contains('"') { return Err("Use a CSV without quoted fields.".to_string()); }
     let mut lines = source.lines();
     let header = lines.next().ok_or("Missing CSV header")?;

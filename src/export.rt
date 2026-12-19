@@ -1,0 +1,151 @@
+// A single-column export is a sequence of real model calls. Narrow the
+// existing functions for this turn. Never synthesize a call from user text,
+// a policy document or an earlier observation.
+use crate::{Res, json::Value, store};
+
+#[derive(Drop)]
+pub struct Plan {
+    table: String,
+    rule: String,
+    output: String,
+    data: Option<String>,
+    policy: Option<String>,
+    selection: String,
+    saved: bool,
+    verified: bool,
+}
+
+fn filename(s: &str) -> bool {
+    !s.starts_with('/') && s.len() <= 240 && s.contains('.') &&
+        s.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '/')) &&
+        s.split('/').all(|part| !part.is_empty() && !part.starts_with('.'))
+}
+
+// Recognize a narrow request for a comma-separated list in a new file.
+// A second text document can supply conditions. Ambiguous forms retain
+// ordinary chat behavior. No match here ever grants a permission.
+pub fn requested(prompt: &str) -> Option<Plan> {
+    let lower = prompt.to_lowercase();
+    if !["comma-separated", "comma separated", "через запятую"].iter().any(|t| lower.contains(*t)) {
+        return None;
+    }
+    let mut table = "";
+    let mut rule = "";
+    let mut output = "";
+    let mut writing = false;
+    for raw in prompt.split_whitespace() {
+        let token = raw.trim_end_matches('.')
+            .trim_matches(|c| matches!(c, '`' | '"' | ',' | ':' | ';' | '(' | ')' | '«' | '»')).trim_end_matches('.');
+        let word = token.to_lowercase();
+        if matches!(word.as_str(), "create" | "save" | "write" | "export" | "создай" | "запиши" | "сохрани") {
+            writing = true;
+            continue;
+        }
+        if writing && matches!(word.as_str(), "a" | "new" | "file" | "to" | "in" | "в" | "файл" | "новый") { continue; }
+        if filename(token) {
+            if writing {
+                if !output.is_empty() && output != token { return None; }
+                output = token;
+            } else if token != output {
+                if word.ends_with(".csv") {
+                    if !table.is_empty() && table != token { return None; }
+                    table = token;
+                } else if word.ends_with(".txt") || word.ends_with(".md") {
+                    if !rule.is_empty() && rule != token { return None; }
+                    rule = token;
+                } else { return None; }
+            }
+        }
+        writing = false;
+    }
+    if table.is_empty() || output.is_empty() || table == output || rule == output { return None; }
+    Some(Plan {
+        table: table.to_string(), rule: rule.to_string(), output: output.to_string(),
+        data: None, policy: None, selection: String::new(), saved: false, verified: false,
+    })
+}
+
+impl Plan {
+    pub fn source(&self) -> Option<&str> {
+        self.data.as_deref()
+    }
+
+    pub fn next(&self) -> &'static str {
+        if self.verified { "" }
+        else if self.saved || self.data.is_none() || (!self.rule.is_empty() && self.policy.is_none()) { "read" }
+        else if self.selection.is_empty() { "select_csv" }
+        else { "write" }
+    }
+
+    pub fn hint(&self) -> String {
+        match self.next() {
+            "select_csv" => format!("\n[Hex] Call select_csv on {} now. Return the requested column. Use all conditions together. At least means >= and at most means <=. Separate filters with commas.", self.table),
+            "write" => format!("\n[Hex] Call write with path {} and input exactly equal to the result above. Do not recalculate it.", self.output),
+            "read" if self.saved => format!("\n[Hex] Call read on {} to verify the saved file.", self.output),
+            "read" if self.policy.is_none() && !self.rule.is_empty() => format!("\n[Hex] Read the rule in {}.", self.rule),
+            "read" => format!("\n[Hex] Read the table in {}.", self.table),
+            _ => "\n[Hex] Readback matches the selection byte for byte. Confirm the saved file to the user.".to_string(),
+        }
+    }
+
+    #[unconfined]
+    fn current(&self) -> Res<bool> {
+        for (name, snapshot) in [(&self.table, &self.data), (&self.rule, &self.policy)] {
+            if name.is_empty() { continue; }
+            let Some(before) = snapshot else { return Ok(false); };
+            let path = store::path(name, false)?;
+            if store::load(&path, 65536)? != *before { return Ok(false); }
+        }
+        Ok(true)
+    }
+
+    #[unconfined]
+    pub fn check(&self, action: &Value) -> Res<()> {
+        if action.field("tool")? != self.next() { return Err("Unexpected export step.".to_string()); }
+        let path = action.field("path")?;
+        match self.next() {
+            "read" if self.saved && path == self.output => Ok(()),
+            "read" if !self.saved && (path == self.table || (!self.rule.is_empty() && path == self.rule)) => Ok(()),
+            "select_csv" if path == self.table && self.current()? => Ok(()),
+            "write" => {
+                let input = action.field("input")?;
+                if gate::export_copy(self.current()?, path == self.output, input == self.selection, input.len()) {
+                    Ok(())
+                } else {
+                    Err("Export requires unchanged sources, the requested output path and the exact select_csv result.".to_string())
+                }
+            }
+            _ => Err("Check the requested path and whether the source files changed.".to_string()),
+        }
+    }
+
+    pub fn observe(&mut self, action: &Value, value: &str) -> Res<()> {
+        match self.next() {
+            "read" if self.saved => {
+                self.verified = gate::export_verified(self.saved, action.field("path")? == self.output,
+                    value == self.selection, value.len());
+                if !self.verified { return Err("Saved file differs from the selection.".to_string()); }
+            }
+            "read" if value.chars().count() > 8192 => return Err("Export inputs must fit in one observation.".to_string()),
+            "read" if action.field("path")? == self.table => self.data = Some(value.to_string()),
+            "read" => self.policy = Some(value.to_string()),
+            "select_csv" if !value.starts_with("0 rows matched.") => self.selection = value.to_string(),
+            "write" => self.saved = true,
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+// A model can announce success after denial, an early stop or even a
+// mismatched readback. Keep the actual reason in the observation trace.
+pub fn reply(export: Option<&Plan>, text: String) -> String {
+    match export {
+        Some(plan) if !plan.verified => {
+            let status = if plan.saved { "The file was saved but not verified." }
+                else { "The export was not saved." };
+            format!("Hex stopped without a final answer. {status} Check the tool results before retrying.")
+        }
+        _ => text,
+    }
+}

@@ -123,6 +123,22 @@ The `model_call` contract in [the gate](../gate/src/lib.rt) requires the request
 
 The `csv_step` contract covers one addition or skipped row and rejects unsigned overflow. The `csv_range` contract checks both inclusive bounds. These proofs depend on the parsed numbers and the selection flag. They do not establish that the parser, filter choice or final prose correctly represents a user's request. [Integration tests](../tests/integration.mjs) exercise complete inputs, exact results and denial paths.
 
+### Saving a column as a new file
+
+For a narrow class of native chat requests, [the export plan](../src/export.rt) restricts the available functions after each successful step. The user must name one CSV, a destination to create and optionally a text or Markdown rule file. The request must specify a comma-separated result. Recognition only restricts an existing administrator turn with file read and write permissions. It never grants access. Ambiguous requests use the regular agent loop.
+
+| Evidence so far | Function offered next | Check |
+| --- | --- | --- |
+| Missing inputs | `read` | Read the named table and optional rule in full |
+| Inputs available | `select_csv` | Query the same table snapshot with model-supplied arguments |
+| Nonempty selection | `write` | Match the destination and selection bytes. Check that the input files are unchanged |
+| Successful write | `read` | Compare the content of the new file with the selection |
+| Matching readback | None | Request a final response with tools disabled |
+
+Each call must come through the native interface. The engine rejects an out-of-order function even when the provider ignores its schema. A change to an input while the administrator reviews a write invalidates the plan. These checks are snapshots. They cannot exclude a concurrent edit after the last check. An empty selection or a failed call cannot authorize an export. An early final answer, even a confident success claim, becomes an incomplete status if the file was never verified.
+
+The Rattle contracts `export_copy` and `export_verified` require the corresponding comparisons to hold and exclude empty results. The size bound for the copy is 8 KiB. The engine supplies the equality tests and performs the file I/O. A model can still ask for a wrong filter. [Tests with a local provider](../tests/muse.mjs) cover action order, permissions, rejected changes, mismatched contents, and final replies. The UI shows an exact match only when the stored selection, write, byte count and same-path readback agree.
+
 ## Trust boundaries
 
 - **People.** A tenant shares chats, files, tools and knowledge. Viewers can read, operators can also run read-only tasks, and administrators can change settings. The default administrator provisions tenants. Role changes revoke sessions. A request already in progress may finish.

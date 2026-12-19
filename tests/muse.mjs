@@ -24,7 +24,8 @@ export async function testMuse(root, drive) {
     if (!request.stream) {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       if (local.length) {
-        const message = local.shift()
+        const reply = local.shift()
+        const message = typeof reply === 'function' ? reply() : reply
         res.end(JSON.stringify({ choices: [{ message, finish_reason: message.tool_calls ? 'tool_calls' : 'stop' }] }))
         return
       }
@@ -240,6 +241,128 @@ export async function testMuse(root, drive) {
       unlinkSync(iniFile)
     }
     console.log('PASS  scoped INI changes, exact CRLF readback, duplicate targets, stale scope and edit permissions')
+    // Native exports must use the requested sources, one table result and
+    // a separate readback. The model still requests every action.
+    await root('config', { ...qwen, tools: 'read,edit,write', steps: '7' })
+    const inventory = 'inventory.csv'
+    const rules = 'shipping.md'
+    const shipment = 'dispatch.txt'
+    const data = 'bin,zone,units\nS2,east,10\nS3,east,9\nS1,west,82\nS4,east,32\n'
+    const criteria = 'Only ship from the east zone with at least 10 units.'
+    const order = 'Read shipping.md and inventory.csv. Create dispatch.txt with comma-separated bin names in order. Verify.'
+    const file = name => process.env.RATCHET_WORK + '/' + name
+    const readItems = invoke('read', { path: inventory })
+    const readRules = invoke('read', { path: rules })
+    const readSaved = invoke('read', { path: shipment })
+    const pick = (path = inventory, filter = 'zone=east,units>=10') => invoke('select_csv', { path, column: 'bin', filter })
+    const save = (input = 'S2,S4', path = shipment) => invoke('write', { path, input })
+    const exportRun = (label, input = order, access = 'full') => change('export-' + label, input, access)
+    const absent = name => assert.throws(() => readFileSync(file(name)), { code: 'ENOENT' })
+    writeFileSync(file(inventory), data, { flag: 'wx' })
+    writeFileSync(file(rules), criteria, { flag: 'wx' })
+    try {
+      local.push(readRules, readItems, pick(), save(), readSaved, { content: 'Verified.' })
+      assert.equal(await exportRun('done'), 'Verified.')
+      const turns = requests.slice(-6)
+      assert.deepEqual(turns.map(q => q.tools?.map(t => t.function.name)),
+        [['read'], ['read'], ['select_csv'], ['write'], ['read'], undefined])
+      assert.match(turns[2].messages.at(-1).content, /select_csv on inventory.csv/)
+      assert.match(turns[5].messages.at(-1).content, /Readback matches/)
+      assert.equal(readFileSync(file(shipment), 'utf8'), 'S2,S4')
+      assert.equal(readFileSync(file(inventory), 'utf8'), data)
+      assert.equal(readFileSync(file(rules), 'utf8'), criteria)
+      unlinkSync(file(shipment))
+      for (const mode of ['deny', 'revise', 'approve']) {
+        const id = 'export-review-' + mode
+        let approvals = 0
+        local.push(readRules, readItems, pick(), save())
+        if (mode === 'approve') local.push(readSaved)
+        local.push({ content: 'Saved and verified.' })
+        const result = await drive('chat', { id, input: order, access: 'ask' },
+          () => assert.fail('Unexpected relay'), approval => {
+            approvals++
+            assert.deepEqual(approval, { id: approval.id, tool: 'write', path: shipment, input: 'S2,S4' })
+            absent(shipment)
+            if (mode === 'revise') writeFileSync(file(rules), 'An intervening change')
+            return mode !== 'deny'
+          })
+        assert.equal(approvals, 1)
+        if (mode === 'approve') {
+          assert.equal(result, 'Saved and verified.')
+          assert.equal(readFileSync(file(shipment), 'utf8'), 'S2,S4')
+          unlinkSync(file(shipment))
+        } else {
+          absent(shipment)
+          const status = (await trace(id)).filter(s => s.role === 'observation').at(-1).content
+          assert.match(status, mode === 'deny' ? /rejected/ : /unchanged sources/)
+          assert.match(result, /^Hex stopped without a final answer.*not saved/)
+        }
+        writeFileSync(file(rules), criteria)
+      }
+      local.push(readItems, readRules, pick(), save(), { content: 'Verified.' })
+      assert.match(await exportRun('no-readback'), /^Hex stopped without a final answer.*not verified/)
+      assert.equal(readFileSync(file(shipment), 'utf8'), 'S2,S4')
+      unlinkSync(file(shipment))
+      local.push({ content: 'Everything was saved.' })
+      assert.match(await exportRun('no-action'), /^Hex stopped without a final answer.*not saved/)
+      absent(shipment)
+      for (const [label, calls, error] of [
+        ['foreign', [invoke('read', { path: 'text.txt' })], /requested path/],
+        ['wrong-table', [readItems, readRules, pick(rules)], /requested path/],
+        ['wrong-file', [readItems, readRules, pick(), save('S2,S4', 'other.txt')], /output path/],
+        ['rewritten', [readItems, readRules, pick(), save('S4,S2')], /exact select_csv/],
+        ['too-large', [readItems, () => {
+          writeFileSync(file(rules), criteria.repeat(200))
+          return readRules
+        }], /one observation/],
+        ['new-rule', [readItems, readRules, pick(), () => {
+          writeFileSync(file(rules), 'External edit')
+          return save()
+        }], /unchanged sources/],
+        ['new-table', [readRules, readItems, () => {
+          writeFileSync(file(inventory), data.replace('10', '7'))
+          return pick()
+        }], /changed/],
+      ]) {
+        writeFileSync(file(inventory), data)
+        writeFileSync(file(rules), criteria)
+        local.push(...calls, { content: 'Cannot verify.' })
+        await exportRun(label)
+        const steps = await trace('export-' + label)
+        assert.match(steps.filter(s => s.role === 'observation').at(-1).content, error)
+        absent(shipment)
+        absent('other.txt')
+      }
+      writeFileSync(file(inventory), data)
+      for (const [label, calls] of [
+        ['early', [readRules, readItems, save()]],
+        ['none', [readRules, readItems, pick(inventory, 'zone=north'), save()]],
+        ['denied', [invoke('edit', { path: rules, old: criteria, input: 'changed' })]],
+      ]) {
+        local.push(...calls)
+        await assert.rejects(exportRun(label), /invalid tool call/)
+        absent(shipment)
+      }
+      local.push(readItems, pick(), save(), () => {
+        writeFileSync(file(shipment), 'another process')
+        return readSaved
+      }, { content: 'Failed to verify.' })
+      await exportRun('drift', 'Read inventory.csv and save dispatch.txt with comma separated east bins with at least 10 units.')
+      const failure = (await trace('export-drift')).filter(s => s.role === 'observation').at(-1)
+      assert.match(failure.content, /differs from the selection/)
+      assert.equal(readFileSync(file(shipment), 'utf8'), 'another process')
+      unlinkSync(file(shipment))
+      local.push({ content: 'Read only.' })
+      await exportRun('read', order, 'read')
+      assert.ok(!requests.at(-1).tools.some(t => ['write', 'edit'].includes(t.function.name)))
+      local.push({ content: 'Choose one table.' })
+      await exportRun('multiple', order + ' Also read sales.csv.')
+      assert.ok(requests.at(-1).tools.some(t => t.function.name === 'sum_csv'))
+    } finally {
+      unlinkSync(file(inventory))
+      unlinkSync(file(rules))
+    }
+    console.log('PASS  CSV export staging, exact copy, source drift, readback mismatch and restricted calls')
     await root('config', qwen)
     local.push(invoke('read', { path: 'text.txt' }), { content: 'HELLO' })
     assert.equal(await chat('qwen'), 'HELLO')
