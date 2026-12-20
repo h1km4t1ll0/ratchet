@@ -39,3 +39,31 @@ The [independent acceptance rule](../gate/src/lib.rt) uses multiplication. For a
 Rattle proves the arithmetic contracts. The parser, chosen rule, I/O, approval and storage are separate responsibilities. Hex checks the actual result and generates probes at zero, one, around the capacity and at the maximum quantity. Approval repeats the checks. Later questions reuse only an identical approved program with its executable pin. A new capacity requires a separate rule.
 
 [Real integration checks](../tests/integration/packing.mjs) cover the preview, cross-workspace refusal, explicit approval, restart without a provider, changed input, extreme capacities, revocation and changed rules. [Chromium checks](../tests/integration/packing-ui.mjs) use a different size and verify both sides of the calculation. The [offline peer](../tests/saved_programs.py) supplies incorrect results with plausible verdicts and a changed program identity. A failed trial must not produce an approvable plan.
+
+## Observations
+
+The [frozen protocol](https://github.com/h1km4t1ll0/ratchet/commit/2a71bd024ef58bf53f76a017d5d8c3ca5539ccf6) predates the trials. The [implementation](https://github.com/h1km4t1ll0/ratchet/commit/14ae294a03b900b31ee71124945400dce946cc60) followed the baseline. Both agents used isolated empty workspaces and the same local Qwen3.5-0.8B model, with a cold server for each turn. The proxy set temperature 0, seed 42 and a 512-token generation cap per request. It counted incoming model requests even if generation never finished. The agents ran sequentially. Other verification work shared the CPU, so these times cannot establish a speed ranking.
+
+| Turn | Elapsed | Model requests | Successful actions / observed | Reply |
+| --- | ---: | ---: | ---: | --- |
+| Original engine | 16.68 s | 6 | 0 / 4 | No final answer |
+| Reference | 1,800 s limit | 5 | 4 / 4 (partial) | Timeout, ungraded |
+| Revised engine | 15.07 s | 0 | 1 / 1 | Exactly `19` |
+
+No turn needed a file. The original engine tried a spreadsheet sum and three reads. All four failed. The transport completed and the workspace grade passed even though the user did not get an answer. The revised engine ran the generated preview before offering to save it. The reference timed out before giving a final answer. Its partial trace contains four successful context compactions. Those actions provide no evidence for the numerical answer. We retained its unchanged workspace snapshot and gave the turn no final grade.
+
+### Offline execution and proof boundary
+
+In a separate isolated engine test, the approved executable had SHA-256 `181851ebda440ca58608e98e179cc92cc395e3d18ce629b7ae2ace0f51d7a066`. After a restart with the provider disabled, four new questions in that chat produced four `run_tool` actions with that digest and four corresponding observations. There were zero model requests.
+
+| Items | 0 | 432 | 433 | 4294967295 |
+| --- | ---: | ---: | ---: | ---: |
+| Packs of 24 | 0 | 18 | 19 | 178956971 |
+
+Switching to packs of 13 or revoking the original tool required a fresh proposal. Resubmitting the original program to the isolated runner reproduced the digest. Changing only the body from `n + 23` to `n + 22` or `n + 24` left the contract intact. Both variants failed at theorem with an unsolved goal for the generated function. These observations concern the controlled whole-pack rule. They say nothing about arbitrary logistics questions or another agent's ability to reuse a tool.
+
+### File regressions
+
+Two additional Ratchet runs covered both variants of the six file edits, both dispatch variants, roster and the alternate vacancies task. Each run matched all 16 recorded outcomes apart from elapsed time. The 16 replies were complete, all 43 tool calls succeeded and all workspace grades passed. Each run used 57 local model requests. The first run used the engine and live driver from [7b986f8](https://github.com/h1km4t1ll0/ratchet/commit/7b986f869ab28d483337ed9621eab5bd18eff6b6), the second from [944a511](https://github.com/h1km4t1ll0/ratchet/commit/944a5113246a1c104d37bad38d68b40f04fca90d). These are regression checks on known tasks.
+
+[Recorded attempts](packing-runs.json) include revisions, engine and model hashes, the chat results and file regression deltas against [the original observations](../tests/live/regress.py). [Replay tests](../tests/live/test_packing_records.py) reconstruct the workspaces, check the actions and score the answers independently. Run `python3 -B -m unittest discover -s tests/live -p test_packing_records.py` from the repository root.

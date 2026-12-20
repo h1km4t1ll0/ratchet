@@ -47,3 +47,15 @@ An old action can return “Task changed or already ran. No new run started.” 
 API clients can read the job's entry in the administrator's `state.runGuards`, pass it as `guard` in `runJob`, and reuse that same value for retries after a lost response. Fetching a new value creates a new intent. Legacy requests that omit the field remain independent explicit actions. The protection does not encompass calls to external services outside the job transaction.
 
 [Database checks](../tests/receipts/guards.sql) exercise rollback, stale and foreign revisions, replacement and clock advancement. The [restart test](../tests/receipts/restart.mjs) discards a successful response and repeats the identical guarded request after a real restart. It counts snapshots and reports before a fresh explicit run. [Browser coverage](../tests/integration/manual.mjs) includes a second session editing the task before the first session clicks **Run**.
+
+## Observed limit of interval reports
+
+On [944a511](https://github.com/h1km4t1ll0/ratchet/commit/944a5113246a1c104d37bad38d68b40f04fca90d), a stored interval prompt could not reuse an approved chat conversion offline. This was an isolated engine and PostgreSQL test. It used the legacy interval API and an explicit manual trigger. It did not test a generated cron script or wait for a timer.
+
+1. With the provider offline, ask “Convert 2 hours to minutes” in chat. Check the answer (120 minutes), enable the proved program and restart the engine.
+2. In the same chat ask “Convert 17 hours to minutes”. The answer was 1020 minutes. The recorded action was `run_tool`, with the same executable SHA-256 as the initial preview, `26d5b9ae1a31bff8f2f01351f9f6fbe5db2627cfe2a5ff250ffc7bf14e49cfb7`.
+3. As the administrator, call `schedule` with that second prompt and a 360-minute interval. Read the guard from state and call `runJob` with the guard and `receipt` set to `status`.
+
+The job returned `ok: false`. History reported “Task failed. Select a provider in settings or use commands via /”. The job chat contained a user event and an error. It recorded no tool action. The usage counter did not advance in either path. The report recorded a failed attempt. No conversion took place in the interval job.
+
+The [job dispatcher](../src/jobs.rt) sends a plain interval prompt to the [scheduled agent](../src/agent.rt). The [local chat parser](../src/recipe/request.rt) runs on a separate path. A future offline job binding must preserve explicit approval, check the exact executable again and refuse a revoked or replaced tool. Matching a name or copying the old answer would not establish a fresh calculation.

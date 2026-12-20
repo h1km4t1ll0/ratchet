@@ -1,0 +1,456 @@
+{
+  "request": "How many boxes of 24 do I need for 437 items? Answer with just the number.",
+  "model": "Qwen3.5-0.8B",
+  "model_sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+  "attempts": [
+    {
+      "agent": "base",
+      "revision": "2a71bd024ef58bf53f76a017d5d8c3ca5539ccf6",
+      "model_requests": 6,
+      "calls": [
+        {
+          "bytes": 6175,
+          "tools": 9
+        },
+        {
+          "bytes": 6572,
+          "tools": 9
+        },
+        {
+          "bytes": 6926,
+          "tools": 9
+        },
+        {
+          "bytes": 7289,
+          "tools": 9
+        },
+        {
+          "bytes": 7653,
+          "tools": 9
+        },
+        {
+          "bytes": 3798,
+          "tools": 0
+        }
+      ],
+      "engine_sha256": "58e888a8a525a8a2297aed9cac3ecb5bf18aa9ac84e57171b67c7d0e70b67c98",
+      "status": "scored",
+      "result": {
+        "case": "packing",
+        "changed": false,
+        "snapshot": {
+          "inputs_sha256": {},
+          "files_sha256": {},
+          "changes": {}
+        },
+        "ok": true,
+        "text": "Hex stopped without a final answer. The last tool request was not executed. Earlier results are available in the chat.",
+        "actions": [
+          "sum_csv",
+          "read",
+          "read",
+          "read"
+        ],
+        "completed": true,
+        "answered": false,
+        "receipt": null,
+        "export_attempts": null,
+        "trace": [
+          {
+            "tool": "sum_csv",
+            "path": null,
+            "success": false
+          },
+          {
+            "tool": "read",
+            "path": null,
+            "success": false
+          },
+          {
+            "tool": "read",
+            "path": null,
+            "success": false
+          },
+          {
+            "tool": "read",
+            "path": null,
+            "success": false
+          }
+        ],
+        "trace_ok": false,
+        "exact_reply_ok": false,
+        "seconds": 16.68
+      }
+    },
+    {
+      "agent": "reference",
+      "revision": "6c21473b74007d93dcd2b13f58215c66f116f217",
+      "model_requests": 5,
+      "calls": [
+        {
+          "bytes": 176092,
+          "tools": 13
+        },
+        {
+          "bytes": 190029,
+          "tools": 13
+        },
+        {
+          "bytes": 204681,
+          "tools": 13
+        },
+        {
+          "bytes": 219939,
+          "tools": 13
+        },
+        {
+          "bytes": 211288,
+          "tools": 13
+        }
+      ],
+      "status": "timeout",
+      "limit_seconds": 1800,
+      "partial": {
+        "case": "packing",
+        "changed": false,
+        "trace": [
+          {
+            "tool": "compact_context",
+            "path": null,
+            "success": true
+          },
+          {
+            "tool": "compact_context",
+            "path": null,
+            "success": true
+          },
+          {
+            "tool": "compact_context",
+            "path": null,
+            "success": true
+          },
+          {
+            "tool": "compact_context",
+            "path": null,
+            "success": true
+          }
+        ],
+        "trace_ok": true,
+        "snapshot": {
+          "inputs_sha256": {},
+          "files_sha256": {},
+          "changes": {}
+        }
+      }
+    },
+    {
+      "agent": "fixed",
+      "revision": "14ae294a03b900b31ee71124945400dce946cc60",
+      "model_requests": 0,
+      "calls": [],
+      "engine_sha256": "3ba661fe5aad18bdd0615137c9613512ad311045ba0809a413167eefccd7328a",
+      "status": "scored",
+      "result": {
+        "case": "packing",
+        "changed": false,
+        "snapshot": {
+          "inputs_sha256": {},
+          "files_sha256": {},
+          "changes": {}
+        },
+        "ok": true,
+        "text": "19",
+        "actions": [
+          "preview_tool"
+        ],
+        "completed": true,
+        "answered": true,
+        "receipt": null,
+        "export_attempts": null,
+        "trace": [
+          {
+            "tool": "preview_tool",
+            "path": null,
+            "success": true
+          }
+        ],
+        "trace_ok": true,
+        "exact_reply_ok": true,
+        "seconds": 15.07
+      }
+    }
+  ],
+  "file_regressions": {
+    "base": "tests/live/regress.py",
+    "attempts": [
+      {
+        "revision": "7b986f869ab28d483337ed9621eab5bd18eff6b6",
+        "engine_sha256": "58e888a8a525a8a2297aed9cac3ecb5bf18aa9ac84e57171b67c7d0e70b67c98",
+        "tasks": [
+          {
+            "case": "dispatch",
+            "changed": false,
+            "model_requests": 6,
+            "delta": {
+              "seconds": 28.01
+            }
+          },
+          {
+            "case": "dispatch",
+            "changed": true,
+            "model_requests": 6,
+            "delta": {
+              "seconds": 11.14
+            }
+          },
+          {
+            "case": "maintenance",
+            "changed": false,
+            "model_requests": 4,
+            "delta": {
+              "seconds": 14.74
+            }
+          },
+          {
+            "case": "release",
+            "changed": false,
+            "model_requests": 4,
+            "delta": {
+              "seconds": 18.56
+            }
+          },
+          {
+            "case": "invoice",
+            "changed": false,
+            "model_requests": 3,
+            "delta": {
+              "seconds": 11.96
+            }
+          },
+          {
+            "case": "incident",
+            "changed": false,
+            "model_requests": 2,
+            "delta": {
+              "seconds": 8.41
+            }
+          },
+          {
+            "case": "handoff",
+            "changed": false,
+            "model_requests": 4,
+            "delta": {
+              "seconds": 23.52
+            }
+          },
+          {
+            "case": "returns",
+            "changed": false,
+            "model_requests": 4,
+            "delta": {
+              "seconds": 6.55
+            }
+          },
+          {
+            "case": "maintenance",
+            "changed": true,
+            "model_requests": 4,
+            "delta": {
+              "seconds": 5.28
+            }
+          },
+          {
+            "case": "release",
+            "changed": true,
+            "model_requests": 4,
+            "delta": {
+              "seconds": 8.24
+            }
+          },
+          {
+            "case": "invoice",
+            "changed": true,
+            "model_requests": 3,
+            "delta": {
+              "seconds": 3.19
+            }
+          },
+          {
+            "case": "incident",
+            "changed": true,
+            "model_requests": 2,
+            "delta": {
+              "seconds": 1.88
+            }
+          },
+          {
+            "case": "handoff",
+            "changed": true,
+            "model_requests": 4,
+            "delta": {
+              "seconds": 12.86
+            }
+          },
+          {
+            "case": "returns",
+            "changed": true,
+            "model_requests": 5,
+            "delta": {
+              "seconds": 8.82
+            }
+          },
+          {
+            "case": "roster",
+            "changed": false,
+            "model_requests": 1,
+            "delta": {
+              "seconds": 3.35
+            }
+          },
+          {
+            "case": "vacancies",
+            "changed": true,
+            "model_requests": 1,
+            "delta": {
+              "seconds": 1.91
+            }
+          }
+        ]
+      },
+      {
+        "revision": "944a5113246a1c104d37bad38d68b40f04fca90d",
+        "engine_sha256": "8043d64c3ad0e647b86879a324be41d38ab973a8490bcbccdf86f83f94cca8ff",
+        "tasks": [
+          {
+            "case": "dispatch",
+            "changed": false,
+            "model_requests": 6,
+            "delta": {
+              "seconds": 30.63
+            }
+          },
+          {
+            "case": "dispatch",
+            "changed": true,
+            "model_requests": 6,
+            "delta": {
+              "seconds": 12.37
+            }
+          },
+          {
+            "case": "maintenance",
+            "changed": false,
+            "model_requests": 4,
+            "delta": {
+              "seconds": 14.41
+            }
+          },
+          {
+            "case": "release",
+            "changed": false,
+            "model_requests": 4,
+            "delta": {
+              "seconds": 14.65
+            }
+          },
+          {
+            "case": "invoice",
+            "changed": false,
+            "model_requests": 3,
+            "delta": {
+              "seconds": 8.84
+            }
+          },
+          {
+            "case": "incident",
+            "changed": false,
+            "model_requests": 2,
+            "delta": {
+              "seconds": 7.2
+            }
+          },
+          {
+            "case": "handoff",
+            "changed": false,
+            "model_requests": 4,
+            "delta": {
+              "seconds": 23.01
+            }
+          },
+          {
+            "case": "returns",
+            "changed": false,
+            "model_requests": 4,
+            "delta": {
+              "seconds": 6.2
+            }
+          },
+          {
+            "case": "maintenance",
+            "changed": true,
+            "model_requests": 4,
+            "delta": {
+              "seconds": 6.71
+            }
+          },
+          {
+            "case": "release",
+            "changed": true,
+            "model_requests": 4,
+            "delta": {
+              "seconds": 9.45
+            }
+          },
+          {
+            "case": "invoice",
+            "changed": true,
+            "model_requests": 3,
+            "delta": {
+              "seconds": 5.62
+            }
+          },
+          {
+            "case": "incident",
+            "changed": true,
+            "model_requests": 2,
+            "delta": {
+              "seconds": 2.67
+            }
+          },
+          {
+            "case": "handoff",
+            "changed": true,
+            "model_requests": 4,
+            "delta": {
+              "seconds": 12.76
+            }
+          },
+          {
+            "case": "returns",
+            "changed": true,
+            "model_requests": 5,
+            "delta": {
+              "seconds": 7.75
+            }
+          },
+          {
+            "case": "roster",
+            "changed": false,
+            "model_requests": 1,
+            "delta": {
+              "seconds": 3.42
+            }
+          },
+          {
+            "case": "vacancies",
+            "changed": true,
+            "model_requests": 1,
+            "delta": {
+              "seconds": 1.52
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

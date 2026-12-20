@@ -258,3 +258,7 @@ The [revised engine](https://github.com/h1km4t1ll0/ratchet/commit/38e196b7c0ef3e
 The same binary repeated all 16 earlier tasks, including both inputs for the six edits, both dispatch variants and two line counts. All fields except elapsed time matched the [published scores](COUNT_SCOPE.md) with 57 model requests and 43 successful tool calls. The [archive test](../tests/live/test_bulletin.py) reconstructs the scored rows from the prior results, substitutes the measured durations and checks the digest. The timing and success of this small sample do not establish a general ranking.
 
 The subsequent [scheduler change](https://github.com/h1km4t1ll0/ratchet/commit/de47a0270c7f6dd95bb6a4220d21127b3e83a26e) also touches the agent loop. Both bulletin variants ran again on that binary with the same model settings. Both byte receipts matched the revised runs. Every scored field except elapsed time also matched. The 16-task result above belongs to the earlier count build.
+
+## Whole-pack calculation
+
+[Whole boxes](PACKING.md) separates four questions. Did the agent leave the empty workspace unchanged, perform a successful action, give the exact required number and execute the same saved program on different inputs with its provider disabled? The first three are visible in the [turn records](packing-runs.json). The last requires the [engine restart test](../tests/integration/packing.mjs). No file or tool call is necessary to answer the initial question.
