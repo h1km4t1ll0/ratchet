@@ -435,5 +435,108 @@
         "digest": "ed3b91d15691901e670ff7264e7b9bb92482c9db0e9b7165fb377e3b4f30a3b8"
       }
     ]
+  },
+  "file_recheck": {
+    "revision": "bd59f9f0c6706f92b05d36766c2680c5355f0746",
+    "binary_sha256": "2713fc216a807e02bfbb24524ace8645d4921821a00182bcffb9b748f8f317e2",
+    "scores_sha256": "4a5d7b0a559f89c738667199a82d8394a5952afcbd0448d224ff24509e6a40bb",
+    "turns": [
+      {
+        "case": "dispatch",
+        "changed": false,
+        "seconds": 68.75,
+        "model_requests": 6
+      },
+      {
+        "case": "dispatch",
+        "changed": true,
+        "seconds": 27.11,
+        "model_requests": 6
+      },
+      {
+        "case": "maintenance",
+        "changed": false,
+        "seconds": 54.96,
+        "model_requests": 4
+      },
+      {
+        "case": "release",
+        "changed": false,
+        "seconds": 54.98,
+        "model_requests": 4
+      },
+      {
+        "case": "invoice",
+        "changed": false,
+        "seconds": 25.87,
+        "model_requests": 3
+      },
+      {
+        "case": "incident",
+        "changed": false,
+        "seconds": 21.49,
+        "model_requests": 2
+      },
+      {
+        "case": "handoff",
+        "changed": false,
+        "seconds": 83.68,
+        "model_requests": 4
+      },
+      {
+        "case": "returns",
+        "changed": false,
+        "seconds": 29.7,
+        "model_requests": 4
+      },
+      {
+        "case": "maintenance",
+        "changed": true,
+        "seconds": 16.71,
+        "model_requests": 4
+      },
+      {
+        "case": "release",
+        "changed": true,
+        "seconds": 36.25,
+        "model_requests": 4
+      },
+      {
+        "case": "invoice",
+        "changed": true,
+        "seconds": 22.99,
+        "model_requests": 3
+      },
+      {
+        "case": "incident",
+        "changed": true,
+        "seconds": 3.25,
+        "model_requests": 2
+      },
+      {
+        "case": "handoff",
+        "changed": true,
+        "seconds": 26.73,
+        "model_requests": 4
+      },
+      {
+        "case": "returns",
+        "changed": true,
+        "seconds": 20.08,
+        "model_requests": 5
+      },
+      {
+        "case": "roster",
+        "changed": false,
+        "seconds": 5.68,
+        "model_requests": 1
+      },
+      {
+        "case": "vacancies",
+        "changed": true,
+        "seconds": 1.9,
+        "model_requests": 1
+      }
+    ]
   }
 }

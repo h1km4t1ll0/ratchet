@@ -56,3 +56,33 @@ Use a fresh chat for each request with no installed tools. Require an executable
 The controlled requests cover a filter, a negation, a compound question, an unrelated conversion and an implementation with a renamed parameter. All use the same example, `a\n\nb`. The two actual model requests use the same local weights as the file tasks with four CPU threads. The proof and trial loop uses the real isolated runner on both engines. The [record](line-count-runs.json) includes the exact prompts, controlled sources, private inputs, observed outputs and rejection reasons. Neither version timed out.
 
 Finally, the [eight-request local suite](../tests/live/counts.mjs) ran in fresh chats in the same disposable installation. All eight requests took one generation turn each. The original six tasks passed 32/32 private trials. The two line filters passed 16/16 again. The runner could reuse verified executables. These two repeats check reproducibility on the same inputs and do not increase the number of unique tasks. Run with `RATCHET_TEST_LOCAL_COUNTS=1 ./ratchet test` and a loopback model server. Run `python3 -B -m unittest discover -s tests/live` for offline replay.
+
+## Check a fresh run against the published outcomes
+
+With the [local model and isolated workspace](AGENT_TASKS.md#reproduce) ready, capture the driver’s standard output in a fresh file. Use the same three CPU threads and model settings as the line-count run. Leave diagnostics on standard error.
+
+```sh
+log=$(mktemp)
+(
+    set -e
+    sh tests/live/run.sh ratchet dispatch
+    sh tests/live/run.sh ratchet --changed dispatch
+    sh tests/live/run.sh ratchet maintenance release invoice incident handoff returns
+    sh tests/live/run.sh ratchet --changed maintenance release invoice incident handoff returns
+    sh tests/live/run.sh ratchet roster
+    sh tests/live/run.sh ratchet --changed vacancies
+) > "$log"
+python3 -B tests/live/regress.py < "$log"
+```
+
+The [offline checker](../tests/live/regress.py) compares every scored field except elapsed time. It checks the input and final file hashes, changed bytes, successful calls, receipts, answer text and completion flags. A difference signals a result to inspect. A different valid reply can also differ from the archive. Each scored turn must have at least one model request in the log. Missing or interrupted turns and explicit timeouts have no final grade. A repeated attempt cannot overwrite an earlier result. Keep retries in another log.
+
+A zero exit status requires all 16 matches. The checker prints case names and changed field names only. It cannot authenticate an input log or verify which model produced it. Keep the executable and model digests with the original capture.
+
+The Ratchet client reports a 600-second socket timeout during chat or retrieval of the final messages as `TIMEOUT` with the task, variant and operation. It skips grading because the engine might still be writing. Setup errors and dropped connections still fail the run. This timeout limits individual socket operations, not total elapsed time.
+
+### Results after adding the offline command
+
+[Engine bd59f9f](https://github.com/h1km4t1ll0/ratchet/commit/bd59f9f0c6706f92b05d36766c2680c5355f0746) repeated all 16 natural-language tasks with the same local model settings. All 16 matched on files, successful calls and final answers. The proxy logged 57 model requests. All 43 tool calls succeeded. Both dispatch variants wrote and verified seven bytes. The two line counts were `4` and `5`. No turn timed out. These are repeat measurements of the same tasks. The explicit offline command has [separate integration tests](../tests/integration/file-counts.mjs).
+
+Only elapsed times changed in the scores. The [file_recheck record](line-count-runs.json) keeps the engine digest, each duration, request counts and a SHA-256 digest of the complete score array in run order. The [replay test](../tests/live/test_regress.py) restores the scores from the earlier records and checks the digest using compact JSON with sorted object keys.

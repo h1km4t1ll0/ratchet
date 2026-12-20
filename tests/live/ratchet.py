@@ -18,25 +18,35 @@ root = Path(os.environ["RATCHET_WORK"])
 assert not any(root.iterdir())
 seed(root, changed, case)
 cookie = ""
+SOCKET_TIMEOUT = 600
 
 
 def call(op, **fields):
     global cookie
-    conn = http.client.HTTPConnection("127.0.0.1", int(os.environ["BENCH_PORT"]), timeout=600)
-    conn.request(
-        "POST",
-        "/api",
-        json.dumps(dict(op=op, **fields)),
-        {
-            "X-Ratchet": "1",
-            "Content-Type": "application/json",
-            "Cookie": cookie,
-        },
-    )
-    response = conn.getresponse()
-    cookie = response.getheader("set-cookie", cookie).split(";")[0]
-    result = json.loads(response.read())
-    conn.close()
+    conn = http.client.HTTPConnection("127.0.0.1", int(os.environ["BENCH_PORT"]), timeout=SOCKET_TIMEOUT)
+    try:
+        conn.request(
+            "POST",
+            "/api",
+            json.dumps(dict(op=op, **fields)),
+            {
+                "X-Ratchet": "1",
+                "Content-Type": "application/json",
+                "Cookie": cookie,
+            },
+        )
+        response = conn.getresponse()
+        cookie = response.getheader("set-cookie", cookie).split(";")[0]
+        result = json.loads(response.read())
+    except TimeoutError:
+        # The engine may still be writing. Never grade an unsettled turn.
+        if op not in ("chat", "messages"):
+            raise
+        record = {"case": case, "changed": changed, "limit_seconds": SOCKET_TIMEOUT, "op": op}
+        print("TIMEOUT", json.dumps(record), flush=True)
+        sys.exit(0)
+    finally:
+        conn.close()
     if "error" in result:
         raise RuntimeError(result["error"])
     return result["data"]
