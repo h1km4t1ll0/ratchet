@@ -248,7 +248,11 @@ if (process.env.RATCHET_TEST_UI === '1') {
   await withChat(url, credentials, (page, click) => testSkillEditors(page, click, root))
   await withChat(url, credentials, (page, click) => testQuerySkill(page, click, root))
   await withChat(url, credentials, (page, click) => testSettingUI(page, click, root))
+  const { testManualRun } = await import('./integration/manual.mjs')
+  await testManualRun(url, credentials, root, cfg)
 }
+const { testFinalTurn } = await import('./integration/reports.mjs')
+await testFinalTurn(root, cfg, drive)
 await testPlans(root, other, operator, drive, scripts)
 if (process.env.RATCHET_TEST_COMPUTER === '1') {
   const { testComputer } = await import('./computer.mjs')

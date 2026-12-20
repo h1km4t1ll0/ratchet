@@ -402,3 +402,15 @@ pub fn program_record(prior: bool, checked: bool, stored: bool, same: bool) -> b
 {
     if prior { stored && same } else { checked == stored }
 }
+
+/// Only bounded text with actual content and no pending command can
+/// complete a model-backed report. An interactive stop notice is separate.
+#[total]
+pub fn model_report(bytes: usize, nonblank: bool, pending: bool) -> bool
+    ensures { result ≡ (((nonblank && not pending) && ltb 0 bytes) && not (ltb 65536 bytes)) }
+    ensures closed { result ≡ true → pending ≡ false }
+    ensures content { result ≡ true → nonblank ≡ true }
+    ensures bounds { result ≡ true → (ltb 0 bytes && not (ltb 65536 bytes)) ≡ true }
+{
+    nonblank && !pending && bytes > 0 && bytes <= 65536
+}

@@ -332,6 +332,7 @@
   "General instruction": "Allmän instruktion",
   "Task failed with an error": "Uppgiften avslutades med fel",
   "Report ready": "Rapporten är klar",
+  "Could not confirm the task result": "Det gick inte att bekräfta uppgiftens resultat",
   "Drafting plan": "Skapar plan",
   "Preparing example": "Förbereder exempel",
   "Saving": "Sparar",

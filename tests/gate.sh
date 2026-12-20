@@ -120,3 +120,8 @@ expect_rejection program_record '/^    if prior /s/stored \&\& same/stored/' 're
 expect_rejection program_record '/^    if prior /s/stored \&\& same/same/' 'dropping a previously stored approval'
 expect_rejection program_record '/^    if prior /s/checked == stored/!checked || stored/' 'minting an unchecked program identity'
 expect_rejection program_record '/^    if prior /s/checked == stored/checked || !stored/' 'discarding the initial checked identity'
+expect_rejection model_report '/^    nonblank /s/!pending/true/' 'an outstanding command as a completed report'
+expect_rejection model_report '/^    nonblank /s/nonblank/true/' 'a whitespace-only report'
+expect_rejection model_report '/^    nonblank /s/bytes > 0/true/' 'a zero-length model report'
+expect_rejection model_report '/^    nonblank /s/bytes <= 65536/true/' 'an oversized model report'
+expect_rejection model_report '/^    nonblank /s/bytes <= 65536/bytes < 65536/' 'rejecting a report at the inclusive size limit'

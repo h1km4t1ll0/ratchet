@@ -123,6 +123,7 @@ export interface Results {
   devices: Intent[]
   plan: Plan
   cronPreview: number[]
+  runJob: { id: string; ok: boolean } | true
   previewScript: Inspection
   compareRepair: 'body' | 'blocked' | 'unchanged' | 'unconstrained'
   verifyScript: Inspection

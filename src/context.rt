@@ -119,3 +119,13 @@ pub fn printed_call(response: &str) -> bool {
     }
     false
 }
+
+// A request for another tool or an empty completion is not a report.
+pub fn check_report(text: &str) -> crate::Res<()> {
+    let pending = printed_call(text);
+    if gate::model_report(text.len(), !text.trim().is_empty(), pending) {
+        return Ok(());
+    }
+    if pending { return Err(INCOMPLETE.to_string()); }
+    Err("Empty or oversized model report.".to_string())
+}

@@ -215,6 +215,8 @@ Expand **Verified by Rattle** on a script or tool draft to see the proof stages 
 
 Send `/cron Every weekday at 9, report changes in my workspace`. Hex proposes a title, cron expression and source. Review the preview and next runs. Request a revision, use **Test run**, or click **Enable**. Rattle checks every edited script before it runs. If a proof fails, the script cannot run. A preview can consume model tokens. It does not activate a job or advance the saved snapshot.
 
+**Run** executes a saved task once without changing its schedule. Hex confirms the outcome of that specific run. If a scheduled agent runs out of steps and requests another tool instead of returning a report, the run is marked as failed. If it cannot confirm the result, check **Reports** before trying again.
+
 Changing only the time preserves the program check against the saved preview. If you edit the code, review it again and use **Test run** to inspect the new behavior before enabling the schedule.
 
 For a deterministic report, open the schedule editor, choose Rattle and try this script with `0 9 * * 1-5`.

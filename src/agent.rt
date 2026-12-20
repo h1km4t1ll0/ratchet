@@ -16,6 +16,10 @@ pub struct Run {
     pub steps: usize,
 }
 
+// Scheduled runs require an actual report. A chat may instead show a
+// stop notice, and a delegated call has its own smaller turn budget.
+enum Purpose { Conversation, Delegate, Report }
+
 impl Run {
     #[unconfined]
     fn trace(&self, role: &str, text: &str) -> Res<()> {
@@ -42,12 +46,20 @@ impl Run {
 
     #[unconfined]
     pub fn solve(&mut self, prompt: &str, sub: bool) -> Res<String> {
-        self.session_run(prompt,sub,"","0",&mut http::silent())
+        let purpose = if sub { Purpose::Delegate } else { Purpose::Conversation };
+        self.session_run(prompt,purpose,"","0",&mut http::silent())
     }
 
     #[unconfined]
-    fn session_run(&mut self,prompt:&str,sub:bool,device:&str,shift:&str,out:&mut http::Live)->Res<String>{
+    pub fn report(&mut self, prompt: &str) -> Res<String> {
+        self.session_run(prompt,Purpose::Report,"","0",&mut http::silent())
+    }
+
+    #[unconfined]
+    fn session_run(&mut self,prompt:&str,purpose:Purpose,device:&str,shift:&str,out:&mut http::Live)->Res<String>{
         if prompt.trim().is_empty() || prompt.len() > 16384 { return Err("expected 1..16384 bytes of input".to_string()); }
+        let sub = matches!(purpose, Purpose::Delegate);
+        let report = matches!(purpose, Purpose::Report);
         let live = !self.session.is_empty() && !sub;
         let prompt::Prepared { system, native, admin, project, available, tools, mut target, mut export, file_count } =
             self.prepare(prompt, live, device)?;
@@ -100,8 +112,10 @@ impl Run {
                 let answer = match completion {
                     Ok((text, None)) if !context::printed_call(&text) => text,
                     Err(e) if e != calls::INVALID => return Err(e),
+                    _ if report => return Err(context::INCOMPLETE.to_string()),
                     _ => context::INCOMPLETE.to_string(),
                 };
+                if report { context::check_report(&answer)?; }
                 let answer = crate::export::reply(export.as_ref(), answer);
                 if live { self.trace("assistant", &answer)?; }
                 return Ok(answer);
@@ -129,6 +143,7 @@ impl Run {
                             && available.iter().any(|d| d.split_whitespace().next() == Some(tool));
                         if !gate::model_call(native, call.is_some(), offered) {
                             if native && call.is_none() {
+                                if report { return Err(context::INCOMPLETE.to_string()); }
                                 let response = crate::export::reply(export.as_ref(), response);
                                 if live { self.trace("assistant", &response)?; }
                                 return Ok(response);
@@ -233,6 +248,7 @@ impl Run {
                     }
                 }
             }
+            if report { context::check_report(&response)?; }
             let response = crate::export::reply(export.as_ref(), response);
             if live { self.trace("assistant", &response)?; }
             return Ok(response);
@@ -242,21 +258,29 @@ impl Run {
 }
 
 #[unconfined]
-pub fn run(id: &str, prompt: &str, allow: bool, access: &str, effort: &str) -> Res<String> {
-    interactive(id,prompt,allow,access,effort,"","0",&mut http::silent())
-}
-
-#[unconfined]
-pub fn interactive(id:&str,prompt:&str,allow:bool,access:&str,effort:&str,device:&str,shift:&str,out:&mut http::Live)->Res<String>{
-    let mut run = Run {
+fn configured(id: &str, allow: bool, access: &str, effort: &str) -> Res<Run> {
+    Ok(Run {
         session: store::name(id)?.to_string(),
         policy: crate::evolve::current()?,
         write: allow,
         access: access.to_string(), effort: effort.to_string(),
         plugin: allow && !http::env("RATCHET_PLUGIN_URL", "").is_empty(),
         steps: crate::config::get()?.steps,
-    };
-    let reply = run.session_run(prompt,false,device,shift,out);
+    })
+}
+
+#[unconfined]
+pub fn scheduled(id: &str, prompt: &str) -> Res<String> {
+    let mut run = configured(id,false,"read","off")?;
+    let reply = run.report(prompt);
+    if let Err(e) = &reply { run.trace("error", e)?; }
+    reply
+}
+
+#[unconfined]
+pub fn interactive(id:&str,prompt:&str,allow:bool,access:&str,effort:&str,device:&str,shift:&str,out:&mut http::Live)->Res<String>{
+    let mut run = configured(id,allow,access,effort)?;
+    let reply = run.session_run(prompt,Purpose::Conversation,device,shift,out);
     if let Err(e) = &reply { run.trace("error", e)?; }
     reply
 }

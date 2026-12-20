@@ -332,6 +332,7 @@
   "General instruction": "Instruction générale",
   "Task failed with an error": "La tâche s'est terminée avec une erreur",
   "Report ready": "Le rapport est prêt",
+  "Could not confirm the task result": "Impossible de confirmer le résultat de la tâche",
   "Drafting plan": "Je rédige le plan",
   "Preparing example": "Je prépare un exemple",
   "Saving": "Enregistrement",

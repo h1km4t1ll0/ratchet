@@ -30,6 +30,10 @@ class Records(BaseHTTPRequestHandler):
 
     def do_POST(self):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/v1/chat/completions":
+            self.server.requests.append(data)
+            self.respond({"choices": [{"message": {"content": self.server.answer}}]})
+            return
         records = self.server.records
         op, key, value = data["op"], data["k"], data["v"]
         result = ""
@@ -45,10 +49,15 @@ class Records(BaseHTTPRequestHandler):
             result = "\n".join(k[len(key):] for k in records if k.startswith(key))
         elif op == "tenants":
             result = "default"
-        elif op not in ("health", "load-settings"):
+        elif op == "load-settings":
+            result = self.server.settings
+        elif op != "health":
             self.send_error(400)
             return
-        body = json.dumps({"value": result}).encode()
+        self.respond({"value": result})
+
+    def respond(self, value):
+        body = json.dumps(value).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -73,6 +82,9 @@ class SavedPrograms(unittest.TestCase):
 
     def setUp(self):
         self.db.records = {}
+        self.db.settings = ""
+        self.db.requests = []
+        self.env = dict(self.env, RATCHET_URL=f"http://127.0.0.1:{self.db.server_port}/v1/chat/completions")
         self.peer.requests = []
         self.peer.replies = []
 
@@ -120,12 +132,39 @@ class SavedPrograms(unittest.TestCase):
     def test_generated_job_rejects_a_new_binary_at_manual_run(self):
         card = dict(SCHEDULE, token="daily", prompt="report", proof=OLD)
         self.approve(card, [report()])
-        self.call("runJob", SCHEDULE, [report(NEW, "unreviewed")])
+        request = dict(SCHEDULE, receipt="status", ok=True)
+        status = json.loads(self.call("runJob", request, [report(NEW, "unreviewed")]))
+        self.assertEqual(status, {"id": "daily", "ok": False})
         history = json.loads(self.db.records["jobs"])
         self.assertFalse(history["ok"])
         self.assertIn(CHANGED, history["result"])
         self.assertNotIn("unreviewed", self.db.records["sessions/job-daily"])
         self.pins(OLD)
+
+    def test_model_calls_cannot_finish_a_report_with_another_request(self):
+        self.db.settings = json.dumps(dict(provider="local", model="fixture", steps="1", tools="list", token=""))
+        for kind in ("agent", "ask"):
+            frame_data = report(line=f"@hex\t{kind}\tSummarize")
+            for answer, expected in [('{"tool":"list","path":"."}', False),
+                                     ('<tool_call>list</tool_call>', False), ("Done", True)]:
+                with self.subTest(kind=kind, answer=answer):
+                    job = dict(SCHEDULE, prompt="", script=f'fn run() {{ hex::{kind}("Summarize"); }}',
+                               next=0, executable=OLD)
+                    self.db.records["jobs/daily"] = json.dumps(job)
+                    self.db.answer = answer
+                    self.db.requests = []
+                    result = self.call("runJob", dict(id="daily", receipt="status"), [frame_data])
+                    self.pins(OLD)
+                    self.assertEqual(len(self.db.requests), 1)
+                    self.assertNotIn("tools", self.db.requests[0])
+                    event = json.loads(self.db.records["jobs"].splitlines()[-1])
+                    self.assertIs(event["ok"], expected)
+                    self.assertEqual(json.loads(result), {"id": "daily", "ok": expected})
+                    if expected:
+                        self.assertEqual(event["result"], answer)
+                    else:
+                        self.assertIn("stopped without a final answer", event["result"])
+                        self.assertNotIn(answer, event["result"])
 
     def test_metadata_edits_and_resume_cannot_rebind(self):
         self.call("createJob", SCHEDULE, [report()])
@@ -158,7 +197,9 @@ class SavedPrograms(unittest.TestCase):
         self.call("runJob", SCHEDULE, [report(OLD)])
         self.pins(NEW)
         self.assertFalse(json.loads(self.db.records["jobs"])["ok"])
-        self.call("runJob", SCHEDULE, [report(NEW, "updated")])
+        request = dict(SCHEDULE, receipt="status", ok=False)
+        status = json.loads(self.call("runJob", request, [report(NEW, "updated")]))
+        self.assertEqual(status, {"id": "daily", "ok": True})
         self.pins(NEW)
         result = json.loads(self.db.records["jobs"].splitlines()[-1])
         self.assertTrue(result["ok"])

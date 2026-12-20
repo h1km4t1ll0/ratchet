@@ -332,6 +332,7 @@
   "General instruction": "共通指示",
   "Task failed with an error": "タスクがエラーで終了しました",
   "Report ready": "レポートが完成しました",
+  "Could not confirm the task result": "タスクの結果を確認できませんでした",
   "Drafting plan": "計画を作成中",
   "Preparing example": "例を準備中",
   "Saving": "保存中",

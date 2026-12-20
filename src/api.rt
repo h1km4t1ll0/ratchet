@@ -301,7 +301,13 @@ pub fn dispatch_to(v: &Value, out: &mut http::Live) -> Res<String> {
         "decidePlan" => crate::plans::decide(id,v)?,
         "createJob" => jobs::create(id,v,None)?,
         "editJob" => jobs::edit(id,v)?,
-        "runJob" => jobs::run(id,false)?,
+        "runJob" => {
+            // The legacy acknowledgement only means that we recorded a run.
+            let ok = jobs::run(id,false)?;
+            if v.field("receipt").ok() == Some("status") {
+                return Ok(format!("{{\"id\":{},\"ok\":{ok}}}", q(id)));
+            }
+        }
         "pauseJob" | "resumeJob" => jobs::pause(id,op=="pauseJob")?,
         "generate" => return crate::changes::generate(input, v.field("module").unwrap_or("")),
         "chat" => return Ok(q(&chat_options(id, input, v.field("access").unwrap_or("ask"), v.field("effort").unwrap_or("off"),v,out)?)),

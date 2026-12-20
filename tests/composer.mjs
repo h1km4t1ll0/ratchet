@@ -164,6 +164,7 @@ export async function testComposer(url, credentials, fixture) {
     await page.waitForSelector('.live-job')
     await click('.live-job [data-act=pauseJob]')
     await page.waitForSelector('.live-job [data-act=resumeJob]')
+    await fixture?.checkManualRun(page, click)
     await click('.live-job [data-act=editInThread]')
     await page.fill('#chatEdit [name=title]', 'Morning task')
     await click('#chatEdit .primary')

@@ -332,6 +332,7 @@
   "General instruction": "通用指令",
   "Task failed with an error": "任务因错误终止",
   "Report ready": "报告已就绪",
+  "Could not confirm the task result": "无法确认任务结果",
   "Drafting plan": "正在制定计划",
   "Preparing example": "正在准备示例",
   "Saving": "正在保存",

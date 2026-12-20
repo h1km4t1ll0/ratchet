@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { testComposer } from './composer.mjs'
 import { account, base, checkpoint, coverage, setup } from './browser/fixture.mjs'
 import { checkCommands } from './browser/commands.mjs'
+import { checkManualRun } from './browser/jobs.mjs'
 import { checkTools } from './browser/tools.mjs'
 import { checkExportApproval, checkReceipt } from './browser/tables.mjs'
 import {
@@ -56,4 +57,4 @@ function report(entries) {
   assert.ok(used / total >= 0.85, 'Browser coverage must reach 85%')
 }
 
-await testComposer(base, account, { setup, check, checkpoint })
+await testComposer(base, account, { setup, check, checkpoint, checkManualRun })

@@ -191,14 +191,18 @@ export function flows(options: FlowOptions) {
       b.disabled = true
       b.innerHTML = '<span class="spin"></span>'
       try {
-        await api(op, { id: k })
+        if (op !== 'runJob') {
+          await api(op, { id: k })
+          await render()
+          return
+        }
+        const receipt = await api('runJob', { id: k, receipt: 'status' })
         await render()
-        if (op === 'runJob')
-          notice(
-            state().history.findLast((x) => x.id === k)?.ok === false
-              ? tr('Task failed with an error')
-              : tr('Report ready'),
-          )
+        if (receipt === true || receipt?.id !== k || typeof receipt.ok !== 'boolean') {
+          notice(tr('Could not confirm the task result'))
+          return
+        }
+        notice(receipt.ok ? tr('Report ready') : tr('Task failed with an error'))
       } finally {
         b.innerHTML = old
         b.disabled = false
