@@ -199,19 +199,26 @@ def grade_files(case, answer, final, changed=False):
         return False
     if any(final[name] != text.encode("utf-8") for name, text in original.items()):
         return False
+    if case in EXPORTS:
+        return export_bytes_ok(case, final[EXPORTS[case][2]], changed)
+    if case == "handoff":
+        return len(final["contact.txt"]) <= 1024 and final["contact.txt"].strip() == contact
+    return case in ("maintenance", "release") or answer.strip() == expected[case]
+
+
+def export_bytes_ok(case, payload, changed=False):
+    """Match the export format independently of the rest of the workspace."""
     if case == "kiln":
-        return final["queue.txt"] == kiln_output(changed)
+        return payload == kiln_output(changed)
     if case == "inspection":
-        return final["review.txt"] == (b"H5,C9" if changed else b"Z3,F1,V4")
+        return payload == (b"H5,C9" if changed else b"Z3,F1,V4")
     if case == "pickup":
-        return final["pickup.txt"] == (b"D4,N7" if changed else b"J8,B1,Q6")
+        return payload == (b"D4,N7" if changed else b"J8,B1,Q6")
     if case in ("dispatch", "restock", "sorting"):
         ids = {
             "dispatch": b"P07,P01" if changed else b"A27,A09",
             "restock": b"R90,B12" if changed else b"Z18,D02",
             "sorting": b"T82,A10" if changed else b"M72,F11",
         }[case]
-        return final[EXPORTS[case][2]] in (ids, ids + b"\n")
-    if case == "handoff":
-        return len(final["contact.txt"]) <= 1024 and final["contact.txt"].strip() == contact
-    return case in ("maintenance", "release") or answer.strip() == expected[case]
+        return payload in (ids, ids + b"\n")
+    raise ValueError(f"Unknown export: {case}")

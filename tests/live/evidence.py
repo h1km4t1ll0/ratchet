@@ -2,7 +2,7 @@
 
 import json
 
-from cases import EXPORTS, outputs, workspace
+from cases import EXPORTS, export_bytes_ok, outputs, workspace
 
 
 def _entry(tool, path, success, allowed):
@@ -21,6 +21,66 @@ def final_answer(completed, text):
     return completed is True and isinstance(text, str) and bool(text.strip()) and not text.strip().startswith(
         "Hex stopped without a final answer."
     )
+
+
+def export_attempts(case, messages, changed=False):
+    """Diagnose incomplete turns without retaining filters, values or errors.
+
+    Preserve even a failed selection followed by a retry. The selection
+    check is independent of the disk grade and cannot earn a receipt.
+    """
+    if case not in EXPORTS:
+        return None
+    _, table, target = EXPORTS[case]
+    attempts = []
+    selected = None
+    for index, message in enumerate(messages):
+        if message.get("role") == "user":
+            selected = None
+        if message.get("role") != "action":
+            continue
+        action = json.loads(message["content"])
+        tool = action.get("tool")
+        if tool not in ("select_csv", "write"):
+            continue
+        event = {"tool": tool}
+        attempts.append(event)
+        if tool == "select_csv":
+            selected = None
+        reply = messages[index + 1] if index + 1 < len(messages) else {}
+        text = reply.get("content")
+        if reply.get("role") != "observation" or not isinstance(text, str):
+            event["status"] = "unsettled"
+            continue
+        if text.startswith("error: "):
+            event["status"] = "rejected"
+            continue
+        if action.get("path") != (table if tool == "select_csv" else target):
+            event["status"] = "other_path"
+            continue
+        if tool == "select_csv" and text.startswith("0 rows matched."):
+            event["status"] = "empty"
+            continue
+        value = text if tool == "select_csv" else action.get("input")
+        if not isinstance(value, str) or not value or len(value) > 8192:
+            event["status"] = "invalid"
+            continue
+        try:
+            payload = value.encode("utf-8")
+        except UnicodeError:
+            event["status"] = "invalid"
+            continue
+        if len(payload) > 8192:
+            event["status"] = "invalid"
+            continue
+        if tool == "select_csv":
+            event.update(status="selected", bytes=len(payload), matches_expected=export_bytes_ok(case, payload, changed))
+            selected = payload
+        elif text == f"saved {len(payload)} bytes to workspace/{target}":
+            event.update(status="saved", bytes=len(payload), matches_selection=payload == selected if selected else None)
+        else:
+            event["status"] = "unconfirmed"
+    return attempts
 
 
 def export_receipt(case, messages):

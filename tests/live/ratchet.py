@@ -10,7 +10,7 @@ from pathlib import Path
 
 from cases import cases, exact_reply, seed, writable
 from recorder import assess
-from evidence import export_receipt, final_answer, ratchet_trace, supported
+from evidence import export_attempts, export_receipt, final_answer, ratchet_trace, supported
 
 case = sys.argv[1]
 changed = sys.argv[2:] == ["--changed"]
@@ -76,6 +76,7 @@ print(
             "completed": completed,
             "answered": final_answer(completed, text),
             "receipt": export_receipt(case, messages),
+            "export_attempts": export_attempts(case, messages, changed),
             "trace": trace,
             "trace_ok": supported(case, trace),
             "exact_reply_ok": exact_reply(case, text, changed),

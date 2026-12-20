@@ -61,6 +61,8 @@ Before approving, check the destination, source table, rule filename if present,
 
 Specify the file format and the reply separately. End a request with `Confirm when done.` to ask for the filename and readback status. Use `Reply with only the saved values.` when you want the list in chat. Check the receipt independently of the model's wording.
 
+For a numeric reply, ask `Reply with only the byte count.` Hex passes the verified UTF-8 length to the final turn. For example, `É8,水2` takes eight bytes. If the model says `5` or `8 bytes`, Hex flags the incomplete answer. The receipt and saved file remain available. Ask for the list and the count in separate turns if you need both.
+
 Look for **Saved and read back** in the chat. The card shows the destination and byte count even if the model only replies with a list of IDs. Open it with a click or Enter to review the saved text and filter. The copy button copies that snapshot without re-running the query or opening the current file.
 
 With file reading enabled, an administrator can choose **Reuse query** in the expanded card. Start with an empty message field. Review the columns and filter, then choose **Save skill** if enabled or **Use in chat** to prepare a draft. Only sending that draft runs the selection on current data. It does not repeat the earlier file write. If you stopped before readback, check the file before retrying a save.

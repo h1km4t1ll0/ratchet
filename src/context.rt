@@ -46,6 +46,7 @@ impl Window {
         let (readback, _) = self.exchanges.last()?;
         let instruction = match mode {
             crate::export::Reply::Confirmation => "Both operations succeeded. In one short sentence in the user's language, name the destination and report the successful save and matching readback. Omit the contents. No further steps are required. A filename alone is incomplete. Use a full sentence like “Saved [file] and verified that all [count] bytes matched.” Replace both placeholders using the tool result.",
+            crate::export::Reply::ByteCount(_) => "The tool result gives the verified UTF-8 byte count. Copy that decimal integer exactly. Output only its digits, without the prefix, units or commentary.",
             crate::export::Reply::Values => "Follow the user's explicit reply format. If asked for just the saved values, copy the last tool result exactly, without its prefix, commentary or formatting.",
             crate::export::Reply::General => "Write one short plain-text confirmation in the user's language. Limit your claim to the saved file and its readback.",
         };

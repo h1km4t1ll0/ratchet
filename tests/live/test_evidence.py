@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from evidence import export_receipt, final_answer, ouro_trace, ratchet_trace, supported
+from evidence import export_attempts, export_receipt, final_answer, ouro_trace, ratchet_trace, supported
 
 
 def pair(tool, path, result="ok", *, payload="private"):
@@ -218,3 +218,48 @@ class Evidence(unittest.TestCase):
             inputs + pair("write", "belt.txt", "error: denied") + read + [event],
         ]:
             self.assertIsNone(export_receipt("sorting", bad))
+
+    def test_incomplete_export_attempts_retain_no_arguments_or_observations(self):
+        empty = pair("select_csv", "ceramics.csv", "0 rows matched. private")
+        failed = pair("select_csv", "ceramics.csv", "error: private")
+        wrong = pair("select_csv", "ceramics.csv", "Δ2,É1,雪3")
+        right = pair("select_csv", "ceramics.csv", "雪3,É1,Δ2")
+        denied = pair("write", "queue.txt", "error: private")
+        events = empty + failed + wrong + right + denied + saved("queue.txt", "Δ2,É1,雪3")
+        rows = export_attempts("kiln", events)
+        self.assertEqual(rows, [
+            {"tool": "select_csv", "status": "empty"},
+            {"tool": "select_csv", "status": "rejected"},
+            {"tool": "select_csv", "status": "selected", "bytes": 12, "matches_expected": False},
+            {"tool": "select_csv", "status": "selected", "bytes": 12, "matches_expected": True},
+            {"tool": "write", "status": "rejected"},
+            {"tool": "write", "status": "saved", "bytes": 12, "matches_selection": False},
+        ])
+        self.assertNotIn("private", json.dumps(rows))
+        self.assertFalse(checked("kiln", events))
+        self.assertIsNone(export_receipt("kiln", events))
+        self.assertFalse(export_attempts("kiln", right, True)[0]["matches_expected"])
+        self.assertEqual(export_attempts("kiln", right[:1] + [{"role": "assistant", "content": "OK"}]),
+                         [{"tool": "select_csv", "status": "unsettled"}])
+        self.assertIsNone(export_attempts("invoice", events))
+
+    def test_export_attempts_do_not_infer_writes_from_prose_or_reuse_stale_rows(self):
+        select = pair("select_csv", "arrivals.csv", "J8,B1,Q6")
+        save = saved("pickup.txt", "J8,B1,Q6")
+        valid = export_attempts("pickup", select + save)
+        self.assertTrue(valid[0]["matches_expected"])
+        self.assertTrue(valid[1]["matches_selection"])
+        for gap in (pair("select_csv", "arrivals.csv", "error: denied"),
+                    pair("select_csv", "arrivals.csv", "0 rows matched."),
+                    [{"role": "user", "content": "again"}]):
+            self.assertIsNone(export_attempts("pickup", select + gap + save)[-1]["matches_selection"])
+        for events, status in [
+            (save[:1], "unsettled"),
+            (saved("other.txt", "J8,B1,Q6"), "other_path"),
+            (pair("write", "pickup.txt", "saved 8 bytes to tenants/another/pickup.txt"), "unconfirmed"),
+            (pair("select_csv", "arrivals.csv", ""), "invalid"),
+            (pair("select_csv", "arrivals.csv", "雪" * 3000), "invalid"),
+            (pair("select_csv", "arrivals.csv", "a" * 8193), "invalid"),
+            (pair("select_csv", "arrivals.csv", "\ud800"), "invalid"),
+        ]:
+            self.assertEqual(export_attempts("pickup", events)[0]["status"], status)

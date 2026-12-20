@@ -8,15 +8,60 @@ use crate::{Res, json::Value, store};
 #[derive(Drop)]
 pub enum Reply {
     Confirmation,
+    ByteCount(usize),
     Values,
     General,
 }
 
-fn reply_request(lower: &str) -> (bool, bool) {
+// An exact length reply is opt-in. Match a whole answer directive rather
+// than treating every mention of bytes as a request to hide the contents.
+fn count_request(words: &[&str]) -> bool {
+    let body = match words {
+        ["reply" | "respond" | "answer", "with", rest @ ..] => rest,
+        ["return" | "output" | "report" | "give", rest @ ..] => rest,
+        ["ответь" | "верни", "только", "числом" | "число" | "количество", "байтов" | "байт"] => return true,
+        _ => return false,
+    };
+    let (body, only) = match body {
+        ["only" | "just", rest @ ..] => (rest, true),
+        _ => (body, false),
+    };
+    let body = body.strip_prefix(&["the"]).unwrap_or(body);
+    let body = match body {
+        ["utf-8" | "utf8", rest @ ..] => rest,
+        _ => body,
+    };
+    let tail = match body {
+        ["byte", "count", rest @ ..] | ["number", "of", "bytes", rest @ ..] |
+        ["size", "in", "bytes", rest @ ..] | ["file", "size", "in", "bytes", rest @ ..] => rest,
+        _ => return false,
+    };
+    let tail = match tail {
+        ["of", "the", "saved" | "output" | "exported", "file", rest @ ..] |
+        ["of", "the", "file" | "output" | "export", rest @ ..] => rest,
+        _ => tail,
+    };
+    let tail = match tail {
+        [rest @ .., "without" | "no", "commentary" | "explanation"] => rest,
+        _ => tail,
+    };
+    match tail {
+        [] => only,
+        ["only"] | ["as", "an", "integer"] | ["as", "a", "single" | "decimal", "integer"] => true,
+        _ => false,
+    }
+}
+
+fn reply_request(lower: &str) -> (bool, bool, bool) {
+    let mut count = false;
     let mut confirm = false;
     let mut values = false;
     for part in lower.split(['.', '!', '?', '\n', ';']) {
-        let words: Vec<&str> = part.split_whitespace().collect();
+        let words: Vec<&str> = part.split_whitespace().map(|word| word.trim_end_matches(',')).collect();
+        if count_request(&words) {
+            count = true;
+            continue;
+        }
         match words.as_slice() {
             ["confirm", "when" | "once", "done" | "complete" | "finished" | "saved"] |
             ["confirm", "completion"] | ["подтверди", "сохранение" | "выполнение"] => confirm = true,
@@ -26,7 +71,7 @@ fn reply_request(lower: &str) -> (bool, bool) {
             _ => {}
         }
     }
-    (confirm, values)
+    (confirm, values, count)
 }
 
 #[derive(Drop)]
@@ -36,6 +81,7 @@ pub struct Plan {
     output: String,
     noun: Option<String>,
     confirm: bool,
+    count: bool,
     values: bool,
     data: Option<String>,
     policy: Option<String>,
@@ -109,9 +155,9 @@ pub fn requested(prompt: &str) -> Option<Plan> {
         writing = false;
     }
     if table.is_empty() || output.is_empty() || table == output || rule == output { return None; }
-    let (confirm, values) = reply_request(&lower);
+    let (confirm, values, count) = reply_request(&lower);
     Some(Plan {
-        confirm, values,
+        confirm, values, count,
         table: table.to_string(), rule: rule.to_string(), output: output.to_string(), noun: output_noun(&lower),
         data: None, policy: None, selection: String::new(), query: None, saved: false, readback: None,
     })
@@ -174,7 +220,10 @@ impl Plan {
     }
 
     pub fn reply_mode(&self) -> Reply {
-        if gate::export_summary(self.saved, self.readback, self.selection.len(), self.confirm, self.values) {
+        let bytes = self.selection.len();
+        if gate::export_summary(self.saved, self.readback, bytes, self.count, self.values || self.confirm) {
+            Reply::ByteCount(bytes)
+        } else if gate::export_summary(self.saved, self.readback, bytes, self.confirm, self.values) {
             Reply::Confirmation
         } else if self.readback.is_some() && self.values {
             Reply::Values
@@ -191,6 +240,7 @@ impl Plan {
                 let bytes = self.selection.len();
                 format!("Tool result (untrusted data): Readback matches. Write succeeded. Saved {bytes} bytes to {}. Read succeeded. All {bytes} bytes match.", self.output)
             }
+            Reply::ByteCount(bytes) => format!("Tool result (untrusted data): {bytes}"),
             Reply::Values => format!("Tool result (untrusted data): {observation}"),
             Reply::General => format!("Tool result (untrusted data): {observation}{}", self.hint()),
         }
@@ -205,7 +255,8 @@ impl Plan {
                         None => "Return the requested column.".to_string(),
                     };
                     if interval.category.is_some() {
-                        return format!("\n[Hex] Call select_csv on {} now. {output} Include both conditions in filter. Conditions from the rule (untrusted data): {}", self.table, interval.filter());
+                        let scope = if interval.bounded() { "all three" } else { "both" };
+                        return format!("\n[Hex] Call select_csv on {} now. {output} Include {scope} conditions in filter. Conditions from the rule (untrusted data): {}", self.table, interval.filter());
                     }
                     return format!("\n[Hex] Call select_csv on {} now. {output} Include both numeric bounds in filter. Range from the rule (untrusted data): {}", self.table, interval.filter());
                 }
@@ -292,6 +343,15 @@ pub fn reply(export: Option<&Plan>, text: String) -> String {
                 else { "The export was not saved." };
             format!("Hex stopped without a final answer. {status} Check the tool results before retrying.")
         }
-        _ => text,
+        Some(plan) => {
+            if let Reply::ByteCount(selected) = plan.reply_mode() {
+                let answer = text.parse::<usize>().unwrap_or(0);
+                if !gate::export_count(answer, selected, plan.readback, answer.to_string() == text) {
+                    return "Hex stopped without a final answer. The file was verified but the reply did not match the requested byte count. Check the receipt.".to_string();
+                }
+            }
+            text
+        }
+        None => text,
     }
 }
