@@ -223,3 +223,30 @@ def supported(case, trace):
             t in reads for t in steps[edits[-1] + 1:]
         )
     raise ValueError(f"Unknown task: {case}")
+
+
+def byte_receipt(inputs, messages, reply):
+    """Project a verified byte observation. Never log text from arbitrary events."""
+    if [m.get("role") for m in messages] != ["user", "action", "observation", "count_receipt", "assistant"]:
+        return None
+
+    def unique(fields):
+        value = dict(fields)
+        if len(value) != len(fields):
+            raise ValueError("Duplicate field")
+        return value
+
+    try:
+        read = json.loads(messages[1]["content"], object_pairs_hook=unique)
+        event = json.loads(messages[3]["content"], object_pairs_hook=unique)
+        path = read["path"]
+        if read["tool"] != "read" or path not in inputs:
+            return None
+        size = len(inputs[path].encode("utf-8"))
+        expected = {"path": path, "bytes": size, "unit": "bytes", "count": size}
+        if (event == expected and type(event["count"]) is int and type(event["bytes"]) is int
+                and str(size) == messages[2]["content"] == messages[4]["content"] == reply):
+            return expected
+    except (ValueError, KeyError, TypeError, RecursionError):
+        pass
+    return None

@@ -39,6 +39,7 @@ fn numeric_reply(words: &[&str]) -> bool {
         "return" | "give" | "print" | "show" | "output" if matches!(words[1], "just" | "only") => {
             let at = if matches!(words[2], "a" | "the") { 3 } else { 2 };
             matches!(words.get(at).copied(), Some("number") | Some("count") | Some("integer"))
+                || words[at..].starts_with(&["byte", "count"])
         }
         "верни" | "выведи" | "покажи" => words[1] == "только" && words[2] == "число",
         _ => false,

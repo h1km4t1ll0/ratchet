@@ -8,9 +8,9 @@ import sys
 import time
 from pathlib import Path
 
-from cases import cases, exact_reply, seed, writable
+from cases import cases, exact_reply, seed, workspace, writable
 from recorder import assess
-from evidence import export_attempts, export_receipt, final_answer, ratchet_trace, supported
+from evidence import byte_receipt, export_attempts, export_receipt, final_answer, ratchet_trace, supported
 
 case = sys.argv[1]
 changed = sys.argv[2:] == ["--changed"]
@@ -74,6 +74,8 @@ except RuntimeError as err:
 elapsed = time.monotonic() - started
 messages = call("messages", id="bench1")
 trace = ratchet_trace(case, messages)
+# Diagnostic only. Do not change the frozen score or expose arbitrary event data.
+print("BYTE_RECEIPT", json.dumps(byte_receipt(workspace(case, changed), messages, text)), file=sys.stderr)
 print(
     "SCORE",
     json.dumps(

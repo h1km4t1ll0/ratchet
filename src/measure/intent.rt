@@ -20,6 +20,27 @@ fn context(word: &str) -> bool {
         "разделитель" | "любой" | "пробельный" | "символ")
 }
 
+// A positive inclusion list describes bytes or Unicode scalars already
+// present in the input. Never discard an unknown item, filter or second
+// operation. The outer parser still has to accept every remaining word.
+fn included_whitespace(words: &[&str]) -> usize {
+    let mut i = 0;
+    while i < words.len() {
+        let start = if i > 0 && matches!(words[i], "and" | "и") { i + 1 } else { i };
+        let Some(&word) = words.get(start) else { break; };
+        let next = words.get(start + 1).copied().unwrap_or("");
+        let size = match word {
+            "line" if matches!(next, "break" | "breaks" | "ending" | "endings") => 2,
+            "переносы" | "разрывы" | "окончания" if next == "строк" => 2,
+            "space" | "spaces" | "tab" | "tabs" | "whitespace" | "newline" | "newlines" |
+            "пробелы" | "табуляцию" | "табуляции" => 1,
+            _ => break,
+        };
+        i = start + size;
+    }
+    i
+}
+
 // Only explicitly named units and supported line predicates can select
 // a closed implementation. Other operations require a custom transform.
 // This is a conservative prompt router, not a proof of user intent.
@@ -38,6 +59,13 @@ pub(super) fn requested(request: &str) -> Option<&'static str> {
         // A definition can clarify an already selected predicate. A
         // conflicting or unknown modifier stays on the custom path.
         let rest = &words[index..];
+        if matches!(selected, Some("bytes") | Some("scalars")) && matches!(word, "including" | "включая") {
+            let count = included_whitespace(&rest[1..]);
+            if count > 0 {
+                skip = index + 1 + count;
+                continue;
+            }
+        }
         if selected == Some("nonblank") && matches!(word, "ignore" | "skip" | "exclude") {
             if rest[1..].starts_with(&["lines", "containing", "only", "whitespace"]) {
                 skip = index + 5;

@@ -19,6 +19,16 @@ export async function testFileCounts({ root, local, requests, trace, qwen, invok
       ['tail', 'Count lines in ' + path + '. Return only the count.', 'a\n'.repeat(5000) + 'b', 'lines', '5001'],
       ['words', 'Count words in ' + path + '. Return only the number.', 'error: NOT-AN-ERROR', 'words', '2'],
       ['bytes', 'Read ' + path + '. Count UTF-8 bytes. Return only the number.', '💡\n', 'bytes', '5'],
+      ['terminators', 'Read ' + path + '. Count bytes including line endings. Return only the number.',
+        'É\r\n🚩\n', 'bytes', '9'],
+      ['padding', 'Give only the byte count in ' + path + ' including spaces and newlines.',
+        ' x\t\n ', 'bytes', '5'],
+      ['actual', 'Count UTF-8 bytes in ' + path + ', including tabs, spaces and line breaks. Output just the count.',
+        '\r\n\tA\n', 'bytes', '5'],
+      ['multilingual', 'Сколько байтов в файле ' + path + ', включая пробелы и переносы строк? Верни только число.',
+        '📎\r\nя', 'bytes', '8'],
+      ['scalars', 'Count Unicode code points in ' + path + ' including tabs and line endings. Return only the number.',
+        'e\u0301\t🐈\r\n', 'scalars', '6'],
       ['unicode', 'Сколько кодовых точек в ' + path + '? Верни только число.', '💡e\u0301', 'scalars', '3'],
     ]) {
       writeFileSync(file, data)
@@ -62,6 +72,14 @@ export async function testFileCounts({ root, local, requests, trace, qwen, invok
     assert.ok(!rejected.some(m => m.role === 'assistant'))
     assert.match(rejected.find(m => m.role === 'observation').content, /^error: /)
     for (const [index, input] of [
+      'Count UTF-8 bytes excluding spaces and line endings in ' + path + '. Return only the number.',
+      'Count bytes in ' + path + ' including only spaces and newlines. Give only the number.',
+      'Count bytes in ' + path + ' including spaces and line endings except for the final newline. Give only the number.',
+      'Count bytes in ' + path + ' and line breaks. Give only the number.',
+      'Count bytes in ' + path + ' including spaces and words. Give only the number.',
+      'Count UTF-8 bytes in ' + path + ' after normalizing line endings. Return only the number.',
+      'Count bytes in ' + path + ' including spaces and line endings and words. Return only the number.',
+      'Посчитай байты в ' + path + ' без переносов строк. Верни только число.',
       'Count lines ending in X in ' + path + '. Return only the number.',
       'Read ' + path + ' and text.txt. Count words. Return only the number.',
       'Count nonblank lines in ' + path + '. Explain the result.',
