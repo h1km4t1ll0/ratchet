@@ -16,6 +16,33 @@ function conversion(name: string) {
   return { from, to }
 }
 
+function profileUnits(name: string, calendar: EventProfile) {
+  const rule = conversion(name)
+  if (!rule || seconds[rule.from] !== calendar.unitMinutes * 60) return
+  return rule
+}
+
+// The profile exists only for a recognized, installed duration program.
+// Show the declared scale without executing an example on the user's behalf.
+export function durationRule(name: string, calendar: EventProfile) {
+  const rule = profileUnits(name, calendar)
+  if (!rule) return
+  const label = (unit: Unit, n: number) => new Intl.NumberFormat(locale, {
+    style: 'unit', unit: unit.slice(0, -1), unitDisplay: 'long', useGrouping: false, numberingSystem: 'latn',
+  }).format(n)
+  return label(rule.from, 1) + ' = ' + label(rule.to, seconds[rule.from] / seconds[rule.to])
+}
+
+export function checkedDuration(name: string, calendar: EventProfile, input: string,
+  result: { proof: string; output: string; localKind?: string }) {
+  const rule = profileUnits(name, calendar)
+  if (!rule || result.proof !== calendar.proof || result.localKind !== 'decimal' ||
+      !/^[0-9]{1,10}$/.test(input) || Number(input) > 4294967295) return
+  const factor = seconds[rule.from] / seconds[rule.to]
+  if (result.output !== String(Number(input) * factor)) return
+  return durationResult(name, result.output)
+}
+
 // File and fixed-input reports keep the raw output in the receipt. Label
 // only exact multiples possible for this approved u32 conversion. Never
 // reconstruct or show the private source quantity, title or filename.
@@ -41,8 +68,8 @@ export function durationResult(name: string, output: string) {
 // labelling a numeric result. This check can only reject an existing trial.
 export function eventAnswer(name: string, calendar: EventProfile, input: string,
   result: { proof: string; output: string; operand?: unknown }) {
-  const rule = conversion(name)
-  if (!rule || seconds[rule.from] !== calendar.unitMinutes * 60 || result.proof !== calendar.proof) return
+  const rule = profileUnits(name, calendar)
+  if (!rule || result.proof !== calendar.proof) return
   const { from, to } = rule
   const minutes = Number(input)
   if (!Number.isInteger(minutes) || minutes < 1 || minutes > 4294967295 || String(minutes) !== input) return

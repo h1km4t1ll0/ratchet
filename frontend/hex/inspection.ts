@@ -1,4 +1,4 @@
-import { eventAnswer, offerEventCopy } from './event-result.js'
+import { checkedDuration, durationRule, eventAnswer, offerEventCopy } from './event-result.js'
 import { button } from '../controls.js'
 import { openReport } from './local-reports.js'
 import { chooseFile, discardFile, trialInput, hasEvent, hasAttachment } from './tool-input.js'
@@ -73,12 +73,16 @@ export function inspection(
         ? eventAnswer(tool.name, calendar, input, result) : undefined
       if (event && !answer) throw Error(tr('Ratchet server unavailable'))
       checkInspection(result, preview, tool)
+      const manual = tool && calendar && preview && !event
+      const quantity = manual ? checkedDuration(tool.name, calendar, input, result) : undefined
+      if (manual && !quantity) throw Error(tr('The result did not match the requested rule. Nothing was enabled.'))
       const badge = proofBadge(result.proof, preview ? 'preview' : 'verify')
       if (!badge) throw Error(tr('Ratchet server unavailable'))
       if (!tool && f.classList.contains('code-check')) verified.set(f, { script, proof: result.proof })
       summary.innerHTML = badge
       if (preview) {
-        output.textContent = result.output || tr('Done. No data for report.')
+        if (quantity) output.innerHTML = quantity.html
+        else output.textContent = result.output || tr('Done. No data for report.')
         output.hidden = false
         if (tool && answer) {
           offerEventCopy(output, answer, () => active(f) && f.ariaBusy !== 'true' &&
@@ -102,8 +106,13 @@ export function inspection(
           }
         }
       }
-      const target = f.querySelector('[data-act=captureToolCase]') ?? (preview ? output : summary)
+      const target = preview ? output : summary
+      if (tool && preview) {
+        output.tabIndex = -1
+        output.focus({ preventScroll: true })
+      }
       target.scrollIntoView({ block: 'nearest' })
+      if (quantity) summary.querySelector('[data-act=scheduleTrial]')?.scrollIntoView({ block: 'nearest' })
     })
   }
 
@@ -159,6 +168,7 @@ export function inspection(
       review({ script, proof, title: tr('Task'), cron: '0 9 * * 1-5', prompt: '' })
     },
     inspectTool: async (name, b) => {
+      const keyboard = b.matches(':focus-visible')
       const saved = b.closest<HTMLElement>('.saved-run')
       const run = saved && installedRun(options.messages(), Number(saved.dataset.step))
       const changed = () => Error(tr('The executable changed. Reopen this tool.'))
@@ -170,7 +180,7 @@ export function inspection(
       if (!profile || typeof profile === 'string') throw changed()
       const { script, receipt, calendar } = profile
       if (!script || typeof script !== 'string' || !proofDigest(receipt) || (calendar !== undefined &&
-          (!calendar || ![1, 60, 1440, 10080].includes(calendar.unitMinutes) ||
+          (!calendar || !durationRule(name, calendar) ||
             !proofDigest(calendar.proof) || calendar.receipt !== receipt))) {
         throw Error(tr('Ratchet server unavailable'))
       }
@@ -183,9 +193,10 @@ export function inspection(
         if (!b.isConnected || modal.open) return
         checkInspection(current, false, tool)
       }
-      dialog(tr('Verify Rattle code'), codeEditor(tool))
+      dialog(tr('Try your own input'), codeEditor(tool))
       const form = required<HTMLFormElement>('.code-check', modal)
       installed.set(form, tool)
+      if (keyboard) required<HTMLTextAreaElement>('[name=input]', form).focus({ preventScroll: true })
       // Closing a native dialog leaves its DOM mounted. Drop this form and
       // its private trial data, even when another dialog replaces it.
       modal.addEventListener('close', function clearInspection() {

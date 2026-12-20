@@ -62,14 +62,30 @@
   overflow: hidden;
   background: #161719;
 }
-.code-source + label {
+.manual-input .tool-identifier {
   display: block;
+  overflow-wrap: anywhere;
+  color: #b6bbc3;
+  font-size: 13px;
+}
+.duration-rule,
+.code-check .report-quantity {
+  display: block;
+  margin-top: 6px;
+  color: #f3f4f6;
+  font-size: 18px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.code-check .dry-run:not([hidden]) + #jobSummary,
+.code-check .hex-error + .code-source {
   margin-top: 14px;
 }
 .code-source:focus-within {
   border-color: var(--hot);
 }
 .code-source label {
+  overflow-wrap: anywhere;
   display: flex;
   gap: 7px;
   align-items: center;
@@ -101,7 +117,13 @@
   gap: 8px;
   margin: 14px 0;
 }
+.code-check [data-act="scheduleTrial"] {
+  margin-top: 8px;
+}
 .code-actions button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
   justify-content: center;
   flex: auto;
 }

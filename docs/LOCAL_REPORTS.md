@@ -10,6 +10,12 @@ In a chat, run a saved calculation and choose **Schedule report** next to its pr
 
 Choose **Fixed input** or **Workspace file**, set the interval in minutes and select **Test run**. A [quantity from a file](SHIPMENT.md) starts with that file selected. Review the current result. Use **Edit** to change the settings or **Enable** to confirm. Escape closes the preview. In **Schedule**, use **Pause**, **Run**, or the delete button. A revoked task keeps its history but loses the controls for starting it again.
 
+## Trying a saved calculation
+
+Open **Try your own input** from a saved answer or select the tool in the library. A recognized whole-duration tool shows its scale, such as **1 hour = 60 minutes**. The scale comes from the installed rule. Typing does not run the tool. Choose **Test run** for a fresh result, or **Verify without running** to check the executable alone. The read-only source and test cases remain available below the controls.
+
+In a 320 × 550 Chromium viewport the previous layout placed the top of **Test run** at 523 pixels. The [mobile regression](../tests/browser/calendar-tools.mjs) now requires the entire button to fit. For manual conversions the inspector checks the input, unit, executable and exact output before offering an interval. A fixture returns 10800 seconds for two hours with the correct digest. The inspector must refuse it and preserve the input. [The live check](../tests/integration/inspector-origin.mjs) follows keyboard focus from the input to the result, proof and schedule.
+
 ## Reading and confirming quantities
 
 For a fixed trial in the inspector, the schedule preview must reproduce that exact output. Hex drops a contradictory preview and keeps **Enable** unavailable. Switching to a workspace file allows the newly read value. Switching back restores the fixed comparison. The expected output stays in the open editor and is never part of the preview request. Independently, the engine executes the binding again at activation.

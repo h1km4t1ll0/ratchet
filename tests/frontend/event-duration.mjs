@@ -163,3 +163,26 @@ test('units in report history and chat require the matching job, successful rece
   assert.equal(chatQuantity(s, 'other', m), undefined)
   assert.equal(chatQuantity({ ...s, history: [] }, session, m), undefined)
 })
+
+test('a manual duration binds its displayed unit, operand, digest and exact total', async () => {
+  const { checkedDuration, durationRule } = await import('../../web/hex/event-result.js')
+  const proof = '7'.repeat(64)
+  const calendar = { proof, receipt: 'a'.repeat(64), unitMinutes: 10080 }
+  const name = 'weeks_to_days'
+  assert.equal(durationRule(name, calendar), '1 week = 7 days')
+  assert.equal(durationRule('weeks_to_days_copy', calendar), undefined)
+  assert.equal(durationRule('hours_to_seconds', calendar), undefined)
+  for (const input of ['0', '0000000001', '26', '4294967295']) {
+    const output = String(Number(input) * 7)
+    const result = { proof, output, localKind: 'decimal' }
+    assert.equal(checkedDuration(name, calendar, input, result).text, output + ' days')
+    for (const mismatch of [{ output: String(Number(output) + 7) }, { proof: 'a'.repeat(64) },
+      { localKind: 'text' }, { localKind: undefined }, { output: output + ' ' }]) {
+      assert.equal(checkedDuration(name, calendar, input, { ...result, ...mismatch }), undefined)
+    }
+  }
+  for (const input of ['-1', '+1', '00000000000', '4294967296', '1\n', '1.0', ' 1', '']) {
+    const result = { proof, localKind: 'decimal', output: String(Number(input) * 7) }
+    assert.equal(checkedDuration(name, calendar, input, result), undefined)
+  }
+})

@@ -1,3 +1,5 @@
+import { durationRule } from './event-result.js'
+import type { InstalledTool } from './toolcases.js'
 import type { Review } from '../types.js'
 import { proofDigest, toolCases } from './toolcases.js'
 import { tr } from '../i18n.js'
@@ -89,14 +91,22 @@ export function exampleGuide(script: string): string {
   </div>`
 }
 
-export function codeEditor(tool?: { name: string; script: string; calendar?: unknown }) {
-  return `<form id="jobPlan" class="hex-panel code-check" data-job="${crypto.randomUUID()}">
-    <div class="code-source">
+export function codeEditor(tool?: InstalledTool) {
+  const source = `<div class="code-source">
       <label for="codeSource">${icon('terminal', 16)} ${h(tool?.name ?? 'main')}.rt</label>
       <textarea id="codeSource" name="script" rows="${tool ? 5 : 9}" spellcheck="false" autocapitalize="off" ${tool ? 'readonly' : 'required'}>\n${h(tool?.script ?? example)}</textarea>
       ${tool ? '' : `<div class="example-slot" aria-live="polite">${exampleGuide(example)}</div>`}
-    </div>
-    ${tool ? `<label class="manual-input">${tr('Try your own input')}<textarea name="input" rows="3" spellcheck="false"></textarea></label>
+    </div>`
+  const rule = tool?.calendar && durationRule(tool.name, tool.calendar)
+  const output = '<div class="dry-run pre" hidden></div>'
+  const verify = button('verifyJob', 'shield', tr('Verify without running'), '', tool ? '' : 'primary')
+  const trial = button('testJob', 'play', tr('Test run'), '', tool ? 'primary' : '')
+  return `<form id="jobPlan" class="hex-panel code-check" data-job="${crypto.randomUUID()}">
+    ${tool ? `<label class="manual-input">
+      <code class="tool-identifier">${h(tool.name)}</code>
+      ${rule ? `<strong class="duration-rule">${h(rule)}</strong>` : ''}
+      <textarea name="input" rows="${rule ? 1 : 3}" ${rule ? 'inputmode="numeric"' : ''} spellcheck="false"></textarea>
+    </label>
     <div class="file-choices">
       ${button('openToolFile', 'folder', tr('Choose text file'), '', 'quiet')}
       ${tool.calendar ? button('openEventFile', 'clock', tr('Minutes from calendar (.ics)'), '', 'quiet') : ''}
@@ -106,14 +116,13 @@ export function codeEditor(tool?: { name: string; script: string; calendar?: unk
       <div class="file-content pre" tabindex="0"></div>
       <small class="event-range"></small><code class="event-operand"></code>
       <small class="file-send"></small>
-    </div>` : ''}
+    </div>` : source}
     <div class="code-actions">
-      ${button('verifyJob', 'shield', tr('Verify without running'), '', 'primary')}
-      ${button('testJob', 'play', tr('Test run'))}
+      ${tool ? trial + verify : verify + trial}
     </div>
+    ${tool ? output : ''}
     <div id="jobSummary" aria-live="polite"></div>
     <div class="hex-error" role="alert"></div>
-    <div class="dry-run pre" hidden></div>
-    ${tool ? toolCases() : button('scheduleCode', 'clock', tr('Schedule a task'), '', 'quiet')}
+    ${tool ? source + toolCases() : output + button('scheduleCode', 'clock', tr('Schedule a task'), '', 'quiet')}
   </form>`
 }
