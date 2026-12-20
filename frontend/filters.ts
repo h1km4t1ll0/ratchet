@@ -46,6 +46,18 @@ function descriptions(): Record<Sign, string> {
   }
 }
 
+// Read-only explanation of a recorded query. Keep the raw expression
+// visible too. Never guess a column for an implicit or ambiguous filter.
+export function comparisonList(filter: string) {
+  const conditions = editableConditions(filter)
+  if (!conditions?.length || /[\r\n]/.test(filter)
+    || conditions.some(c => c.sign !== '=' && !unsigned(c.value))) return ''
+  const labels = descriptions()
+  return '<ul class="query-conditions">' + conditions.map(c =>
+    `<li><bdi>${h(c.column)}</bdi> <span>${h(labels[c.sign])}</span> <bdi>${h(c.value || '""')}</bdi></li>`
+  ).join('') + '</ul>'
+}
+
 export function filterFields() {
   return `<div class="filter-controls">
     <button type="button" class="filter-toggle secondary" aria-expanded="false" aria-controls="filterRows">

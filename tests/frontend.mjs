@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readExamples, writeExamples, captureIndex, checkInspection, compareCases, firstDifference } from '../web/toolcases.js'
 import { editableConditions, unsigned } from '../web/filters.js'
 import { commandMatches, skillDraft } from '../web/composer.js'
-import { editPreview, markdown, preview, settingPreview } from '../web/chat.js'
+import { editPreview, markdown, preview, reviewable, settingPreview } from '../web/chat.js'
 import { route, locationFor } from '../web/inside.js'
 import { proofBadge, proofError, alternateExample, exampleGuide } from '../web/proof.js'
 import { readReasoning, reasoningSlot } from '../web/reasoning.js'
@@ -203,6 +203,41 @@ test('tool cases stop if the editor closes and reject invalid batches before exe
   assert.equal(await compareCases([sample, sample], instance, preview, () => calls === 0), undefined)
   assert.equal(calls, 1)
   assert.equal(instance.proof, undefined)
+})
+
+test('export approval keeps the exact write visible and explains only explicit CSV conditions', () => {
+  const selection = { table: 'stock<1>.csv', rule: 'routing&cost.md', column: 'code',
+    filter: 'status=<img> AND qty>=18446744073709551615' }
+  const action = { tool: 'write', path: 'output.txt', input: '<b>,Ω', selection }
+  assert.ok(reviewable(action))
+  assert.equal(reviewable({ ...action, input: '' }), false)
+  assert.ok(reviewable({ tool: 'write', path: 'plain', input: 'text' }))
+  const html = preview(action)
+  assert.match(html, /stock&lt;1&gt;.csv/)
+  assert.match(html, /routing&amp;cost.md/)
+  assert.match(html, /status=&lt;img&gt; AND qty&gt;=18446744073709551615/)
+  assert.match(html, /status<\/bdi> <span>Equals<\/span> <bdi>&lt;img&gt;/)
+  assert.match(html, /At least<\/span> <bdi>18446744073709551615/)
+  assert.match(html, /output.txt/)
+  assert.match(html, /class="added">&lt;b&gt;,Ω/)
+  assert.doesNotMatch(html, /<img>|<b>|class="proof"|Saved and read back/)
+  const without = preview({ ...action, selection: { ...selection, rule: '', filter: '' } })
+  assert.match(without, /All rows/)
+  assert.doesNotMatch(without, /Rule file|query-conditions/)
+  for (const filter of ['east', 'id=3,qty>bad', 'age>9=wrong', 'x=1\ny=2', 'x=1,'.repeat(16) + 'x=1']) {
+    const raw = preview({ ...action, selection: { ...selection, filter } })
+    assert.match(raw, /selection-preview/)
+    assert.doesNotMatch(raw, /query-conditions/)
+  }
+  for (const patch of [{ tool: 'edit' }, { selection: {} }, { selection: null },
+    { path: selection.table }, { selection: { ...selection, unexpected: 'x' } },
+    { selection: { ...selection, filter: {} } }, { selection: { ...selection, column: '' } }]) {
+    assert.equal(reviewable({ ...action, ...patch }), false)
+    const plain = preview({ ...action, ...patch })
+    assert.match(plain, /Incomplete query details/)
+    assert.doesNotMatch(plain, /selection-preview/)
+    assert.match(plain, /&lt;b&gt;,Ω/)
+  }
 })
 
 test('edit previews isolate changed Unicode text and preserve complete literal strings', () => {

@@ -232,7 +232,7 @@ impl Run {
                 if reviewed.is_none() && cfg.enabled("read") && matches!(tool, "write" | "edit") {
                     reviewed = Some(prepare_change(action, tool == "edit")?);
                 }
-                crate::approval::ask(action)?;
+                crate::approval::review(action, export)?;
                 confirmed = true;
             }
             if !gate::permit(admin, !sub, enabled, capable, confirmed) {

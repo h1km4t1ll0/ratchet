@@ -8,7 +8,7 @@ import { mountReasoning, readReasoning } from './reasoning.js'
 import { workflow, flows } from './learning.js'
 import { commandMatches, composer, skillDraft } from './composer.js'
 import { pick, label } from './models.js'
-import { preview } from './chat.js'
+import { preview, reviewable } from './chat.js'
 import * as access from './access.js'
 import * as ui from './ui.js'
 import { icon } from './art.js'
@@ -1208,7 +1208,7 @@ setInterval(async () => {
     const { id } = req
     dialog(
       tr('Allow action?'),
-      `${preview(req)}<div class="row">${button('deny', 'close', tr('Deny'), id)}${button('approve', 'shield', tr('Allow once'), id, 'primary')}</div>`,
+      `${preview(req)}<div class="row">${button('deny', 'close', tr('Deny'), id)}${reviewable(req) ? button('approve', 'shield', tr('Allow once'), id, 'primary') : ''}</div>`,
     )
   } catch (e) {
     notice(errorMessage(e))

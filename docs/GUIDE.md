@@ -57,7 +57,7 @@ With a native model and **Ask** mode, try this request on the example catalog.
 
 > Read catalog.csv. Create books.txt with the sku values for category=books, comma-separated in file order. Read books.txt back and confirm.
 
-Review the new filename and the selected values before approving. You should see `A,C` in the file. Check the filter in the chat as well. A matching readback shows that the selection reached the file. It cannot tell whether the model chose the right condition.
+Before approving, check the destination, source table, rule filename if present, selected column, filter and exact values. An empty filter is labeled **All rows**. The comparison list explains the submitted filter and leaves the raw text visible. You should see `A,C` in the file. Check the filter in the chat as well. A matching readback shows that the selection reached the file. It cannot tell whether the model chose the right condition.
 
 Specify the file format and the reply separately. End a request with `Confirm when done.` to ask for the filename and readback status. Use `Reply with only the saved values.` when you want the list in chat. Check the receipt independently of the model's wording.
 

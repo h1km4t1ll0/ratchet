@@ -84,6 +84,7 @@ export interface Intent {
   revision?: string
 }
 export interface Approval {
+  selection?: { table: string; rule: string; column: string; filter: string }
   id: string
   tool: string
   input?: string

@@ -40,6 +40,7 @@ pub struct Plan {
     data: Option<String>,
     policy: Option<String>,
     selection: String,
+    query: Option<String>,
     saved: bool,
     readback: Option<usize>,
 }
@@ -112,13 +113,20 @@ pub fn requested(prompt: &str) -> Option<Plan> {
     Some(Plan {
         confirm, values,
         table: table.to_string(), rule: rule.to_string(), output: output.to_string(), noun: output_noun(&lower),
-        data: None, policy: None, selection: String::new(), saved: false, readback: None,
+        data: None, policy: None, selection: String::new(), query: None, saved: false, readback: None,
     })
 }
 
 impl Plan {
     pub fn source(&self) -> Option<&str> {
         self.data.as_deref()
+    }
+
+    // Only a successful selection can supply this preview. A later
+    // write cannot substitute its own description of the query.
+    pub fn review(&self) -> Res<&str> {
+        if self.next() != "write" { return Err("Unexpected export step.".to_string()); }
+        self.query.as_deref().ok_or_else(|| "Missing export query.".to_string())
     }
 
     // This metadata belongs to the engine log only. Neither file contents
@@ -261,7 +269,13 @@ impl Plan {
             "read" if value.chars().count() > 8192 => return Err("Export inputs must fit in one observation.".to_string()),
             "read" if action.field("path")? == self.table => self.data = Some(value.to_string()),
             "read" => self.policy = Some(value.to_string()),
-            "select_csv" if !value.starts_with("0 rows matched.") => self.selection = value.to_string(),
+            "select_csv" if !value.starts_with("0 rows matched.") => {
+                let column = crate::json::quote(action.field("column")?.trim());
+                let filter = crate::json::quote(action.field("filter")?.trim());
+                self.query = Some(format!("{{\"table\":{},\"rule\":{},\"column\":{column},\"filter\":{filter}}}",
+                    crate::json::quote(&self.table), crate::json::quote(&self.rule)));
+                self.selection = value.to_string();
+            }
             "write" => self.saved = true,
             _ => {}
         }

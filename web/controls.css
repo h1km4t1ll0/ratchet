@@ -1317,6 +1317,50 @@ dialog:has(#picker) {
   min-width: 42px;
   min-height: 42px;
 }
+.selection-preview {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.selection-preview dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  margin: 0;
+  gap: 6px 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.selection-preview dt,
+.query-conditions span {
+  color: var(--dim);
+}
+.selection-preview dd {
+  margin: 0;
+}
+.selection-preview bdi,
+.query-conditions bdi {
+  font-family: ui-monospace, monospace;
+  white-space: pre-wrap;
+}
+.query-conditions {
+  padding: 0;
+  margin: 10px 0 0;
+  list-style: none;
+  font-size: 13px;
+}
+.query-conditions li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.query-conditions li:last-child {
+  padding-bottom: 0;
+}
 .receipt-actions {
   display: flex;
   flex-wrap: wrap;

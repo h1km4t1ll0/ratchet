@@ -1,3 +1,4 @@
+import { comparisonList } from './filters.js'
 import type { Approval } from './types.js'
 import { linksMarkdown } from './inside.js'
 import { tr } from './i18n.js'
@@ -82,6 +83,38 @@ export function settingPreview(action: Partial<Approval>) {
   </div>`
 }
 
+// Only the server can attach a query from a staged export. Keep the
+// destination, full write payload and explicit decision visible as usual.
+export function reviewable(action: Approval) {
+  if (!('selection' in action)) return true
+  const { selection, tool, path, input } = action
+  if (tool !== 'write' || !selection || typeof selection !== 'object' || Object.keys(selection).length !== 4)
+    return false
+  const { table, column, rule, filter } = selection
+  return [path, input, table, column].every(field => typeof field === 'string' && field.trim() !== '')
+    && typeof rule === 'string' && typeof filter === 'string'
+    && table !== path && rule !== path && table !== rule
+    && filter === filter.trim() && column === column.trim()
+}
+
+function selectionPreview(action: Approval) {
+  if (!reviewable(action))
+    return `<p class="danger" role="alert">${tr('Incomplete query details. Deny this request and try again.')}</p>`
+  if (!action.selection) return ''
+  const { table, column, rule, filter } = action.selection
+  const row = (label: string, value: string) =>
+    `<dt>${h(label)}</dt><dd><bdi>${h(value)}</bdi></dd>`
+  return `<section class="selection-preview">
+    <dl>
+      ${row(tr('Workspace file'), table)}
+      ${rule ? row(tr('Rule file'), rule) : ''}
+      ${row(tr('Column'), column)}
+      ${row(tr('Filter'), filter || tr('All rows'))}
+    </dl>
+    ${comparisonList(filter)}
+  </section>`
+}
+
 export function preview(action: Approval) {
   const { tool, path, old, input } = action
   const desc: Record<string, string> = {
@@ -101,6 +134,7 @@ export function preview(action: Approval) {
     h(desc[tool] || tool) +
     '</h3>' +
     (path ? '<p><code>' + h(path) + '</code></p>' : '') +
+    selectionPreview(action) +
     (settingPreview(action) || (tool === 'edit' && typeof old === 'string' && typeof input === 'string'
       ? editPreview(old, input)
       : (old ? '<pre class="removed">' + h(old) + '</pre>' : '') +

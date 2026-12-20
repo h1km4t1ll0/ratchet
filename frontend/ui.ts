@@ -1,3 +1,4 @@
+import { comparisonList } from './filters.js'
 import { proofBadge, proofError } from './proof.js'
 import type { User, State, Message, Version, ToolPlan, Plan } from './types.js'
 import { tr, locale, localized, languageButton } from './i18n.js'
@@ -198,6 +199,7 @@ function exportCard(messages: Message[], index: number, tenant: string, canReuse
       <div class="row"><span class="grow">${tr('File matched the result on readback')}</span>${ib('copy', 'copy', tr('Copy text'), index - 1)}</div>
       <pre dir="auto">${h(value)}</pre>
       <code dir="ltr">/select_csv ${h(query.path)} ${h(query.column)} ${h(query.filter)}</code>
+      ${comparisonList(query.filter)}
       ${canReuse ? `<div class="receipt-actions">
         ${button('editCsv', 'table', tr('Reuse query'), source)}
         ${canSave && command ? button('receiptSkill', 'skill', tr('Prepare skill'), index) : ''}

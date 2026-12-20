@@ -508,6 +508,8 @@ export async function testMuse(root, drive) {
       for (const [id, filter] of [
         ['missing-number', 'zone=east'], ['missing-label', 'units>=10'],
         ['wrong-label', 'zone=west,units>=10'], ['wrong-field', 'bin=east,units>=10'],
+        ['wrong-measure', 'zone=east,bin>=10'], ['pair-underflow', 'zone=east,units<0'],
+        ['pair-overflow', 'zone=east,units>18446744073709551615'],
         ['wrong-bound', 'zone=east,units>10'], ['opposite', 'zone=east,units<=10'],
         ['third', 'zone=east,units>=10,bin=S2'], ['same-rows', 'zone=east,units>=10,units<100'],
         ['two-equalities', 'zone=east,units=10'], ['two-numbers', 'units>=10,units<100'],
@@ -555,6 +557,32 @@ export async function testMuse(root, drive) {
       assert.deepEqual(receipts(await trace('export-pair-valid')), confirmed)
       assert.equal(readFileSync(file(shipment), 'utf8'), 'S2,S4')
       unlinkSync(file(shipment))
+      // A rejected predicate is recoverable. Only the corrected call may
+      // supply the approval preview and bytes for the subsequent save.
+      const corrected = 'units>9,zone=east'
+      local.push(readItems, readRules, pick(inventory, 'units>=10'), pick(inventory, corrected),
+        save(), readSaved, { content: 'Checked.' })
+      let reviews = 0
+      const recovery = await drive('chat', { id: 'export-recovery', input: named, access: 'ask' },
+        () => assert.fail('Unexpected relay'), approval => {
+          reviews++
+          assert.deepEqual(approval, {
+            id: approval.id, tool: 'write', path: shipment, input: 'S2,S4',
+            selection: { table: inventory, rule: rules, column: 'bin', filter: corrected },
+          })
+          absent(shipment)
+          return true
+        })
+      assert.equal(reviews, 1)
+      assert.equal(recovery, 'Checked.')
+      const recovered = await trace('export-recovery')
+      const observations = recovered.filter(m => m.role === 'observation')
+      assert.match(observations[2].content, /error: Filter disagrees with the category/)
+      assert.equal(observations[3].content, 'S2,S4')
+      assert.deepEqual(receipts(recovered), confirmed)
+      assert.equal(readFileSync(file(shipment), 'utf8'), 'S2,S4')
+      unlinkSync(file(shipment))
+      console.log('PASS  corrected export requires a single approval for the accepted query and matching contents')
       console.log('PASS  category and numeric rule, swapped conditions, exact values and no receipt after dropping a filter')
       for (const [id, filter] of [
         ['equivalent', 'units<33 AND units>=10'],
@@ -628,6 +656,29 @@ export async function testMuse(root, drive) {
       unlinkSync(file(shipment))
       writeFileSync(file(rules), criteria)
       console.log('PASS  two-sided CSV rules, strict limits, equivalent integers, ambiguity and unchanged files on mismatch')
+      // A write cannot supply its own selection preview, even when the
+      // payload and destination match an earlier selection exactly.
+      local.push(readItems, readRules, pick(), invoke('write', {
+        path: shipment, input: 'S2,S4', selection: 'invented query',
+      }))
+      await assert.rejects(drive('chat', { id: 'export-forged', input: order, access: 'ask' },
+        () => assert.fail('Unexpected relay'), () => assert.fail('Forged approval')), /invalid tool call/)
+      absent(shipment)
+      const alternative = 'units>9 AND zone=east'
+      local.push(readItems, pick(inventory, alternative), save(), { content: 'Denied.' })
+      let observed = 0
+      await drive('chat', { id: 'export-no-rule', input: 'Read inventory.csv and save dispatch.txt with comma separated bins.', access: 'ask' },
+        () => assert.fail('Unexpected relay'), approval => {
+          observed++
+          assert.deepEqual(approval, {
+            id: approval.id, tool: 'write', path: shipment, input: 'S2,S4',
+            selection: { table: inventory, rule: '', column: 'bin', filter: alternative },
+          })
+          return false
+        })
+      assert.equal(observed, 1)
+      absent(shipment)
+      console.log('PASS  an export write cannot forge the query, the actual selected expression reaches approval')
       for (const mode of ['deny', 'revise', 'approve']) {
         const id = 'export-review-' + mode
         let approvals = 0
@@ -637,7 +688,10 @@ export async function testMuse(root, drive) {
         const result = await drive('chat', { id, input: order, access: 'ask' },
           () => assert.fail('Unexpected relay'), approval => {
             approvals++
-            assert.deepEqual(approval, { id: approval.id, tool: 'write', path: shipment, input: 'S2,S4' })
+            assert.deepEqual(approval, {
+              id: approval.id, tool: 'write', path: shipment, input: 'S2,S4',
+              selection: { table: inventory, rule: rules, column: 'bin', filter: 'zone=east,units>=10' },
+            })
             absent(shipment)
             if (mode === 'revise') writeFileSync(file(rules), 'An intervening change')
             return mode !== 'deny'
@@ -954,9 +1008,12 @@ export async function testReceiptUI(page, root) {
   await open('utf8')
   const receipt = page.locator('#feed .export-receipt')
   await receipt.waitFor()
-  assert.equal(await receipt.locator('bdi').innerText(), 'dispatch.txt')
+  assert.equal(await receipt.locator('summary bdi').innerText(), 'dispatch.txt')
   await receipt.locator('summary').press('Enter')
   assert.equal(await receipt.locator('pre').innerText(), '猫,雪')
+  assert.deepEqual(await receipt.locator('.query-conditions li').allTextContents(), [
+    'zone Equals east', 'units At least 10',
+  ])
   assert.equal(await receipt.locator('[data-act=receiptSkill]').count(), 0)
   assert.ok(await receipt.evaluate(card => card.scrollWidth <= card.clientWidth))
   const calls = []

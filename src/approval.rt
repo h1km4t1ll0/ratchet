@@ -4,12 +4,21 @@ use std::fs;
 
 #[unconfined]
 pub fn ask(action: &json::Value) -> Res<()> {
+    review(action, None)
+}
+
+#[unconfined]
+pub fn review(action: &json::Value, export: Option<&crate::export::Plan>) -> Res<()> {
     let id = crate::now_ms().to_string();
     let mut args = Vec::new();
     for field in ["tool", "path", "old", "input", "section", "key"] {
         if let Ok(value) = action.field(field) {
             args.push(format!("\"{field}\":{}", json::quote(value)));
         }
+    }
+    // The action field allowlist deliberately excludes selection metadata.
+    if let Some(plan) = export {
+        args.push(format!("\"selection\":{}", plan.review()?));
     }
     let req = scope::temp("approval");
     let answer = scope::temp("decision");

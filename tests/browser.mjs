@@ -266,6 +266,64 @@ async function checkChangedPreview(page, click) {
   console.log('PASS  mismatched previews clear stale evidence and block approval while cancellation remains available')
 }
 
+async function checkExportApproval(page, click) {
+  const compose = page.locator('#compose textarea')
+  const selection = { table: 'input.csv', rule: 'limits.md', column: 'sku', filter: 'status=<img>,price>=15' }
+  for (const [width, choice, incomplete] of [[1280, 'deny'], [320, 'approve'], [360, 'deny', true]]) {
+    await page.setViewportSize({ width, height: 655 })
+    const id = 'selection-' + width
+    const decisions = []
+    let release
+    const handler = async route => {
+      const req = route.request().postDataJSON()
+      if (req.op === 'chat') await new Promise(resolve => { release = resolve })
+      if (req.op === 'approval' && release) {
+        const data = { id, tool: 'write', path: exportName, input: '猫,雪',
+          selection: incomplete ? { ...selection, filter: null } : selection }
+        return route.fulfill({ json: { data } })
+      }
+      if (['approve', 'deny'].includes(req.op)) {
+        decisions.push([req.op, req.id])
+        await route.fulfill({ json: { data: true } })
+        release()
+        release = undefined
+        return
+      }
+      await route.fallback()
+    }
+    await page.route(base + '/api', handler)
+    await compose.fill('Review a CSV write')
+    await compose.press('Enter')
+    const modal = page.locator('dialog[open]')
+    const card = modal.locator(incomplete ? '[role=alert]' : '.selection-preview')
+    await card.waitFor()
+    if (incomplete) {
+      assert.match(await card.innerText(), /Incomplete query details/)
+      assert.equal(await modal.locator('[data-act=approve]').count(), 0)
+    } else {
+      assert.deepEqual(await card.locator('dd').allTextContents(), Object.values(selection))
+      assert.deepEqual(await card.locator('li').allTextContents(), ['status Equals <img>', 'price At least 15'])
+    }
+    assert.equal(await card.locator('img, .proof').count(), 0)
+    assert.equal(await modal.locator('pre.added').innerText(), '猫,雪')
+    assert.equal(await modal.locator('p code').innerText(), exportName)
+    assert.ok(await modal.evaluate(node => node.scrollWidth <= node.clientWidth))
+    assert.deepEqual(decisions, [])
+    const button = modal.locator('[data-act=' + choice + ']')
+    await button.focus()
+    await button.press('Enter')
+    await card.waitFor({ state: 'detached' })
+    await page.waitForSelector('#compose .send[type=submit]')
+    assert.deepEqual(decisions, [[choice, id]])
+    await page.unroute(base + '/api', handler)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    messages.length = 0
+    await click('#rail [data-act=new]')
+    await page.locator('.suggestions').waitFor()
+  }
+  console.log('PASS  desktop and phone export review shows the exact filter and awaits a single explicit decision')
+}
+
 async function checkReceipt(page, click) {
   const compose = page.locator('#compose textarea')
   await compose.fill('Route the package list')
@@ -286,6 +344,7 @@ async function checkReceipt(page, click) {
     await summary.press('Enter')
     assert.equal(await receipt.locator('pre').innerText(), '猫,雪')
     assert.equal(await receipt.locator('code').innerText(), '/select_csv stock.csv label count<8')
+    assert.equal(await receipt.locator('.query-conditions li').textContent(), 'count Less than 8')
     assert.equal(await receipt.locator('.proof').count(), 0)
     assert.ok(await receipt.evaluate(node => node.scrollWidth <= node.clientWidth))
     await page.keyboard.press('Tab')
@@ -796,6 +855,7 @@ async function check(page, click) {
 
   messages.length = 0
   await click('#rail [data-act=new]')
+  await checkExportApproval(page, click)
   await checkReceipt(page, click)
   await checkChangedPreview(page, click)
   await checkChatSwitch(page, click)
