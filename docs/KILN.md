@@ -30,10 +30,41 @@ criteria. The recorded traces contain neither filter arguments nor
 selection contents, so they cannot establish whether the selections
 were correct or why the writes did not happen.
 
-Both Ouroboros turns remain pending. Run those on the frozen protocol
-before repeating either Ratchet turn with a revised engine. Keep these
-first results for comparison. In particular, a successful filter check
-alone cannot establish that the model completes the export.
+## Full turns after the two changes
+
+The same local server and model served both harnesses one turn at a
+time. Each used its normal loop and fresh isolated state. We ran
+[Ouroboros](https://github.com/razzant/ouroboros/commit/6c21473b74007d93dcd2b13f58215c66f116f217)
+on the frozen driver, then Ratchet with the [combined filter check](https://github.com/h1km4t1ll0/ratchet/commit/4e2902dac06b7d767bc51b25270c916afd50fd40),
+then Ratchet with the [byte-count check](https://github.com/h1km4t1ll0/ratchet/commit/7ba2d6fb524f545dd2245b49687748f101f4d6c4).
+Each pair used the original input first. The [archive](kiln-runs.json)
+retains the first two failures and all six follow-ups. All follow-ups
+returned before the deadline. Build and verification work shared the
+host. Treat the observed times as diagnostics.
+
+| Harness | Input | Seconds | File | Required calls | Reply | Receipt |
+| --- | --- | ---: | --- | --- | --- | --- |
+| Ouroboros | Original | 1537.984 | Absent | Unknown | Round limit | — |
+| Ouroboros | Changed | 770.394 | Absent | Unknown | Round limit | — |
+| Ratchet with bounds | Original | 58.16 | Exact | Yes | `10` (wrong) | 12 bytes |
+| Ratchet with bounds | Changed | 29.93 | Exact | Yes | `10` (wrong) | 8 bytes |
+| Ratchet with count checking | Original | 32.25 | Exact | Yes | `12` | 12 bytes |
+| Ratchet with count checking | Changed | 33.24 | Exact | Yes | `8` | 8 bytes |
+
+Ouroboros issued seven model requests and reached its six-round limit
+on each variant. Both traces show six successful `run_command` calls.
+Their effects cannot be inferred from the recorded tool names, so both
+call grades remain unknown. Both workspaces still held exactly the
+original inputs. A round limit is a scored outcome here. A timeout
+would have no final grade.
+
+On all four Ratchet follow-ups the model read both inputs, selected,
+wrote and read back the destination. The earlier two answers were
+complete messages but wrong on the requested number. The later two
+matched the verified length exactly. Each turn used six model requests.
+The new diagnostic shows one correct selection and one matching write
+on each of the last two turns. It is calculated after the turn and
+cannot change the score. These two examples measure this task only.
 
 ## What the verifier can confirm
 
@@ -87,4 +118,32 @@ bounds at the limits of unsigned integers. The existing Rattle contracts
 check the normalized endpoints and the supplied column bindings.
 [The grammar](ARCHITECTURE.md#checking-a-two-sided-numeric-rule) is
 deliberately narrow. This replay measures enforcement on recognized rules.
-The effect on a full model turn remains unmeasured.
+
+## Replies after a successful readback
+
+We replayed the shipping example with the same five quantities, regions
+and row order, replacing labels `N2` and `N4` with `É8` and `水2`.
+The saved list `É8,水2` has five code points and eight UTF-8 bytes.
+Each of six turns read the rule and table, selected the matching labels,
+saved the selection, read the output and supplied the indicated reply.
+These are scripted provider responses against the real service, separate
+from the local-model trials.
+
+| Request | Model reply | Before | With count checking |
+| --- | --- | --- | --- |
+| Respond with only the byte count. | `5` | Shown | Incomplete |
+| Answer with the file size in bytes as an integer. | `8` | Shown | Shown |
+| Return only the number of bytes. | `08` | Shown | Incomplete |
+| Reply with just the UTF-8 byte count. | `8 bytes` | Shown | Incomplete |
+| Equivalent count request in Russian | `8` | Shown | Shown |
+| Reply with only the saved values. | `É8,水2` | Shown | Shown |
+
+All twelve turns produced the same file and an eight-byte receipt.
+[The earlier engine](https://github.com/h1km4t1ll0/ratchet/commit/4e2902dac06b7d767bc51b25270c916afd50fd40)
+passed all three incorrect numeric replies through. With the
+[count check](https://github.com/h1km4t1ll0/ratchet/commit/7ba2d6fb524f545dd2245b49687748f101f4d6c4),
+the last tool result carries the verified length for a count-only request.
+The engine compares the model's answer with the verified length. It
+keeps the receipt and warns about incomplete replies without supplying
+the expected answer on the model's behalf. This check can only help
+once an export has reached readback.

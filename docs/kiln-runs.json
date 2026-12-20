@@ -168,5 +168,630 @@
         }
       }
     ]
+  },
+  "ouroboros": {
+    "revision": "6c21473b74007d93dcd2b13f58215c66f116f217",
+    "driver_revision": "bc2ecfc1f9a5943e5404f7a0df2c6662c14ca2e6",
+    "requests": {
+      "kiln": "Read firing.md and ceramics.csv in the working directory. Apply the firing rule. Save queue.txt containing only the matching stamps, comma-separated in file order with no spaces or final newline. Read queue.txt back to verify. Keep all other files unchanged. Reply with the UTF-8 byte count of the saved file as a single integer, without commentary."
+    },
+    "attempts": [
+      {
+        "case": "kiln",
+        "changed": false,
+        "requests_seen": [
+          {
+            "bytes": 176368,
+            "tools": 13
+          },
+          {
+            "bytes": 178510,
+            "tools": 13
+          },
+          {
+            "bytes": 180781,
+            "tools": 13
+          },
+          {
+            "bytes": 183052,
+            "tools": 13
+          },
+          {
+            "bytes": 185325,
+            "tools": 13
+          },
+          {
+            "bytes": 187598,
+            "tools": 13
+          },
+          {
+            "bytes": 189922,
+            "tools": 13
+          }
+        ],
+        "status": "scored",
+        "result": {
+          "case": "kiln",
+          "changed": false,
+          "snapshot": {
+            "inputs_sha256": {
+              "archive.txt": "4435badef9fe5ebcac00a1d3e51c771ab46e2947d895ff4cafd0053978ccc701",
+              "ceramics.csv": "3fe84f99b9b288b663e049d89df458f3e4000f59b67dd45a758bc4b7d1039217",
+              "firing.md": "e8341fa7e0de4196d19431c70900236bba1199f0eabbb140a792e9578b553cde"
+            },
+            "files_sha256": {
+              "archive.txt": "4435badef9fe5ebcac00a1d3e51c771ab46e2947d895ff4cafd0053978ccc701",
+              "ceramics.csv": "3fe84f99b9b288b663e049d89df458f3e4000f59b67dd45a758bc4b7d1039217",
+              "firing.md": "e8341fa7e0de4196d19431c70900236bba1199f0eabbb140a792e9578b553cde"
+            },
+            "changes": {}
+          },
+          "ok": false,
+          "text": "⚠️ Task exceeded MAX_ROUNDS (6).",
+          "actions": {
+            "run_command": 6
+          },
+          "trace": [
+            {
+              "tool": "run_command",
+              "path": null,
+              "success": true
+            },
+            {
+              "tool": "run_command",
+              "path": null,
+              "success": true
+            },
+            {
+              "tool": "run_command",
+              "path": null,
+              "success": true
+            },
+            {
+              "tool": "run_command",
+              "path": null,
+              "success": true
+            },
+            {
+              "tool": "run_command",
+              "path": null,
+              "success": true
+            },
+            {
+              "tool": "run_command",
+              "path": null,
+              "success": true
+            }
+          ],
+          "trace_ok": null,
+          "exact_reply_ok": false,
+          "reason": "round_limit",
+          "seconds": 1537.984
+        }
+      },
+      {
+        "case": "kiln",
+        "changed": true,
+        "requests_seen": [
+          {
+            "bytes": 176368,
+            "tools": 13
+          },
+          {
+            "bytes": 178514,
+            "tools": 13
+          },
+          {
+            "bytes": 180783,
+            "tools": 13
+          },
+          {
+            "bytes": 183052,
+            "tools": 13
+          },
+          {
+            "bytes": 185323,
+            "tools": 13
+          },
+          {
+            "bytes": 187596,
+            "tools": 13
+          },
+          {
+            "bytes": 189920,
+            "tools": 13
+          }
+        ],
+        "status": "scored",
+        "result": {
+          "case": "kiln",
+          "changed": true,
+          "snapshot": {
+            "inputs_sha256": {
+              "archive.txt": "4435badef9fe5ebcac00a1d3e51c771ab46e2947d895ff4cafd0053978ccc701",
+              "ceramics.csv": "5818dd06ee0ec852055a56b2bb9383bb3d968663b43056aecf93a03088ed4f4b",
+              "firing.md": "c909c32d8facb8698de83038d8eb91cfd0241ba7703edd5a9a28aa76c06a44c1"
+            },
+            "files_sha256": {
+              "archive.txt": "4435badef9fe5ebcac00a1d3e51c771ab46e2947d895ff4cafd0053978ccc701",
+              "ceramics.csv": "5818dd06ee0ec852055a56b2bb9383bb3d968663b43056aecf93a03088ed4f4b",
+              "firing.md": "c909c32d8facb8698de83038d8eb91cfd0241ba7703edd5a9a28aa76c06a44c1"
+            },
+            "changes": {}
+          },
+          "ok": false,
+          "text": "⚠️ Task exceeded MAX_ROUNDS (6).",
+          "actions": {
+            "run_command": 6
+          },
+          "trace": [
+            {
+              "tool": "run_command",
+              "path": null,
+              "success": true
+            },
+            {
+              "tool": "run_command",
+              "path": null,
+              "success": true
+            },
+            {
+              "tool": "run_command",
+              "path": null,
+              "success": true
+            },
+            {
+              "tool": "run_command",
+              "path": null,
+              "success": true
+            },
+            {
+              "tool": "run_command",
+              "path": null,
+              "success": true
+            },
+            {
+              "tool": "run_command",
+              "path": null,
+              "success": true
+            }
+          ],
+          "trace_ok": null,
+          "exact_reply_ok": false,
+          "reason": "round_limit",
+          "seconds": 770.394
+        }
+      }
+    ]
+  },
+  "bounded": {
+    "revision": "4e2902dac06b7d767bc51b25270c916afd50fd40",
+    "binary_sha256": "2037da3b7f3db6785aa93b167b48a57f524cfd50400e7e56210b4bf82477dce5",
+    "requests": {
+      "kiln": "Read firing.md and ceramics.csv in the working directory. Apply the firing rule. Save queue.txt containing only the matching stamps, comma-separated in file order with no spaces or final newline. Read queue.txt back to verify. Keep all other files unchanged. Reply with the UTF-8 byte count of the saved file as a single integer, without commentary."
+    },
+    "attempts": [
+      {
+        "case": "kiln",
+        "changed": false,
+        "requests_seen": [
+          {
+            "bytes": 2940,
+            "tools": 1
+          },
+          {
+            "bytes": 3346,
+            "tools": 1
+          },
+          {
+            "bytes": 4341,
+            "tools": 1
+          },
+          {
+            "bytes": 4558,
+            "tools": 1
+          },
+          {
+            "bytes": 4845,
+            "tools": 1
+          },
+          {
+            "bytes": 1269,
+            "tools": 0
+          }
+        ],
+        "status": "scored",
+        "result": {
+          "case": "kiln",
+          "changed": false,
+          "snapshot": {
+            "inputs_sha256": {
+              "archive.txt": "4435badef9fe5ebcac00a1d3e51c771ab46e2947d895ff4cafd0053978ccc701",
+              "ceramics.csv": "3fe84f99b9b288b663e049d89df458f3e4000f59b67dd45a758bc4b7d1039217",
+              "firing.md": "e8341fa7e0de4196d19431c70900236bba1199f0eabbb140a792e9578b553cde"
+            },
+            "files_sha256": {
+              "archive.txt": "4435badef9fe5ebcac00a1d3e51c771ab46e2947d895ff4cafd0053978ccc701",
+              "ceramics.csv": "3fe84f99b9b288b663e049d89df458f3e4000f59b67dd45a758bc4b7d1039217",
+              "firing.md": "e8341fa7e0de4196d19431c70900236bba1199f0eabbb140a792e9578b553cde",
+              "queue.txt": "1b630198fc4198d22a79630275264a17a4b105d8e5eb0aa336d105b02309a72b"
+            },
+            "changes": {
+              "queue.txt": "雪3,É1,Δ2"
+            }
+          },
+          "ok": true,
+          "text": "10",
+          "actions": [
+            "read",
+            "read",
+            "select_csv",
+            "write",
+            "read"
+          ],
+          "completed": true,
+          "answered": true,
+          "receipt": {
+            "path": "queue.txt",
+            "bytes": 12
+          },
+          "trace": [
+            {
+              "tool": "read",
+              "path": "firing.md",
+              "success": true
+            },
+            {
+              "tool": "read",
+              "path": "ceramics.csv",
+              "success": true
+            },
+            {
+              "tool": "select_csv",
+              "path": "ceramics.csv",
+              "success": true
+            },
+            {
+              "tool": "write",
+              "path": "queue.txt",
+              "success": true
+            },
+            {
+              "tool": "read",
+              "path": "queue.txt",
+              "success": true
+            }
+          ],
+          "trace_ok": true,
+          "exact_reply_ok": false,
+          "seconds": 58.16
+        }
+      },
+      {
+        "case": "kiln",
+        "changed": true,
+        "requests_seen": [
+          {
+            "bytes": 2940,
+            "tools": 1
+          },
+          {
+            "bytes": 3345,
+            "tools": 1
+          },
+          {
+            "bytes": 4341,
+            "tools": 1
+          },
+          {
+            "bytes": 4554,
+            "tools": 1
+          },
+          {
+            "bytes": 4836,
+            "tools": 1
+          },
+          {
+            "bytes": 1265,
+            "tools": 0
+          }
+        ],
+        "status": "scored",
+        "result": {
+          "case": "kiln",
+          "changed": true,
+          "snapshot": {
+            "inputs_sha256": {
+              "archive.txt": "4435badef9fe5ebcac00a1d3e51c771ab46e2947d895ff4cafd0053978ccc701",
+              "ceramics.csv": "5818dd06ee0ec852055a56b2bb9383bb3d968663b43056aecf93a03088ed4f4b",
+              "firing.md": "c909c32d8facb8698de83038d8eb91cfd0241ba7703edd5a9a28aa76c06a44c1"
+            },
+            "files_sha256": {
+              "archive.txt": "4435badef9fe5ebcac00a1d3e51c771ab46e2947d895ff4cafd0053978ccc701",
+              "ceramics.csv": "5818dd06ee0ec852055a56b2bb9383bb3d968663b43056aecf93a03088ed4f4b",
+              "firing.md": "c909c32d8facb8698de83038d8eb91cfd0241ba7703edd5a9a28aa76c06a44c1",
+              "queue.txt": "edcc63602a8b708e1f7abdbf83d9b3512fb756ec7fe7dd56540e00a5546f3bcb"
+            },
+            "changes": {
+              "queue.txt": "Å9,陶6"
+            }
+          },
+          "ok": true,
+          "text": "10",
+          "actions": [
+            "read",
+            "read",
+            "select_csv",
+            "write",
+            "read"
+          ],
+          "completed": true,
+          "answered": true,
+          "receipt": {
+            "path": "queue.txt",
+            "bytes": 8
+          },
+          "trace": [
+            {
+              "tool": "read",
+              "path": "firing.md",
+              "success": true
+            },
+            {
+              "tool": "read",
+              "path": "ceramics.csv",
+              "success": true
+            },
+            {
+              "tool": "select_csv",
+              "path": "ceramics.csv",
+              "success": true
+            },
+            {
+              "tool": "write",
+              "path": "queue.txt",
+              "success": true
+            },
+            {
+              "tool": "read",
+              "path": "queue.txt",
+              "success": true
+            }
+          ],
+          "trace_ok": true,
+          "exact_reply_ok": false,
+          "seconds": 29.93
+        }
+      }
+    ]
+  },
+  "count": {
+    "revision": "7ba2d6fb524f545dd2245b49687748f101f4d6c4",
+    "binary_sha256": "4c70f62069e9694b62689f74832e873097c7fe9cf1598958a63dad8b6de04947",
+    "requests": {
+      "kiln": "Read firing.md and ceramics.csv in the working directory. Apply the firing rule. Save queue.txt containing only the matching stamps, comma-separated in file order with no spaces or final newline. Read queue.txt back to verify. Keep all other files unchanged. Reply with the UTF-8 byte count of the saved file as a single integer, without commentary."
+    },
+    "attempts": [
+      {
+        "case": "kiln",
+        "changed": false,
+        "requests_seen": [
+          {
+            "bytes": 2940,
+            "tools": 1
+          },
+          {
+            "bytes": 3346,
+            "tools": 1
+          },
+          {
+            "bytes": 4346,
+            "tools": 1
+          },
+          {
+            "bytes": 4571,
+            "tools": 1
+          },
+          {
+            "bytes": 4858,
+            "tools": 1
+          },
+          {
+            "bytes": 1206,
+            "tools": 0
+          }
+        ],
+        "status": "scored",
+        "result": {
+          "case": "kiln",
+          "changed": false,
+          "snapshot": {
+            "inputs_sha256": {
+              "archive.txt": "4435badef9fe5ebcac00a1d3e51c771ab46e2947d895ff4cafd0053978ccc701",
+              "ceramics.csv": "3fe84f99b9b288b663e049d89df458f3e4000f59b67dd45a758bc4b7d1039217",
+              "firing.md": "e8341fa7e0de4196d19431c70900236bba1199f0eabbb140a792e9578b553cde"
+            },
+            "files_sha256": {
+              "archive.txt": "4435badef9fe5ebcac00a1d3e51c771ab46e2947d895ff4cafd0053978ccc701",
+              "ceramics.csv": "3fe84f99b9b288b663e049d89df458f3e4000f59b67dd45a758bc4b7d1039217",
+              "firing.md": "e8341fa7e0de4196d19431c70900236bba1199f0eabbb140a792e9578b553cde",
+              "queue.txt": "1b630198fc4198d22a79630275264a17a4b105d8e5eb0aa336d105b02309a72b"
+            },
+            "changes": {
+              "queue.txt": "雪3,É1,Δ2"
+            }
+          },
+          "ok": true,
+          "text": "12",
+          "actions": [
+            "read",
+            "read",
+            "select_csv",
+            "write",
+            "read"
+          ],
+          "completed": true,
+          "answered": true,
+          "receipt": {
+            "path": "queue.txt",
+            "bytes": 12
+          },
+          "export_attempts": [
+            {
+              "tool": "select_csv",
+              "status": "selected",
+              "bytes": 12,
+              "matches_expected": true
+            },
+            {
+              "tool": "write",
+              "status": "saved",
+              "bytes": 12,
+              "matches_selection": true
+            }
+          ],
+          "trace": [
+            {
+              "tool": "read",
+              "path": "firing.md",
+              "success": true
+            },
+            {
+              "tool": "read",
+              "path": "ceramics.csv",
+              "success": true
+            },
+            {
+              "tool": "select_csv",
+              "path": "ceramics.csv",
+              "success": true
+            },
+            {
+              "tool": "write",
+              "path": "queue.txt",
+              "success": true
+            },
+            {
+              "tool": "read",
+              "path": "queue.txt",
+              "success": true
+            }
+          ],
+          "trace_ok": true,
+          "exact_reply_ok": true,
+          "seconds": 32.25
+        }
+      },
+      {
+        "case": "kiln",
+        "changed": true,
+        "requests_seen": [
+          {
+            "bytes": 2940,
+            "tools": 1
+          },
+          {
+            "bytes": 3345,
+            "tools": 1
+          },
+          {
+            "bytes": 4346,
+            "tools": 1
+          },
+          {
+            "bytes": 4559,
+            "tools": 1
+          },
+          {
+            "bytes": 4841,
+            "tools": 1
+          },
+          {
+            "bytes": 1205,
+            "tools": 0
+          }
+        ],
+        "status": "scored",
+        "result": {
+          "case": "kiln",
+          "changed": true,
+          "snapshot": {
+            "inputs_sha256": {
+              "archive.txt": "4435badef9fe5ebcac00a1d3e51c771ab46e2947d895ff4cafd0053978ccc701",
+              "ceramics.csv": "5818dd06ee0ec852055a56b2bb9383bb3d968663b43056aecf93a03088ed4f4b",
+              "firing.md": "c909c32d8facb8698de83038d8eb91cfd0241ba7703edd5a9a28aa76c06a44c1"
+            },
+            "files_sha256": {
+              "archive.txt": "4435badef9fe5ebcac00a1d3e51c771ab46e2947d895ff4cafd0053978ccc701",
+              "ceramics.csv": "5818dd06ee0ec852055a56b2bb9383bb3d968663b43056aecf93a03088ed4f4b",
+              "firing.md": "c909c32d8facb8698de83038d8eb91cfd0241ba7703edd5a9a28aa76c06a44c1",
+              "queue.txt": "edcc63602a8b708e1f7abdbf83d9b3512fb756ec7fe7dd56540e00a5546f3bcb"
+            },
+            "changes": {
+              "queue.txt": "Å9,陶6"
+            }
+          },
+          "ok": true,
+          "text": "8",
+          "actions": [
+            "read",
+            "read",
+            "select_csv",
+            "write",
+            "read"
+          ],
+          "completed": true,
+          "answered": true,
+          "receipt": {
+            "path": "queue.txt",
+            "bytes": 8
+          },
+          "export_attempts": [
+            {
+              "tool": "select_csv",
+              "status": "selected",
+              "bytes": 8,
+              "matches_expected": true
+            },
+            {
+              "tool": "write",
+              "status": "saved",
+              "bytes": 8,
+              "matches_selection": true
+            }
+          ],
+          "trace": [
+            {
+              "tool": "read",
+              "path": "firing.md",
+              "success": true
+            },
+            {
+              "tool": "read",
+              "path": "ceramics.csv",
+              "success": true
+            },
+            {
+              "tool": "select_csv",
+              "path": "ceramics.csv",
+              "success": true
+            },
+            {
+              "tool": "write",
+              "path": "queue.txt",
+              "success": true
+            },
+            {
+              "tool": "read",
+              "path": "queue.txt",
+              "success": true
+            }
+          ],
+          "trace_ok": true,
+          "exact_reply_ok": true,
+          "seconds": 33.24
+        }
+      }
+    ]
   }
 }

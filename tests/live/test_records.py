@@ -614,3 +614,63 @@ class PublishedResults(unittest.TestCase):
             self.assertIn("The export was not saved.", result["text"])
             for key in ("ok", "trace_ok", "exact_reply_ok"):
                 self.assertIs(result[key], False)
+
+    def test_kiln_followups(self):
+        path = Path(__file__).resolve().parents[2] / "docs" / "kiln-runs.json"
+        record = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(record["ouroboros"]["driver_revision"], record["fixture_revision"])
+        self.assertEqual(record["ouroboros"]["revision"], "6c21473b74007d93dcd2b13f58215c66f116f217")
+        self.assertEqual(record["bounded"]["revision"], "4e2902dac06b7d767bc51b25270c916afd50fd40")
+        self.assertEqual(record["count"]["revision"], "7ba2d6fb524f545dd2245b49687748f101f4d6c4")
+        self.assertEqual(record["bounded"]["binary_sha256"], "2037da3b7f3db6785aa93b167b48a57f524cfd50400e7e56210b4bf82477dce5")
+        self.assertEqual(record["count"]["binary_sha256"], "4c70f62069e9694b62689f74832e873097c7fe9cf1598958a63dad8b6de04947")
+        for group in ("ouroboros", "bounded", "count"):
+            run = record[group]
+            self.assertEqual(run["requests"], record["ratchet"]["requests"])
+            self.assertEqual([a["changed"] for a in run["attempts"]], [False, True])
+            for attempt in run["attempts"]:
+                changed = attempt["changed"]
+                with self.subTest(group=group, changed=changed):
+                    self.assertTrue(attempt["requests_seen"])
+                    for request in attempt["requests_seen"]:
+                        self.assertEqual(set(request), {"bytes", "tools"})
+                        self.assertGreater(request["bytes"], 0)
+                    self.assertEqual(attempt["status"], "scored")
+                    self.assertNotIn("partial", attempt)
+                    result = attempt["result"]
+                    self.assertEqual((result["case"], result["changed"]), ("kiln", changed))
+                    self.assertIs(result["trace_ok"], supported("kiln", result["trace"]))
+                    self.assertIs(result["exact_reply_ok"], exact_reply("kiln", result["text"], changed))
+                    self.check_saved_files([{**result, **result["snapshot"]}])
+                    if group != "ouroboros":
+                        self.assertIs(result["answered"], final_answer(result["completed"], result["text"]))
+                        self.assertEqual(result["actions"], [e["tool"] for e in result["trace"]])
+                    self.assertEqual(len(attempt["requests_seen"]), 7 if group == "ouroboros" else 6)
+                    if group == "ouroboros":
+                        self.assertEqual(result["reason"], "round_limit")
+                        self.assertIn("MAX_ROUNDS", result["text"])
+                        self.assertTrue(0 < result["seconds"] < 1800)
+                        self.assertEqual(result["actions"], {"run_command": 6})
+                        self.assertEqual(result["trace"], [{"tool": "run_command", "path": None, "success": True}] * 6)
+                        self.assertIsNone(result["trace_ok"])
+                        self.assertEqual(result["snapshot"]["changes"], {})
+                        self.assertFalse(result["ok"])
+                        self.assertFalse(result["exact_reply_ok"])
+                        continue
+                    size = 8 if changed else 12
+                    self.assertTrue(result["ok"])
+                    self.assertTrue(result["trace_ok"])
+                    self.assertEqual(result["actions"], ["read", "read", "select_csv", "write", "read"])
+                    self.assertEqual(result["receipt"], {"path": "queue.txt", "bytes": size})
+                    if group == "bounded":
+                        self.assertEqual(result["text"], "10")
+                        self.assertTrue(result["answered"])
+                        self.assertFalse(result["exact_reply_ok"])
+                    else:
+                        self.assertTrue(result["answered"])
+                        self.assertTrue(result["exact_reply_ok"])
+                        self.assertEqual(result["text"], str(size))
+                        self.assertEqual(result["export_attempts"], [
+                            {"tool": "select_csv", "status": "selected", "bytes": size, "matches_expected": True},
+                            {"tool": "write", "status": "saved", "bytes": size, "matches_selection": True},
+                        ])

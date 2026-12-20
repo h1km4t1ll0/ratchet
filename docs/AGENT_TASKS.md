@@ -215,3 +215,13 @@ confirmations separately. A timeout has no final grade, even if a partial
 trace or a correct file survives.
 
 [Recorded kiln trials and filter checks](KILN.md)
+
+For export diagnostics, `export_attempts` records each Ratchet selection
+or write with a coarse status. A nonempty selection reports its UTF-8
+length and whether the bytes match the fixture's export format. A
+confirmed save reports whether its payload matches the last selection.
+A new failed or empty selection clears the previous comparison. No raw
+arguments, selection content or error strings are copied into this field.
+The driver computes it after the turn. It never feeds grading information
+to the agent. Only the workspace, successful calls and final answer can
+satisfy the three criteria.
