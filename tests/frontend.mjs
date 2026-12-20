@@ -8,7 +8,7 @@ import { route, locationFor } from '../web/inside.js'
 import { proofBadge, proofError, alternateExample, exampleGuide } from '../web/proof.js'
 import { readReasoning, reasoningSlot } from '../web/reasoning.js'
 import { reviewResult, workflow } from '../web/learning.js'
-import { feed, memoryHistory, csvAction, csvSkill, csvReadback, exportRecord } from '../web/ui.js'
+import { feed, memoryHistory, pendingExample, csvAction, csvSkill, csvReadback, exportRecord } from '../web/ui.js'
 import { access, login } from '../web/access.js'
 
 const proof = 'abcdef01'.repeat(8)
@@ -71,6 +71,33 @@ test('only the current admin tool draft offers approval, with escaped code and i
   assert.match(html, /&lt;\/textarea&gt;/)
   assert.doesNotMatch(render([current], false), /id="toolPlan"/)
   assert.doesNotMatch(render([current, { role: 'assistant', content: 'Done', time: 1, decision: 't' }]), /id="toolPlan"/)
+})
+
+test('replay uses the exact pair from a complete pending tool and no older draft', () => {
+  const live = { ...tool, proof, sample: 'result\r\n' }
+  for (const example of ['', '\n', 'A\r\nB', 'A\0B', ' 🧪 ', '<img>']) {
+    const current = plan({ ...live, example })
+    assert.deepEqual(pendingExample([current], 't'), { input: example, expected: live.sample })
+    assert.equal(pendingExample([current], 'different'), undefined)
+    for (const newer of [plan({ token: 'new' }), { role: 'assistant', decision: 't' }, { role: 'plan', content: '{' }])
+      assert.equal(pendingExample([current, newer], 't'), undefined)
+    const html = render([current])
+    assert.match(html, /data-act="replayTool"/)
+    assert.doesNotMatch(html, /<img>|\r|\0/)
+    assert.ok(html.includes('result\\r\\n'))
+  }
+  const invisible = render([plan({ ...live, example: 'ok\u202ehidden' })])
+  assert.ok(invisible.includes('ok\\u202ehidden'))
+  assert.ok(!invisible.slice(0, invisible.indexOf('<textarea')).includes('\u202e'))
+  for (const change of [{ token: '' }, { title: ' ' }, { proof: '' }, { proof: proof + '!' }, { example: null }, { sample: ['x'] }, { sample: ' \n' }, { script: '\0' }]) {
+    const current = plan({ ...live, ...change })
+    const html = render([current])
+    assert.equal(pendingExample([current], 't'), undefined)
+    assert.match(html, /data-rejected="true"/)
+    assert.match(html, /class="primary" disabled/)
+    assert.match(html, /data-act="cancelTool"/)
+    assert.doesNotMatch(html, /build-ok|build-preview|data-act="replayTool"|data-act="tryTool"/)
+  }
 })
 
 test('verification is discoverable offline, without exposing admin actions to observers', () => {

@@ -15,12 +15,47 @@ fn transform(input: &str) -> String { empty(input.len()).to_string() }`
     const source = tool ? transform : schedule
     const broken = tool ? source.replace('n == 0', 'n != 0') : source.replace('{ false }', '{ true }')
     const weaker = source.replace(/ensures \{[^}]+\}/, 'ensures { result ≡ result }')
-    const draft = script => JSON.stringify(tool
-      ? { name: 'is_empty', example: 'two words', script }
-      : { title: 'Check', cron: '0 9 * * *', script })
+    const fields = tool ? { name: 'is_empty', example: 'two words' } : { title: 'Check', cron: '0 9 * * *' }
+    const draft = (script, changes = {}) => JSON.stringify({ ...fields, ...changes, script })
     const changed = /Repair changed the Rattle contract/
     const ambiguous = /Rattle source is incomplete or ambiguous/
     const missing = JSON.stringify({ script: broken, example: 42, title: 42, ignored: 'untrusted-metadata' })
+    // A fresh verdict for the same source says nothing about a substituted
+    // input or a different schedule. Exercise both direct and interrupted repairs.
+    const drift = tool ? /Repair changed the tool name or example/ : /Repair changed the task title or schedule/
+    const replacements = tool ? [{ name: 'other' }, { example: '' }] : [{ title: 'Other' }, { cron: '* * * * *' }]
+    for (const [interrupt, change] of replacements.entries()) {
+      const id = kind + '-change-' + Object.keys(change)[0]
+      let calls = 0
+      await assert.rejects(drive('chat', { ...request, id }, (messages, i) => {
+        calls++
+        if (!i) return draft(broken)
+        if (i === 1) {
+          assert.match(messages.at(-1).content, /rattle build: theorem[\s\S]*has goals/)
+          if (interrupt) return missing
+        }
+        assert.ok(messages.some(m => m.role === 'assistant' && m.content === draft(broken)))
+        assert.doesNotMatch(JSON.stringify(messages), /untrusted-metadata/)
+        return draft(source, change)
+      }), drift)
+      assert.equal(calls, 2 + interrupt, id)
+      assert.ok(!(await root('messages', { id })).some(row => row.role === 'plan'), id)
+    }
+    if (!tool) {
+      // A cron rejected before dispatch must still be correctable.
+      const id = 'recover-invalid-cron'
+      const plan = JSON.parse(await drive('chat', { ...request, id }, (messages, i) => {
+        if (!i) return draft(source, { cron: '0 25 * * *' })
+        assert.equal(i, 1)
+        assert.match(messages.at(-1).content, /Correct invalid schedule fields/)
+        return draft(source)
+      }))
+      assert.equal(plan.cron, fields.cron)
+      assert.equal(plan.sample, 'ok')
+      assert.match(plan.proof, /^[a-f0-9]{64}$/)
+      await root('decidePlan', { id, token: plan.token, decision: 'cancel' })
+    }
+    console.log('PASS  ' + kind + ' repairs keep the first validated fields across incomplete replies')
     const truncated = draft(source).slice(0, -1)
     const cases = [
       ['missing-fields', missing, changed],

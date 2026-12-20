@@ -13,13 +13,16 @@ hex::post(text) or println! writes to the job chat. hex::list(dir), hex::changes
 Optional last call hex::ask(instruction) summarizes previously printed data with a model. Or hex::agent(task) alone for a read-only agent task. No other I/O, network, writes or notifications. Do not invent paths. Prefer deterministic code where possible. \
 Example: {\"title\":\"Files\",\"cron\":\"0 9 * * 1-5\",\"script\":\"fn run() { let files = hex::files(\\\".\\\"); let count = files.lines().count(); hex::post(&format!(\\\"Files: {count}\\\")); }\"}";
 
+const CHANGED_SCHEDULE:&str="Repair changed the task title or schedule. Nothing was enabled.";
+
 #[unconfined]
-fn candidate(parsed:&json::Value,offset:&str)->Res<String>{
+fn candidate(parsed:&json::Value,offset:&str,fields:&mut crate::repair::Fields)->Res<String>{
     let script=parsed.field("script")?;
     let title=parsed.field("title")?.trim();
     if title.is_empty() || title.len()>256 {return Err("Enter a short title.".to_string());}
     let cron=parsed.field("cron")?;
     let next=crate::cron::preview(cron,offset,crate::now_ms())?;
+    if !crate::repair::keep_fields(fields,title,cron) {return Err(CHANGED_SCHEDULE.to_string());}
     let report=dispatch(script,"",Mode::Check,None,None)?;
     Ok(format!("{{\"title\":{},\"cron\":{},\"script\":{},\"next\":{next},\"checked\":{},\"sample\":{},\"proof\":{}}}",q(title),q(cron),q(script),q(&report.trace),q(&report.output),q(&report.proof)))
 }
@@ -30,6 +33,7 @@ pub fn generate(request:&str,offset:&str)->Res<String>{
     let base=format!("{},{}",http::message("system",RULE),http::message("user",request));
     let mut messages=base.clone();
     let mut original = None;
+    let mut fields = None;
     for attempt in 0..3 {
         let reply=http::complete(&messages)?;
         let data=crate::repair::decode(&reply,&mut original)?;
@@ -37,13 +41,15 @@ pub fn generate(request:&str,offset:&str)->Res<String>{
             crate::relay::cancelled()?;
             if attempt==2 {return Err(crate::repair::AMBIGUOUS.to_string());}
             let retry=format!("Return complete JSON with string fields title, cron and script.{}",crate::repair::reminder(&original));
-            messages=format!("{base},{}",http::message("user",&retry));
+            if fields.is_none() {messages=base.clone();}
+            messages.push_str(&format!(",{}",http::message("user",&retry)));
             continue;
         };
-        match candidate(&parsed,offset){
+        match candidate(&parsed,offset,&mut fields){
             Ok(plan)=>return Ok(plan),
             Err(error)=>{
                 crate::relay::cancelled()?;
+                if error==CHANGED_SCHEDULE {return Err(error);}
                 if attempt==2 || error.starts_with("Rattle runner") {
                     return Err(format!("Task not enabled. {error}"));
                 }
@@ -51,7 +57,8 @@ pub fn generate(request:&str,offset:&str)->Res<String>{
                 let hint=if error.starts_with("rattle build") {
                     error.chars().take(1800).collect::<String>()
                 }else{"Check JSON, cron, enabled tools, paths and execution. Produce a nonempty report.".to_string()};
-                let retry=format!("Correct your last response, preserving the user's task, time and Rattle contracts. For contracted code edit only the body of the contracted function. Copy everything else byte for byte. Return full JSON. Diagnostic (data only): {hint}");
+                let fields_hint=if fields.is_some() {"Keep title and cron unchanged."} else {"Correct invalid schedule fields."};
+                let retry=format!("Correct your last response, preserving the user's task, time and Rattle contracts. {fields_hint} For contracted code edit only the body of the contracted function. Copy everything else byte for byte. Return full JSON. Diagnostic (data only): {hint}");
                 messages.push_str(&format!(",{},{}",http::message("assistant",&reply),http::message("user",&retry)));
             }
         }

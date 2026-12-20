@@ -16,6 +16,8 @@ const state = {
 const draft = { token: 'task-1', title: 'Check email', prompt: 'A reminder', cron: '0 9 * * 1-5',
   offset: '0', checked: 'post', proof, sample: 'Email', script: 'fn run() { hex::post("Email"); }' }
 const messages = []
+const exactExample = '\nA\r\n雪\0</textarea><img src=x>'
+const exactOutput = 'OK\r\n'
 const exportName = 'folder/' + 'длинное_имя_'.repeat(6) + 'отчёт.txt'
 const versions = []
 const requests = []
@@ -38,7 +40,11 @@ function respond(req) {
     case 'chat': {
       messages.push({ role: 'user', content: req.input, time: messages.length + 1 })
       state.sessions = [{ id: req.id, title: 'Example' }]
-      if (req.input === 'Preview a tool' || req.input === 'Preview a task') {
+      if (req.input === 'Review a verbatim example') {
+        messages.push({ role: 'plan', content: JSON.stringify({
+          ...draft, kind: 'tool', title: 'measure', token: 'verbatim', example: exactExample, sample: exactOutput, script: snippet.replaceAll('\n', '\r\n'),
+        }) })
+      } else if (req.input === 'Preview a tool' || req.input === 'Preview a task') {
         const plan = req.input === 'Preview a tool'
           ? { ...draft, kind: 'tool', token: 'trial', example: 'one two', sample: '2' }
           : { ...draft, token: 'changed' }
@@ -218,6 +224,74 @@ async function checkChatSwitch(page, click) {
   await page.locator('.suggestions').waitFor()
   assert.equal(await compose.inputValue(), '')
   console.log('PASS  a failed chat switch leaves the draft and subsequent message in the original chat')
+}
+
+async function checkExampleReplay(page, click) {
+  await page.setViewportSize({ width: 320, height: 720 })
+  const compose = page.locator('#compose textarea')
+  await compose.fill('Review a verbatim example')
+  await compose.press('Enter')
+  const form = page.locator('#toolPlan')
+  const replay = form.locator('[data-act=replayTool]')
+  await replay.waitFor()
+  await page.waitForSelector('#compose .send[type=submit]')
+  const sample = form.locator('.tool-example')
+  assert.deepEqual(await sample.locator('code').allTextContents(), [JSON.stringify(exactExample), JSON.stringify(exactOutput)])
+  assert.equal(await form.locator('.tool-code pre').textContent(), snippet.replaceAll('\n', '\r\n'))
+  assert.equal(await form.locator('img').count(), 0)
+  assert.ok(await form.evaluate(el => el.scrollWidth <= el.clientWidth))
+  await form.locator('.tool-test summary').click()
+  const editor = form.locator('textarea')
+  assert.equal(await editor.inputValue(), '', 'never prefill a normalized copy')
+  await editor.fill('new text')
+  const sent = []
+  const replies = [null, exactOutput, '<img> other', 'OK\n']
+  const handle = async route => {
+    const req = route.request().postDataJSON()
+    if (req.token !== 'verbatim') return route.fallback()
+    sent.push([req.op, req.input ?? req.decision])
+    if (req.op === 'decidePlan' && req.decision === 'cancel') {
+      messages.push({ role: 'assistant', content: 'Cancelled', decision: req.token })
+      return route.fulfill({ json: { data: true } })
+    }
+    await route.fulfill({ json: { data: replies.shift() } })
+  }
+  await page.route(base + '/api', handle)
+  await replay.click()
+  await form.getByText('Ratchet server unavailable').waitFor()
+  assert.equal(await sample.locator('[role=status]').textContent(), '')
+  await replay.click()
+  await sample.getByText('Example matched').waitFor()
+  assert.equal(await editor.inputValue(), 'new text')
+  assert.ok(await form.locator('.primary').isEnabled())
+  await form.locator('[data-act=tryTool]').click()
+  await form.locator('.dry-run:visible').waitFor()
+  assert.equal(await form.locator('.dry-run').textContent(), '<img> other')
+  assert.equal(await form.locator('img').count(), 0)
+  assert.ok(await form.evaluate(el => el.scrollWidth <= el.clientWidth))
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await replay.click()
+  await form.getByText(/Sample output changed/).waitFor()
+  assert.equal(await form.locator('.proof, .build-preview, .dry-run:visible').count(), 0)
+  assert.ok(await form.locator('.primary').isDisabled())
+  await click('#top .language')
+  await click('[data-language=ru]')
+  await form.getByText(/Результат на примере изменился/).waitFor()
+  assert.ok(await form.locator('.primary').isDisabled())
+  await click('#top .language')
+  await click('[data-language=en]')
+  await form.evaluate(node => node.requestSubmit())
+  await form.locator('[data-act=cancelTool]').click()
+  await form.waitFor({ state: 'detached' })
+  await page.unroute(base + '/api', handle)
+  assert.deepEqual(sent, [
+    ['tryTool', exactExample], ['tryTool', exactExample], ['tryTool', 'new text'],
+    ['tryTool', exactExample], ['decidePlan', 'cancel'],
+  ])
+  messages.length = 0
+  await click('#rail [data-act=new]')
+  await page.locator('.suggestions').waitFor()
+  console.log('PASS  original tool example replays exactly, separates manual input and blocks changed output')
 }
 
 async function checkChangedPreview(page, click) {
@@ -857,6 +931,7 @@ async function check(page, click) {
   await click('#rail [data-act=new]')
   await checkExportApproval(page, click)
   await checkReceipt(page, click)
+  await checkExampleReplay(page, click)
   await checkChangedPreview(page, click)
   await checkChatSwitch(page, click)
   await click('.suggestions [data-act=writeScript]')

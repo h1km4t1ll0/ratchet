@@ -1,11 +1,11 @@
-import { toolCases } from './toolcases.js'
+import { proofDigest, toolCases } from './toolcases.js'
 import { tr } from './i18n.js'
 import { button, h } from './controls.js'
 import { icon } from './art.js'
 
 // Legacy drafts may include an SDK trace without a verified executable.
 export function proofBadge(digest: unknown, mode?: 'verify' | 'preview'): string {
-  if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) return ''
+  if (!proofDigest(digest)) return ''
   const state = mode === 'verify' ? tr('Not executed') : mode === 'preview' ? tr('Test run') : ''
   return `<details class="proof">
     <summary class="build-ok">${icon('shield', 17)}<strong>${tr('Verified by Rattle')}</strong>${state ? `<span>${state}</span>` : ''}${icon('down', 14)}</summary>

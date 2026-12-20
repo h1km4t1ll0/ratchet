@@ -14,11 +14,15 @@ export interface InstalledTool {
   proof?: string
 }
 
+export function proofDigest(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+}
+
 // Pin the first receipt for the open editor. The server independently checks
 // the stored source on every request. Neither check grades the output.
 export function checkInspection(result: Inspection, preview: boolean, tool?: InstalledTool) {
   if (typeof result?.output !== 'string' || (!preview && result.output !== '') ||
-      typeof result.proof !== 'string' || !/^[0-9a-f]{64}$/.test(result.proof))
+      !proofDigest(result.proof))
     throw Error(tr('Ratchet server unavailable'))
   if (tool && tool.proof && result.proof !== tool.proof)
     throw Error(tr('The executable changed. Reopen this tool.'))

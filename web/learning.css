@@ -262,6 +262,48 @@ dialog:has(.hex-panel, .hex-request) {
   max-height: 9em;
   overflow: auto;
 }
+.build-preview.tool-example {
+  margin: 12px 0;
+  padding: 12px;
+  max-height: none;
+  border-radius: 12px;
+  background: #191b1e;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.tool-example .example-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  border-top: 1px solid #33363b;
+  padding-top: 8px;
+}
+.tool-example .example-actions .quiet {
+  color: #abd4f9;
+  padding-inline: 0;
+}
+.tool-example .example-actions .clip {
+  white-space: normal;
+  text-align: left;
+}
+.tool-example .example-actions [role='status'] {
+  font-size: 13px;
+  color: #87dcba;
+}
+.tool-example .pre {
+  max-height: 7em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+.tool-example button {
+  max-width: 100%;
+}
+.tool-example [role='status']:empty {
+  display: none;
+}
 .hex-panel .hex-error {
   white-space: pre-wrap;
   max-height: 14em;

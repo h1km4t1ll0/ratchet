@@ -98,6 +98,18 @@ fn check(original: &mut Option<String>, script: &str) -> Res<()> {
     Ok(())
 }
 
+// Keep only validated fields from the first attempt sent to the runner.
+// Missing metadata can still be filled in before that point.
+pub type Fields = Option<(String, String)>;
+
+pub fn keep_fields(first: &mut Fields, label: &str, value: &str) -> bool {
+    if let Some((name, input)) = first {
+        return gate::repair_fields(name.as_str() == label, input.as_str() == value);
+    }
+    *first = Some((label.to_string(), value.to_string()));
+    true
+}
+
 pub const AMBIGUOUS: &str = "The Rattle source is incomplete or ambiguous. Nothing was enabled.";
 
 // Pin a complete source string before looking at any other draft metadata.

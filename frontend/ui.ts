@@ -1,4 +1,5 @@
 import { comparisonList } from './filters.js'
+import { proofDigest } from './toolcases.js'
 import { proofBadge, proofError } from './proof.js'
 import type { User, State, Message, Version, ToolPlan, Plan } from './types.js'
 import { tr, locale, localized, languageButton } from './i18n.js'
@@ -373,22 +374,64 @@ export function memoryHistory(rows: Version[]) {
     ${button('clearMemoryHistory', 'trash', tr('Clear history'), '', 'quiet danger')}`
 }
 
+// A textarea drops leading LF and normalizes CR. Replay the stored message
+// instead. Only a complete current draft can supply an input and expectation.
+function validToolReview(plan: ToolPlan): plan is ToolPlan & { sample: string } {
+  return typeof plan.token === 'string' && !!plan.token && typeof plan.title === 'string' && !!plan.title.trim() &&
+    proofDigest(plan.proof) && typeof plan.example === 'string' &&
+    typeof plan.sample === 'string' && /\P{White_Space}/u.test(plan.sample) &&
+    typeof plan.script === 'string' && !!plan.script.trim() && !plan.script.includes('\0')
+}
+
+export function pendingExample(messages: Message[], token: string) {
+  const current = messages.findLast(m => m.role === 'plan' || m.decision)
+  if (current?.role !== 'plan' || !token) return
+  try {
+    const plan = JSON.parse(current.content)
+    if (plan?.kind === 'tool' && plan.token === token && validToolReview(plan))
+      return { input: plan.example, expected: plan.sample }
+  } catch {
+    return
+  }
+}
+
+// Keep ordinary examples readable. Expose empty strings, edge spaces and
+// control characters as JSON so the browser cannot silently replace them.
+function sampleText(text: string) {
+  const hidden = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
+  if (text && text === text.trim() && !hidden.test(text)) return h(text)
+  const literal = JSON.stringify(text).replace(hidden, ch =>
+    ch.split('').map(unit => '\\u' + unit.charCodeAt(0).toString(16).padStart(4, '0')).join(''))
+  return `<small>JSON</small> <code>${h(literal)}</code>`
+}
+
 function toolPlan(plan: ToolPlan, active: boolean) {
   const title = h(plan.title)
-  const code = `<details class="tool-code"><summary>${tr('Code')} · Rattle</summary><pre>${h(plan.script)}</pre></details>`
-  if (!active) return `<details><summary>${tr('Tool')} · ${title}</summary><pre>${h(plan.script)}</pre></details>`
-  return `<form id="toolPlan" class="hex-panel in-plan" data-token="${h(plan.token)}">
-    <div class="row"><span class="job-icon">${i('tool', 18)}</span><strong class="grow clip">${title}</strong></div>
-    ${proofBadge(plan.proof)}
-    <div class="build-preview pre">/use ${title} ${h(plan.example)}<br>→ ${h(plan.sample)}</div>
-    ${code}
-    <details class="tool-test"><summary>${tr('Try your own input')}</summary>
-      <textarea rows="3" aria-label="${tr('Try your own input')}" spellcheck="false">${h(plan.example)}</textarea>
+  const source = `<pre><code>${h(plan.script).replaceAll('\r', '&#13;')}</code></pre>`
+  if (!active) return `<details><summary>${tr('Tool')} · ${title}</summary>${source}</details>`
+  const valid = validToolReview(plan)
+  // Pre-fill only an exact, editable copy. One extra LF protects a
+  // leading blank line. The original remains available for a separate run.
+  const initial = valid && !/[\r\0]/.test(plan.example) ? plan.example : ''
+  return `<form id="toolPlan" class="hex-panel in-plan" data-token="${h(plan.token)}"${valid ? '' : ' data-rejected="true"'}>
+    <div class="row"><span class="job-icon">${i('tool', 18)}</span><strong class="grow clip"><small>/use</small> ${title}</strong></div>
+    ${valid ? `${proofBadge(plan.proof)}
+      <div class="build-preview tool-example">
+        <div><small>${tr('Input')}</small><div class="pre">${sampleText(plan.example)}</div></div>
+        <div><small>${tr('Actual output')}</small><div class="pre">→ ${sampleText(plan.sample)}</div></div>
+        <div class="example-actions">
+          ${button('replayTool', 'refresh', tr('Run original example'), '', 'quiet')}
+          <span role="status"></span>
+        </div>
+      </div>` : ''}
+    <details class="tool-code"><summary>${tr('Code')} · Rattle</summary>${source}</details>
+    ${valid ? `<details class="tool-test"><summary>${tr('Try your own input')}</summary>
+      <textarea rows="3" aria-label="${tr('Try your own input')}" spellcheck="false">\n${h(initial)}</textarea>
       ${button('tryTool', 'play', tr('Test run'))}
       <div class="dry-run pre" role="status" hidden></div>
-    </details>
+    </details>` : ''}
     <small>${tr('Text and calculations only. No file or network access.')}</small>
-    <div class="hex-error" role="alert"></div>
-    <div class="hex-bottom">${button('cancelTool', null, tr('Cancel'), '', 'quiet')}<button class="primary">${tr('Enable')}</button></div>
+    <div class="hex-error" role="alert">${valid ? '' : tr('Incomplete preview. Generate a new tool.')}</div>
+    <div class="hex-bottom">${button('cancelTool', null, tr('Cancel'), '', 'quiet')}<button class="primary"${valid ? '' : ' disabled'}>${tr('Enable')}</button></div>
   </form>`
 }

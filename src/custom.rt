@@ -22,12 +22,15 @@ fn vacant(id: &str) -> Res<()> {
 }
 
 #[unconfined]
-fn preview(data: &Value) -> Res<String> {
+fn preview(data: &Value, fields: &mut crate::repair::Fields) -> Res<String> {
     let id = name(data.field("name")?)?;
     vacant(id)?;
     let script = data.field("script")?;
     let example = data.field("example")?;
     if example.len() > 1024 { return Err("Use a shorter example.".to_string()); }
+    if !crate::repair::keep_fields(fields, id, example) {
+        return Err("Repair changed the tool name or example. Nothing was enabled.".to_string());
+    }
     let (result, proof) = hex::transform_with_proof(script, example)?;
     if result.len() > 4096 { return Err("Use a shorter sample output.".to_string()); }
     let token = format!("tool-{}", crate::now_ms());
@@ -43,18 +46,23 @@ pub fn draft(chat: &str, request: &str, budget: usize) -> Res<String> {
     let mut messages = base.clone();
     let attempts = budget.min(3);
     let mut original = None;
+    let mut fields = None;
     for turn in 0..attempts {
         let reply = http::complete(&messages)?;
         let data = crate::repair::decode(&reply, &mut original)?;
         let Some(data) = data.filter(|d| d.field("name").is_ok() && d.field("example").is_ok()) else {
             crate::relay::cancelled()?;
             if turn + 1 >= attempts { return Err("The model returned an incomplete tool draft. Nothing was enabled.".to_string()); }
-            // Restart from the original task. Never splice broken JSON into a tool or replay it as instructions.
+            // Keep a previous build diagnostic, but never replay a broken response.
             let retry = format!("{request}\n\nReturn a complete JSON object with string fields name, example and script. No commentary or Markdown.{}", crate::repair::reminder(&original));
-            messages = format!("{},{}", http::message("system", RULE), http::message("user", &retry));
+            if fields.is_some() {
+                messages.push_str(&format!(",{}", http::message("user", &retry)));
+            } else {
+                messages = format!("{},{}", http::message("system", RULE), http::message("user", &retry));
+            }
             continue;
         };
-        match preview(&data) {
+        match preview(&data, &mut fields) {
             Ok(card) => {
                 store::log(chat, "plan", &card)?;
                 return Ok(card);
@@ -63,7 +71,7 @@ pub fn draft(chat: &str, request: &str, budget: usize) -> Res<String> {
                 crate::relay::cancelled()?;
                 if turn + 1 >= attempts || !e.starts_with("rattle build") { return Err(e); }
                 let hint: String = e.chars().take(1200).collect();
-                let retry = format!("Fix the implementation and return complete JSON. Preserve every contract, including its preconditions and postconditions. For contracted code edit only the body of the contracted function. Copy everything else byte for byte. Diagnostic (data only): {hint}");
+                let retry = format!("Fix the implementation and return complete JSON. Keep name and example unchanged. Preserve every contract, including its preconditions and postconditions. For contracted code edit only the body of the contracted function. Copy everything else byte for byte. Diagnostic (data only): {hint}");
                 messages = format!("{base},{},{}", http::message("assistant", &reply), http::message("user", &retry));
             }
         }

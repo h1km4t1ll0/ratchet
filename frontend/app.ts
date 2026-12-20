@@ -62,21 +62,25 @@ const modes = controls({ api, modal, dialog, notice, user: () => me, readOnly: q
 // Remember only rejected draft identities in this tab. The engine checks
 // the stored digest for every trial and approval, including after a reload.
 const changedProgram = 'The verified program changed since preview. Generate a new draft before approving.'
-const rejectedPlans = new Set<string>()
+const changedSample = 'Sample output changed. Generate a new tool.'
+const rejectedPlans = new Map<string, string>()
 const reviewKey = (chat: string, token: string) => JSON.stringify([me.tenant, chat, token])
 
 function showRejectedPlan() {
   const form = $<HTMLFormElement>('#chatPlan, #toolPlan')
-  if (!form?.dataset.token || !rejectedPlans.has(reviewKey(id, form.dataset.token))) return
+  if (!form?.dataset.token) return
+  const reason = rejectedPlans.get(reviewKey(id, form.dataset.token))
+  if (!reason) return
   form.dataset.rejected = 'true'
   form.querySelectorAll('.proof, .build-preview').forEach(el => el.remove())
-  required('.dry-run', form).hidden = true
+  const result = form.querySelector<HTMLElement>('.dry-run')
+  if (result) result.hidden = true
   for (const button of form.querySelectorAll<HTMLButtonElement>('.primary, [data-act=tryTool], [data-act=verifyJob], [data-act=testJob], [data-act=cronPreset]'))
     button.disabled = true
   for (const field of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea'))
     field.readOnly = true
   const alert = required('.hex-error', form)
-  if (!alert.textContent) alert.textContent = tr(changedProgram)
+  if (!alert.textContent) alert.textContent = tr(reason)
 }
 
 async function api<K extends string>(op: K, args: Record<string, unknown> = {}, question?: Message): Promise<Result<K>> {
@@ -94,9 +98,9 @@ async function api<K extends string>(op: K, args: Record<string, unknown> = {}, 
     location.reload()
     throw Error(tr('Session expired'))
   }
-  if ((op === 'tryTool' || op === 'decidePlan') && result.error === changedProgram &&
+  if ((op === 'tryTool' || op === 'decidePlan') && (result.error === changedProgram || result.error === changedSample) &&
       typeof args.id === 'string' && typeof args.token === 'string')
-    rejectedPlans.add(reviewKey(args.id, args.token))
+    rejectedPlans.set(reviewKey(args.id, args.token), result.error)
   if (result.error) throw Error(tr(result.error))
   return result.data
 }
@@ -546,16 +550,28 @@ async function action(a: string, k = '', btn?: HTMLButtonElement) {
     quick.close()
     return modes.actions[a](k)
   }
-  if (btn?.form && a === 'tryTool' && me.role === 'admin') {
+  if (btn?.form && (a === 'tryTool' || a === 'replayTool') && me.role === 'admin') {
     const f = btn.form
-    if (f.dataset.rejected) return
-    const result = required('.dry-run', f)
+    const token = f.dataset.token
+    if (f.dataset.rejected || !token) return
+    const key = reviewKey(id, token)
+    const replay = a === 'replayTool'
+    const result = required(replay ? '.tool-example [role=status]' : '.dry-run', f)
+    result.textContent = ''
     result.hidden = true
     return hex.wait(f, btn, tr('Executing'), async () => {
-      const input = f.querySelector('textarea')!.value
-      const output = await api('tryTool', { id, token: f.dataset.token, input })
+      const sample = ui.pendingExample(messages, token)
+      if (!sample) throw Error(tr('Incomplete preview. Generate a new tool.'))
+      const input = replay ? sample.input : required<HTMLTextAreaElement>('textarea', f).value
+      const output = await api('tryTool', { id, token, input })
+      if (typeof output !== 'string' || !/\P{White_Space}/u.test(output))
+        throw Error(tr('Ratchet server unavailable'))
+      if (replay && output !== sample.expected) {
+        rejectedPlans.set(key, changedSample)
+        throw Error(tr(changedSample))
+      }
       if (!f.isConnected) return
-      result.textContent = output
+      result.textContent = replay ? tr('Example matched') : output
       result.hidden = false
       result.scrollIntoView({ block: 'nearest' })
     }).finally(showRejectedPlan)

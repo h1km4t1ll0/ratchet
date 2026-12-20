@@ -46,6 +46,8 @@ expect_rejection retry_lookup 's/!used \&\& remaining > 1/!used \&\& remaining >
 expect_rejection repair_body 's/contracted \&\& !schedule \&\& !transform/contracted \&\& !transform/' 'editing a scheduled entry point'
 expect_rejection repair_body 's/contracted \&\& !schedule \&\& !transform/contracted \&\& !schedule/' 'editing a transform entry point'
 expect_rejection repair_body 's/contracted \&\& !schedule \&\& !transform/!schedule \&\& !transform/' 'editing an uncontracted body'
+expect_rejection repair_fields 's/^    same_label \&\& same_value/    same_value/' 'renaming a draft on retry'
+expect_rejection repair_fields 's/^    same_label \&\& same_value/    same_label/' 'changing a tool example or schedule on retry'
 expect_rejection skill_change 's/admin \&\& current \&\& if delete/admin \&\& if delete/' 'overwriting a stale skill'
 expect_rejection skill_change 's/nonblank \&\& bytes <= 8192/nonblank \&\& bytes <= 8193/' 'saving an oversized skill'
 expect_rejection skill_change 's/if delete { exists }/if delete { true }/' 'deleting a missing skill'

@@ -163,6 +163,17 @@ pub fn repair_body(contracted: bool, schedule: bool, transform: bool) -> bool
     contracted && !schedule && !transform
 }
 
+/// Once a draft reaches the runner, a retry must keep both the label
+/// and the input to the preview (tool example or schedule expression).
+#[total]
+pub fn repair_fields(same_label: bool, same_value: bool) -> bool
+    ensures { result ≡ (same_label && same_value) }
+    ensures label { result ≡ true → same_label ≡ true }
+    ensures unchanged { result ≡ true → same_value ≡ true }
+{
+    same_label && same_value
+}
+
 /// A skill change requires an admin and an exact match to the editor's
 /// starting text. An empty starting text represents a new name.
 #[total]

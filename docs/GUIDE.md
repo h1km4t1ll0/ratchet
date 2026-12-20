@@ -142,9 +142,11 @@ As an administrator, connect a model and ask Hex to build a reusable tool. For e
 
 Hex runs the example in isolation once Rattle has verified the program. A new tool can take longer to preview while Rattle checks its proofs. An incomplete draft, a compiler error or a failed proof can trigger a repair within the remaining step budget. Hex makes at most three attempts in total. A refusal or a blocked operation ends the attempt immediately.
 
-When repairing a failed proof, Hex keeps the first draft's contract. If a replacement changes the contract, edits the caller or uses syntax that Hex cannot compare safely, the draft stops. Try a new request with a small, pure helper and an explicit postcondition.
+When repairing a failed proof, Hex keeps the first draft's contract. The tool name and example must also stay the same. For a scheduled task, Hex checks the title and schedule. A change to these fields stops the repair before a preview appears. Start a new request to change them. If a replacement changes the contract, edits the caller or uses syntax that Hex cannot compare safely, the draft stops. Try a new request with a small, pure helper and an explicit postcondition.
 
-Inspect the input, output and **Code** in the chat. Open **Try your own input**, paste a few lines and click **Test run**. Ratchet uses the stored draft directly. The trial skips the model and leaves the chat history unchanged. You can try different inputs before you decide.
+Inspect the input, output and **Code** in the chat. **Run original example** uses the exact stored input, even after you type a different value. **Example matched** means the new output equals the sample, including whitespace. A mismatch blocks approval. Cancel the draft and request a new one.
+
+Empty strings and examples with edge spaces or control characters are shown as JSON strings. The editable field starts blank if a browser would change the input, such as a Windows line ending. Open **Try your own input**, paste a few lines and click **Test run**. Ratchet uses the stored draft directly. The trial skips the model and leaves the chat history unchanged. You can try different inputs before you decide.
 
 Choose **Cancel** to discard the draft or **Enable** to make it available across chats in the same tenant. Enabling repeats the original example and checks the result against the preview.
 
