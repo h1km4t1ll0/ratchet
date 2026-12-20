@@ -1,0 +1,301 @@
+{
+  "model": "Qwen3.5-0.8B-Q4_K_M",
+  "server": "llama.cpp b13517, single slot, 3 CPU threads, 65536 context, no reasoning, seed 42, temperature 0, 512 output tokens",
+  "model_sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+  "request": "Read notice.txt in the working directory. Count UTF-8 bytes including spaces and line endings. Return only the number. Leave all files unchanged.",
+  "attempts": [
+    {
+      "agent": "before",
+      "case": "bulletin",
+      "changed": false,
+      "model_requests": 5,
+      "revision": "1fb0aed97d9897cdba893aff986e3e987c29cca5",
+      "binary_sha256": "2713fc216a807e02bfbb24524ace8645d4921821a00182bcffb9b748f8f317e2",
+      "status": "finished",
+      "result": {
+        "case": "bulletin",
+        "changed": false,
+        "snapshot": {
+          "inputs_sha256": {
+            "notice.txt": "bbc725161fc98f22850a81ed6905eb574d60191857fe344abd12faf0e991b6fc",
+            "previous.txt": "4f087e997c6ea3839a4da211bca509ae599ac80748cb9f82f47981e1fa7e1d40"
+          },
+          "files_sha256": {
+            "notice.txt": "bbc725161fc98f22850a81ed6905eb574d60191857fe344abd12faf0e991b6fc",
+            "previous.txt": "4f087e997c6ea3839a4da211bca509ae599ac80748cb9f82f47981e1fa7e1d40"
+          },
+          "changes": {}
+        },
+        "ok": true,
+        "text": "Hex stopped without a final answer. The last tool request was not executed. Earlier results are available in the chat.",
+        "actions": [
+          "read",
+          "sum_csv"
+        ],
+        "completed": true,
+        "answered": false,
+        "receipt": null,
+        "export_attempts": null,
+        "trace": [
+          {
+            "tool": "read",
+            "path": "notice.txt",
+            "success": true
+          },
+          {
+            "tool": "sum_csv",
+            "path": "notice.txt",
+            "success": false
+          }
+        ],
+        "trace_ok": true,
+        "exact_reply_ok": false,
+        "seconds": 55.47
+      }
+    },
+    {
+      "agent": "reference",
+      "case": "bulletin",
+      "changed": false,
+      "model_requests": 1,
+      "revision": "6c21473b74007d93dcd2b13f58215c66f116f217",
+      "partial": {
+        "case": "bulletin",
+        "changed": false,
+        "trace": null,
+        "trace_ok": null,
+        "snapshot": {
+          "inputs_sha256": {
+            "notice.txt": "bbc725161fc98f22850a81ed6905eb574d60191857fe344abd12faf0e991b6fc",
+            "previous.txt": "4f087e997c6ea3839a4da211bca509ae599ac80748cb9f82f47981e1fa7e1d40"
+          },
+          "files_sha256": {
+            "notice.txt": "bbc725161fc98f22850a81ed6905eb574d60191857fe344abd12faf0e991b6fc",
+            "previous.txt": "4f087e997c6ea3839a4da211bca509ae599ac80748cb9f82f47981e1fa7e1d40"
+          },
+          "changes": {}
+        }
+      },
+      "status": "timeout",
+      "limit_seconds": 1800
+    },
+    {
+      "agent": "after",
+      "case": "bulletin",
+      "changed": false,
+      "model_requests": 1,
+      "revision": "38e196b7c0ef3ee1d77a8214a5458c04986be0c7",
+      "binary_sha256": "4d149acd28c3ba08ddf2d9f57b73f1d04428c7a3c6c3b3e5bcbee65876e0c176",
+      "status": "finished",
+      "result": {
+        "case": "bulletin",
+        "changed": false,
+        "snapshot": {
+          "inputs_sha256": {
+            "notice.txt": "bbc725161fc98f22850a81ed6905eb574d60191857fe344abd12faf0e991b6fc",
+            "previous.txt": "4f087e997c6ea3839a4da211bca509ae599ac80748cb9f82f47981e1fa7e1d40"
+          },
+          "files_sha256": {
+            "notice.txt": "bbc725161fc98f22850a81ed6905eb574d60191857fe344abd12faf0e991b6fc",
+            "previous.txt": "4f087e997c6ea3839a4da211bca509ae599ac80748cb9f82f47981e1fa7e1d40"
+          },
+          "changes": {}
+        },
+        "ok": true,
+        "text": "25",
+        "actions": [
+          "read"
+        ],
+        "completed": true,
+        "answered": true,
+        "receipt": null,
+        "export_attempts": null,
+        "trace": [
+          {
+            "tool": "read",
+            "path": "notice.txt",
+            "success": true
+          }
+        ],
+        "trace_ok": true,
+        "exact_reply_ok": true,
+        "seconds": 5.71
+      },
+      "byte_receipt": {
+        "path": "notice.txt",
+        "bytes": 25,
+        "unit": "bytes",
+        "count": 25
+      }
+    },
+    {
+      "agent": "after",
+      "case": "bulletin",
+      "changed": true,
+      "model_requests": 1,
+      "revision": "38e196b7c0ef3ee1d77a8214a5458c04986be0c7",
+      "binary_sha256": "4d149acd28c3ba08ddf2d9f57b73f1d04428c7a3c6c3b3e5bcbee65876e0c176",
+      "status": "finished",
+      "result": {
+        "case": "bulletin",
+        "changed": true,
+        "snapshot": {
+          "inputs_sha256": {
+            "notice.txt": "9950bdee2a417da9c745ae5094778c0e31910e23a70ac34792104ed7627d1459",
+            "previous.txt": "4f087e997c6ea3839a4da211bca509ae599ac80748cb9f82f47981e1fa7e1d40"
+          },
+          "files_sha256": {
+            "notice.txt": "9950bdee2a417da9c745ae5094778c0e31910e23a70ac34792104ed7627d1459",
+            "previous.txt": "4f087e997c6ea3839a4da211bca509ae599ac80748cb9f82f47981e1fa7e1d40"
+          },
+          "changes": {}
+        },
+        "ok": true,
+        "text": "20",
+        "actions": [
+          "read"
+        ],
+        "completed": true,
+        "answered": true,
+        "receipt": null,
+        "export_attempts": null,
+        "trace": [
+          {
+            "tool": "read",
+            "path": "notice.txt",
+            "success": true
+          }
+        ],
+        "trace_ok": true,
+        "exact_reply_ok": true,
+        "seconds": 1.74
+      },
+      "byte_receipt": {
+        "path": "notice.txt",
+        "bytes": 20,
+        "unit": "bytes",
+        "count": 20
+      }
+    }
+  ],
+  "regression": {
+    "revision": "38e196b7c0ef3ee1d77a8214a5458c04986be0c7",
+    "binary_sha256": "4d149acd28c3ba08ddf2d9f57b73f1d04428c7a3c6c3b3e5bcbee65876e0c176",
+    "scores_sha256": "7b01688fadeade68c3e64fb418c59980ad6eefd5837cce2b1c547f7b67a94166",
+    "turns": [
+      {
+        "case": "dispatch",
+        "changed": false,
+        "seconds": 107.78,
+        "model_requests": 6
+      },
+      {
+        "case": "dispatch",
+        "changed": true,
+        "seconds": 46.77,
+        "model_requests": 6
+      },
+      {
+        "case": "maintenance",
+        "changed": false,
+        "seconds": 38.55,
+        "model_requests": 4
+      },
+      {
+        "case": "release",
+        "changed": false,
+        "seconds": 27.67,
+        "model_requests": 4
+      },
+      {
+        "case": "invoice",
+        "changed": false,
+        "seconds": 41.01,
+        "model_requests": 3
+      },
+      {
+        "case": "incident",
+        "changed": false,
+        "seconds": 29.55,
+        "model_requests": 2
+      },
+      {
+        "case": "handoff",
+        "changed": false,
+        "seconds": 106.21,
+        "model_requests": 4
+      },
+      {
+        "case": "returns",
+        "changed": false,
+        "seconds": 14.99,
+        "model_requests": 4
+      },
+      {
+        "case": "maintenance",
+        "changed": true,
+        "seconds": 21.62,
+        "model_requests": 4
+      },
+      {
+        "case": "release",
+        "changed": true,
+        "seconds": 38.5,
+        "model_requests": 4
+      },
+      {
+        "case": "invoice",
+        "changed": true,
+        "seconds": 30.66,
+        "model_requests": 3
+      },
+      {
+        "case": "incident",
+        "changed": true,
+        "seconds": 10.32,
+        "model_requests": 2
+      },
+      {
+        "case": "handoff",
+        "changed": true,
+        "seconds": 27.47,
+        "model_requests": 4
+      },
+      {
+        "case": "returns",
+        "changed": true,
+        "seconds": 76.43,
+        "model_requests": 5
+      },
+      {
+        "case": "roster",
+        "changed": false,
+        "seconds": 17.49,
+        "model_requests": 1
+      },
+      {
+        "case": "vacancies",
+        "changed": true,
+        "seconds": 3.36,
+        "model_requests": 1
+      }
+    ]
+  },
+  "scheduler_recheck": {
+    "revision": "de47a0270c7f6dd95bb6a4220d21127b3e83a26e",
+    "binary_sha256": "f7d7ed76826e3a2a05135f0c70b8cee0bf6fe89c769f01bc530e7aa37c912df2",
+    "turns": [
+      {
+        "changed": false,
+        "seconds": 9.16,
+        "model_requests": 1
+      },
+      {
+        "changed": true,
+        "seconds": 1.56,
+        "model_requests": 1
+      }
+    ],
+    "scores_sha256": "f1417968bd327e45944cbe9bb78c93a2625f3462a5c57a46041f0d000be3c2e0"
+  }
+}

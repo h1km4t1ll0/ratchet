@@ -239,3 +239,22 @@ Freeze the request and scorer before running either agent. On one local server w
 3. Require a completed final reply equal to the decimal length of the original UTF-8 byte string, without explanatory text or whitespace.
 
 A timeout has no final grade. Inspect whether Ratchet independently checks the number or relies on the model's arithmetic. Record the first attempt even if later changes fix it.
+
+### Notification measurements
+
+The [attempts and captures](bulletin-runs.json) preserve the comparison at [1fb0aed](https://github.com/h1km4t1ll0/ratchet/commit/1fb0aed97d9897cdba893aff986e3e987c29cca5) and the separate follow-up. Each run used a fresh workspace and the same local Qwen3.5-0.8B model file and server settings. The two initial runs shared one server and ran in sequence. Validation work shared the host's CPUs, so elapsed times on this machine are diagnostic only.
+
+| Attempt | Files | Read evidence | Final answer | Model requests |
+| --- | --- | --- | --- | ---: |
+| Initial | Unchanged | Correct read, then failed `sum_csv` | Stop notice | 5 |
+| Reference | Ungraded | Ungraded | Timeout at 1,800 s | 1 |
+| Revised original | Unchanged | One verified read | `25` | 1 |
+| Revised alternate | Unchanged | One verified read | `20` | 1 |
+
+The timeout produced only a partial workspace snapshot. Both hashes were unchanged. No usable tool trace or final message was captured. A request to the model does not establish a successful tool call.
+
+The [revised engine](https://github.com/h1km4t1ll0/ratchet/commit/38e196b7c0ef3ee1d77a8214a5458c04986be0c7) recognized an explicit list of included whitespace. Hex restricted the native call to the named file, computed the count from the read and checked it locally. A [diagnostic](../tests/live/evidence.py) added after the initial pair matches the read, observation, dedicated byte record and final reply to the input bytes. It writes a redacted record to standard error. The three scoring criteria did not change. The two revised runs are follow-up measurements on a restarted local server.
+
+The same binary repeated all 16 earlier tasks, including both inputs for the six edits, both dispatch variants and two line counts. All fields except elapsed time matched the [published scores](COUNT_SCOPE.md) with 57 model requests and 43 successful tool calls. The [archive test](../tests/live/test_bulletin.py) reconstructs the scored rows from the prior results, substitutes the measured durations and checks the digest. The timing and success of this small sample do not establish a general ranking.
+
+The subsequent [scheduler change](https://github.com/h1km4t1ll0/ratchet/commit/de47a0270c7f6dd95bb6a4220d21127b3e83a26e) also touches the agent loop. Both bulletin variants ran again on that binary with the same model settings. Both byte receipts matched the revised runs. Every scored field except elapsed time also matched. The 16-task result above belongs to the earlier count build.
