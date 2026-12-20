@@ -1,4 +1,4 @@
-import { installedRun, numericDraft, operand } from './local.js'
+import { installedRun, numericDraft, operand, reportOperand } from './local.js'
 import { selectQuantity } from '../hex/event-result.js'
 import { chatQuantity, openReport } from '../hex/local-reports.js'
 import { required, errorMessage } from '../dom.js'
@@ -179,7 +179,7 @@ export function conversation(app: Workspace, options: ChatOptions) {
     scheduleAnswer(k, b) {
       if (app.user.role !== 'admin' || !b?.isConnected || b.dataset.id !== k || app.pending) return
       const run = installedRun(app.messages, Number(k))
-      const source = operand(app.messages, Number(k))
+      const source = reportOperand(app.messages, Number(k))
       const displayed = b.closest('.saved-run')?.querySelector('.proof-info code')?.textContent
       if (!run || !source || displayed !== run.proof) return
       openReport({ api, dialog, modal, notice, render, state: () => app.state }, { ...run, ...source })

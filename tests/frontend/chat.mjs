@@ -8,7 +8,7 @@ import { workflow } from '../../web/hex/plans.js'
 import { memoryHistory } from '../../web/ui.js'
 import { access, login } from '../../web/access.js'
 import { feed } from '../../web/chat/feed.js'
-import { numericDraft } from '../../web/chat/local.js'
+import { numericDraft, reportOperand } from '../../web/chat/local.js'
 import { state, render } from './fixture.mjs'
 
 test('verification is discoverable offline, without exposing admin actions to observers', () => {
@@ -16,6 +16,31 @@ test('verification is discoverable offline, without exposing admin actions to ob
   assert.match(render([]), /limitExample/)
   assert.doesNotMatch(render([], false), /writeScript|limitExample/)
   assert.match(workflow(state, 'clock'), /writeScript/)
+})
+
+test('only the final answer of this local question can anchor a fixed report', () => {
+  const input = 'Convert 17 hours to minutes'
+  const id = 'hours_to_minutes'
+  const action = { tool: 'run_tool', path: id, proof: 'a'.repeat(64), receipt: 'b'.repeat(64) }
+  const rows = [
+    { role: 'user', local: true, content: input },
+    { role: 'action', content: JSON.stringify(action) },
+    { role: 'observation', content: '1020' },
+  ]
+  const valid = { role: 'assistant', content: '1020 minutes' }
+  const controls = messages => feed({ ...state, custom: [id] }, messages, false, true, 'chat')
+  const complete = [...rows, valid]
+  assert.deepEqual(reportOperand(complete, 1), { sourceKind: 'question', input, expected: valid.content })
+  assert.match(controls(complete), /scheduleAnswer/)
+  for (const extra of [[], [{ ...valid, role: 'user' }, valid], [{ ...valid, content: '  ' }],
+    [{ ...valid, job: 'later' }], [{ ...valid, status: 'failed' }], [{ ...valid, runId: 'other' }]]) {
+    const messages = [...rows, ...extra]
+    assert.equal(reportOperand(messages, 1), undefined)
+    const html = controls(messages)
+    assert.doesNotMatch(html, /scheduleAnswer/)
+    assert.match(html, /deleteSavedTool/)
+    assert.match(html, /inspectTool/)
+  }
 })
 
 test('internal links accept bounded item keys and reject traversal and unknown pages', () => {

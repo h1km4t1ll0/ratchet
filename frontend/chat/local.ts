@@ -24,6 +24,17 @@ export function operand(messages: Message[], step: number) {
   }
 }
 
+// Only an adjacent, completed local answer can anchor a fixed review.
+// A file is deliberately read afresh, so its earlier answer is not fixed.
+export function reportOperand(messages: Message[], step: number) {
+  const source = operand(messages, step)
+  if (source?.sourceKind !== 'question') return source
+  const answer = messages[step + 2]
+  if (answer?.role !== 'assistant' || answer.job || answer.runId || answer.status ||
+      typeof answer.content !== 'string' || !answer.content.trim()) return
+  return { ...source, expected: answer.content }
+}
+
 // An old executable digest can match a fresh installation. Only a settled
 // local run with its own installation marker can start a review for that tool.
 export function installedRun(messages: Message[], step: number) {

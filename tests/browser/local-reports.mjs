@@ -40,7 +40,8 @@ export async function checkLocalReports(page) {
       const token = String(previews.length).padStart(32, '0')
       if (late) await new Promise(resolve => { reply = resolve; late() })
       return ok({ token, proof: fault === 'digest' ? '9'.repeat(64) : proof,
-        result: fault === 'quantity' ? '2160' : req.sourceKind === 'question' ? '1020 minutes' : '2100',
+        result: fault === 'question' ? '1080 minutes'
+          : fault === 'quantity' ? '2160' : req.sourceKind === 'question' ? '1020 minutes' : '2100',
         sourceKind: req.sourceKind, minutes: req.minutes, tool: req.id })
     }
     if (req.op === 'enableLocalReport') {
@@ -96,6 +97,20 @@ export async function checkLocalReports(page) {
     await page.keyboard.press('Enter')
     await preview.waitFor()
     assert.equal(approvals.length, 0)
+    // Same question, receipt, executable and duration unit, wrong result.
+    fault = 'question'
+    const refused = page.waitForRequest(req => req.method() === 'POST' &&
+      req.postDataJSON()?.op === 'discardLocalReport' && req.postDataJSON().token === '2'.padStart(32, '0'))
+    await minutes.press('Enter')
+    await form.locator('.hex-error:not(:empty)').waitFor()
+    await refused
+    assert.equal(await enable.isVisible(), false)
+    assert.equal(await form.locator('.report-review').textContent(), '')
+    assert.equal(await minutes.isEnabled(), true)
+    assert.equal(approvals.length, 0)
+    assert.deepEqual(previews[1], previews[0])
+    assert.ok(!('expected' in previews[1]))
+    assert.ok(!JSON.stringify(previews[1]).includes('1020'))
     await form.locator('[value=file]').check()
     await form.locator('[name=file]').fill('private-number.txt')
     await minutes.fill('180')

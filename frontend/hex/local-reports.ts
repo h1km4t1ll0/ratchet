@@ -8,8 +8,8 @@ import { proofBadge } from './proof.js'
 import { proofDigest } from './toolcases.js'
 
 type Binding = { id: string; proof: string; input: string } & (
-  { sourceKind: 'file' | 'question'; receipt: string } |
-  { sourceKind: 'input'; receipt: string; expected: string } | { sourceKind: 'skill'; skillVersion: string }
+  { sourceKind: 'file'; receipt: string } |
+  { sourceKind: 'input' | 'question'; receipt: string; expected: string } | { sourceKind: 'skill'; skillVersion: string }
 )
 type Options = Context & { render: () => Promise<void>; state: () => State }
 
@@ -156,7 +156,7 @@ export function openReport({ api, modal, dialog, notice, state, render }: Option
       }
       // A file can change between runs. An identical fixed trial cannot.
       // Keep the earlier result in memory only, never in the request.
-      if (binding.sourceKind === 'input' && request.sourceKind === 'input' && result.result !== binding.expected) {
+      if ('expected' in binding && request.sourceKind === binding.sourceKind && result.result !== binding.expected) {
         discard(result.token)
         throw Error(tr('The result did not match the requested rule. Nothing was enabled.'))
       }

@@ -1,4 +1,4 @@
-import { operand, installedRun } from './local.js'
+import { operand, installedRun, reportOperand } from './local.js'
 import { proofBadge, proofError } from '../hex/proof.js'
 import type { State, Message, ToolPlan, Plan } from '../types.js'
 import { tr } from '../i18n.js'
@@ -105,9 +105,10 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
             const run = admin && !waiting && installedRun(messages, n)
             const inspect = run && s.custom?.includes(run.id)
               ? button('inspectTool', 'shield', tr('Try your own input'), action.path, 'quiet') : ''
+            const schedule = inspect && reportOperand(messages, n)
+              ? button('scheduleAnswer', 'clock', tr('Schedule report'), n, 'quiet') : ''
             const review = inspect
-              ? button('scheduleAnswer', 'clock', tr('Schedule report'), n, 'quiet') +
-                button('deleteSavedTool', 'trash', tr('Delete'), n, 'quiet', tr('Delete') + ' · ' + action.path) : ''
+              ? schedule + button('deleteSavedTool', 'trash', tr('Delete'), n, 'quiet', tr('Delete') + ' · ' + action.path) : ''
             return `<div class="msg saved-run" data-step="${n}"><strong>${tr('Ran the saved tool without a model')}</strong>
               <code>${h(action.path)}</code>${packingBreakdown(action.packing, observation)}${badge}${inspect}${review}</div>`
           }
