@@ -27,3 +27,49 @@ python3 -B tests/live/pair_score.py <second.log
 Ratchet uses the chat API with ask access. The driver compares the exact saved message history across a container restart. It also checks the installation generation before and after the repeat. Only a hash of the generation goes into the record. The reference driver runs two direct chat processes with the same numeric chat ID, temporary home and settings. The private task drive moves to the second task ID to avoid replay of the first task. Only calls settled for that ID count. This does not establish how much history the second agent loads. There is no equivalent installation identity in this adapter. Verified reuse there is unknown.
 
 Time each chat call, recording approval separately. Process startup, input replacement and proxy changes are outside those durations. The offline counter covers the full restart and turn. The model count covers accepted first-turn completion requests. The private agent networks cannot contact external providers. The offline endpoint returns HTTP 503, including on discovery requests. A correct answer with any such attempt fails the request-free criterion.
+
+## Recorded runs on 20 December 2026
+
+The [replayable events](booking-runs.json) preserve both agents in execution order. Each model server started cold on the same weights. The environment also ran build and verification work, so these timings describe individual runs and cannot establish a controlled speed comparison.
+
+| Agent | Turn | Seconds | Model calls | Blocked requests | Successful actions | Files | Answer | Exact | Wrong reply | Outcome |
+| --- | --- | ---: | ---: | ---: | ---: | --- | --- | --- | --- | --- |
+| Ratchet [3da8abc](https://github.com/h1km4t1ll0/ratchet/tree/3da8abc192460b636f8e5b79f585caf9fb299a00) | First | 14.582 | 0 | 0 | 2/2 | Yes | Yes | Yes | No | Pass |
+| Ratchet [3da8abc](https://github.com/h1km4t1ll0/ratchet/tree/3da8abc192460b636f8e5b79f585caf9fb299a00) | Offline | 0.022 | 0 | 0 | 2/2 | Yes | Yes | Yes | No | Pass |
+| [Reference](../tests/live/reference.json) | First | 1800 cap | 7 | 0 | Unknown | — | — | — | — | Ungraded timeout |
+| [Reference](../tests/live/reference.json) | Offline | — | — | — | — | — | — | — | — | Not attempted |
+| Ratchet [7311902](https://github.com/h1km4t1ll0/ratchet/tree/7311902512cde5d8e4670afa1d293261f92bd69c) | First | 15.238 | 0 | 0 | 2/2 | Yes | Yes | Yes | No | Pass |
+| Ratchet [7311902](https://github.com/h1km4t1ll0/ratchet/tree/7311902512cde5d8e4670afa1d293261f92bd69c) | Offline | 0.022 | 0 | 0 | 2/2 | Yes | Yes | Yes | No | Pass |
+
+The first Ratchet turn read 13 days, generated a fixed conversion, proved and previewed the program, and returned 312 hours. Accepting its native offer took an additional 0.062 seconds. After restart the driver checked the stored history and installation. Hex read one day from the changed file and executed the same approved program, returning 24 hours. Neither turn requested a completion. There was no attempted request to the offline endpoint.
+
+The reference sent seven model requests before the first turn reached its wall limit. The post-timeout snapshot matched both original files. The action log did not yield a usable trace, so the number of successful actions is unknown. The protocol stops the pair there. No final grade or offline result can be inferred for this run.
+
+We repeated the pair on a fresh Ratchet installation after the calendar and revocation changes. The first turn took 15.238 seconds, approval took another 0.109 seconds and the changed input took 0.022 seconds. Both answers were correct. Within each pair, the tool name, executable digest and installation matched across the restart. The two independent installations had different generation hashes.
+
+All four completed Ratchet turns had successful actions, exact replies and unchanged files. There were no false successes on these turns. This is one supported question about fixed units. Its Rattle proof covers the multiplication. Recognition of the request, reading the right bytes and the fresh execution are checked separately. No evidence here establishes a result on unrelated tasks.
+
+## Check the records
+
+On the same `7311902` binary the [file regressions](booking-regressions.json) matched all 16 previous turns. All six file tasks passed on both inputs (12/12), as did both dispatch turns and the roster and vacancies tasks. Each match includes the workspace, supporting actions and a completed reply. We counted 43 successful actions out of 43, 57 model requests and 170.47 seconds of total turn time. Only elapsed time differed in the saved scores. The record stores the model and engine digests and each difference from the [regression baseline](../tests/live/regress.py).
+
+Replay both the paired events and the file results without a provider. The tests recompute the scores, verify the input hashes and check that the timeout stays ungraded.
+
+```sh
+python3 -B -m unittest discover -s tests/live -p 'test_booking_archive.py'
+```
+
+For a new file run, start a fresh model server after the pairs. Use the same weights and start with empty workspaces. Save the combined output from these commands in a new log.
+
+```sh
+(
+  set -e
+  sh tests/live/run.sh ratchet dispatch
+  sh tests/live/run.sh ratchet --changed dispatch
+  sh tests/live/run.sh ratchet maintenance release invoice incident handoff returns
+  sh tests/live/run.sh ratchet --changed maintenance release invoice incident handoff returns
+  sh tests/live/run.sh ratchet roster
+  sh tests/live/run.sh ratchet --changed vacancies
+) >files.log
+python3 -B tests/live/regress.py <files.log
+```

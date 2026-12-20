@@ -98,6 +98,8 @@ Remove the confirmation check from the implementation and keep this contract. Th
 
 [A separate paging task](docs/PAGING.md) exposed another failure. A successful readback can still confirm the wrong list. See the exact request, observed tool calls, file changes and the limits of the comparison. Regrade the published workspaces without a model using `python3 -B -m unittest discover -s tests/live`.
 
+In a [booking test](docs/BOOKING.md), Hex read 13 days from a file and returned 312 hours. After approval, a restart and a change to one day, the same chat read the new file and ran the saved conversion. It returned 24 hours with the provider disabled.
+
 ## What you control
 
 | Goal | How it works |

@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from after_timeout import partial
 from booking import CHAT, PROMPT, change, inputs, reply
 from cases import seed
 from evidence import reference_trace
@@ -162,3 +163,32 @@ class Paired(unittest.TestCase):
         for fields in ({"title": "other"}, {"sample": "wrong"}, {"local": 1}, {"example": "19"}):
             rows[-2]["content"] = json.dumps(dict(plan, **fields))
             self.assertIsNone(evidence(rows, False))
+
+    def test_expired_repeat_preserves_only_its_own_workspace_and_calls(self):
+        with tempfile.TemporaryDirectory() as root:
+            data = Path(root)
+            log = data / "logs" / "tools.jsonl"
+            log.parent.mkdir()
+            for task, changed in (("bench1", False), ("bench2", True)):
+                drive = data / "task_drives" / task
+                drive.mkdir(parents=True)
+                seed(drive, changed, "booking")
+            read = {"task_id": "bench1", "type": "tool_call", "tool": "read_file",
+                    "args": {"path": "booking.txt"}, "is_error": False}
+            log.write_text(json.dumps(read) + "\n")
+            stale = partial("booking", True, data)
+            self.assertEqual(stale["trace"], [])
+            self.assertFalse(stale["trace_ok"])
+            self.assertEqual(stale["snapshot"], self.second["snapshot"])
+            with log.open("a") as out:
+                print(json.dumps(dict(read, task_id="bench2")), file=out)
+            current = partial("booking", True, data)
+            self.assertTrue(current["trace_ok"])
+            self.assertEqual(len(current["trace"]), 1)
+            self.assertEqual(partial("booking", False, data)["snapshot"], self.first["snapshot"])
+            with log.open("a") as out:
+                out.write('{"task_id":')
+            broken = partial("booking", True, data)
+            self.assertIsNone(broken["trace"])
+            self.assertIsNone(broken["trace_ok"])
+            self.assertEqual(broken["snapshot"], self.second["snapshot"])

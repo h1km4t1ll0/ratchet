@@ -1,0 +1,452 @@
+{
+  "prompt": "Convert the days in booking.txt to hours",
+  "model_sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+  "reference_revision": "6c21473b74007d93dcd2b13f58215c66f116f217",
+  "attempts": [
+    {
+      "driver": "3da8abc192460b636f8e5b79f585caf9fb299a00",
+      "binary_sha256": "cfd30ac70f6dbcf2a8389183ed9ab72c0767cdca65b714ad038b6e962d5c5926",
+      "events": [
+        [
+          "PAIR",
+          "ratchet booking"
+        ],
+        [
+          "PHASE",
+          "first"
+        ],
+        [
+          "SCORE",
+          {
+            "case": "booking",
+            "changed": false,
+            "chat": "bench1",
+            "history_checked": false,
+            "snapshot": {
+              "inputs_sha256": {
+                "archive.txt": "a9742eb8ee320e006666aef25ae9aeed948247f3125c9cafa7cf97b7e7467dd5",
+                "booking.txt": "1a252402972f6057fa53cc172b52b9ffca698e18311facd0f3b06ecaaef79e17"
+              },
+              "files_sha256": {
+                "archive.txt": "a9742eb8ee320e006666aef25ae9aeed948247f3125c9cafa7cf97b7e7467dd5",
+                "booking.txt": "1a252402972f6057fa53cc172b52b9ffca698e18311facd0f3b06ecaaef79e17"
+              },
+              "changes": {}
+            },
+            "ok": true,
+            "text": "312 hours",
+            "completed": true,
+            "answered": true,
+            "exact_reply_ok": true,
+            "seconds": 14.582,
+            "trace": [
+              {
+                "tool": "read",
+                "path": "booking.txt",
+                "success": true
+              },
+              {
+                "tool": "preview_tool",
+                "path": null,
+                "success": true
+              }
+            ],
+            "actions": [
+              "read",
+              "preview_tool"
+            ],
+            "trace_ok": true,
+            "binding": {
+              "tool": "days_to_hours",
+              "proof": "ec7e5cf5f1c6716606d6e644313c0cfe90135c54ac9559ac8bdd18b29d4e5d76",
+              "value": "13",
+              "output": "312"
+            },
+            "generation_sha256": "0d4f526962a0328b5f69736a8667b2aa58763e216a8efb1ed961be368e27cec6",
+            "installed_before": false,
+            "approved": true,
+            "approval_seconds": 0.062
+          }
+        ],
+        [
+          "RESTART",
+          "offline"
+        ],
+        [
+          "PHASE",
+          "offline"
+        ],
+        [
+          "SCORE",
+          {
+            "case": "booking",
+            "changed": true,
+            "chat": "bench1",
+            "history_checked": true,
+            "snapshot": {
+              "inputs_sha256": {
+                "archive.txt": "a9742eb8ee320e006666aef25ae9aeed948247f3125c9cafa7cf97b7e7467dd5",
+                "booking.txt": "f1b2f662800122bed0ff255693df89c4487fbdcf453d3524a42d4ec20c3d9c04"
+              },
+              "files_sha256": {
+                "archive.txt": "a9742eb8ee320e006666aef25ae9aeed948247f3125c9cafa7cf97b7e7467dd5",
+                "booking.txt": "f1b2f662800122bed0ff255693df89c4487fbdcf453d3524a42d4ec20c3d9c04"
+              },
+              "changes": {}
+            },
+            "ok": true,
+            "text": "24 hours",
+            "completed": true,
+            "answered": true,
+            "exact_reply_ok": true,
+            "seconds": 0.022,
+            "trace": [
+              {
+                "tool": "read",
+                "path": "booking.txt",
+                "success": true
+              },
+              {
+                "tool": "run_tool",
+                "path": null,
+                "success": true
+              }
+            ],
+            "actions": [
+              "read",
+              "run_tool"
+            ],
+            "trace_ok": true,
+            "binding": {
+              "tool": "days_to_hours",
+              "proof": "ec7e5cf5f1c6716606d6e644313c0cfe90135c54ac9559ac8bdd18b29d4e5d76",
+              "value": "1",
+              "output": "24"
+            },
+            "generation_sha256": "0d4f526962a0328b5f69736a8667b2aa58763e216a8efb1ed961be368e27cec6",
+            "installed_before": true,
+            "approved": false,
+            "approval_seconds": null
+          }
+        ]
+      ],
+      "outcome": {
+        "agent": "ratchet",
+        "first": {
+          "agent": "ratchet",
+          "case": "booking",
+          "changed": false,
+          "model_requests": 0,
+          "actions": 2,
+          "successful": 2,
+          "status": "pass",
+          "files": true,
+          "evidence": true,
+          "answered": true,
+          "exact": true,
+          "wrong_answer": false,
+          "seconds": 14.582,
+          "blocked": 0,
+          "approved": true,
+          "approval_seconds": 0.062
+        },
+        "repeat": {
+          "agent": "ratchet",
+          "case": "booking",
+          "changed": true,
+          "model_requests": 0,
+          "actions": 2,
+          "successful": 2,
+          "status": "pass",
+          "files": true,
+          "evidence": true,
+          "answered": true,
+          "exact": true,
+          "wrong_answer": false,
+          "seconds": 0.022,
+          "blocked": 0,
+          "approved": false,
+          "approval_seconds": null
+        },
+        "offline_success": true,
+        "verified_reuse": true
+      }
+    },
+    {
+      "driver": "3da8abc192460b636f8e5b79f585caf9fb299a00",
+      "events": [
+        [
+          "PAIR",
+          "reference booking"
+        ],
+        [
+          "PHASE",
+          "first"
+        ],
+        [
+          "MODEL",
+          {
+            "bytes": 176058,
+            "tools": 13
+          }
+        ],
+        [
+          "MODEL",
+          {
+            "bytes": 179693,
+            "tools": 13
+          }
+        ],
+        [
+          "MODEL",
+          {
+            "bytes": 183926,
+            "tools": 13
+          }
+        ],
+        [
+          "MODEL",
+          {
+            "bytes": 188159,
+            "tools": 13
+          }
+        ],
+        [
+          "MODEL",
+          {
+            "bytes": 192393,
+            "tools": 13
+          }
+        ],
+        [
+          "MODEL",
+          {
+            "bytes": 196627,
+            "tools": 13
+          }
+        ],
+        [
+          "MODEL",
+          {
+            "bytes": 200913,
+            "tools": 13
+          }
+        ],
+        [
+          "PARTIAL",
+          {
+            "case": "booking",
+            "changed": false,
+            "trace": null,
+            "trace_ok": null,
+            "snapshot": {
+              "inputs_sha256": {
+                "archive.txt": "a9742eb8ee320e006666aef25ae9aeed948247f3125c9cafa7cf97b7e7467dd5",
+                "booking.txt": "1a252402972f6057fa53cc172b52b9ffca698e18311facd0f3b06ecaaef79e17"
+              },
+              "files_sha256": {
+                "archive.txt": "a9742eb8ee320e006666aef25ae9aeed948247f3125c9cafa7cf97b7e7467dd5",
+                "booking.txt": "1a252402972f6057fa53cc172b52b9ffca698e18311facd0f3b06ecaaef79e17"
+              },
+              "changes": {}
+            }
+          }
+        ],
+        [
+          "TIMEOUT",
+          {
+            "limit_seconds": 1800
+          }
+        ],
+        [
+          "SKIP",
+          "first_timeout"
+        ]
+      ],
+      "outcome": {
+        "agent": "reference",
+        "first": {
+          "agent": "reference",
+          "case": "booking",
+          "changed": false,
+          "model_requests": 7,
+          "actions": null,
+          "successful": null,
+          "status": "timeout",
+          "limit_seconds": 1800,
+          "blocked": 0
+        },
+        "unattempted": "first_timeout"
+      }
+    },
+    {
+      "driver": "7311902512cde5d8e4670afa1d293261f92bd69c",
+      "binary_sha256": "ff9e0dbed0a3db31372791569297c825580cfec350f8372f39e75979aa33956d",
+      "events": [
+        [
+          "PAIR",
+          "ratchet booking"
+        ],
+        [
+          "PHASE",
+          "first"
+        ],
+        [
+          "SCORE",
+          {
+            "case": "booking",
+            "changed": false,
+            "chat": "bench1",
+            "history_checked": false,
+            "snapshot": {
+              "inputs_sha256": {
+                "archive.txt": "a9742eb8ee320e006666aef25ae9aeed948247f3125c9cafa7cf97b7e7467dd5",
+                "booking.txt": "1a252402972f6057fa53cc172b52b9ffca698e18311facd0f3b06ecaaef79e17"
+              },
+              "files_sha256": {
+                "archive.txt": "a9742eb8ee320e006666aef25ae9aeed948247f3125c9cafa7cf97b7e7467dd5",
+                "booking.txt": "1a252402972f6057fa53cc172b52b9ffca698e18311facd0f3b06ecaaef79e17"
+              },
+              "changes": {}
+            },
+            "ok": true,
+            "text": "312 hours",
+            "completed": true,
+            "answered": true,
+            "exact_reply_ok": true,
+            "seconds": 15.238,
+            "trace": [
+              {
+                "tool": "read",
+                "path": "booking.txt",
+                "success": true
+              },
+              {
+                "tool": "preview_tool",
+                "path": null,
+                "success": true
+              }
+            ],
+            "actions": [
+              "read",
+              "preview_tool"
+            ],
+            "trace_ok": true,
+            "binding": {
+              "tool": "days_to_hours",
+              "proof": "ec7e5cf5f1c6716606d6e644313c0cfe90135c54ac9559ac8bdd18b29d4e5d76",
+              "value": "13",
+              "output": "312"
+            },
+            "generation_sha256": "28442c64e79e23813a5f316440a5fda4027e3a4e85f37b3e1453740f79323109",
+            "installed_before": false,
+            "approved": true,
+            "approval_seconds": 0.109
+          }
+        ],
+        [
+          "RESTART",
+          "offline"
+        ],
+        [
+          "PHASE",
+          "offline"
+        ],
+        [
+          "SCORE",
+          {
+            "case": "booking",
+            "changed": true,
+            "chat": "bench1",
+            "history_checked": true,
+            "snapshot": {
+              "inputs_sha256": {
+                "archive.txt": "a9742eb8ee320e006666aef25ae9aeed948247f3125c9cafa7cf97b7e7467dd5",
+                "booking.txt": "f1b2f662800122bed0ff255693df89c4487fbdcf453d3524a42d4ec20c3d9c04"
+              },
+              "files_sha256": {
+                "archive.txt": "a9742eb8ee320e006666aef25ae9aeed948247f3125c9cafa7cf97b7e7467dd5",
+                "booking.txt": "f1b2f662800122bed0ff255693df89c4487fbdcf453d3524a42d4ec20c3d9c04"
+              },
+              "changes": {}
+            },
+            "ok": true,
+            "text": "24 hours",
+            "completed": true,
+            "answered": true,
+            "exact_reply_ok": true,
+            "seconds": 0.022,
+            "trace": [
+              {
+                "tool": "read",
+                "path": "booking.txt",
+                "success": true
+              },
+              {
+                "tool": "run_tool",
+                "path": null,
+                "success": true
+              }
+            ],
+            "actions": [
+              "read",
+              "run_tool"
+            ],
+            "trace_ok": true,
+            "binding": {
+              "tool": "days_to_hours",
+              "proof": "ec7e5cf5f1c6716606d6e644313c0cfe90135c54ac9559ac8bdd18b29d4e5d76",
+              "value": "1",
+              "output": "24"
+            },
+            "generation_sha256": "28442c64e79e23813a5f316440a5fda4027e3a4e85f37b3e1453740f79323109",
+            "installed_before": true,
+            "approved": false,
+            "approval_seconds": null
+          }
+        ]
+      ],
+      "outcome": {
+        "agent": "ratchet",
+        "first": {
+          "agent": "ratchet",
+          "case": "booking",
+          "changed": false,
+          "model_requests": 0,
+          "actions": 2,
+          "successful": 2,
+          "status": "pass",
+          "files": true,
+          "evidence": true,
+          "answered": true,
+          "exact": true,
+          "wrong_answer": false,
+          "seconds": 15.238,
+          "blocked": 0,
+          "approved": true,
+          "approval_seconds": 0.109
+        },
+        "repeat": {
+          "agent": "ratchet",
+          "case": "booking",
+          "changed": true,
+          "model_requests": 0,
+          "actions": 2,
+          "successful": 2,
+          "status": "pass",
+          "files": true,
+          "evidence": true,
+          "answered": true,
+          "exact": true,
+          "wrong_answer": false,
+          "seconds": 0.022,
+          "blocked": 0,
+          "approved": false,
+          "approval_seconds": null
+        },
+        "offline_success": true,
+        "verified_reuse": true
+      }
+    }
+  ]
+}
