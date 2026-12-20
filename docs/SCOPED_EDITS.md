@@ -19,6 +19,12 @@ The [editor](../src/ini.rt) accepts one explicit filename and one bracketed sect
 
 The editor refuses duplicate targets and rechecks the file before applying a reviewed change. It parses the edited text again. The [Rattle contracts](../gate/src/lib.rt) constrain counts, byte ranges and the preservation checks for both surrounding slices. The parser supplies these facts. The proof does not establish that the model understood the request or that a parser for a different INI dialect would agree. The user can inspect the precise setting before granting a change.
 
+## After separating the agent modules
+
+The [regression run](agent-split-runs.json) exercised the six tasks above on both inputs after separating the conversation loop, prompt construction and local dispatch. All 12 workspaces matched the earlier [recorded inputs and final files](dispatch-runs.json) byte for byte. All 12 turns had a supported trace and a complete answer. Each of the 31 calls succeeded, including both release edits. The wording and call sequence can differ even when the final files match.
+
+The same local server also ran both [paging variants](PAGING.md) first. Use the same three-thread settings and start a fresh workspace for every task. Rattle rejection tests shared the CPU during the rerun, so the timings should not be used to compare speed. The [offline replay](../tests/live/test_records.py) reconstructs the saved files and checks all 14 outcomes. This run covers Ratchet only.
+
 ## Reproduce
 
 Use the [local setup](AGENT_TASKS.md#reproduce) with three CPU threads. The [Ratchet revision](https://github.com/h1km4t1ll0/ratchet/tree/81156cb9452e22021b4490a55dd002ded625d42e) includes the scorer and the measured engine source. We used one llama.cpp b13517 slot with Qwen3.5-0.8B Q4_K_M, seed 42, temperature zero, 512 output tokens, reasoning disabled and a 65,536-token context. Each turn had six steps including the reserved final response. Run these commands from the repository root in order.

@@ -66,6 +66,32 @@ class EditResults(RecordChecks):
             if row["case"] == "maintenance":
                 self.assertEqual(row["actions"], ["read", "set_ini", "read"])
 
+    def test_agent_split_preserves_both_workspaces_and_complete_turns(self):
+        docs = Path(__file__).resolve().parents[2] / "docs"
+        run = json.loads((docs / "agent-split-runs.json").read_text(encoding="utf-8"))
+        before = json.loads((docs / "dispatch-runs.json").read_text(encoding="utf-8"))
+        for key in ("model_sha256", "server"):
+            self.assertEqual(run[key], before[key])
+        self.assertEqual(run["budget"], "6 steps for Ratchet.")
+        self.check_new_run(run, [*self.records["requests"], "dispatch"])
+        calls = [call for row in run["tasks"] for call in row["trace"]]
+        self.assertEqual(len(calls), 41)
+        self.assertTrue(all(call["success"] is True for call in calls))
+        previous = {
+            (row["case"], row["changed"]): row
+            for group in ("regression", "revised")
+            for row in before[group]["tasks"]
+        }
+        for row in run["tasks"]:
+            key = row["case"], row["changed"]
+            with self.subTest(case=key):
+                for field in ("inputs_sha256", "files_sha256"):
+                    self.assertEqual(row[field], previous[key][field])
+                self.assertTrue(row["ok"] and row["trace_ok"] and row["answered"])
+                if row["case"] == "dispatch":
+                    self.assertEqual(row["actions"], ["read", "read", "select_csv", "write", "read"])
+                    self.assertEqual(row["receipt"], {"path": "page.txt", "bytes": 7})
+
     def test_paging_measurements(self):
         path = Path(__file__).resolve().parents[2] / "docs" / "dispatch-runs.json"
         data = json.loads(path.read_text(encoding="utf-8"))

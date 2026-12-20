@@ -28,6 +28,10 @@ Both revised traces contain two input reads, a table query, one write to `page.t
 
 [Rattle contracts](../gate/src/lib.rt) require the source, destination and content checks for the export, and a successful write and matching read for confirmation. They depend on the comparisons made by the engine. A confirmed transfer can still contain a mistaken selection if the model interprets the rule incorrectly.
 
+## Regression after separating the agent modules
+
+The [local rerun](agent-split-runs.json) produced `A27,A09` and `P07,P01`. Each turn made five successful calls, read back seven bytes and returned a complete confirmation. These results cover Ratchet on the original and changed inputs. The earlier Ouroboros timeout remains ungraded.
+
 ## How to interpret the experiment
 
 We measured whole agent turns with their respective system prompts, context management, tool schemas, model decisions, file operations and final responses. Both agents used the same weights and local bridge. Ratchet used its chat API with workspace writes enabled for this synthetic task. Ouroboros used its pinned Python direct-chat entry point with a task drive, nano context and light runtime. The desktop applications are outside the comparison.
