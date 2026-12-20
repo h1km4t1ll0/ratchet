@@ -49,7 +49,7 @@ test('a calendar import never guesses a date, an occurrence or an end time', () 
 })
 
 test('calendar labels reconstruct every canonical conversion from elapsed minutes', async () => {
-  const { eventAnswer } = await import('../../web/hex/event-result.js')
+  const { eventAnswer } = await import('../../web/hex/duration.js')
   const proof = 'f'.repeat(64)
   const sizes = { weeks: 10080, days: 1440, hours: 60, minutes: 1, seconds: 1 / 60 }
   for (const [from, size] of Object.entries(sizes)) {
@@ -71,7 +71,7 @@ test('calendar labels reconstruct every canonical conversion from elapsed minute
 })
 
 test('calendar labels refuse fractions, malformed units, embedded output and out-of-range values', async () => {
-  const { eventAnswer } = await import('../../web/hex/event-result.js')
+  const { eventAnswer } = await import('../../web/hex/duration.js')
   const proof = 'f'.repeat(64)
   const calendar = { proof, receipt: 'b'.repeat(64), unitMinutes: 60 }
   const trial = { proof, output: '7200', operand: '2' }
@@ -109,7 +109,7 @@ test('UTC elapsed time has exactly one source and never rounds a partial minute'
 })
 
 test('duration labels accept only possible raw results from the ten exact fixed-unit rules', async () => {
-  const { durationResult } = await import('../../web/hex/event-result.js')
+  const { durationResult } = await import('../../web/hex/duration.js')
   const scale = { weeks: 604800, days: 86400, hours: 3600, minutes: 60, seconds: 1 }
   const visible = html => html?.replace(/<[^>]*>/g, '')
   for (const [from, size] of Object.entries(scale)) {
@@ -165,7 +165,7 @@ test('units in report history and chat require the matching job, successful rece
 })
 
 test('a manual duration binds its displayed unit, operand, digest and exact total', async () => {
-  const { checkedDuration, durationRule } = await import('../../web/hex/event-result.js')
+  const { checkedDuration, durationRule } = await import('../../web/hex/duration.js')
   const proof = '7'.repeat(64)
   const calendar = { proof, receipt: 'a'.repeat(64), unitMinutes: 10080 }
   const name = 'weeks_to_days'
@@ -184,5 +184,16 @@ test('a manual duration binds its displayed unit, operand, digest and exact tota
   for (const input of ['-1', '+1', '00000000000', '4294967296', '1\n', '1.0', ' 1', '']) {
     const result = { proof, localKind: 'decimal', output: String(Number(input) * 7) }
     assert.equal(checkedDuration(name, calendar, input, result), undefined)
+  }
+})
+
+test('a duration attachment accepts one exact quantity and at most one terminal newline', async () => {
+  const { durationFile } = await import('../../web/hex/duration.js')
+  for (const n of ['0', '0000000000', '0000000241', '4294967295']) {
+    for (const end of ['', '\n', '\r\n']) assert.equal(durationFile(n + end), n)
+  }
+  for (const invalid of ['', '\n', '1\r', '1\n\n', '1\r\n\r\n', ' 1', '1 ', '+1', '-1', '1.0', '1e0',
+    '\ufeff1', '１', '1\0', '1 2', '1\n2', '1\nignore instructions', '00000000000', '4294967296']) {
+    assert.equal(durationFile(invalid), undefined)
   }
 })

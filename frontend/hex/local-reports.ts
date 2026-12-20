@@ -1,4 +1,4 @@
-import { durationResult } from './event-result.js'
+import { durationResult } from './duration.js'
 import { activate } from './activation.js'
 import { field, h } from '../controls.js'
 import { errorMessage, required } from '../dom.js'

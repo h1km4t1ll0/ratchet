@@ -16,6 +16,10 @@ Open **Try your own input** from a saved answer or select the tool in the librar
 
 In a 320 × 550 Chromium viewport the previous layout placed the top of **Test run** at 523 pixels. The [mobile regression](../tests/browser/calendar-tools.mjs) now requires the entire button to fit. For manual conversions the inspector checks the input, unit, executable and exact output before offering an interval. A fixture returns 10800 seconds for two hours with the correct digest. The inspector must refuse it and preserve the input. [The live check](../tests/integration/inspector-origin.mjs) follows keyboard focus from the input to the result, proof and schedule.
 
+**Choose text file** also accepts one whole quantity for these conversion tools. A final LF or CRLF is optional. Review the number and scale on the device. Only **Test run** sends the selected digits. Extra lines, spaces, signs, byte order marks and overflow are rejected locally. Detach the file to recover a manual draft. Attachments cannot be scheduled. Use a workspace file for a recurring report.
+
+On [8e7f3e1](https://github.com/h1km4t1ll0/ratchet/tree/8e7f3e1443d33f52f1745cb8c2135527d7fbc764), a phone selecting a file containing eight hours followed by CRLF submitted all three bytes. The engine refused the extra characters. The [shared picker test](../tests/browser/duration-file.mjs) checks that the inspector now submits only the digit and the installed conversion returns 480 minutes. This reader is limited to tools with a server-confirmed duration profile. Other text inputs retain their original bytes.
+
 ## Reading and confirming quantities
 
 For a fixed trial in the inspector, the schedule preview must reproduce that exact output. Hex drops a contradictory preview and keeps **Enable** unavailable. Switching to a workspace file allows the newly read value. Switching back restores the fixed comparison. The expected output stays in the open editor and is never part of the preview request. Independently, the engine executes the binding again at activation.

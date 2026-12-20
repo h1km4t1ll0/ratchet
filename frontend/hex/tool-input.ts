@@ -1,6 +1,7 @@
 import { tr } from '../i18n.js'
 import { required } from '../dom.js'
 import { sampleText } from './preview.js'
+import { durationFile, durationRule } from './duration.js'
 import { eventDuration } from './event-duration.js'
 import type { InstalledTool } from './toolcases.js'
 import type { Wait } from './forms.js'
@@ -40,11 +41,12 @@ export function discardFile(form: HTMLFormElement) {
   required('[name=input]', form).focus()
 }
 
-export function chooseFile(button: HTMLButtonElement, wait: Wait, active: (f: HTMLFormElement) => boolean, source: 'text' | InstalledTool) {
+export function chooseFile(button: HTMLButtonElement, wait: Wait, active: (f: HTMLFormElement) => boolean,
+  tool: InstalledTool, mode: 'text' | 'calendar') {
   const form = button.form
   if (!form || files.has(form) || form.ariaBusy === 'true') return
-  const calendar = source === 'text' ? undefined : source.calendar
-  if (source !== 'text' && !calendar) return
+  const calendar = mode === 'calendar' ? tool.calendar : undefined
+  if (mode === 'calendar' && !calendar) return
   const picker = document.createElement('input')
   picker.type = 'file'
   picker.accept = calendar ? '.ics,text/calendar' : '.txt,text/plain'
@@ -66,7 +68,7 @@ export function chooseFile(button: HTMLButtonElement, wait: Wait, active: (f: HT
       if (!active(form)) return
       let label = tr('UTF-8 bytes') + ' · ' + file.size
       let notice = tr('Only Test run sends this text to the Ratchet server.')
-      if (calendar && source !== 'text') {
+      if (calendar) {
         const duration = eventDuration(text)
         if (!duration) throw Error(tr('Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.'))
         const units = duration.minutes / calendar.unitMinutes
@@ -74,7 +76,7 @@ export function chooseFile(button: HTMLButtonElement, wait: Wait, active: (f: HT
           throw Error(tr('The event must span a whole number of tool input units.') +
             ' ' + tr('Interval in minutes') + ' · ' + calendar.unitMinutes)
         }
-        required('.event-operand', form).textContent = source.name + '(' + units + ')'
+        required('.event-operand', form).textContent = tool.name + '(' + units + ')'
         text = String(duration.minutes)
         label = tr('Interval in minutes')
         notice = tr('Only Test run sends the minutes. The calendar stays on this device.')
@@ -83,6 +85,13 @@ export function chooseFile(button: HTMLButtonElement, wait: Wait, active: (f: HT
         start.textContent = duration.start
         end.textContent = duration.end
         required('.event-range', form).replaceChildren(start, ' → ', end)
+      } else if (tool.calendar) {
+        const input = durationFile(text)
+        const rule = durationRule(tool.name, tool.calendar)
+        if (!rule) throw Error(tr('The executable changed. Reopen this tool.'))
+        if (input === undefined) throw Error(tr('Enter a whole number from 0 to 4294967295.'))
+        text = input
+        label = rule
       }
       files.set(form, { text, event: !!calendar })
       required('.file-content', form).innerHTML = sampleText(text)

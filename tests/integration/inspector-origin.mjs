@@ -1,3 +1,4 @@
+import { checkDurationFile } from '../browser/duration-file.mjs'
 import assert from 'node:assert/strict'
 import { withChat } from '../composer.mjs'
 import { proofTimeout } from '../custom.mjs'
@@ -68,6 +69,7 @@ export async function testInspectorOrigin(url, credentials, root, other, operato
       assert.equal(await box.locator('#codeSource').inputValue(), profile.script)
       assert.equal(await box.locator('#codeSource').isEditable(), false)
       assert.ok(!(await box.innerHTML()).includes(receipt))
+      await checkDurationFile(page, receipt, '8', '480')
       await input.fill('6')
       await box.locator('[data-act=testJob]').press('Enter')
       await box.locator('.dry-run:visible').waitFor(wait)
@@ -83,7 +85,7 @@ export async function testInspectorOrigin(url, credentials, root, other, operato
       await box.locator('.given').last().fill('9')
       await box.locator('.expected').last().fill('540')
       await input.fill('8')
-      assert.deepEqual(calls, ['toolSource', 'verifyTool', 'previewTool'].map(op => [op, receipt]))
+      assert.deepEqual(calls, ['toolSource', 'verifyTool', 'previewTool', 'previewTool'].map(op => [op, receipt]))
       await removeTool(root, name)
       assert.equal(await install(), proof)
       assert.notEqual((await reviewRemoval(root, name)).generation, original.generation)
@@ -103,7 +105,7 @@ export async function testInspectorOrigin(url, credentials, root, other, operato
       await open.press('Enter')
       await page.getByText('The executable changed. Reopen this tool.', { exact: true }).waitFor(wait)
       assert.equal(await box.count(), 0)
-      assert.deepEqual(calls.slice(3), ['previewTool', 'previewTool', 'toolSource'].map(op => [op, receipt]))
+      assert.deepEqual(calls.slice(4), ['previewTool', 'previewTool', 'toolSource'].map(op => [op, receipt]))
     })
     await assert.rejects(root('enableLocalReport', { decision: 'enable', token: pending.token }))
     await assert.rejects(review(), /tool changed/i)

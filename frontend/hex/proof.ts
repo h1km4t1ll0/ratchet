@@ -1,4 +1,4 @@
-import { durationRule } from './event-result.js'
+import { durationRule } from './duration.js'
 import type { InstalledTool } from './toolcases.js'
 import type { Review } from '../types.js'
 import { proofDigest, toolCases } from './toolcases.js'

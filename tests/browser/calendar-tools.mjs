@@ -1,3 +1,4 @@
+import { checkDurationFile } from './duration-file.mjs'
 import assert from 'node:assert/strict'
 import { base, state, proof, checkpoint } from './fixture.mjs'
 import { checkEventInput, checkHourInput } from './event-input.mjs'
@@ -77,6 +78,8 @@ export async function checkCalendarTools(page) {
     await field.fill('')
     assert.equal(await result.count(), 0)
     await checkHourInput(page, proof, value => { fault = value })
+    fault = ''
+    await checkDurationFile(page, receipt, '2', '7200')
     await page.keyboard.press('Escape')
   } finally {
     await page.unroute(base + '/api', handler)

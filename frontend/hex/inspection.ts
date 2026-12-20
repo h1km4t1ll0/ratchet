@@ -1,4 +1,5 @@
-import { checkedDuration, durationRule, eventAnswer, offerEventCopy } from './event-result.js'
+import { checkedDuration, durationRule, eventAnswer } from './duration.js'
+import { offerEventCopy } from './event-result.js'
 import { button } from '../controls.js'
 import { openReport } from './local-reports.js'
 import { chooseFile, discardFile, trialInput, hasEvent, hasAttachment } from './tool-input.js'
@@ -215,11 +216,12 @@ export function inspection(
       }
     },
     openToolFile: (_, b) => {
-      if (b.form && installed.has(b.form)) chooseFile(b, wait, active, 'text')
+      const tool = b.form && installed.get(b.form)
+      if (tool) chooseFile(b, wait, active, tool, 'text')
     },
     openEventFile: (_, b) => {
       const tool = b.form && installed.get(b.form)
-      if (tool?.calendar) chooseFile(b, wait, active, tool)
+      if (tool?.calendar) chooseFile(b, wait, active, tool, 'calendar')
     },
     discardToolFile: (_, b) => {
       if (b.form && installed.has(b.form) && b.form.ariaBusy !== 'true') discardFile(b.form)
