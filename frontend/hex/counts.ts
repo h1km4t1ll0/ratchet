@@ -28,6 +28,16 @@ export function countCommand(unit: string, path: string) {
   return undefined
 }
 
+// Reopening an instruction is safe only when the editor can reproduce
+// the whole command, including the original path and all spaces.
+export function countSkill(text: string) {
+  const match = /^\/count ([a-z]+) (.+)$/u.exec(text)
+  if (!match) return
+  const [, unit, path] = match
+  if (!unit || !path || countCommand(unit, path) !== text) return
+  return { unit, path }
+}
+
 // An observation alone can be arbitrary text read from a file. Require
 // the engine event between that read and the matching numeric answer.
 export function countRecord(messages: Message[], index: number) {

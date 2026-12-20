@@ -4,7 +4,7 @@ import { testMemory, testLoop, testShortRecall, testSkillEditors, testQuerySkill
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { testDirectCounts, testCountUI } from './integration/file-counts.mjs'
+import { testDirectCounts, testCountUI, testCountSkill } from './integration/file-counts.mjs'
 import { testWorkspace } from './integration/workspace.mjs'
 import { testJobs } from './integration/jobs.mjs'
 import { testPlans } from './integration/plans.mjs'
@@ -99,6 +99,12 @@ await testDirectCounts(root, operator, other, reader)
 if (process.env.RATCHET_TEST_UI === '1') {
   const { withChat } = await import('./composer.mjs')
   await withChat(url, { username: 'operator', password }, testCountUI)
+  await root('permissions', { tools: 'read,search,skill' })
+  try {
+    await withChat(url, credentials, (page, click) => testCountSkill(page, click, root))
+  } finally {
+    await root('permissions', { tools: 'read,search' })
+  }
 }
 await assert.rejects(other('createTenant', { tenant: 'third', ...credentials }))
 await assert.rejects(operator('changeRole', { username: 'viewer', role: 'admin' }))

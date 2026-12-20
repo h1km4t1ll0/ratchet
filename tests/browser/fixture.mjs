@@ -26,6 +26,12 @@ const requests = []
 const snippet = '\nfn run() { println!("</textarea><img src=x>"); }\n'
 const fenced = '## Example\n- **Check me**\n```rattle\n' + snippet + '```\n```python\nprint("other")\n```'
 
+const savedQueries = {
+  stock_query: '/select_csv inventory.csv sku type=tools,qty>=2',
+  repeat: 'Analyze the file',
+  weekly_lines: '/count blank logs/Смена 08.txt',
+}
+
 function respond(req) {
   switch (req.op) {
     case 'me': return admin
@@ -135,7 +141,7 @@ function respond(req) {
     case 'toolSource': return 'fn transform(input: &str) -> String { input.to_string() }'
     case 'verifyTool': return { proof, output: '' }
     case 'previewTool': return { proof: req.input === 'changed-binary' ? 'a'.repeat(64) : proof, output: req.input }
-    case 'skill': return req.id === 'stock_query' ? '/select_csv inventory.csv sku type=tools,qty>=2' : req.id === 'repeat' ? 'Analyze the file' : 'Example instruction'
+    case 'skill': return Object.hasOwn(savedQueries, req.id) ? savedQueries[req.id] : 'Example instruction'
     case 'deleteSkill':
       assert.equal(req.id, 'review_24')
       assert.equal(req.base, 'Example instruction')
@@ -143,8 +149,8 @@ function respond(req) {
       return true
     case 'saveSkill':
       assert.equal(req.base, '')
-      assert.ok(['stock_query', 'repeat'].includes(req.id))
-      assert.equal(req.input, req.id === 'stock_query' ? '/select_csv inventory.csv sku type=tools,qty>=2' : 'Analyze the file')
+      assert.ok(Object.hasOwn(savedQueries, req.id))
+      assert.equal(req.input, savedQueries[req.id])
       state.skills.push(req.id)
       return true
     case 'permissions': state.config.tools = req.tools; return true

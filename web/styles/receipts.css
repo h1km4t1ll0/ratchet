@@ -44,17 +44,17 @@
   color: #94979c;
 }
 
-#csvQuery .skill-actions {
+:is(#csvQuery, #countQuery) .skill-actions {
   margin-bottom: 0;
   align-items: stretch;
 }
-#csvQuery .skill-actions > button {
+:is(#csvQuery, #countQuery) .skill-actions > button {
   flex: 1 1 130px;
   min-height: 44px;
   margin: 0;
   white-space: normal;
 }
-#csvQuery .skill-actions .clip {
+:is(#csvQuery, #countQuery) .skill-actions .clip {
   white-space: normal;
   overflow-wrap: anywhere;
 }

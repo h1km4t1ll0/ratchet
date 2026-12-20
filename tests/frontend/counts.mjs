@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { countCommand, countRecord } from '../../web/hex/counts.js'
+import { countCommand, countRecord, countSkill } from '../../web/hex/counts.js'
 import { feed } from '../../web/chat/feed.js'
 import { state } from './fixture.mjs'
 
@@ -39,4 +39,15 @@ test('reuse needs read access and a receipt for the exact command', () => {
 test('a missing timestamp never produces an invalid date next to a numeric answer', () => {
   for (const time of [undefined, null, NaN, 1e17])
     assert.doesNotMatch(feed(state, [{ role: 'assistant', content: '2', time }], false, false, 'count'), /Invalid Date|1970/)
+})
+
+test('only an exact single count command can open the saved query editor', () => {
+  const path = 'folder/Shift 01.log'
+  const text = '/count nonblank ' + path
+  assert.deepEqual(countSkill(text), { unit: 'nonblank', path })
+  for (const invalid of [' ' + text, text + ' ', text + '\n', text + '\r\n/read notes', text + '\u2028next',
+    text + '\0', '/count blank ../x', '/count word file', '/count words  secret', '/count words\tfile',
+    '/count words .private', '/count words ' + 'α'.repeat(257), '/count bytes ']) {
+    assert.equal(countSkill(invalid), undefined, invalid)
+  }
 })

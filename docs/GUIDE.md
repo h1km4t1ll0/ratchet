@@ -159,6 +159,8 @@ The first argument selects the unit. Everything after the next space is one rela
 
 **Count checked locally** shows the file, byte size and unit. **Reuse query** lets you change the path or unit. Sending it checks permission again and reads the current file. Earlier results stay in the conversation. The direct command uses no model. Its path, number and receipt appear in chat, and the file text stays out of the conversation.
 
+With both reading and skills enabled, an administrator can choose **Save skill** in the count editor. Review the instruction and give it a name. The saved command includes the unit and path. It carries no file contents, previous answer or permission. Choosing the skill reopens the editor. You can point it at another file before inserting the command. A multiline instruction remains an ordinary skill.
+
 For a natural-language request, try `Count nonblank lines in notes.txt. Return only the number.` With native model tools and reading enabled, recognized requests offer a single read of that relative path. The model sees the request, including the path. On this path the read contents stay out of chat and model feedback. Other requests, such as a custom filter or an explanation, may use ordinary file reading and send observations to the configured model.
 
 ## Build a tool in chat

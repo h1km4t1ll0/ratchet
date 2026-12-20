@@ -71,6 +71,7 @@ export async function testCountUI(page, click) {
     const receipts = page.locator('#feed .file-count')
     await click('[data-act=quickCommands]')
     await click('[data-act=countFile]')
+    assert.equal(await page.locator('#countQuery [name=save]').count(), 0)
     await page.fill('#countQuery input', name)
     await click('#countQuery .primary')
     assert.equal(await input.inputValue(), '/count lines ' + name)
@@ -93,4 +94,52 @@ export async function testCountUI(page, click) {
     unlinkSync(file)
   }
   console.log('PASS  mobile operator can review and repeat an offline count on a changed file')
+}
+
+export async function testCountSkill(page, click, root) {
+  const name = 'daily shift.log'
+  const file = process.env.RATCHET_WORK + '/' + name
+  const id = 'shift_report'
+  const base = '/count lines ' + name
+  const input = page.locator('#compose textarea')
+  const chats = []
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.postDataJSON().op === 'chat') chats.push(request.postDataJSON().input)
+  })
+  await page.setViewportSize({ width: 320, height: 640 })
+  await input.waitFor()
+  await click('[data-act=quickCommands]')
+  await click('[data-act=countFile]')
+  await page.fill('#countQuery input', name)
+  await click('#countQuery [name=save]')
+  assert.equal(await page.inputValue('#saveSkill textarea'), base)
+  await page.fill('#saveSkill [name=id]', id)
+  await click('#saveSkill .primary')
+  await page.waitForSelector('#saveSkill', { state: 'hidden' })
+  assert.equal(await root('skill', { id }), base)
+  assert.deepEqual(chats, [])
+  writeFileSync(file, 'PRIVATE-FIRST\n', { flag: 'wx' })
+  try {
+    for (const [source, expected] of [['PRIVATE-FIRST\n', '1'], ['PRIVATE-CHANGED\n\n', '2']]) {
+      writeFileSync(file, source)
+      await click('[data-act=quickCommands]')
+      await click('[data-act=applySkill][data-id=' + id + ']')
+      assert.equal(await page.textContent('#countQuery output'), base)
+      assert.equal(await input.inputValue(), '')
+      assert.equal(chats.length, Number(expected) - 1)
+      await click('#countQuery .primary')
+      assert.equal(await input.inputValue(), base)
+      await input.press('Enter')
+      await page.locator('.file-count').getByText('Lines · ' + expected, { exact: true }).waitFor()
+      await page.waitForSelector('#compose .send[type=submit]')
+      assert.equal(readFileSync(file, 'utf8'), source)
+    }
+    assert.deepEqual(chats, [base, base])
+    assert.equal(await root('skill', { id }), base)
+    assert.doesNotMatch(await page.innerText('#feed'), /PRIVATE-/)
+    await root('deleteSkill', { id, base })
+  } finally {
+    unlinkSync(file)
+  }
+  console.log('PASS  saved count query stores only the command and rereads the file on explicit send')
 }

@@ -11,7 +11,6 @@ import { chat } from './chat/feed.js'
 import type { Workspace, Commands } from './app/workspace.js'
 import { flows } from './hex/flows.js'
 import { reviewPlans } from './hex/review.js'
-import { countCommands } from './chat/count.js'
 import { skillEditor } from './chat/skills.js'
 import { client } from './app/client.js'
 import { modelSettings } from './app/settings.js'
@@ -110,7 +109,6 @@ const run = conversation(workspace, {
 const commands: Commands = {
   ...run.actions,
   ...skills.actions,
-  ...countCommands(workspace, commandAllowed, () => quick.close()),
   ...settings.actions,
   ...accountActions(workspace).actions,
   ...memoryActions(workspace).actions,

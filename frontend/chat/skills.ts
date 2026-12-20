@@ -2,6 +2,8 @@ import type { Wait } from '../hex/forms.js'
 import { required } from '../dom.js'
 import { filterFields, mountFilters } from '../filters.js'
 import { tr } from '../i18n.js'
+import { countEditor } from './count.js'
+import { countSkill } from '../hex/counts.js'
 import { skillDraft } from './composer.js'
 import { h, button, field, submit } from '../controls.js'
 import { csvSkill, csvAction, exportRecord } from './exports.js'
@@ -125,7 +127,9 @@ export function skillEditor(app: Workspace, wait: Wait, commandAllowed: (key: st
     })
   }
 
+  const counts = countEditor(app, commandAllowed, closeMenu, text => skillForm('', text))
   const actions: Commands = {
+    ...counts.actions,
     csvQuery: key => openCsv(key),
     editCsv(key) {
       if (app.user.role !== 'admin') return
@@ -153,8 +157,12 @@ export function skillEditor(app: Workspace, wait: Wait, commandAllowed: (key: st
       const t = $<HTMLTextAreaElement>('#compose textarea')
       if (!t || !commandAllowed('skill') || !app.state.skills.includes(k)) return
       const original = t.value
+      const chat = app.chatId
       const instruction = await api('skill', { id: k })
-      if (!t.isConnected || t.value !== original || app.pending) return
+      if (app.page !== 'chat' || app.chatId !== chat || !t.isConnected || t.value !== original || app.pending ||
+        modal.open || !commandAllowed('skill') || !app.state.skills.includes(k)) return
+      const count = countSkill(instruction)
+      if (count) return counts.open(count)
       const query = csvSkill(instruction)
       if (query) return openCsv(query.tool, query)
       const next = skillDraft(k, instruction, original)
