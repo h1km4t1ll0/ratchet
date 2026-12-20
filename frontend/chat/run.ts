@@ -1,4 +1,4 @@
-import { operand } from './local.js'
+import { numericDraft, operand } from './local.js'
 import { openReport } from '../hex/local-reports.js'
 import { required, errorMessage } from '../dom.js'
 import type { Message } from '../types.js'
@@ -198,11 +198,8 @@ export function conversation(app: Workspace, options: ChatOptions) {
       if (message.content.trimStart().startsWith('/')) return
       if (end > 0) insertQuestion(message.content.slice(0, end + 1) + ' ', '')
       else {
-        const number = /[0-9]+/.exec(message.content)
-        if (!number) return
-        const prefix = message.content.slice(0, number.index)
-        const suffix = message.content.slice(number.index + number[0].length)
-        insertQuestion(prefix, '', suffix)
+        const draft = numericDraft(app.messages, Number(k))
+        if (draft) insertQuestion(draft.prefix, '', draft.suffix)
       }
     },
     run(k) {

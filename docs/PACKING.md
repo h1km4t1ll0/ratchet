@@ -40,6 +40,12 @@ Rattle proves the arithmetic contracts. The parser, chosen rule, I/O, approval a
 
 [Real integration checks](../tests/integration/packing.mjs) cover the preview, cross-workspace refusal, explicit approval, restart without a provider, changed input, extreme capacities, revocation and changed rules. [Chromium checks](../tests/integration/packing-ui.mjs) use a different size and verify both sides of the calculation. The [offline peer](../tests/saved_programs.py) supplies incorrect results with plausible verdicts and a changed program identity. A failed trial must not produce an approvable plan.
 
+## Another quantity in the same chat
+
+Choose **Reuse query** on an earlier packing question. Hex keeps the capacity, clears the previous item count and puts the cursor in that gap. Enter a new quantity and send the question. An unsent draft stays intact. The chat action alone never runs a tool.
+
+On [1105bf5](https://github.com/h1km4t1ll0/ratchet/tree/1105bf5829c55b17394339e7671a0b4a01515579), reusing a request for 31 units in packs of 7 cleared the 7 and left the 31. The [browser check](../tests/integration/packing-ui.mjs) now covers an English preview on a phone and a Russian saved run on desktop. Changing 28 units to 29 while keeping packs of 7 must increase the answer from 4 to 5 with the same executable digest.
+
 ## Observations
 
 The [frozen protocol](https://github.com/h1km4t1ll0/ratchet/commit/2a71bd024ef58bf53f76a017d5d8c3ca5539ccf6) predates the trials. The [implementation](https://github.com/h1km4t1ll0/ratchet/commit/14ae294a03b900b31ee71124945400dce946cc60) followed the baseline. Both agents used isolated empty workspaces and the same local Qwen3.5-0.8B model, with a cold server for each turn. The proxy set temperature 0, seed 42 and a 512-token generation cap per request. It counted incoming model requests even if generation never finished. The agents ran sequentially. Other verification work shared the CPU, so these times cannot establish a speed ranking.

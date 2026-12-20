@@ -8,6 +8,7 @@ import { workflow } from '../../web/hex/plans.js'
 import { memoryHistory } from '../../web/ui.js'
 import { access, login } from '../../web/access.js'
 import { feed } from '../../web/chat/feed.js'
+import { numericDraft } from '../../web/chat/local.js'
 import { state, render } from './fixture.mjs'
 
 test('verification is discoverable offline, without exposing admin actions to observers', () => {
@@ -112,4 +113,35 @@ test('a pinned local execution needs a server-marked request and a settled obser
     [user, { ...action, content: action.content.replace(proof, 'invalid') }, success],
     [user, action, { role: 'assistant', content: 'true' }],
   ]) assert.doesNotMatch(render(events), label)
+})
+
+test('inline numeric reuse preserves the approved capacity and drops only the variable operand', () => {
+  function turn(content, tool, path, packing) {
+    return [
+      { role: 'user', local: true, content },
+      { role: 'action', content: JSON.stringify({ tool, path, packing: tool === 'run_tool' ? packing : undefined }) },
+      { role: 'observation', content: '1' },
+      { role: 'plan', content: JSON.stringify({ kind: 'tool', local: true, title: path, packing }) },
+    ]
+  }
+  for (const kind of ['preview_tool', 'run_tool']) {
+    const row = turn('How many packs of 12 for 12 items?', kind, 'packs_of_12', { capacity: 12, items: 12 })
+    assert.deepEqual(numericDraft(row, 0), { prefix: 'How many packs of 12 for ', suffix: ' items?' })
+    const rus = turn('Сколько ящиков по 12 нужно для 0010 предметов?', kind, 'packs_of_12', { capacity: 12, items: 10 })
+    assert.deepEqual(numericDraft(rus, 0), { prefix: 'Сколько ящиков по 12 нужно для ', suffix: ' предметов?' })
+    const duration = turn('Convert 7 hours to seconds', kind, 'hours_to_seconds')
+    assert.deepEqual(numericDraft(duration, 0), { prefix: 'Convert ', suffix: ' hours to seconds' })
+    for (const data of [undefined, { capacity: 2, items: 12 }, { capacity: 12, items: 13 }]) {
+      assert.equal(numericDraft(turn(row[0].content, kind, 'packs_of_12', data), 0), undefined)
+    }
+    for (const bad of [
+      [row[0]], [{ ...row[0], local: false }, ...row.slice(1)],
+      [row[0], { role: 'action', content: '{' }], [row[0], { role: 'observation', content: row[1].content }],
+      turn('Convert 7 hours to minutes', 'read', 'hours_to_minutes'),
+      turn('How many boxes of 11 for 7 items?', kind, 'packs_of_12', { capacity: 11, items: 7 }),
+      turn('Convert 1 hour to seconds: 123 private', kind, 'hours_to_seconds'),
+      turn('Convert 4294967296 days to minutes', kind, 'days_to_minutes'),
+      turn('How many boxes of 11 for 7 or 8 items?', kind, 'packs_of_11', { capacity: 11, items: 8 }),
+    ]) assert.equal(numericDraft(bad, 0), undefined)
+  }
 })

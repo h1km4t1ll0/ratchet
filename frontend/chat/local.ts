@@ -43,3 +43,36 @@ export function removableRun(messages: Message[], step: number) {
     return
   }
 }
+
+// Clear only the operand of an inline numeric question. Packing questions
+// have a fixed capacity before the item count, even when both numbers match.
+// The draft must be submitted and classified again before anything can run.
+export function numericDraft(messages: Message[], step: number) {
+  const text = question(messages[step])
+  const action = messages[step + 1]
+  if (!text || text.includes(':') || text.trimStart().startsWith('/') || action?.role !== 'action') return
+  const numbers = [...text.matchAll(/[0-9]+/g)]
+  if (!numbers.length || numbers.length > 2 ||
+      numbers.some(([n]) => n.length > 10 || Number(n) > 0xffffffff)) return
+  try {
+    const run = JSON.parse(action.content)
+    if (typeof run?.path !== 'string' || (run.tool !== 'preview_tool' && run.tool !== 'run_tool')) return
+    const input = numbers[numbers.length - 1]
+    if (numbers.length === 2) {
+      let packing = run.packing
+      if (run.tool === 'preview_tool') {
+        const card = messages[step + 3]
+        if (card?.role !== 'plan') return
+        const plan = JSON.parse(card.content)
+        if (plan?.kind !== 'tool' || plan.local !== true || plan.title !== run.path) return
+        packing = plan.packing
+      }
+      const capacity = Number(numbers[0][0])
+      if (!capacity || packing?.capacity !== capacity || packing.items !== Number(input[0]) ||
+          run.path !== 'packs_of_' + capacity) return
+    } else if (run.packing || !/^(weeks|days|hours|minutes)_to_(days|hours|minutes|seconds)$/.test(run.path)) return
+    return { prefix: text.slice(0, input.index), suffix: text.slice(input.index + input[0].length) }
+  } catch {
+    return
+  }
+}
