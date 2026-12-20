@@ -59,3 +59,11 @@ On [944a511](https://github.com/h1km4t1ll0/ratchet/commit/944a5113246a1c104d37ba
 The job returned `ok: false`. History reported “Task failed. Select a provider in settings or use commands via /”. The job chat contained a user event and an error. It recorded no tool action. The usage counter did not advance in either path. The report recorded a failed attempt. No conversion took place in the interval job.
 
 The [job dispatcher](../src/jobs.rt) sends a plain interval prompt to the [scheduled agent](../src/agent.rt). The [local chat parser](../src/recipe/request.rt) runs on a separate path. A [separately approved local report](LOCAL_REPORTS.md) now supports this calculation. The legacy prompt still has no implicit program binding.
+
+### A separate race in tool removal
+
+On an isolated engine with its provider disabled, an administrator approved the tool for “Convert 2 hours to minutes”. A second session had a reviewed 360-minute report for “Convert 17 hours to minutes”, with the result “1020 minutes”. There was no active report when the first session opened the library's mobile deletion confirmation. The second session enabled the report before the first accepted the still-open confirmation.
+
+The first session saw “Delete selected entry?” and accepted it. The tool disappeared and the newer report was marked revoked, paused and due at zero. No model was contacted. The report correctly lost its authority to run when the tool disappeared. The stale confirmation should have been rejected before removing the tool.
+
+The skill guard covers edits and removals of skills. The separate tool removal action still uses the name. The next check should bind confirmation to both the reviewed installation and its affected report identities. Replacing a tool with the same executable must invalidate an old dialog. A rejected stale confirmation must leave both the installation and its reports unchanged.

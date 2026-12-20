@@ -2,11 +2,13 @@
 
 import hashlib
 import json
+import math
 from pathlib import Path
 import tempfile
 import unittest
 
 from recorder import grade
+from regress import baseline, same
 from cases import cases, outputs, seed, workspace
 from evidence import final_answer, supported
 
@@ -52,3 +54,31 @@ class RecordChecks(unittest.TestCase):
                 for event in row["trace"]:
                     self.assertEqual(set(event), {"tool", "path", "success"})
                     self.assertIn(event["path"], set(workspace(row["case"])) | outputs(row["case"]) | {None})
+
+    def check_file_regressions(self, suite):
+        self.assertRegex(suite["revision"], r"^[a-f0-9]{40}$")
+        self.assertRegex(suite["engine_sha256"], r"^[a-f0-9]{64}$")
+        prior = baseline()
+        requests = successful = 0
+        for turn in suite["tasks"]:
+            case, changed = turn["case"], turn["changed"]
+            self.assertIs(type(changed), bool)
+            self.assertIs(type(turn["model_requests"]), int)
+            self.assertGreater(turn["model_requests"], 0)
+            requests += turn["model_requests"]
+            original = prior.pop((case, changed))
+            self.assertEqual(set(turn["delta"]), {"seconds"})
+            row = {**original, **turn["delta"]}
+            self.assertTrue(same(row, {**original, "seconds": row["seconds"]}))
+            self.assertIn(type(row["seconds"]), (int, float))
+            self.assertTrue(math.isfinite(row["seconds"]))
+            self.assertGreater(row["seconds"], 0)
+            self.check_saved_files([{**row, **row["snapshot"]}])
+            for name in ("ok", "trace_ok", "completed", "answered"):
+                self.assertIs(row[name], True)
+            self.assertTrue(supported(case, row["trace"]))
+            self.assertTrue(final_answer(row["completed"], row["text"]))
+            self.assertTrue(all(call["success"] is True for call in row["trace"]))
+            successful += len(row["trace"])
+        self.assertFalse(prior)
+        self.assertEqual((requests, successful), (57, 43))

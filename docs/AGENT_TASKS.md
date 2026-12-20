@@ -262,3 +262,5 @@ The subsequent [scheduler change](https://github.com/h1km4t1ll0/ratchet/commit/d
 ## Whole-pack calculation
 
 [Whole boxes](PACKING.md) separates four questions. Did the agent leave the empty workspace unchanged, perform a successful action, give the exact required number and execute the same saved program on different inputs with its provider disabled? The first three are visible in the [turn records](packing-runs.json). The last requires the [engine restart test](../tests/integration/packing.mjs). No file or tool call is necessary to answer the initial question.
+
+[Shipment quantities](SHIPMENT.md) adds a changing input file and an exact business result. The old engine read the right file yet gave the wrong number. The archive separates file integrity, action evidence and the final reply. A separate restart test checks that an approved program runs again on new data. The [file regression record](shipment-regressions.json) covers the six original tasks on both inputs, two dispatch turns and both line-count tasks.

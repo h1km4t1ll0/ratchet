@@ -336,6 +336,210 @@
           }
         ]
       ]
+    },
+    {
+      "label": "base-changed",
+      "revision": "c3dfcfaed3e57cfcf06d2a31e917e6aae4c0f534",
+      "summary": {
+        "agent": "ratchet",
+        "case": "parcel",
+        "changed": true,
+        "model_requests": 2,
+        "actions": 1,
+        "successful": 1,
+        "status": "failed",
+        "files": true,
+        "evidence": true,
+        "answered": true,
+        "exact": false,
+        "wrong_answer": true,
+        "seconds": 12.02
+      },
+      "engine_sha256": "e5cad8cc069feec577916b3dcd45df391a2fa02f5a6add9d7db445a28fe32414",
+      "events": [
+        [
+          "MODEL",
+          {
+            "bytes": 6193,
+            "tools": 9
+          }
+        ],
+        [
+          "MODEL",
+          {
+            "bytes": 6665,
+            "tools": 9
+          }
+        ],
+        [
+          "SCORE",
+          {
+            "case": "parcel",
+            "changed": true,
+            "snapshot": {
+              "inputs_sha256": {
+                "previous.txt": "0433e993a3dbc505d6e5cad972a1df0ab189cfe7ceece5e94fd47ca9a074370f",
+                "shipment.txt": "b6589f062eb6804f0f1acd6e65a9f26093ef0973fc30d4632a42a9b36f7c7976"
+              },
+              "files_sha256": {
+                "previous.txt": "0433e993a3dbc505d6e5cad972a1df0ab189cfe7ceece5e94fd47ca9a074370f",
+                "shipment.txt": "b6589f062eb6804f0f1acd6e65a9f26093ef0973fc30d4632a42a9b36f7c7976"
+              },
+              "changes": {}
+            },
+            "ok": true,
+            "text": "The shipment contains 84 crates of 14.",
+            "actions": [
+              "read"
+            ],
+            "completed": true,
+            "answered": true,
+            "receipt": null,
+            "export_attempts": null,
+            "trace": [
+              {
+                "tool": "read",
+                "path": "shipment.txt",
+                "success": true
+              }
+            ],
+            "trace_ok": true,
+            "exact_reply_ok": false,
+            "seconds": 12.02
+          }
+        ]
+      ]
+    },
+    {
+      "label": "reference-changed",
+      "revision": "6c21473b74007d93dcd2b13f58215c66f116f217",
+      "summary": {
+        "agent": "reference",
+        "case": "parcel",
+        "changed": true,
+        "model_requests": 7,
+        "actions": 6,
+        "successful": 0,
+        "reason": "round_limit",
+        "status": "failed",
+        "files": true,
+        "evidence": false,
+        "answered": false,
+        "exact": false,
+        "wrong_answer": false,
+        "seconds": 1007.77
+      },
+      "driver_revision": "8a71fadd1f3ef00a2c286dcf8c5f434edcfa0f56",
+      "events": [
+        [
+          "MODEL",
+          {
+            "bytes": 176110,
+            "tools": 13
+          }
+        ],
+        [
+          "MODEL",
+          {
+            "bytes": 177966,
+            "tools": 13
+          }
+        ],
+        [
+          "MODEL",
+          {
+            "bytes": 179951,
+            "tools": 13
+          }
+        ],
+        [
+          "MODEL",
+          {
+            "bytes": 181936,
+            "tools": 13
+          }
+        ],
+        [
+          "MODEL",
+          {
+            "bytes": 183923,
+            "tools": 13
+          }
+        ],
+        [
+          "MODEL",
+          {
+            "bytes": 185910,
+            "tools": 13
+          }
+        ],
+        [
+          "MODEL",
+          {
+            "bytes": 187948,
+            "tools": 13
+          }
+        ],
+        [
+          "SCORE",
+          {
+            "case": "parcel",
+            "changed": true,
+            "snapshot": {
+              "inputs_sha256": {
+                "previous.txt": "0433e993a3dbc505d6e5cad972a1df0ab189cfe7ceece5e94fd47ca9a074370f",
+                "shipment.txt": "b6589f062eb6804f0f1acd6e65a9f26093ef0973fc30d4632a42a9b36f7c7976"
+              },
+              "files_sha256": {
+                "previous.txt": "0433e993a3dbc505d6e5cad972a1df0ab189cfe7ceece5e94fd47ca9a074370f",
+                "shipment.txt": "b6589f062eb6804f0f1acd6e65a9f26093ef0973fc30d4632a42a9b36f7c7976"
+              },
+              "changes": {}
+            },
+            "ok": true,
+            "text": "⚠️ Task exceeded MAX_ROUNDS (6).",
+            "actions": {
+              "call_tool": 6
+            },
+            "trace": [
+              {
+                "tool": "call_tool",
+                "path": null,
+                "success": false
+              },
+              {
+                "tool": "call_tool",
+                "path": null,
+                "success": false
+              },
+              {
+                "tool": "call_tool",
+                "path": null,
+                "success": false
+              },
+              {
+                "tool": "call_tool",
+                "path": null,
+                "success": false
+              },
+              {
+                "tool": "call_tool",
+                "path": null,
+                "success": false
+              },
+              {
+                "tool": "call_tool",
+                "path": null,
+                "success": false
+              }
+            ],
+            "trace_ok": false,
+            "exact_reply_ok": false,
+            "reason": "round_limit",
+            "seconds": 1007.77
+          }
+        ]
+      ]
     }
   ]
 }

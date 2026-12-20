@@ -6,7 +6,7 @@ from pathlib import Path
 from cases import cases, exact_reply
 from evidence import final_answer, supported
 from record_checks import RecordChecks
-from regress import baseline, same, unique
+from regress import unique
 
 
 class Packing(RecordChecks):
@@ -86,29 +86,4 @@ class Packing(RecordChecks):
         self.assertEqual(first["engine_sha256"], self.records["attempts"][0]["engine_sha256"])
         self.assertNotEqual(first["engine_sha256"], last["engine_sha256"])
         for suite in records["attempts"]:
-            self.assertRegex(suite["revision"], r"^[a-f0-9]{40}$")
-            self.assertRegex(suite["engine_sha256"], r"^[a-f0-9]{64}$")
-            prior = baseline()
-            requests = successful = 0
-            for turn in suite["tasks"]:
-                case, changed = turn["case"], turn["changed"]
-                self.assertIs(type(changed), bool)
-                self.assertIs(type(turn["model_requests"]), int)
-                self.assertGreater(turn["model_requests"], 0)
-                requests += turn["model_requests"]
-                original = prior.pop((case, changed))
-                self.assertEqual(set(turn["delta"]), {"seconds"})
-                row = {**original, **turn["delta"]}
-                self.assertTrue(same(row, {**original, "seconds": row["seconds"]}))
-                self.assertIn(type(row["seconds"]), (int, float))
-                self.assertTrue(math.isfinite(row["seconds"]))
-                self.assertGreater(row["seconds"], 0)
-                self.check_saved_files([{**row, **row["snapshot"]}])
-                for name in ("ok", "trace_ok", "completed", "answered"):
-                    self.assertIs(row[name], True)
-                self.assertTrue(supported(case, row["trace"]))
-                self.assertTrue(final_answer(row["completed"], row["text"]))
-                self.assertTrue(all(call["success"] is True for call in row["trace"]))
-                successful += len(row["trace"])
-            self.assertFalse(prior)
-            self.assertEqual((requests, successful), (57, 43))
+            self.check_file_regressions(suite)

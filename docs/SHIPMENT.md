@@ -40,8 +40,10 @@ The proof covers the arithmetic formula. Recognizing the question, reading the s
 | Reference, 85 items | Yes | 0 of 6 | Round limit notice | No | 7 | 928.784 |
 | Revised, 85 items | Yes | 2 of 2 | 7 | Yes | 0 | 15.02 |
 | Revised, 84 items | Yes | 2 of 2 | 6 | Yes | 0 | 16.50 |
+| Baseline, 84 items | Yes | 1 of 1 | “The shipment contains 84 crates of 14.” | No | 2 | 12.02 |
+| Reference, 84 items | Yes | 0 of 6 | Round limit notice | No | 7 | 1007.77 |
 
-The reference reached its six-round limit. It returned an operational notice and a final record. This counts as a missing answer, separate from a wall timeout. The revised turns both performed a fresh read and a verified preview from an empty installation. The separate restart test installed a program, observed `run_tool` on new data and checked its executable digest. The comparison covers one narrowly defined task.
+Rows follow execution order. We returned to the archived baseline and the pinned reference for the changed input after the two revised runs. The reference reached its six-round limit on both inputs. In each case it returned an operational notice and a final record. Both count as missing answers, separate from wall timeouts. The revised turns both performed a fresh read and a verified preview from an empty installation. The separate restart test installed a program, observed `run_tool` on new data and checked its executable digest. The comparison covers one narrowly defined task.
 
 The raw driver field `ok` grades the workspace. It was true on the wrong baseline response. To check completed answers, exact results, successful actions and workspace integrity together, save standard output from a read-only literal-answer trial and run the [summary checker](../tests/live/exact.py). The checker uses the frozen case, ignores operational notices as answers, and leaves wall timeouts ungraded. It checks the evidence in a record, not its provenance.
 
@@ -49,3 +51,9 @@ The raw driver field `ok` grades the workspace. It was true on the wrong baselin
 python3 -B tests/live/exact.py < trial.log
 python3 -B -m unittest discover -s tests/live -p 'test_shipment_records.py'
 ```
+
+### File regressions
+
+At `8a71fad` we repeated 16 [file turns](shipment-regressions.json) with the same model on the isolated local engine. All six scoped edits and exports passed on both inputs (12/12), as did both dispatch turns and the roster and vacancies turns. Across the 16 runs the tool trace had 43 successful calls out of 43, every final response was complete, and all workspace hashes, changes, actions and responses matched the archive. There were 57 model requests, 176.58 seconds of measured turns and no timeouts. These are separate model-assisted tasks.
+
+The compact record stores the binary and model hashes plus per-turn request counts and exact differences from [the baseline](../tests/live/regress.py). Only elapsed time differed. The replay test reconstructs each file from its seed and checks both hashes, final contents, tool evidence and answers. It does not rerun inference.
