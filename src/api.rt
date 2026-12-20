@@ -298,7 +298,7 @@ pub fn dispatch_to(v: &Value, out: &mut http::Live) -> Res<String> {
                 db::save("memory", input)?;
             }
         }
-        "saveNote" if crate::scope::admin() => agent::memory(&input.split_whitespace().collect::<Vec<_>>().join(" "))?,
+        "saveNote" if crate::scope::admin() => crate::memory::remember(&input.split_whitespace().collect::<Vec<_>>().join(" "))?,
         "restoreMemory" if crate::scope::admin() => memory_change("memory-restore", v.field("base")?, v.field("id")?)?,
         "clearMemoryHistory" if crate::scope::admin() => db::delete("memory-history")?,
         "saveSkill" | "deleteSkill" => change_skill(v, &skill, input, op == "deleteSkill")?,

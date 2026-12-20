@@ -1,0 +1,25 @@
+#!/bin/sh
+# Stage the actual local Rattle modules, including unpublished edits.
+# Use a fresh directory so a removed module cannot survive another review.
+set -eu
+mkdir -p "$1"
+tree=$(mktemp -d "$1/src.XXXXXXXX")
+copy_modules() {
+    for entry in "$1"/*; do
+        [ ! -L "$entry" ] || continue
+        if [ -d "$entry" ]; then
+            copy_modules "$entry"
+        elif [ -f "$entry" ]; then
+            case "$entry" in
+                *.rt)
+                    relative=${entry#src/}
+                    mkdir -p "$tree/$(dirname "$relative")"
+                    cp "$entry" "$tree/$relative"
+                    ;;
+            esac
+        fi
+    done
+}
+copy_modules src
+test -f "$tree/main.rt"
+printf '%s\n' "$tree"

@@ -10,10 +10,9 @@ export_patch() {
 }
 module=$(export_patch "$1" module)
 case "$module" in api|agent|jobs|memory|evolve) ;; *) exit 1 ;; esac
-mkdir -p "$dir/src"
-cp src/*.rt "$dir/src/"
-export_patch "$1" source > "$dir/src/$module.rt"
-diff -u "src/$module.rt" "$dir/src/$module.rt" > "$dir/change.diff" || [ "$?" = 1 ]
+tree=$(scripts/review-sources "$dir")
+export_patch "$1" source > "$tree/$module.rt"
+diff -u "src/$module.rt" "$tree/$module.rt" > "$dir/change.diff" || [ "$?" = 1 ]
 cat "$dir/change.diff"
-RATCHET_SRC="$dir/src" RATCHET_OUT="$dir" scripts/compile
+RATCHET_SRC="$tree" RATCHET_OUT="$dir" scripts/compile
 echo "Review only. Candidate in $dir. Production files unchanged."

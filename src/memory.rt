@@ -67,3 +67,16 @@ pub fn rank(query: &str, data: &str) -> String {
     }
     result
 }
+
+#[unconfined]
+pub fn remember(note: &str) -> Res<()> {
+    let mut notes = db::optional("memory", 65536)?;
+    if !note.trim().is_empty() && notes.lines().any(|line| line.trim() == note.trim()) { return Ok(()); }
+    if !notes.is_empty() && !notes.ends_with('\n') { notes.push('\n'); }
+    if note.trim().is_empty() || notes.len() + note.len() + 1 > 65536 || note.len() > 4096 {
+        return Err("empty note or memory limit of 64 KiB reached".to_string());
+    }
+    notes.push_str(note);
+    notes.push('\n');
+    db::save("memory", &notes)
+}

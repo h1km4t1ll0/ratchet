@@ -105,9 +105,17 @@ Compare timestamps before pairing a decision with a report. A later evaluation c
 1. In a separate tenant, select a trusted local API, MLX or Operator and enable the proposal tool. Alternatively request a change under Settings. The selected provider receives the complete module. Verify the destination of your local API before enabling the tool. A model-initiated proposal always prompts for approval, including in Full access.
 2. In chat try `/propose memory Explain how pinned notes affect ranking`. Supported modules are `agent`, `memory`, `jobs`, `api` and `evolve`.
 3. Inspect the literal replacement and proposed regression test. Run `./ratchet review PATCH_ID` with the numeric ID. This exports a source copy, shows the diff, builds it with networking disabled and checks the decision contracts.
-4. Review `build/review-PATCH_ID/change.diff`. The proposed test is text. Inspect it before deciding how to test the change. The review command never installs the candidate.
+4. Review `build/review-PATCH_ID/change.diff`. Each review stages a fresh copy of the local Rattle source tree, including nested modules. Staging skips symbolic links and files outside the Rattle sources. The proposed test is text. Inspect it before deciding how to test the change. The review command never installs the candidate.
 
 The API checks that the original fragment is unique and the stored base still matches. Recent proposals remain visible in settings. Creating a skill instead produces editable instructions.
+
+## Moving code
+
+Keep authored source files within 500 lines. Group code by the decision and state it owns. The [layout checks](../tests/structure.mjs) apply to the engine, applications, scripts and tests. Recorded JSON evidence, translations, documentation and generated browser output do not count toward this limit.
+
+Keep [browser scenarios](../tests/browser), [frontend units](../tests/frontend), [engine integration scenarios](../tests/integration) and [local provider protocol tests](../tests/muse) under their suite entry points. Run the entry point to keep setup, execution order and cleanup intact. The repository checks use the locked TypeScript compiler to catch missing local imports and undefined names in optional scenarios before a cold proof run.
+
+The [Ratchet structure skill](../.agents/skills/ratchet-structure/SKILL.md) lists the module owners and verification steps for a move.
 
 ## Working on the UI
 

@@ -1,0 +1,224 @@
+// Local actions share the same review, capability and file checks whether
+// they originate in a command, a schedule or the model's turn.
+use super::Run;
+use crate::{Res, db, http, json, store};
+use crate::json::Value;
+use std::fs;
+use std::io::Read;
+
+#[derive(Drop)]
+struct FileChange {
+    path: String,
+    source: String,
+    content: String,
+}
+
+#[unconfined]
+fn prepare_change(action: &Value, replace: bool) -> Res<FileChange> {
+    let path = store::path(action.field("path")?, !replace)?;
+    let input = action.field("input")?;
+    let source = if replace {
+        store::load(&path, 65536)?
+    } else {
+        if fs::exists(&path).map_err(crate::ioerr)? { return Err("use edit on existing files".to_string()); }
+        String::new()
+    };
+    let content = if replace {
+        let old = action.field("old")?;
+        if !store::unique_literal(&source, old) {
+            return Err("old must occur exactly once. Copy a longer exact excerpt with surrounding text into old and preserve that context in input.".to_string());
+        }
+        if old == input { return Err("Nothing changed. The replacement is identical to old.".to_string()); }
+        source.replace(old, input)
+    } else {
+        input.to_string()
+    };
+    if content.len() > 65536 { return Err("write exceeds 64 KiB".to_string()); }
+    Ok(FileChange { path, source, content })
+}
+
+#[unconfined]
+fn edit(action: &Value, replace: bool, reviewed: Option<FileChange>) -> Res<String> {
+    let change = if let Some(plan) = reviewed {
+        // Another process may have changed the file or a parent directory
+        // while the administrator was reviewing the one-time request.
+        let path = store::path(action.field("path")?, !replace)?;
+        let current = if replace {
+            store::load(&path, 65536)? == plan.source
+        } else {
+            !fs::exists(&path).map_err(crate::ioerr)?
+        };
+        if path != plan.path || !current {
+            return Err("File changed during review. Read it again before proposing a new change.".to_string());
+        }
+        plan
+    } else {
+        prepare_change(action, replace)?
+    };
+    store::save(&change.path, &change.content)?;
+    Ok(format!("saved {} bytes to {}", change.content.len(), change.path))
+}
+
+#[unconfined]
+fn inspect(action: &Value, tool: &str) -> Res<String> {
+    if tool == "skill" {
+        let id = store::name(action.field("input")?)?;
+        return db::load(&format!("skills/{id}"), 8192);
+    }
+    if tool == "list" {
+        if action.field("path").unwrap_or("").starts_with('/') || action.field("path").unwrap_or("")=="@project" {
+            return crate::project::run(action.field("path")?,false,"read");
+        }
+        let dir = match action.get("path") {
+            Ok(Value::Text(s)) if s.as_str() == "." => crate::scope::workspace(),
+            Ok(_) => store::path(action.field("path")?, false)?,
+            Err(_) => crate::scope::workspace(),
+        };
+        return Ok(store::list(&dir)?.join("\n"));
+    }
+    let file = store::path(action.field("path")?, false)?;
+    if tool == "read" { return store::load(&file, 65536); }
+    let needle = action.field("input")?.to_lowercase();
+    if needle.trim().is_empty() { return Err("Enter a nonempty search term.".to_string()); }
+    // Scan beyond the read window locally. Bound both the actual bytes read
+    // (even if a log grows) and the response sent to chat or the provider.
+    let mut text = String::new();
+    let source = fs::File::open(&file).map_err(crate::ioerr)?;
+    source.take(4194305).read_to_string(&mut text).map_err(crate::ioerr)?;
+    if text.len() > 4194304 { return Err("Search accepts text files up to 4 MiB.".to_string()); }
+    let mut hits = String::new();
+    for (i, line) in text.lines().enumerate() {
+        if !line.to_lowercase().contains(needle.as_str()) { continue; }
+        if hits.len() + line.len() + 16 > 8128 {
+            hits.push_str(&format!("[truncated at line {}]", i + 1));
+            break;
+        }
+        hits.push_str(&format!("{}: {line}\n", i + 1));
+    }
+    Ok(hits)
+}
+
+impl Run {
+    #[unconfined]
+    pub fn tool(&mut self, action: &Value, sub: bool) -> Res<String> {
+        self.execute(action, sub, false, None, None)
+    }
+
+    #[unconfined]
+    pub(super) fn execute(&mut self, action: &Value, sub: bool, model: bool, setting: Option<crate::ini::Change>, export: Option<&crate::export::Plan>) -> Res<String> {
+        // Only a plan derived from a complete, successful read can use the
+        // scalar editor. It shares the ordinary edit permission and review.
+        let tool = if setting.is_some() { "edit" } else { action.field("tool")? };
+        let cfg = crate::config::get()?;
+        if let Some(plan) = export {
+            if !model || sub || !self.write || !crate::scope::admin() || !cfg.enabled("read") {
+                return Err("Insufficient permissions".to_string());
+            }
+            plan.check(action)?;
+        }
+        if tool == "run_tool" {
+            if sub || !self.write || self.session.is_empty() { return Err("Insufficient permissions".to_string()); }
+            return crate::custom::run(action.field("path")?, action.field("input")?);
+        }
+        if matches!(tool, "sum_csv" | "select_csv") {
+            if !cfg.enabled("read") { return Err("Tool disabled: read".to_string()); }
+            return crate::csv::query(action, tool == "sum_csv", model, export);
+        }
+        let enabled = cfg.enabled(tool);
+        if !enabled { return Err(format!("Tool disabled: {tool}")); }
+        if tool=="organize" {
+            if sub || !self.write || self.session.is_empty(){return Err("Insufficient permissions".to_string());}
+            return crate::project::run(action.field("path")?,true,&self.access);
+        }
+        if tool=="list" && (sub || self.session.is_empty()) && (action.field("path").unwrap_or("").starts_with('/') || action.field("path").unwrap_or("")=="@project") {
+            return Err("Only the workspace is available.".to_string());
+        }
+        if tool == "propose" {
+            if !cfg.can_propose() || !crate::changes::allowed(action.field("path")?) {
+                return Err("Choose a supported module and use a local API, MLX or Operator.".to_string());
+            }
+            if model && self.steps < 2 { return Err("Not enough steps for the suggestion".to_string()); }
+        }
+        let mut reviewed = if let Some(plan) = setting {
+            if !cfg.enabled("read") || !model || sub || !self.write || !crate::scope::admin() {
+                return Err("Insufficient permissions".to_string());
+            }
+            let path = store::path(action.field("path")?, false)?;
+            if store::load(&path, 65536)? != plan.source {
+                return Err("File changed after reading. Read it again before editing.".to_string());
+            }
+            Some(FileChange { path, source: plan.source, content: plan.content })
+        } else { None };
+        if matches!(tool, "write" | "edit" | "move" | "mkdir" | "remember" | "plugin" | "propose") {
+            let capable = if tool == "plugin" { self.plugin } else { self.write };
+            let admin = crate::scope::admin();
+            // A run-scoped grant is supplied by the administrator, never by the model.
+            // It cannot enable disabled tools, delegated writes, plugins or code proposals.
+            let grant = (self.access == "auto" && tool == "remember")
+                || (self.access == "full" && matches!(tool, "remember" | "write" | "edit" | "move" | "mkdir"));
+            let mut confirmed = !model || grant;
+            if !confirmed && admin && !sub && capable {
+                // Preflight only when the caller can already read this workspace.
+                // Never ask for a change that is known to be invalid.
+                if reviewed.is_none() && cfg.enabled("read") && matches!(tool, "write" | "edit") {
+                    reviewed = Some(prepare_change(action, tool == "edit")?);
+                }
+                crate::approval::review(action, export)?;
+                confirmed = true;
+            }
+            if !gate::permit(admin, !sub, enabled, capable, confirmed) {
+                return Err(format!("Permission denied for {tool}"));
+            }
+            crate::relay::cancelled()?;
+            if let Some(plan) = export {
+                // Source files may change while a write awaits approval.
+                plan.check(action)?;
+            }
+        }
+        match tool {
+            "recall" => crate::memory::recall(action.field("input")?),
+            "read" | "search" | "skill" | "list" => inspect(action, tool),
+            "delegate" if !sub && !self.session.is_empty() => {
+                if self.steps < 2 { return Err("Not enough steps to delegate this task.".to_string()); }
+                // The parent must still be able to answer after delegation.
+                self.steps -= 1;
+                let result = self.solve(action.field("input")?, true);
+                self.steps += 1;
+                result
+            }
+            "mkdir" if self.write && !sub=>{
+                let name=action.field("path")?;
+                let folder=store::path(name,true)?;
+                fs::create_dir(&folder).map_err(crate::ioerr)?;
+                Ok(format!("Created folder {name}"))
+            }
+            "move" if self.write && !sub=>{
+                let source=action.field("path")?;
+                let target=action.field("input")?;
+                let from=store::path(source,false)?;
+                let dest=store::path(target,true)?;
+                crate::project::vacant(&dest)?;
+                crate::project::relocate(&from,&dest)?;
+                Ok(format!("{source} → {target}"))
+            }
+            "write" | "edit" if self.write && !sub => edit(action, tool == "edit", reviewed),
+            "propose" if self.write && !sub => {
+                if model { self.steps -= 1; }
+                let module = action.field("path")?;
+                let record = crate::changes::generate(action.field("input")?, module)?;
+                let patch = json::parse(&record)?;
+                let id = patch.field("id")?;
+                Ok(format!("Proposal {id} for {module}.rt saved in Ratchet settings. The code is unchanged."))
+            }
+            "remember" if self.write && !sub => {
+                crate::memory::remember(action.field("input")?)?;
+                Ok("remembered".to_string())
+            }
+            "plugin" if self.plugin && !sub => {
+                let body = format!("{{\"input\":{}}}", json::quote(action.field("input")?));
+                http::post(&http::env("RATCHET_PLUGIN_URL", ""), &body, "")
+            }
+            _ => Err(format!("tool denied or unknown: {tool}")),
+        }
+    }
+}

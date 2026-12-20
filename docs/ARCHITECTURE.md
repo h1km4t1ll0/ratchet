@@ -111,9 +111,9 @@ These checks have different scopes. The gate proof assumes the caller supplies t
 
 1. [main.rt](../src/main.rt) accepts the request. [auth.rt](../src/auth.rt) validates the session and [scope.rt](../src/scope.rt) selects the tenant for the request thread.
 2. [api.rt](../src/api.rt) routes direct commands or starts a run. One mutation at a time holds the tenant lock. Reads, cancellation and pending approval decisions use separate paths.
-3. [agent.rt](../src/agent.rt) combines active instructions, matching knowledge, available tools and up to 12 complete conversation turns within 32 KiB. [memory.rt](../src/memory.rt) ranks distinct notes by cosine similarity over character trigram counts.
+3. [agent.rt](../src/agent.rt) owns the turn budget and conversation loop. [prompt.rt](../src/agent/prompt.rt) combines active instructions, matching knowledge, available tools and up to 12 complete conversation turns within 32 KiB. [memory.rt](../src/memory.rt) ranks distinct notes by cosine similarity over character trigram counts.
 4. [http.rt](../src/http.rt) calls the configured provider. [calls.rt](../src/calls.rt) parses native function calls for Muse, Qwen3.5 and opted-in local models. The JSON protocol remains available for other chat templates. [relay.rt](../src/relay.rt) supports an interactive operator.
-5. The engine validates tool access at execution time. Delegation has a read-only context and shares the parent budget. The last step is reserved for an answer with tools disabled. A budget of one therefore allows an answer only.
+5. [dispatch.rt](../src/agent/dispatch.rt) validates local tool access at execution time and prepares file changes for review. Delegation has a read-only context and shares the parent budget. The last step is reserved for an answer with tools disabled. A budget of one therefore allows an answer only.
 
 [store.rt](../src/store.rt) matches each review decision to the original draft by token when preparing chat history. Hex sees whether a tool or schedule is pending, enabled, cancelled or superseded. The generated source and sample stay in the chat card.
 
