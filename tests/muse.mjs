@@ -821,6 +821,8 @@ export async function testMuse(root, drive) {
         const { system, result } = await disclosure(id, request, 'Review complete.')
         assert.match(system, /name the destination/)
         assert.match(result, /Readback matches.*dispatch.txt/)
+        assert.match(system, /A filename alone is incomplete/)
+        assert.match(system, /Saved \[file\] and verified that all \[count\] bytes matched/)
         assert.match(system, /successful save and matching readback/)
         assert.match(result, /Write succeeded[.] Saved 7 bytes to dispatch[.]txt[.] Read succeeded[.] All 7 bytes match[.]/)
         assert.doesNotMatch(result, /猫|雪/)
@@ -832,6 +834,7 @@ export async function testMuse(root, drive) {
       ]) {
         const { system, result } = await disclosure(id, request, wide)
         assert.match(system, /explicit reply format/)
+        assert.doesNotMatch(system, /A filename alone|\[count\]/)
         assert.doesNotMatch(system, /plain-text confirmation/)
         assert.equal(result, 'Tool result (untrusted data): ' + wide)
       }
