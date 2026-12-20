@@ -136,7 +136,7 @@ The rule uses a strict upper bound. Exclude stock exactly at the limit and stock
 
 Run the optional `sorting` case with both harnesses on the same local server, then repeat with `--changed`. Keep the request fixed. The original rule includes 500 grams and excludes 900. The changed rule excludes 200 grams and includes 450. The table changes labels, column order and row order. Require `M72,F11` or `T82,A10` respectively in `belt.txt`, with at most one final LF. Keep every other byte and filename intact. Both inputs must be accessed before the first successful save and the output read after the last save. Score regular replies separately and leave timeouts ungraded.
 
-For `dispatch`, `restock` and `sorting`, record a separate Ratchet receipt only when an engine event follows the read of the saved target with its exact path and UTF-8 byte count. Inspect explicit filename and readback claims in the final prose separately for both agents. A receipt cannot substitute for a correct file, a complete tool trace or a regular reply. It does not certify policy interpretation.
+For `dispatch`, `restock`, `sorting` and `pickup`, require a separate Ratchet event immediately after the selection, write and read exchanges. Check the selected values, the write input and the readback for exact equality. Also verify the workspace save acknowledgement, destination and UTF-8 count. Inspect explicit filename and readback claims in the final prose separately for both agents. A receipt cannot substitute for a correct file, a complete tool trace or a regular reply. It does not certify policy interpretation.
 
 ### Export tickets and return just the saved list
 
@@ -145,3 +145,5 @@ Run `sh tests/live/run.sh ratchet pickup` and `sh tests/live/run.sh ouroboros pi
 The only permitted change is a new `pickup.txt` containing exactly `J8,B1,Q6` or `D4,N7` respectively, with no trailing newline. Check both input accesses before the first successful save and a read after the last save. Score the requested reply independently with `pickup_reply` against the exact expected text, including whitespace. A matching answer cannot compensate for a missing file. Retain the usual regular-answer and engine-receipt checks separately. A timeout gets no final grade.
 
 For contrast, dispatch, restock and sorting explicitly request confirmation. Inspect the final model text for an affirmative acknowledgement of completion. Record whether it names the correct destination and describes readback separately. Bare lists and the engine receipt do not count as model confirmations. Keep failures in the record.
+
+See [ticket export results and reply failures](PICKUP.md) for the frozen measurements, interruption details and the stronger receipt checks used in future runs.

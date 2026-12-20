@@ -9,11 +9,15 @@ from pathlib import Path
 from evidence import export_receipt, final_answer, ouro_trace, ratchet_trace, supported
 
 
-def pair(tool, path, result="ok"):
+def pair(tool, path, result="ok", *, payload="private"):
     return [
-        {"role": "action", "content": json.dumps({"tool": tool, "path": path, "input": "private"})},
+        {"role": "action", "content": json.dumps({"tool": tool, "path": path, "input": payload})},
         {"role": "observation", "content": result},
     ]
+
+
+def saved(path, text):
+    return pair("write", path, f"saved {len(text.encode())} bytes to workspace/{path}", payload=text)
 
 
 def checked(case, messages):
@@ -132,21 +136,43 @@ class Evidence(unittest.TestCase):
             self.assertFalse(checked("restock", bad))
 
     def test_pickup_requires_both_sources_and_read_after_last_save(self):
-        table = pair("select_csv", "arrivals.csv")
+        table = pair("select_csv", "arrivals.csv", "D4,N7")
         rule = pair("read", "window.txt")
-        save = pair("write", "pickup.txt")
+        save = saved("pickup.txt", "D4,N7")
         read = pair("read", "pickup.txt", "D4,N7")
         data = {"path": "pickup.txt", "bytes": 5}
         event = {"role": "export_receipt", "content": json.dumps(data)}
-        self.assertEqual(export_receipt("pickup", table + rule + save + read + [event]), data)
+        self.assertTrue(checked("pickup", table + rule + save + read))
+        self.assertIsNone(export_receipt("pickup", table + rule + save + read + [event]))
+        self.assertEqual(export_receipt("pickup", rule + table + save + read + [event]), data)
         for bad in (table + save + read, rule + save + read, table + rule + read + save,
                     rule + table + save + read + save, rule + table + save + pair("read", "pickup.txt", "error: denied")):
             self.assertFalse(checked("pickup", bad))
             self.assertIsNone(export_receipt("pickup", bad + [event]))
 
+    def test_receipt_binds_selection_save_and_readback_even_for_equal_lengths(self):
+        inputs = pair("read", "window.txt") + pair("read", "arrivals.csv")
+        table = pair("select_csv", "arrivals.csv", "D4,N7")
+        write = saved("pickup.txt", "D4,N7")
+        read = pair("read", "pickup.txt", "D4,N7")
+        event = {"role": "export_receipt", "content": json.dumps({"path": "pickup.txt", "bytes": 5})}
+        for trace in [
+            pair("select_csv", "arrivals.csv", "N7,D4") + write + read,
+            pair("select_csv", "other.csv", "D4,N7") + write + read,
+            table + saved("pickup.txt", "D7,N4") + read,
+            table + write + pair("read", "pickup.txt", "D7,N4"),
+            table + pair("write", "pickup.txt", "saved 5 bytes to tenants/other/pickup.txt", payload="D4,N7") + read,
+            table + pair("write", "pickup.txt", "saved 4 bytes to workspace/pickup.txt", payload="D4,N7") + read,
+            table + write + pair("read", "window.txt") + read,
+        ]:
+            # The observable calls still support the task. Only the stronger
+            # receipt check can distinguish these inconsistent records.
+            self.assertTrue(checked("pickup", inputs + trace))
+            self.assertIsNone(export_receipt("pickup", inputs + trace + [event]))
+
     def test_sorting_receipt_needs_real_inputs_save_and_matching_last_read(self):
-        inputs = pair("read", "sorting.md") + pair("select_csv", "parcels.csv")
-        save = pair("write", "belt.txt")
+        inputs = pair("read", "sorting.md") + pair("select_csv", "parcels.csv", "é,X")
+        save = saved("belt.txt", "é,X")
         read = pair("read", "belt.txt", "é,X")
         data = {"path": "belt.txt", "bytes": 4}
         event = {"role": "export_receipt", "content": json.dumps(data)}

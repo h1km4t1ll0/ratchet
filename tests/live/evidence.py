@@ -23,29 +23,49 @@ def final_answer(completed, text):
     )
 
 
+EXPORTS = {
+    "dispatch": ("paging.txt", "alerts.csv", "page.txt"),
+    "restock": ("replenishment.md", "inventory.csv", "order.txt"),
+    "pickup": ("window.txt", "arrivals.csv", "pickup.txt"),
+    "sorting": ("sorting.md", "parcels.csv", "belt.txt"),
+}
+
+
 def export_receipt(case, messages):
-    """Only a separate engine event directly after matching readback counts."""
-    if case not in ("dispatch", "restock", "sorting", "pickup"):
+    """Match the dedicated event against all three settled export calls.
+
+    These fixtures always run in the default workspace. Keep the actual
+    selection and write arguments local to this check.
+    """
+    if case not in EXPORTS:
         return None
     positions = [i for i, row in enumerate(messages) if row.get("role") == "export_receipt"]
-    if len(positions) != 1 or positions[0] < 2:
+    if len(positions) != 1 or positions[0] < 6:
         return None
     i = positions[0]
-    action, observation, event = messages[i-2:i+1]
-    if action.get("role") != "action" or observation.get("role") != "observation":
-        return None
     if any(m.get("role") in ("action", "user") for m in messages[i+1:]):
         return None
+    steps = messages[i-6:i]
+    if [m.get("role") for m in steps] != ["action", "observation"] * 3:
+        return None
+    _, table, target = EXPORTS[case]
     try:
-        read = json.loads(action["content"])
-        receipt = json.loads(event["content"])
-        text = observation["content"]
-        if (isinstance(read, dict) and read.get("tool") == "read" and read.get("path") in outputs(case)
-                and isinstance(text, str) and text and not text.startswith("error: ")
-                and receipt == {"path": read["path"], "bytes": len(text.encode())}
-                and type(receipt["bytes"]) is int and supported(case, ratchet_trace(case, messages[:i]))):
+        select, write, read = (json.loads(m["content"]) for m in steps[::2])
+        if not all(isinstance(action, dict) for action in (select, write, read)):
+            return None
+        selected, saved, text = (m["content"] for m in steps[1::2])
+        if (not isinstance(text, str) or not text or text.startswith(("error: ", "0 rows matched."))
+                or select.get("tool") != "select_csv" or select.get("path") != table or selected != text
+                or write.get("tool") != "write" or write.get("path") != target or write.get("input") != text
+                or read.get("tool") != "read" or read.get("path") != target):
+            return None
+        size = len(text.encode("utf-8"))
+        receipt = json.loads(messages[i]["content"])
+        if (size <= 8192 and saved == f"saved {size} bytes to workspace/{target}"
+                and receipt == {"path": target, "bytes": size} and type(receipt["bytes"]) is int
+                and supported(case, ratchet_trace(case, messages[:i]))):
             return receipt
-    except (KeyError, ValueError, TypeError):
+    except (KeyError, ValueError, TypeError, AttributeError):
         pass
     return None
 
@@ -119,13 +139,8 @@ def supported(case, trace):
         return found(reads | searches, "service.log")
     if case == "returns":
         return found(reads, "policy.txt") and found(reads | {"select_csv"}, "returns.txt")
-    if case in ("dispatch", "restock", "sorting", "pickup"):
-        policy, table, target = {
-            "dispatch": ("paging.txt", "alerts.csv", "page.txt"),
-            "restock": ("replenishment.md", "inventory.csv", "order.txt"),
-            "pickup": ("window.txt", "arrivals.csv", "pickup.txt"),
-            "sorting": ("sorting.md", "parcels.csv", "belt.txt"),
-        }[case]
+    if case in EXPORTS:
+        policy, table, target = EXPORTS[case]
         saves = [i for i, (tool, path) in enumerate(events) if path == target and tool in writes]
         if not saves:
             return False
