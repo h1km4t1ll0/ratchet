@@ -185,6 +185,8 @@ Choose **Cancel** to discard the draft or **Enable** to make it available across
 
 Test runs and installation require the same verified executable you reviewed. If Hex reports that the program changed since preview, generate a new draft and review the code and example again. In this tab, the rejected card loses its previous verification badge and sample. You can still cancel it. For a scheduled task, use **Edit** to request a new draft.
 
+Hex remembers which executable was approved when you install a tool or save a schedule. If a later build differs, Hex blocks the run. Pausing, resuming or changing the time cannot approve a replacement. A deliberate code change requires a new successful check. Programs saved before this feature still go through Rattle, but their original executable identity is unknown.
+
 Try `/use word_count one two three` in another chat. The direct command runs without a model. You can also pick the tool from **+** or ask Hex to use it by name. Remove it under **Tools → Rattle tools**.
 
 A link such as `#/tools/word_count` opens the installed source for review. Following the link never runs it. To inspect an installed tool, open **Tools → Rattle tools** and click its shield. Review the stored source, then choose **Verify without running** or enter text and choose **Test run**. If the stored code changed while the panel was open, reopen the tool and review it again. A test does not send the input to a model or append it to the conversation.

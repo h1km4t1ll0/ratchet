@@ -105,19 +105,19 @@ fn changes(dir: &str, key: &str) -> Res<(String,String)> {
 // Both initial validation and approval run the native program. During
 // validation only local reads are permitted, model calls are deferred.
 #[unconfined]
-pub fn check(script:&str,reviewed:Option<&str>)->Res<()>{
+pub fn check(script:&str,reviewed:Option<&str>)->Res<String>{
     crate::repair::admissible(script)?;
-    dispatch(script,"",Mode::Check,None,reviewed).map(|_|())
+    dispatch(script,"",Mode::Check,None,reviewed).map(|r|r.proof)
 }
 
 #[unconfined]
-pub fn execute(script:&str,id:&str,commit:bool)->Res<String>{
-    dispatch(script,id,if commit {Mode::Commit} else {Mode::Preview},None,None).map(|r|r.output)
+pub fn execute(script:&str,id:&str,commit:bool,reviewed:Option<&str>)->Res<String>{
+    dispatch(script,id,if commit {Mode::Commit} else {Mode::Preview},None,reviewed).map(|r|r.output)
 }
 
 #[unconfined]
-pub fn transform(script: &str, input: &str, reference: Option<&str>) -> Res<String> {
-    run_transform(script, input, None, reference).map(|(output,_)|output)
+pub fn transform(script: &str, input: &str, reference: Option<&str>, reviewed: Option<&str>) -> Res<String> {
+    run_transform(script, input, reviewed, reference).map(|(output,_)|output)
 }
 
 #[unconfined]
@@ -219,10 +219,18 @@ pub fn check_variation(script: &str, example: &str, sample: &str, proof: &str, m
 }
 
 #[unconfined]
-pub fn inspect_tool(script: &str, input: &str, preview: bool, reference: Option<&str>) -> Res<String> {
-    let (output, proof) = if preview { run_transform(script, input, None, reference)? }
-        else { (String::new(), dispatch(script, "", Mode::Verify, Some(""), None)?.proof) };
+pub fn inspect_tool(script: &str, input: &str, preview: bool, reference: Option<&str>, reviewed: Option<&str>) -> Res<String> {
+    let (output, proof) = if preview { run_transform(script, input, reviewed, reference)? }
+        else { (String::new(), dispatch(script, "", Mode::Verify, Some(""), reviewed)?.proof) };
     Ok(format!("{{\"proof\":{},\"output\":{}}}",q(&proof),q(&output)))
+}
+
+// An invalid stored identity must never turn into an unpinned request.
+pub fn stored_digest(value: &str) -> Res<&str> {
+    if value.len() != 64 || !value.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("Invalid stored program identity.".to_string());
+    }
+    Ok(value)
 }
 
 fn fields(message: &json::Value) -> usize {
@@ -236,9 +244,9 @@ enum Mode { Verify, Check, Preview, Probe, Commit }
 struct Report { trace:String, output:String, proof:String }
 
 #[unconfined]
-pub fn inspect(script:&str,id:&str,preview:bool)->Res<String>{
+pub fn inspect(script:&str,id:&str,preview:bool,reviewed:Option<&str>)->Res<String>{
     let mode=if preview {Mode::Preview} else {Mode::Verify};
-    let report=dispatch(script,id,mode,None,None)?;
+    let report=dispatch(script,id,mode,None,reviewed)?;
     Ok(format!("{{\"proof\":{},\"output\":{}}}",q(&report.proof),q(&report.output)))
 }
 

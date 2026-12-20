@@ -50,6 +50,20 @@ For a tool trial, installation or approval of an unchanged generated schedule, H
 
 At `8667d32` a [test peer](../tests/runner_frames.py) returning a different digest with identical sample output could complete all three operations. The regression requires each to fail without persistent changes even if the caller supplies the new digest. A [separate runner test](../tests/runner_review.py) uses two actual Rattle builds to check matching executions and rejection of mismatches on cold and warm paths.
 
+### Executable identity after saving
+
+A fresh verdict proves the current build. It does not identify which build the administrator approved. [Installed tools](../src/custom/installed.rt) store the reviewed executable digest, any selected count unit and the source in one tenant record. Source inspection returns just the script. Verification, previews, direct use and agent use send the saved digest to the runner. A different digest stops processing before the engine exchanges input or interprets a program frame.
+
+[Schedules](../src/jobs.rt) store the digest returned by the successful check. A new script must pass a fresh check. An unchanged script carries its identity through title and cron edits, pause, resume, reserving the next occurrence, manual execution and automatic execution. The same check applies when inspecting the saved source by job ID. A caller cannot supply a replacement digest. A failed scheduled execution still reserves its next time and records an error instead of committing output or file snapshots.
+
+The `program_record` contract covers the transition given the prior identity flag, the presence of a new receipt, the proposed stored identity flag and equality. A prior applicable identity must be retained exactly. Without one, the record must have an identity if and only if a check supplied one. The engine is responsible for looking up the right record and comparing the source. These checks trust the database and runner. They cannot detect an administrator replacing the entire database record.
+
+Older records have no digest to compare. They retain the existing Rattle verification and any count checks. A successful save or resume of an old schedule establishes its first binding. Older tools acquire one on a new installation. A malformed stored digest fails before dispatch.
+
+[Offline persistence tests](../tests/saved_programs.py) exercise the compiled engine with synthetic protocol peers. At [1fb0aed](https://github.com/h1km4t1ll0/ratchet/commit/1fb0aed97d9897cdba893aff986e3e987c29cca5) a changed receipt was accepted on three installed tool paths, three script inspection paths, a schedule edit, a resume and a manual job run. The job result was marked successful. The test deliberately uses incompatible receipts, without claiming that the real runner emitted them.
+
+### Compiler isolation
+
 The compiler reads the [proof kit](../scripts/proof-kit) at `/proof` inside its chroot. AnTT reads the ELF build ID at `/proc/self/exe` to check artifact compatibility. The image places the actual pinned compiler at that path in the compiler jail. No procfs is mounted there. The program runs in a smaller root containing only its executable, with a separate eight-second wall clock limit and three seconds of CPU time.
 
 ### How Hex limits data access

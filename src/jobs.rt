@@ -21,6 +21,29 @@ pub fn save(id: &str, prompt: &str, minutes: u64) -> Res<()> {
     db::save(&file,&format!("{{\"id\":{},\"prompt\":{},\"minutes\":\"{minutes}\",\"next\":{next}}}",q(id),q(prompt)))
 }
 
+// Only call on a server-side record. Legacy jobs have no executable
+// field. A malformed field is not permission to accept a different one.
+fn identity(job: &Value) -> Res<Option<&str>> {
+    if job.get("executable").is_err() { return Ok(None); }
+    Ok(Some(hex::stored_digest(job.field("executable")?)?))
+}
+
+#[unconfined]
+pub fn inspect(id: &str, script: &str, op: &str) -> Res<String> {
+    let saved = db::optional(&path(id)?, 32768)?;
+    let mut proof = None;
+    if !saved.is_empty() {
+        let job = json::parse(&saved)?;
+        if job.field("script").ok() == Some(script) {
+            proof = identity(&job)?.map(|s| s.to_string());
+        }
+    }
+    if op == "testScript" {
+        return Ok(q(&hex::execute(script, id, false, proof.as_deref())?));
+    }
+    hex::inspect(script, id, op == "previewScript", proof.as_deref())
+}
+
 #[unconfined]
 fn persist(id:&str, v:&Value, paused:bool, check:bool, reviewed:Option<&str>) -> Res<()> {
     let file=path(id)?;
@@ -30,11 +53,19 @@ fn persist(id:&str, v:&Value, paused:bool, check:bool, reviewed:Option<&str>) ->
     let offset=v.field("offset")?;
     let prompt=v.field("prompt").unwrap_or("");
     if title.is_empty() || title.len()>256 || prompt.len()>4096 || offset.len()>5 {return Err("Check the task name and description.".to_string());}
-    if check {hex::check(script,reviewed)?;}
+    let checked = if check { Some(hex::check(script, reviewed)?) } else { None };
+    let stored = checked.as_deref().or(reviewed);
+    if !gate::program_record(reviewed.is_some(), checked.is_some(), stored.is_some(), stored == reviewed) {
+        return Err("The verified program changed. The task was not updated.".to_string());
+    }
+    let binding = match stored {
+        Some(digest) => format!(",\"executable\":{}", q(digest)),
+        None => String::new(),
+    };
     let due=cron::next(expr,offset,now_ms())?;
     let next=if paused {0} else {due};
-    let text=format!("{{\"id\":{},\"title\":{},\"prompt\":{},\"script\":{},\"cron\":{},\"offset\":{},\"paused\":{paused},\"next\":{next}}}",q(id),q(title),q(prompt),q(script),q(expr),q(offset));
-    if text.len()>30000 {return Err("Script is too long.".to_string());}
+    let text=format!("{{\"id\":{},\"title\":{},\"prompt\":{},\"script\":{},\"cron\":{},\"offset\":{},\"paused\":{paused},\"next\":{next}{binding}}}",q(id),q(title),q(prompt),q(script),q(expr),q(offset));
+    if text.len()>30000 + binding.len() {return Err("Script is too long.".to_string());}
     db::save(&file,&text)
 }
 
@@ -51,7 +82,8 @@ pub fn create(id:&str,v:&Value,reviewed:Option<&str>) -> Res<()> {
 pub fn edit(id:&str,v:&Value)->Res<()> {
     let old=json::parse(&db::load(&path(id)?,32768)?)?;
     let changed=old.field("script")?!=v.field("script")?;
-    persist(id,v,old.get("next")?.number()?==0,true,None)?;
+    let reviewed = if changed { None } else { identity(&old)? };
+    persist(id,v,old.get("next")?.number()?==0,true,reviewed)?;
     if changed {
         for n in 0..8 {db::delete(&format!("snapshot/{id}/{n}"))?;}
     }
@@ -61,7 +93,7 @@ pub fn edit(id:&str,v:&Value)->Res<()> {
 #[unconfined]
 pub fn pause(id:&str,paused:bool)->Res<()> {
     let job=json::parse(&db::load(&path(id)?,32768)?)?;
-    persist(id,&job,paused,!paused,None)
+    persist(id,&job,paused,!paused,identity(&job)?)
 }
 
 #[unconfined]
@@ -74,13 +106,13 @@ pub fn run(id:&str,scheduled:bool)->Res<()> {
     if scheduled {
         let next=job.get("next")?.number()?;
         if next==0 || next>now_ms() {return Ok(());}
-        if job.get("script").is_ok(){persist(id,&job,false,false,None)?;}
+        if job.get("script").is_ok(){persist(id,&job,false,false,identity(&job)?)?;}
         else {save(id,prompt,job.field("minutes")?.parse::<u64>().unwrap_or(0))?;}
     }
     let _=fs::remove_file(&crate::scope::temp("stop"));
     let start=now_ms();
     let result=if let Ok(script)=job.field("script"){
-        hex::execute(script,id,true)
+        hex::execute(script,id,true,identity(&job)?)
     }else if prompt=="/evolve" {
         evolve::evaluate("evolve","").map(|v|format!("Instructions updated: {v}"))
     }else{agent::run(&session,prompt,false,"read","off")};

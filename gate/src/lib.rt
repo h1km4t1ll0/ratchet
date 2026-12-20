@@ -389,3 +389,16 @@ pub fn reviewed_program(pinned: bool, width: usize, same: bool) -> bool
 {
     !pinned || (width == 64 && same)
 }
+
+/// Keep an applicable approval across rechecks and metadata-only saves.
+/// Without a previous approval, only a checked build can establish one.
+#[total]
+pub fn program_record(prior: bool, checked: bool, stored: bool, same: bool) -> bool
+    ensures { result ≡ ((prior && (stored && same)) || (not prior && ((checked && stored) || (not checked && not stored)))) }
+    ensures kept { result ≡ true → prior ≡ true → stored ≡ true }
+    ensures stable { result ≡ true → prior ≡ true → same ≡ true }
+    ensures checked_saved { result ≡ true → checked ≡ true → stored ≡ true }
+    ensures origin { result ≡ true → stored ≡ true → (prior || checked) ≡ true }
+{
+    if prior { stored && same } else { checked == stored }
+}

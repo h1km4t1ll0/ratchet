@@ -1,0 +1,52 @@
+// The record is private to the engine. Store the source, applicable unit
+// and reviewed executable together. Never include trial or example data.
+use crate::{Res, db, hex, measure, scope, store};
+
+const TOOL: &str = "ratchet:tool:v2:";
+const COUNT: &str = "ratchet:count:v1:";
+const INVALID: &str = "Invalid stored tool. Generate a new draft.";
+const MAX: usize = 16384;
+
+#[derive(Drop)]
+pub(super) struct Installed {
+    pub script: String,
+    pub proof: Option<String>,
+    pub reference: Option<&'static str>,
+}
+
+#[unconfined]
+pub(super) fn save(id: &str, script: &str, proof: &str, unit: Option<&str>) -> Res<()> {
+    let digest = hex::stored_digest(proof)?;
+    let unit = unit.unwrap_or("");
+    db::save(&format!("custom/{id}"), &format!("{TOOL}{digest}:{unit}\n{script}"))
+}
+
+#[unconfined]
+pub(super) fn load(id: &str) -> Res<Installed> {
+    if !scope::admin() { return Err("Insufficient permissions".to_string()); }
+    // Use store::name so a later built-in command cannot hide an older tool.
+    let record = db::load(&format!("custom/{}", store::name(id)?), MAX + 128)?;
+    let (script, proof, unit) = if let Some(data) = record.strip_prefix(TOOL) {
+        let (header, source) = data.split_once('\n').ok_or(INVALID)?;
+        let (digest, selected) = header.split_once(':').ok_or(INVALID)?;
+        let proof = Some(hex::stored_digest(digest)?.to_string());
+        let unit = if selected.is_empty() { None } else { Some(selected) };
+        if let Some(known) = measure::unit(source) {
+            if unit != Some(known) { return Err(measure::WRONG.to_string()); }
+        }
+        (source, proof, unit)
+    } else if let Some(data) = record.strip_prefix(COUNT) {
+        let (selected, source) = data.split_once('\n').ok_or(measure::WRONG)?;
+        if measure::unit(source).is_some() { return Err(measure::WRONG.to_string()); }
+        (source, None, Some(selected))
+    } else {
+        if record.starts_with("ratchet:") { return Err(INVALID.to_string()); }
+        (record.as_str(), None, None)
+    };
+    if script.is_empty() || script.len() > MAX { return Err(INVALID.to_string()); }
+    let reference = match unit {
+        Some(name) => Some(measure::source(name)?),
+        None => None,
+    };
+    Ok(Installed { script: script.to_string(), proof, reference })
+}

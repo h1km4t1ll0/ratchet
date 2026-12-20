@@ -116,3 +116,7 @@ expect_rejection reviewed_program '/pub fn reviewed_program/,/^}/s/width == 64 \
 expect_rejection reviewed_program '/pub fn reviewed_program/,/^}/s/width == 64 \&\& same/same/' 'an incomplete preview digest'
 expect_rejection reviewed_program '/pub fn reviewed_program/,/^}/s/!pinned || //' 'requiring a previous preview on the first verification'
 expect_rejection export_summary '/pub fn export_summary/,/^}/s/=> saved \&\& confirm/=> confirm/' 'a summary without a successful write'
+expect_rejection program_record '/^    if prior /s/stored \&\& same/stored/' 'replacing the approved executable on recheck'
+expect_rejection program_record '/^    if prior /s/stored \&\& same/same/' 'dropping a previously stored approval'
+expect_rejection program_record '/^    if prior /s/checked == stored/!checked || stored/' 'minting an unchecked program identity'
+expect_rejection program_record '/^    if prior /s/checked == stored/checked || !stored/' 'discarding the initial checked identity'

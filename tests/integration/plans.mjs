@@ -64,6 +64,27 @@ export async function testPlans(root, other, operator, drive, scripts) {
     await root('chat', { id: planId, intent: 'links', input: 'Give me a link to the knowledge base' }),
     '[Knowledge base](#/knowledge)',
   )
+  // Reuse the actual plan and the two distinct verified executables from
+  // this suite. No request field may substitute a digest during a save.
+  const attached = { ...updated, id: updated.token, executable: verified.proof, proof: verified.proof }
+  assert.equal((await nextJob()).executable, updated.proof)
+  await root('pauseJob', attached)
+  await root('editJob', { ...attached, title: 'Later', cron: '0 11 * * *' })
+  assert.equal((await nextJob()).next, 0)
+  assert.equal((await nextJob()).executable, updated.proof)
+  assert.equal((await root('previewScript', attached)).proof, updated.proof)
+  await root('runJob', attached)
+  assert.equal((await root('state')).history.at(-1).result, 'Tea time')
+  assert.equal((await nextJob()).next, 0)
+  assert.notEqual(verified.proof, updated.proof)
+  const edited = { ...attached, script: contract, executable: updated.proof, proof: updated.proof }
+  await root('editJob', edited)
+  await root('resumeJob', edited)
+  assert.equal((await nextJob()).executable, verified.proof)
+  assert.equal((await root('verifyScript', edited)).proof, verified.proof)
+  await root('runJob', edited)
+  assert.equal((await root('state')).history.at(-1).result, 'ok')
+  console.log('PASS  saved schedule keeps the reviewed executable until a checked source replacement')
   await root('unschedule', { id: updated.token })
   if (process.env.RATCHET_TEST_CRON === '1') {
     const script = 'fn run() { let mut n = 0; for i in 1..=10 { n += i; } println!("{n}"); }'
@@ -81,6 +102,7 @@ export async function testPlans(root, other, operator, drive, scripts) {
     }
     assert.equal(rows.at(-1)?.content, '55')
     assert.ok((await nextJob()).next > due)
+    assert.equal((await nextJob()).executable, draft.proof)
     await root('unschedule', { id: draft.token })
     console.log('PASS  /cron → chat approval → actual scheduler tick → report 55')
   }

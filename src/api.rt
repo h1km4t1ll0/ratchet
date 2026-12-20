@@ -292,8 +292,7 @@ pub fn dispatch_to(v: &Value, out: &mut http::Live) -> Res<String> {
         "addRule" | "replaceRules" => evolve::adopt(input,v.field("base")?,op=="replaceRules")?,
         "plan" => return crate::hex::generate(input,v.field("offset")?),
         "compareRepair" => return Ok(q(crate::repair::compare(v.field("base")?, v.field("script")?)?)),
-        "verifyScript" | "previewScript" => return crate::hex::inspect(v.field("script")?,id,op=="previewScript"),
-        "testScript" => return Ok(q(&crate::hex::execute(v.field("script")?,id,false)?)),
+        "verifyScript" | "previewScript" | "testScript" => return jobs::inspect(id, v.field("script")?, op),
         "toolSource" => return Ok(q(&crate::custom::source(id)?)),
         "verifyTool" | "previewTool" => {
             return crate::custom::inspect(id, v.field("script")?, input, op=="previewTool");
