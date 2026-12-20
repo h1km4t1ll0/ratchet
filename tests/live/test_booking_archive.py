@@ -72,8 +72,12 @@ class PublishedBooking(RecordChecks):
         self.assertIsNone(partial["trace"])
 
     def test_only_projected_synthetic_evidence_is_public(self):
-        path = Path(__file__).resolve().parents[2] / "docs" / "booking-runs.json"
-        archive = read(path)
+        docs = Path(__file__).resolve().parents[2] / "docs"
+        for name in ("booking-runs.json", "booking-repeat.json"):
+            with self.subTest(name=name):
+                self.check_projected_evidence(read(docs / name))
+
+    def check_projected_evidence(self, archive):
         self.assertEqual(set(archive), {"prompt", "model_sha256", "reference_revision", "attempts"})
         snapshot_fields = {"inputs_sha256", "files_sha256", "changes"}
         partial = {"case", "changed", "trace", "trace_ok", "snapshot"}

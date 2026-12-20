@@ -87,3 +87,22 @@ A missing or mismatched action loses its binding. The file, action and final ans
 The disposable Ratchet driver can accept only a local offer tied to the same turn. It requires the input-linked output check, a nonblank source, a tool token, the executable digest and the matching example and result. Duplicate JSON keys invalidate the offer. The driver takes the token from that single validated record and keeps it out of the public binding. A successful answer can still receive credit when the driver declines to save the tool.
 
 On [fd4e154](https://github.com/h1km4t1ll0/ratchet/tree/fd4e154190729b15c3fdf495750d28d041c5babd), four synthetic plans passed the recorder with a duplicate proof, duplicate token, report-only output check or empty source. The [negative tests](../tests/live/test_pair.py) now refuse each. This checks how a benchmark grants consent. The product still requires explicit approval and the server independently verifies the program at installation. Older archives lack the original private proposals and cannot be rechecked for this property.
+
+## Independent replication on 20 December 2026
+
+The [replication log](booking-repeat.json) preserves the paired run on 3b43bb9 and two subsequent Ratchet checks in execution order. Each used a fresh installation and the same proved engine binary. The paired agents ran sequentially in separate workspaces, each with a fresh local Qwen3.5-0.8B CPU server on identical weights. Proof and browser checks shared the host. Timings are observations, with no speed ranking.
+
+| Driver | First (s) | Approval (s) | Offline (s) | Model calls, first / offline | Successful actions, first / offline | Action marker |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| [Ratchet 3b43bb9](https://github.com/h1km4t1ll0/ratchet/tree/3b43bb9e5392165d2227a3f4a685c5fc7e5f1125) | 13.824 | 0.059 | 0.028 | 0 / 0 | 2 of 2 / 2 of 2 | Unmeasured |
+| [Reference](../tests/live/reference.json) | 1800 cap | — | — | 6 / — | Unknown / — | — |
+| [Ratchet 8737dae](https://github.com/h1km4t1ll0/ratchet/tree/8737daede3d6d35ae002cd4869532e2fd4b684df) | 17.159 | 0.042 | 0.028 | 0 / 0 | 2 of 2 / 2 of 2 | Match |
+| [Ratchet 5be75ac](https://github.com/h1km4t1ll0/ratchet/tree/5be75acfd587a75e950f481b83db706c58a3fef4) | 13.496 | 0.042 | 0.022 | 0 / 0 | 2 of 2 / 2 of 2 | Match |
+
+Each Ratchet pair read 13 days and returned 312 hours. After approval, changing the file to one day and restarting the server in the same chat produced 24 hours. Every turn preserved the expected file bytes and completed with the exact reply. No request reached the offline endpoint. The installation was stable across each restart and different across the three pairs.
+
+The reference reached its first wall limit after six model calls. The partial snapshot matched both original files. No usable action log was available. Successful actions are unknown, the first answer is ungraded and the offline phase was skipped. The earlier seven-call timeout remains in the original archive. Neither result supports a comparative success or latency claim.
+
+The two follow-ups check the action marker in addition to the name and executable. The last also uses the stricter first-offer check and waits for each model socket to start listening before the turn. These checks cover one fixed-duration question. They cannot establish general language understanding or the correctness of arbitrary generated programs.
+
+The [file regression](booking-repeat-regressions.json) on the paired engine reproduced all 16 original and changed turns, including the 12 scoped edits, two dispatch cases and two counts. File checks, successful action evidence and completed answers matched in every case. The runs used 57 model requests and 43 successful actions out of 43 in 151.640 summed turn seconds. The record stores deltas against the published baseline. [Replay tests](../tests/live/test_booking_repeat.py) independently verify grades, file hashes, receipts and the missing reference grade.

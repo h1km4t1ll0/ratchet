@@ -1,0 +1,136 @@
+{
+  "revision": "3b43bb9e5392165d2227a3f4a685c5fc7e5f1125",
+  "engine_sha256": "0347c9cc0fb58e67d3765ae4e54d33fd45d1899bf4763f1bcfec0c2cd1acf23b",
+  "model_sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+  "base": "tests/live/regress.py",
+  "tasks": [
+    {
+      "case": "dispatch",
+      "changed": false,
+      "model_requests": 6,
+      "delta": {
+        "seconds": 28.44
+      }
+    },
+    {
+      "case": "dispatch",
+      "changed": true,
+      "model_requests": 6,
+      "delta": {
+        "seconds": 11.76
+      }
+    },
+    {
+      "case": "maintenance",
+      "changed": false,
+      "model_requests": 4,
+      "delta": {
+        "seconds": 13.92
+      }
+    },
+    {
+      "case": "release",
+      "changed": false,
+      "model_requests": 4,
+      "delta": {
+        "seconds": 14.57
+      }
+    },
+    {
+      "case": "invoice",
+      "changed": false,
+      "model_requests": 3,
+      "delta": {
+        "seconds": 8.15
+      }
+    },
+    {
+      "case": "incident",
+      "changed": false,
+      "model_requests": 2,
+      "delta": {
+        "seconds": 6.02
+      }
+    },
+    {
+      "case": "handoff",
+      "changed": false,
+      "model_requests": 4,
+      "delta": {
+        "seconds": 18.62
+      }
+    },
+    {
+      "case": "returns",
+      "changed": false,
+      "model_requests": 4,
+      "delta": {
+        "seconds": 5.14
+      }
+    },
+    {
+      "case": "maintenance",
+      "changed": true,
+      "model_requests": 4,
+      "delta": {
+        "seconds": 6.63
+      }
+    },
+    {
+      "case": "release",
+      "changed": true,
+      "model_requests": 4,
+      "delta": {
+        "seconds": 8.35
+      }
+    },
+    {
+      "case": "invoice",
+      "changed": true,
+      "model_requests": 3,
+      "delta": {
+        "seconds": 4.12
+      }
+    },
+    {
+      "case": "incident",
+      "changed": true,
+      "model_requests": 2,
+      "delta": {
+        "seconds": 1.76
+      }
+    },
+    {
+      "case": "handoff",
+      "changed": true,
+      "model_requests": 4,
+      "delta": {
+        "seconds": 11.69
+      }
+    },
+    {
+      "case": "returns",
+      "changed": true,
+      "model_requests": 5,
+      "delta": {
+        "seconds": 7.79
+      }
+    },
+    {
+      "case": "roster",
+      "changed": false,
+      "model_requests": 1,
+      "delta": {
+        "seconds": 3.8
+      }
+    },
+    {
+      "case": "vacancies",
+      "changed": true,
+      "model_requests": 1,
+      "delta": {
+        "seconds": 0.88
+      }
+    }
+  ]
+}
