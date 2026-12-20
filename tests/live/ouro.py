@@ -5,8 +5,8 @@ import sys
 import threading
 
 from bridge import serve
-from cases import cases, grade, seed
-from recorder import snapshot
+from cases import cases, exact_reply, seed
+from recorder import assess
 from evidence import ouro_trace, supported
 from ouroboros import config
 from ouroboros.agent import make_agent
@@ -60,12 +60,12 @@ print(
         {
             "case": case,
             "changed": changed,
-            "snapshot": snapshot(case, root, changed),
-            "ok": grade(case, answer, root, changed),
+            **assess(case, answer, root, changed),
             "text": answer,
             "actions": usage.get("tool_call_counts"),
             "trace": trace,
             "trace_ok": supported(case, trace),
+            "exact_reply_ok": exact_reply(case, answer, changed),
             "reason": usage.get("reason_code"),
             "seconds": usage.get("duration_sec"),
         }

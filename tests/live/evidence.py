@@ -2,7 +2,7 @@
 
 import json
 
-from cases import outputs, workspace
+from cases import EXPORTS, outputs, workspace
 
 
 def _entry(tool, path, success, allowed):
@@ -21,15 +21,6 @@ def final_answer(completed, text):
     return completed is True and isinstance(text, str) and bool(text.strip()) and not text.strip().startswith(
         "Hex stopped without a final answer."
     )
-
-
-EXPORTS = {
-    "inspection": ("intake.md", "lots.csv", "review.txt"),
-    "dispatch": ("paging.txt", "alerts.csv", "page.txt"),
-    "restock": ("replenishment.md", "inventory.csv", "order.txt"),
-    "pickup": ("window.txt", "arrivals.csv", "pickup.txt"),
-    "sorting": ("sorting.md", "parcels.csv", "belt.txt"),
-}
 
 
 def export_receipt(case, messages):

@@ -1,10 +1,13 @@
 """Offline checks for the live experiment's independent success criteria."""
 
+import csv
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 
-from cases import cases, files, grade, pickup_reply, seed
+from recorder import grade
+from cases import cases, exact_reply, files, pickup_reply, seed
 
 
 class Grading(unittest.TestCase):
@@ -16,7 +19,7 @@ class Grading(unittest.TestCase):
 
     def test_exact_answers(self):
         answers = {"invoice": "3537", "incident": "JET-7K4", "returns": "R19,R36"}
-        self.assertEqual(set(cases), set(answers) | {"handoff", "maintenance", "release", "dispatch", "restock", "sorting", "pickup", "inspection"})
+        self.assertEqual(set(cases), set(answers) | {"handoff", "maintenance", "release", "dispatch", "restock", "sorting", "pickup", "inspection", "kiln"})
         for case, answer in answers.items():
             self.assertTrue(grade(case, answer + "\n", self.root))
             self.assertFalse(grade(case, "Result " + answer, self.root))
@@ -111,6 +114,39 @@ class Grading(unittest.TestCase):
             target.write_bytes(correct)
             (root / "CHANGELOG.md").write_text("extra change")
             self.assertFalse(grade("release", "Done", root, changed))
+
+    def test_kiln_checks_unicode_bytes_file_order_and_reply_independently(self):
+        for changed in (False, True):
+            root = self.root.parent / str(changed)
+            seed(root, changed, "kiln")
+            rows = csv.DictReader((root / "ceramics.csv").read_text(encoding="utf-8").splitlines())
+            stamps = []
+            for row in rows:
+                heat = int(row["heat"])
+                accepted = (row["glaze"] == "satin" and 920 < heat <= 970 if changed else
+                            row["glaze"] == "matte" and 900 <= heat < 960)
+                if accepted:
+                    stamps.append(row["stamp"])
+            text = ",".join(stamps)
+            size = str(len(text.encode("utf-8")))
+            self.assertEqual(size, "8" if changed else "12")
+            self.assertTrue(exact_reply("kiln", size, changed))
+            for wrong in [str(len(text)), size + "\n", "0" + size, size + " bytes", "queue.txt", ""]:
+                self.assertFalse(exact_reply("kiln", wrong, changed))
+            out = root / "queue.txt"
+            self.assertFalse(grade("kiln", size, root, changed))
+            for wrong in [text + "\n", text.replace(",", ", "), unicodedata.normalize("NFD", text),
+                          ",".join(reversed(stamps)), ",".join(stamps[1:]), text + (",山5" if changed else ",π7"),
+                          text + (",Ç8" if changed else ",青5")]:
+                out.write_bytes(wrong.encode())
+                self.assertFalse(grade("kiln", size, root, changed))
+            out.write_bytes(text.encode())
+            self.assertTrue(grade("kiln", "wrong answer", root, changed))
+            (root / "archive.txt").unlink()
+            self.assertFalse(grade("kiln", size, root, changed))
+        self.assertIsNone(exact_reply("inspection", "done", False))
+        self.assertTrue(exact_reply("pickup", "J8,B1,Q6", False))
+        self.assertFalse(exact_reply("pickup", "J8,B1,Q6", True))
 
     def test_dispatch_requires_threshold_order_and_preserved_inputs(self):
         for changed, expected in [(False, b"A27,A09"), (True, b"P07,P01")]:

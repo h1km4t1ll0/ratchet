@@ -8,8 +8,8 @@ import sys
 import time
 from pathlib import Path
 
-from cases import cases, grade, seed
-from recorder import snapshot
+from cases import cases, exact_reply, seed, writable
+from recorder import assess
 from evidence import export_receipt, final_answer, ratchet_trace, supported
 
 case = sys.argv[1]
@@ -56,7 +56,7 @@ started = time.monotonic()
 completed = True
 try:
     text = call(
-        "chat", id="bench1", input=cases[case], access="full" if case in ("handoff", "maintenance", "release", "dispatch", "restock", "sorting", "pickup", "inspection") else "read"
+        "chat", id="bench1", input=cases[case], access="full" if writable(case) else "read"
     )
 except RuntimeError as err:
     completed = False
@@ -70,8 +70,7 @@ print(
         {
             "case": case,
             "changed": changed,
-            "snapshot": snapshot(case, root, changed),
-            "ok": grade(case, text, root, changed),
+            **assess(case, text, root, changed),
             "text": text,
             "actions": [entry["tool"] for entry in trace],
             "completed": completed,
@@ -79,6 +78,7 @@ print(
             "receipt": export_receipt(case, messages),
             "trace": trace,
             "trace_ok": supported(case, trace),
+            "exact_reply_ok": exact_reply(case, text, changed),
             "seconds": round(elapsed, 2),
         }
     ),

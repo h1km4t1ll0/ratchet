@@ -5,7 +5,7 @@ import hashlib
 import os
 import stat
 
-from cases import cases, outputs, workspace
+from cases import cases, grade_files, outputs, workspace
 
 
 @contextmanager
@@ -34,7 +34,7 @@ def _hashes(files):
     return {name: hashlib.sha256(files[name]).hexdigest() for name in sorted(files)}
 
 
-def snapshot(case, root, changed):
+def _capture(case, root, changed):
     """Project only known fixture names. Partial evidence never earns a pass."""
     if case not in cases:
         raise ValueError("Unknown task")
@@ -44,15 +44,30 @@ def snapshot(case, root, changed):
         with _opened(root, os.O_DIRECTORY) as directory:
             names = set(os.listdir(directory))
             if not set(original) <= names <= set(original) | targets:
-                return None
+                return None, None
             final = {name: _read(directory, name) for name in sorted(names)}
         delta = {}
         for name, data in final.items():
             if original.get(name) == data:
                 continue
             if name not in targets or len(data) > 8192:
-                return None
+                return None, None
             delta[name] = data.decode("utf-8")
-        return {"inputs_sha256": _hashes(original), "files_sha256": _hashes(final), "changes": delta}
+        return final, {"inputs_sha256": _hashes(original), "files_sha256": _hashes(final), "changes": delta}
     except (OSError, ValueError):
-        return None
+        return None, None
+
+
+def snapshot(case, root, changed):
+    """A stopped turn can have evidence, but never a grade."""
+    return _capture(case, root, changed)[1]
+
+
+def assess(case, answer, root, changed=False):
+    final, record = _capture(case, root, changed)
+    passed = final is not None and grade_files(case, answer, final, changed)
+    return {"snapshot": record, "ok": passed}
+
+
+def grade(case, answer, root, changed=False):
+    return assess(case, answer, root, changed)["ok"]

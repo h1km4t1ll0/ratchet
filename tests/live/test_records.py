@@ -7,7 +7,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from cases import cases, grade, outputs, pickup_reply, seed, workspace
+from recorder import grade
+from cases import cases, outputs, pickup_reply, seed, workspace
 from evidence import final_answer, supported
 
 

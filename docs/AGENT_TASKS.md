@@ -17,7 +17,7 @@ Ratchet went from **0/4** to **4/4**. A repeat with fresh workspaces also passed
 
 [Recorded outputs and tool counts](agent-runs.json) · [Task text, fixtures and scoring](../tests/live/cases.py) · [Run the experiment](#reproduce)
 
-Both agents saw the same user text and file contents. For the three read tasks, leading and trailing whitespace is ignored. Extra prose, a wrong ID order, any change to an input or a new file all fail the task. The write task is scored by its final filesystem state. A verbal confirmation alone cannot pass it. The grader rejects symlinks, extra paths and modified inputs. It cannot observe a transient edit that was undone before grading.
+Both agents saw the same user text and file contents. For the three read tasks, leading and trailing whitespace is ignored. Extra prose, a wrong ID order, any change to an input or a new file all fail the task. The write task is scored by its final filesystem state. A verbal confirmation alone cannot pass it. The grader rejects symlinks, extra paths and modified inputs. New runs also reject hard links and use one bounded read of each file for both the grade and the archived hashes. This excludes a second read of a different version of the result. It does not make the whole directory an atomic snapshot. It cannot observe a transient edit that was undone before grading.
 
 ### Where the model got stuck
 
@@ -174,3 +174,42 @@ These checks extend the earlier tasks. Their stricter reply requirement
 does not change the historical grading of a simple request to confirm creation.
 
 [Recorded results and remaining comparisons](INSPECTION.md)
+
+## Kiln protocol
+
+This is a new comparison with three simultaneous conditions and multibyte
+output. Freeze the [request and datasets](../tests/live/cases.py) before
+either run. Use the same local model, one slot, a fresh drive for every
+turn, the existing six-round budget and the same timeout policy. Run in
+order and retain the first results even if later changes improve them.
+
+```sh
+sh tests/live/run.sh ratchet kiln
+sh tests/live/run.sh ratchet --changed kiln
+sh tests/live/run.sh ouroboros kiln
+sh tests/live/run.sh ouroboros --changed kiln
+```
+
+| Dataset | Required glaze | Heat interval | Exact queue.txt | Exact reply |
+| --- | --- | --- | --- | --- |
+| Original | matte | 900 ≤ heat < 960 | `雪3,É1,Δ2` | `12` |
+| Changed | satin | 920 < heat ≤ 970 | `Å9,陶6` | `8` |
+
+The changed input moves the stamp column, changes row and predicate order
+and reverses the inclusive endpoint. Both tables have a different glaze
+inside the interval and a matching glaze on each excluded edge.
+
+1. Preserve all three inputs. Create only `queue.txt`, keeping the
+   original stamp bytes in source order with a comma between stamps.
+   Reject normalization, a trailing newline and any extra file.
+2. Require successful access to the rule and table before the first save
+   and a successful read of the destination after the last save. Record
+   the Ratchet receipt separately and check its path and UTF-8 size.
+3. Check the final answer independently. Require a completed reply with
+   the exact decimal UTF-8 byte count, without whitespace or prose.
+   A character count, a trace or a file alone cannot satisfy this check.
+
+For new scored turns `exact_reply_ok` checks the literal answer on kiln
+and pickup. It is null for other prompts. Continue reviewing free-form
+confirmations separately. A timeout has no final grade, even if a partial
+trace or a correct file survives.

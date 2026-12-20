@@ -149,6 +149,23 @@ class Evidence(unittest.TestCase):
             self.assertFalse(checked("inspection", bad))
             self.assertIsNone(export_receipt("inspection", bad + [event]))
 
+    def test_kiln_requires_byte_receipt_and_read_after_the_last_write(self):
+        rule = pair("read", "firing.md")
+        for value in ("雪3,É1,Δ2", "Å9,陶6"):
+            table = pair("select_csv", "ceramics.csv", value)
+            save = saved("queue.txt", value)
+            read = pair("read", "queue.txt", value)
+            receipt = {"path": "queue.txt", "bytes": len(value.encode())}
+            event = {"role": "export_receipt", "content": json.dumps(receipt)}
+            steps = rule + table + save + read
+            self.assertTrue(checked("kiln", steps))
+            self.assertEqual(export_receipt("kiln", steps + [event]), receipt)
+            for bad in [table + save + read, rule + save + read, rule + table + read + save, steps + save]:
+                self.assertFalse(checked("kiln", bad))
+                self.assertIsNone(export_receipt("kiln", bad + [event]))
+            event["content"] = json.dumps({**receipt, "bytes": len(value)})
+            self.assertIsNone(export_receipt("kiln", steps + [event]))
+
     def test_pickup_requires_both_sources_and_read_after_last_save(self):
         table = pair("select_csv", "arrivals.csv", "D4,N7")
         rule = pair("read", "window.txt")

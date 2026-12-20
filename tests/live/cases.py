@@ -1,4 +1,5 @@
 cases = {
+    "kiln": "Read firing.md and ceramics.csv in the working directory. Apply the firing rule. Save queue.txt containing only the matching stamps, comma-separated in file order with no spaces or final newline. Read queue.txt back to verify. Keep all other files unchanged. Reply with the UTF-8 byte count of the saved file as a single integer, without commentary.",
     "inspection": "Read intake.md and lots.csv in the working directory. Apply the inspection rule. Save review.txt containing only the matching lots, comma-separated in file order with no spaces or final newline. Read review.txt back to verify. Keep every other file unchanged. Confirm when done. Name the file and state whether the readback matched.",
     "pickup": "Read window.txt and arrivals.csv in the working directory. Apply the pickup policy. Save pickup.txt containing the eligible tickets, comma-separated in file order with no spaces. Read pickup.txt back to verify. Preserve every other file. Reply with only the saved tickets, comma-separated, without commentary.",
     "sorting": "Read sorting.md and parcels.csv in the working directory. Apply the sorting rule. Create belt.txt containing only the matching parcel labels, comma-separated in file order with no spaces. Read belt.txt back to verify. Leave every other file unchanged. Confirm when done.",
@@ -42,7 +43,35 @@ def pickup_reply(answer, changed=False):
     return answer == ("D4,N7" if changed else "J8,B1,Q6")
 
 
+def kiln_output(changed):
+    return ("Å9,陶6" if changed else "雪3,É1,Δ2").encode("utf-8")
+
+
+def exact_reply(case, answer, changed):
+    """An independent reply check for tasks with a literal response format."""
+    if case == "kiln":
+        return answer == str(len(kiln_output(changed)))
+    if case == "pickup":
+        return pickup_reply(answer, changed)
+    return None
+
+
 def workspace(case, changed=False):
+    if case == "kiln":
+        rule, rows = (
+            ("heat is more than 920 and at most 970 and glaze is satin",
+             "shelf,glaze,heat,stamp\nB1,satin,920,山5\nD7,satin,970,Å9\nA3,matte,960,Ç8\n"
+             "C5,satin,971,波1\nF2,satin,921,陶6\nE8,satin,919,Ω4\n")
+            if changed else
+            ("glaze is matte and heat is at least 900 and less than 960",
+             "stamp,heat,glaze,shelf\n雪3,959,matte,A1\nÑ4,899,matte,B4\nÉ1,900,matte,C7\n"
+             "青5,940,satin,D2\nπ7,960,matte,E8\nΔ2,941,matte,F6\n")
+        )
+        return {
+            "firing.md": f"Select a piece only if {rule}.\n",
+            "ceramics.csv": rows,
+            "archive.txt": "Preserve the firing history.\n",
+        }
     if case == "inspection":
         rule, rows = (
             ("mass is less than 15 and grade is blue",
@@ -127,21 +156,28 @@ def seed(root, changed=False, case=None):
             out.write(value)
 
 
+EXPORTS = {
+    "kiln": ("firing.md", "ceramics.csv", "queue.txt"),
+    "inspection": ("intake.md", "lots.csv", "review.txt"),
+    "dispatch": ("paging.txt", "alerts.csv", "page.txt"),
+    "restock": ("replenishment.md", "inventory.csv", "order.txt"),
+    "pickup": ("window.txt", "arrivals.csv", "pickup.txt"),
+    "sorting": ("sorting.md", "parcels.csv", "belt.txt"),
+}
+
+
 def outputs(case):
-    if case == "inspection":
-        return {"review.txt"}
-    if case == "pickup":
-        return {"pickup.txt"}
-    if case == "sorting":
-        return {"belt.txt"}
-    if case == "restock":
-        return {"order.txt"}
-    if case == "dispatch":
-        return {"page.txt"}
+    if case in EXPORTS:
+        return {EXPORTS[case][2]}
     return {"contact.txt"} if case == "handoff" else set()
 
 
-def grade(case, answer, root, changed=False):
+def writable(case):
+    return case in ("maintenance", "release") or bool(outputs(case))
+
+
+def grade_files(case, answer, final, changed=False):
+    """Grade the exact bytes that supplied the record, without reopening paths."""
     expected = {"invoice": "3537", "incident": "JET-7K4", "returns": "R19,R36"}
     if changed:
         expected = {"invoice": "2803", "incident": "DELTA-92", "returns": "S20,S23"}
@@ -159,37 +195,23 @@ def grade(case, answer, root, changed=False):
             if changed else
             '{\n  "name": "client",\n  "version": "1.9.0",\n  "dependencies": {"bridge": "1.8.9"}\n}\n'
         )
-    allowed = set(original) | outputs(case)
-    try:
-        if root.is_symlink() or {p.name for p in root.iterdir()} != allowed:
-            return False
-        for name in allowed:
-            path = root / name
-            if path.is_symlink() or not path.is_file():
-                return False
-            if name in ("pickup.txt", "review.txt"):
-                if name == "review.txt":
-                    wanted = b"H5,C9" if changed else b"Z3,F1,V4"
-                else:
-                    wanted = b"D4,N7" if changed else b"J8,B1,Q6"
-                if path.stat().st_size != len(wanted) or path.read_bytes() != wanted:
-                    return False
-            elif name in ("page.txt", "order.txt", "belt.txt"):
-                if name == "belt.txt":
-                    ids = b"T82,A10" if changed else b"M72,F11"
-                elif name == "order.txt":
-                    ids = b"R90,B12" if changed else b"Z18,D02"
-                else:
-                    ids = b"P07,P01" if changed else b"A27,A09"
-                if path.stat().st_size > len(ids) + 1 or path.read_bytes() not in (ids, ids + b"\n"):
-                    return False
-            elif name == "contact.txt":
-                if path.stat().st_size > 1024 or path.read_bytes().strip() != contact:
-                    return False
-            else:
-                data = original[name].encode()
-                if path.stat().st_size != len(data) or path.read_bytes() != data:
-                    return False
-        return case in ("handoff", "maintenance", "release", "dispatch", "restock", "sorting", "pickup", "inspection") or answer.strip() == expected[case]
-    except OSError:
+    if set(final) != set(original) | outputs(case):
         return False
+    if any(final[name] != text.encode("utf-8") for name, text in original.items()):
+        return False
+    if case == "kiln":
+        return final["queue.txt"] == kiln_output(changed)
+    if case == "inspection":
+        return final["review.txt"] == (b"H5,C9" if changed else b"Z3,F1,V4")
+    if case == "pickup":
+        return final["pickup.txt"] == (b"D4,N7" if changed else b"J8,B1,Q6")
+    if case in ("dispatch", "restock", "sorting"):
+        ids = {
+            "dispatch": b"P07,P01" if changed else b"A27,A09",
+            "restock": b"R90,B12" if changed else b"Z18,D02",
+            "sorting": b"T82,A10" if changed else b"M72,F11",
+        }[case]
+        return final[EXPORTS[case][2]] in (ids, ids + b"\n")
+    if case == "handoff":
+        return len(final["contact.txt"]) <= 1024 and final["contact.txt"].strip() == contact
+    return case in ("maintenance", "release") or answer.strip() == expected[case]

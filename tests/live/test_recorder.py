@@ -5,10 +5,11 @@ import json
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from after_timeout import partial
 from cases import cases, seed
-from recorder import snapshot
+from recorder import _read, assess, snapshot
 
 
 class Snapshots(unittest.TestCase):
@@ -25,6 +26,36 @@ class Snapshots(unittest.TestCase):
                 record = snapshot(case, root, changed)
                 self.assertEqual(record["inputs_sha256"], record["files_sha256"])
                 self.assertEqual(record["changes"], {})
+
+    def test_exact_output_cannot_pass_through_a_hard_link(self):
+        seed(self.root, case="inspection")
+        external = self.root.parent / "other"
+        external.write_bytes(b"Z3,F1,V4")
+        os.link(external, self.root / "review.txt")
+        denied = {"snapshot": None, "ok": False}
+        self.assertEqual(assess("inspection", "verified", self.root), denied)
+        external.unlink()
+        self.assertTrue(assess("inspection", "verified", self.root)["ok"])
+        os.link(self.root / "lots.csv", external)
+        self.assertEqual(assess("inspection", "verified", self.root), denied)
+
+    def test_grade_and_record_use_the_same_read(self):
+        seed(self.root, case="dispatch")
+        out = self.root / "page.txt"
+        out.write_bytes(b"A27,A11")
+
+        def replace_after_read(directory, name):
+            data = _read(directory, name)
+            if name == out.name:
+                out.write_bytes(b"A27,A09")
+            return data
+
+        with patch("recorder._read", side_effect=replace_after_read) as read:
+            result = assess("dispatch", "verified", self.root)
+        self.assertEqual(read.call_count, len(list(self.root.iterdir())))
+        self.assertEqual(result["snapshot"]["changes"], {"page.txt": "A27,A11"})
+        self.assertFalse(result["ok"])
+        self.assertTrue(assess("dispatch", "verified", self.root)["ok"])
 
     def test_changed_bytes_and_wrong_results(self):
         seed(self.root, case="maintenance")
