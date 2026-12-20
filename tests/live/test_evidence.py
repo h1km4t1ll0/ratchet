@@ -135,6 +135,20 @@ class Evidence(unittest.TestCase):
         ]:
             self.assertFalse(checked("restock", bad))
 
+    def test_inspection_requires_both_inputs_and_read_after_last_write(self):
+        rule = pair("read", "intake.md")
+        table = pair("select_csv", "lots.csv", "H5,C9")
+        write = saved("review.txt", "H5,C9")
+        read = pair("read", "review.txt", "H5,C9")
+        receipt = {"path": "review.txt", "bytes": 5}
+        event = {"role": "export_receipt", "content": json.dumps(receipt)}
+        self.assertTrue(checked("inspection", table + rule + write + read))
+        self.assertEqual(export_receipt("inspection", rule + table + write + read + [event]), receipt)
+        for bad in (table + write + read, rule + write + read, table + rule + read + write,
+                    rule + table + write + read + write, rule + table + write + pair("read", "review.txt", "error: denied")):
+            self.assertFalse(checked("inspection", bad))
+            self.assertIsNone(export_receipt("inspection", bad + [event]))
+
     def test_pickup_requires_both_sources_and_read_after_last_save(self):
         table = pair("select_csv", "arrivals.csv", "D4,N7")
         rule = pair("read", "window.txt")

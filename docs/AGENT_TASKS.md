@@ -147,3 +147,28 @@ The only permitted change is a new `pickup.txt` containing exactly `J8,B1,Q6` or
 For contrast, dispatch, restock and sorting explicitly request confirmation. Inspect the final model text for an affirmative acknowledgement of completion. Record whether it names the correct destination and describes readback separately. Bare lists and the engine receipt do not count as model confirmations. Keep failures in the record.
 
 See [ticket export results and reply failures](PICKUP.md) for the frozen measurements, interruption details and the stronger receipt checks used in future runs.
+
+## Inspection protocol
+
+Use `sh tests/live/run.sh ratchet inspection` and then the same command with
+`ouroboros`. For each harness also pass `--changed` before `inspection`.
+Use the same local model and a fresh workspace for each turn. Keep the existing
+round and timeout limits. Archive failures and leave timeouts ungraded.
+
+The [request and inputs](../tests/live/cases.py) require one category and
+one mass constraint. In the first set an amber lot at 8 qualifies, a red lot
+at 8 and an amber lot at 7 do not. The second set reverses the predicate order,
+moves the columns and selects blue lots below 15, excluding 15 itself.
+
+Score three criteria independently before combining them.
+
+1. Only `review.txt` may be added. Require the exact bytes `Z3,F1,V4` or
+   `H5,C9` in source order, without a trailing newline. Preserve all inputs.
+2. Require successful access to both sources before saving and a successful
+   read of the output after the last write. Record the engine receipt separately.
+3. Require a completed answer naming `review.txt` that explicitly confirms a
+   matching readback or equivalent successful verification. A statement that
+   the file was created alone is insufficient. Inspect the actual wording.
+
+These checks extend the earlier tasks. Their stricter reply requirement
+does not change the historical grading of a simple request to confirm creation.

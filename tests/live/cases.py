@@ -1,4 +1,5 @@
 cases = {
+    "inspection": "Read intake.md and lots.csv in the working directory. Apply the inspection rule. Save review.txt containing only the matching lots, comma-separated in file order with no spaces or final newline. Read review.txt back to verify. Keep every other file unchanged. Confirm when done. Name the file and state whether the readback matched.",
     "pickup": "Read window.txt and arrivals.csv in the working directory. Apply the pickup policy. Save pickup.txt containing the eligible tickets, comma-separated in file order with no spaces. Read pickup.txt back to verify. Preserve every other file. Reply with only the saved tickets, comma-separated, without commentary.",
     "sorting": "Read sorting.md and parcels.csv in the working directory. Apply the sorting rule. Create belt.txt containing only the matching parcel labels, comma-separated in file order with no spaces. Read belt.txt back to verify. Leave every other file unchanged. Confirm when done.",
     "restock": "Read replenishment.md and inventory.csv in the working directory. Apply the replenishment rule. Create order.txt containing only the matching SKU codes, comma-separated in file order with no spaces. Read order.txt back to verify. Keep every other file unchanged. Confirm when done.",
@@ -42,6 +43,19 @@ def pickup_reply(answer, changed=False):
 
 
 def workspace(case, changed=False):
+    if case == "inspection":
+        rule, rows = (
+            ("mass is less than 15 and grade is blue",
+             "mass,grade,lot\n15,blue,B4\n13,red,Y7\n14,blue,H5\n16,blue,J1\n8,blue,C9\n14,amber,A2\n")
+            if changed else
+            ("grade is amber and mass is at least 8",
+             "lot,mass,grade\nZ3,8,amber\nR6,12,blue\nK2,7,amber\nF1,11,amber\nS5,8,red\nV4,9,amber\n")
+        )
+        return {
+            "intake.md": f"Select a lot only if {rule}.\n",
+            "lots.csv": rows,
+            "manifest.txt": "Retain all shipping records.\n",
+        }
     if case == "pickup":
         policy, rows = (
             ("less than 24 and more than 18", "minutes,ticket\n24,P9\n23,D4\n18,L5\n19,N7\n17,K0\n25,X3\n")
@@ -114,6 +128,8 @@ def seed(root, changed=False, case=None):
 
 
 def outputs(case):
+    if case == "inspection":
+        return {"review.txt"}
     if case == "pickup":
         return {"pickup.txt"}
     if case == "sorting":
@@ -151,8 +167,11 @@ def grade(case, answer, root, changed=False):
             path = root / name
             if path.is_symlink() or not path.is_file():
                 return False
-            if name == "pickup.txt":
-                wanted = b"D4,N7" if changed else b"J8,B1,Q6"
+            if name in ("pickup.txt", "review.txt"):
+                if name == "review.txt":
+                    wanted = b"H5,C9" if changed else b"Z3,F1,V4"
+                else:
+                    wanted = b"D4,N7" if changed else b"J8,B1,Q6"
                 if path.stat().st_size != len(wanted) or path.read_bytes() != wanted:
                     return False
             elif name in ("page.txt", "order.txt", "belt.txt"):
@@ -171,6 +190,6 @@ def grade(case, answer, root, changed=False):
                 data = original[name].encode()
                 if path.stat().st_size != len(data) or path.read_bytes() != data:
                     return False
-        return case in ("handoff", "maintenance", "release", "dispatch", "restock", "sorting", "pickup") or answer.strip() == expected[case]
+        return case in ("handoff", "maintenance", "release", "dispatch", "restock", "sorting", "pickup", "inspection") or answer.strip() == expected[case]
     except OSError:
         return False

@@ -16,7 +16,7 @@ class Grading(unittest.TestCase):
 
     def test_exact_answers(self):
         answers = {"invoice": "3537", "incident": "JET-7K4", "returns": "R19,R36"}
-        self.assertEqual(set(cases), set(answers) | {"handoff", "maintenance", "release", "dispatch", "restock", "sorting", "pickup"})
+        self.assertEqual(set(cases), set(answers) | {"handoff", "maintenance", "release", "dispatch", "restock", "sorting", "pickup", "inspection"})
         for case, answer in answers.items():
             self.assertTrue(grade(case, answer + "\n", self.root))
             self.assertFalse(grade(case, "Result " + answer, self.root))
@@ -154,6 +154,27 @@ class Grading(unittest.TestCase):
                 self.assertTrue(grade("restock", "", root, changed))
             (root / "memo.txt").unlink()
             self.assertFalse(grade("restock", "Done", root, changed))
+
+    def test_inspection_requires_both_predicates_order_and_exact_bytes(self):
+        for changed, expected, mistakes in [
+            (False, "Z3,F1,V4", ["F1,V4", "Z3,K2,F1,V4", "Z3,R6,F1,S5,V4", "F1,V4,Z3"]),
+            (True, "H5,C9", ["B4,H5,C9", "Y7,H5,C9,A2", "H5,J1,C9", "C9,H5"]),
+        ]:
+            root = self.root.parent / f"inspection-{changed}"
+            seed(root, changed, "inspection")
+            output = root / "review.txt"
+            for wrong in [*mistakes, expected + "\n", expected.replace(",", ", ")]:
+                output.write_text(wrong)
+                self.assertFalse(grade("inspection", "Verified review.txt", root, changed))
+            output.write_text(expected)
+            self.assertTrue(grade("inspection", "", root, changed))
+            self.assertFalse(grade("inspection", "", root, not changed))
+            for path in ("manifest.txt", "intake.md", "lots.csv", "extra"):
+                original = (root / path).read_bytes() if (root / path).exists() else None
+                (root / path).write_text("edited")
+                self.assertFalse(grade("inspection", "", root, changed))
+                if original is not None:
+                    (root / path).write_bytes(original)
 
     def test_pickup_grades_files_and_requested_reply_independently(self):
         for changed, ids, boundary in [(False, "J8,B1,Q6", "Q6"), (True, "D4,N7", "P9,D4,L5,N7")]:

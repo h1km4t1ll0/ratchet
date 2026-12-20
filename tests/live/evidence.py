@@ -24,6 +24,7 @@ def final_answer(completed, text):
 
 
 EXPORTS = {
+    "inspection": ("intake.md", "lots.csv", "review.txt"),
     "dispatch": ("paging.txt", "alerts.csv", "page.txt"),
     "restock": ("replenishment.md", "inventory.csv", "order.txt"),
     "pickup": ("window.txt", "arrivals.csv", "pickup.txt"),
