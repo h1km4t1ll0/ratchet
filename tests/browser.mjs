@@ -356,6 +356,8 @@ async function checkRejectedPlans(page, click) {
     await page.setViewportSize({ width: 1280, height: 800 })
     messages.length = 0
     await click('#rail [data-act=new]')
+    // The old composer remains mounted while the new chat loads.
+    await page.locator('.suggestions').waitFor()
   }
   console.log('PASS  permanent Hex refusals clear old previews without locking an edited schedule')
 }
