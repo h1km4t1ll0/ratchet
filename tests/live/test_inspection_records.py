@@ -63,10 +63,10 @@ class InspectionResults(RecordChecks):
                     if label == "baseline" and case == "dispatch":
                         self.assertEqual(row["text"], "page.txt created successfully.")
 
-    def test_inspection_ouroboros(self):
+    def test_inspection_reference(self):
         path = Path(__file__).resolve().parents[2] / "docs" / "inspection-runs.json"
         record = json.loads(path.read_text(encoding="utf-8"))
-        experiment = record["ouroboros"]
+        experiment = record["reference"]
         self.assertEqual(experiment["inspection_driver_revision"], "342b4d9049feaa6c78fbf0933faddd0a82bff7e4")
         self.assertEqual(experiment["requests"]["inspection"], record["final"]["requests"]["inspection"])
         runs = [row for row in experiment["attempts"] if row["case"] == "inspection"]
@@ -144,13 +144,13 @@ class InspectionResults(RecordChecks):
     def test_kiln_followups(self):
         path = Path(__file__).resolve().parents[2] / "docs" / "kiln-runs.json"
         record = json.loads(path.read_text(encoding="utf-8"))
-        self.assertEqual(record["ouroboros"]["driver_revision"], record["fixture_revision"])
-        self.assertEqual(record["ouroboros"]["revision"], "6c21473b74007d93dcd2b13f58215c66f116f217")
+        self.assertEqual(record["reference"]["driver_revision"], record["fixture_revision"])
+        self.assertEqual(record["reference"]["revision"], "6c21473b74007d93dcd2b13f58215c66f116f217")
         self.assertEqual(record["bounded"]["revision"], "4e2902dac06b7d767bc51b25270c916afd50fd40")
         self.assertEqual(record["count"]["revision"], "7ba2d6fb524f545dd2245b49687748f101f4d6c4")
         self.assertEqual(record["bounded"]["binary_sha256"], "2037da3b7f3db6785aa93b167b48a57f524cfd50400e7e56210b4bf82477dce5")
         self.assertEqual(record["count"]["binary_sha256"], "4c70f62069e9694b62689f74832e873097c7fe9cf1598958a63dad8b6de04947")
-        for group in ("ouroboros", "bounded", "count"):
+        for group in ("reference", "bounded", "count"):
             run = record[group]
             self.assertEqual(run["requests"], record["ratchet"]["requests"])
             self.assertEqual([a["changed"] for a in run["attempts"]], [False, True])
@@ -168,11 +168,11 @@ class InspectionResults(RecordChecks):
                     self.assertIs(result["trace_ok"], supported("kiln", result["trace"]))
                     self.assertIs(result["exact_reply_ok"], exact_reply("kiln", result["text"], changed))
                     self.check_saved_files([{**result, **result["snapshot"]}])
-                    if group != "ouroboros":
+                    if group != "reference":
                         self.assertIs(result["answered"], final_answer(result["completed"], result["text"]))
                         self.assertEqual(result["actions"], [e["tool"] for e in result["trace"]])
-                    self.assertEqual(len(attempt["requests_seen"]), 7 if group == "ouroboros" else 6)
-                    if group == "ouroboros":
+                    self.assertEqual(len(attempt["requests_seen"]), 7 if group == "reference" else 6)
+                    if group == "reference":
                         self.assertEqual(result["reason"], "round_limit")
                         self.assertIn("MAX_ROUNDS", result["text"])
                         self.assertTrue(0 < result["seconds"] < 1800)

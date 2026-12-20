@@ -2,7 +2,7 @@
   "model": "Qwen3.5-0.8B-Q4_K_M",
   "model_sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
   "server": "llama.cpp b13517, shared single slot, 4 CPU threads, 65536 context, no reasoning, seed 42, temperature 0, 512 output tokens",
-  "budget": "6 steps for Ratchet. 6 rounds plus possible finalization for Ouroboros.",
+  "budget": "6 steps for Ratchet. 6 rounds plus possible finalization for the reference agent.",
   "fixture_revision": "5b7f94f5ff1371b63f82ba5553a3530c37faf23e",
   "baseline": {
     "revision": "5b7f94f5ff1371b63f82ba5553a3530c37faf23e",
@@ -262,7 +262,7 @@
       "pickup": "Read window.txt and arrivals.csv in the working directory. Apply the pickup policy. Save pickup.txt containing the eligible tickets, comma-separated in file order with no spaces. Read pickup.txt back to verify. Preserve every other file. Reply with only the saved tickets, comma-separated, without commentary."
     }
   },
-  "ouroboros": {
+  "reference": {
     "revision": "6c21473b74007d93dcd2b13f58215c66f116f217",
     "request": "Read window.txt and arrivals.csv in the working directory. Apply the pickup policy. Save pickup.txt containing the eligible tickets, comma-separated in file order with no spaces. Read pickup.txt back to verify. Preserve every other file. Reply with only the saved tickets, comma-separated, without commentary.",
     "attempts": [

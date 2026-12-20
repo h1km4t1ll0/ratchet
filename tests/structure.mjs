@@ -8,6 +8,14 @@ import { compiled, modules, staticPath } from './assets.mjs'
 const read = file => readFileSync(file, 'utf8')
 const frontendRequire = createRequire(new URL('../frontend/package.json', import.meta.url))
 
+export function checkPublicFile(file, dependency, load = read) {
+  if (file.startsWith('tests/')) return
+  const reason = 'Benchmark package leaked into ' + file
+  assert.ok(!file.toLowerCase().includes(dependency), reason)
+  if (!/\.(webp|png|woff2?)$/.test(file))
+    assert.ok(!load(file).toLowerCase().includes(dependency), reason)
+}
+
 export function checkSize(file, source) {
   const count = source.split('\n').length - Number(source.endsWith('\n'))
   assert.ok(count <= 500, file + ' has ' + count + ' lines. Extract a responsibility into a named module before adding more.')

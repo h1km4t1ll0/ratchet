@@ -49,9 +49,10 @@ const credentials = { username: 'root', password }
 assert.equal((await root('me')).setup, true)
 await assert.rejects(root('state'), /AUTH/)
 await root('bootstrap', credentials)
-if (process.env.RATCHET_COMPARE_OUROBOROS) {
+const referenceCheckout = process.env.RATCHET_COMPARE_REFERENCE || process.env.RATCHET_COMPARE_OUROBOROS
+if (referenceCheckout) {
   const { comparePreflight } = await import('./compare.mjs')
-  await comparePreflight(root, process.env.RATCHET_COMPARE_OUROBOROS)
+  await comparePreflight(root, referenceCheckout)
 }
 await assert.rejects(root('bootstrap', credentials))
 assert.equal((await root('me')).role, 'admin')

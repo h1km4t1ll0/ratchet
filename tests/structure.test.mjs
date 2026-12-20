@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { staticPath } from './assets.mjs'
-import { checkBindings, checkImports, checkSize } from './structure.mjs'
+import { checkBindings, checkImports, checkPublicFile, checkSize } from './structure.mjs'
 
 test('browser fixtures accept nested assets but reject non-public paths', () => {
   assert.equal(staticPath('/'), '/index.html')
@@ -14,6 +14,15 @@ test('browser fixtures accept nested assets but reject non-public paths', () => 
   for (const path of ['/../app.js', 'app.js', '/a//file.js', '/chat/../app.js', '/.env', '/locales/en_US.json',
     '/etc/passwd', '/chat/%2fapp.js', '/chat%5capp.js', '/app.js.map', '/notes.json', '/chat/run.ts'])
     assert.equal(staticPath(path), undefined, path)
+})
+
+test('only test adapters can refer to an optional benchmark package', () => {
+  const inspect = file => checkPublicFile(file, 'fixtureagent', () => 'FixtureAgent')
+  inspect('tests/live/adapter.py')
+  inspect('web/image.webp')
+  for (const file of ['README.md', 'docs/records.json', 'deploy/README.md', 'web/chat/view.js', 'src/main.rt',
+    'web/FixtureAgent.png', 'tests-extra/info.txt'])
+    assert.throws(() => inspect(file), /Benchmark package leaked/)
 })
 
 test('the source limit counts the final line with or without a newline', () => {

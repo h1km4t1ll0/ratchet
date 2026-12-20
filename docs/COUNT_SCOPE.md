@@ -30,14 +30,14 @@ The original request asks for non-blank lines. The changed request asks for blan
 | --- | --- | --- | --- | --- | --- |
 | Ratchet at `eba804a` | Roster | Yes | Yes | No final answer | 5 |
 | Ratchet at `eba804a` | Vacancies | Yes | Yes | No, prose claiming zero | 2 |
-| Ouroboros at `6c21473` | Roster | Ungraded | Ungraded | Timeout at 1,800 s | 7 |
-| Ouroboros at `6c21473` | Vacancies | Yes | Unconfirmed | Round limit | 7 |
+| Reference at `6c21473` | Roster | Ungraded | Ungraded | Timeout at 1,800 s | 7 |
+| Reference at `6c21473` | Vacancies | Yes | Unconfirmed | Round limit | 7 |
 | Revised Ratchet | Roster | Yes | Yes | `4` | 1 |
 | Revised Ratchet | Vacancies | Yes | Yes | `5` | 1 |
 
-The original Ratchet attempted a table selection after reading plain text. On the changed input it lost the blank lines. Revised Ratchet used the model for one native read and computed the number inside the verified engine. Each Ouroboros trace had six completed `read_file` entries. The redacted records could not establish a match to the requested relative path. The timeout snapshot had no changes. It receives no final grade.
+The original Ratchet attempted a table selection after reading plain text. On the changed input it lost the blank lines. Revised Ratchet used the model for one native read and computed the number inside the verified engine. Each reference trace had six completed `read_file` entries. The redacted records could not establish a match to the requested relative path. The timeout snapshot had no changes. It receives no final grade.
 
-For reproduction, follow the [local setup](AGENT_TASKS.md#reproduce) with three CPU threads. Use `sh tests/live/run.sh ratchet roster` followed by `sh tests/live/run.sh ratchet --changed vacancies`. Repeat with `ouroboros` on the same server. Use fresh workspaces and keep both the model log and the score or timeout. The baseline and Ouroboros shared one server process. The revised engine used a fresh process with the same settings. Prompt caching and host load differed. Timing is diagnostic only. This small sample does not establish a general ranking.
+For reproduction, follow the [local setup](AGENT_TASKS.md#reproduce) with three CPU threads. Use `sh tests/live/run.sh ratchet roster` followed by `sh tests/live/run.sh ratchet --changed vacancies`. Repeat with `reference` on the same server. Use fresh workspaces and keep both the model log and the score or timeout. The baseline and the reference agent shared one server process. The revised engine used a fresh process with the same settings. Prompt caching and host load differed. Timing is diagnostic only. This small sample does not establish a general ranking.
 
 Both versions of dispatch and all twelve existing file cases passed the file, trace and final-answer checks on the revised engine. All 41 logged calls succeeded. Both exports matched the seven-byte readback. For these fourteen repeated turns the [comparison record](line-count-runs.json) stores every changed field keyed by task and variant against [the earlier records](agent-split-runs.json). Only elapsed times changed. [Offline replay](../tests/live/test_line_records.py) reconstructs each row, validates the bytes and checks the calls and answers independently.
 

@@ -10,7 +10,7 @@ The original file has an older closed alert, one open alert exactly on the 30-mi
 
 [Initial Ratchet](https://github.com/h1km4t1ll0/ratchet/tree/81156cb9452e22021b4490a55dd002ded625d42e) read both inputs. In the original case it tried to query the rule text as CSV. That call failed. Hex wrote `A27,A11` and read it back. The trace passed because the input reads, creation and readback all took place. The saved bytes failed. With changed inputs it wrote the correct bytes, read them back and attempted a second write. The second write was refused. In both attempts the final model turn failed to produce a usable answer.
 
-[Ouroboros 7.13.3](https://github.com/razzant/ouroboros/tree/6c21473b74007d93dcd2b13f58215c66f116f217) reached the 30-minute wall limit on the original input. The bridge received five model requests. In the last second before the deadline, we observed four settled `compact_context` calls, unchanged input hashes and no `page.txt`. We collected that snapshot read-only in the isolated container while the task was still running. It is an intermediate observation. **There is no final filesystem grade, reply or win rate for Ouroboros on this task.** We did not run its changed variant.
+The [reference agent](../tests/live/reference.json) (v7.13.3) reached the 30-minute wall limit on the original input. The bridge received five model requests. In the last second before the deadline, we observed four settled `compact_context` calls, unchanged input hashes and no `page.txt`. We collected that snapshot read-only in the isolated container while the task was still running. It is an intermediate observation. **There is no final filesystem grade, reply or win rate for the reference agent on this task.** We did not run its changed variant.
 
 ## Changes after seeing the failures
 
@@ -30,11 +30,11 @@ Both revised traces contain two input reads, a table query, one write to `page.t
 
 ## Regression after separating the agent modules
 
-The [local rerun](agent-split-runs.json) produced `A27,A09` and `P07,P01`. Each turn made five successful calls, read back seven bytes and returned a complete confirmation. These results cover Ratchet on the original and changed inputs. The earlier Ouroboros timeout remains ungraded.
+The [local rerun](agent-split-runs.json) produced `A27,A09` and `P07,P01`. Each turn made five successful calls, read back seven bytes and returned a complete confirmation. These results cover Ratchet on the original and changed inputs. The earlier reference timeout remains ungraded.
 
 ## How to interpret the experiment
 
-We measured whole agent turns with their respective system prompts, context management, tool schemas, model decisions, file operations and final responses. Both agents used the same weights and local bridge. Ratchet used its chat API with workspace writes enabled for this synthetic task. Ouroboros used its pinned Python direct-chat entry point with a task drive, nano context and light runtime. The desktop applications are outside the comparison.
+We measured whole agent turns with their respective system prompts, context management, tool schemas, model decisions, file operations and final responses. Both agents used the same weights and local bridge. Ratchet used its chat API with workspace writes enabled for this synthetic task. The reference agent used its pinned Python direct-chat entry point with a task drive, nano context and light runtime. The desktop applications are outside the comparison.
 
 * The [filesystem check](../tests/live/cases.py) compares the full directory, including the unchanged note and the exact list order. It cannot be satisfied by printing a proposed file in chat.
 * The [trace check](../tests/live/evidence.py) requires a successful read of the rule and access to the table before the first successful write, plus a read after the last successful write. A table query counts as access. Failed calls cannot supply a missing step. Indirect effects or incomplete logs can leave this check indeterminate.
@@ -44,14 +44,14 @@ These are a few synthetic inputs and one small quantized model. The two agents u
 
 ## Reproduce
 
-See the [local setup and pinned revisions](AGENT_TASKS.md#reproduce). Use llama.cpp b13517 with three CPU threads, a single 65,536-token slot, reasoning off, seed 42, temperature zero and a 512-token generation cap per completion. Ratchet has six steps, including the reserved final response. Ouroboros has six rounds and can request a finalization turn. Its wall-time limit is 1,800 seconds. Use a fresh directory per task.
+See the [local setup and pinned revisions](AGENT_TASKS.md#reproduce). Use llama.cpp b13517 with three CPU threads, a single 65,536-token slot, reasoning off, seed 42, temperature zero and a 512-token generation cap per completion. Ratchet has six steps, including the reserved final response. The reference agent has six rounds and can request a finalization turn. Its wall-time limit is 1,800 seconds. Use a fresh directory per task.
 
-Run the following sequentially. Start with the initial Ratchet revision, then use the revised Ratchet revision for the last two commands. Build each Ratchet checkout before its first turn. Keep the model server and the pinned Ouroboros checkout unchanged.
+Run the following sequentially. Start with the initial Ratchet revision, then use the revised Ratchet revision for the last two commands. Build each Ratchet checkout before its first turn. Keep the model server and the pinned reference checkout unchanged.
 
 ```sh
 sh tests/live/run.sh ratchet dispatch
 sh tests/live/run.sh ratchet --changed dispatch
-sh tests/live/run.sh ouroboros dispatch
+sh tests/live/run.sh reference dispatch
 sh tests/live/run.sh ratchet dispatch
 sh tests/live/run.sh ratchet --changed dispatch
 ```

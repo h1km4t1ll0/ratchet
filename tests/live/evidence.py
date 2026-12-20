@@ -138,7 +138,7 @@ def ratchet_trace(case, messages):
     return trace
 
 
-def ouro_trace(case, log):
+def reference_trace(case, log):
     """Only settlement rows count. Starts, timeouts and model text are not results."""
     if not log.is_file():
         return None

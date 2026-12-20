@@ -12,10 +12,10 @@ from record_checks import RecordChecks, hashes
 
 class EditResults(RecordChecks):
     def test_projected_tool_calls(self):
-        for agent in ("baseline", "ratchet", "ouroboros", "final"):
+        for agent in ("baseline", "ratchet", "reference", "final"):
             entry = self.records[agent]
             self.assertRegex(entry["revision"], r"^[0-9a-f]{40}$")
-            if agent != "ouroboros":
+            if agent != "reference":
                 self.assertRegex(entry["binary_sha256"], r"^[0-9a-f]{64}$")
             seen = set()
             for row in entry["tasks"]:
@@ -35,7 +35,7 @@ class EditResults(RecordChecks):
                         self.assertIn(event["path"], allowed)
                         self.assertTrue(event["success"] is None or type(event["success"]) is bool)
                     actions = [item["tool"] for item in trace]
-                    if agent == "ouroboros":
+                    if agent == "reference":
                         self.assertEqual(dict(Counter(actions)), row["actions"])
                     else:
                         self.assertEqual(actions, row["actions"])
@@ -118,9 +118,9 @@ class EditResults(RecordChecks):
         for field in ("revision", "binary_sha256"):
             self.assertEqual(data["regression"][field], data["revised"][field])
 
-    def test_paging_ouroboros_evidence(self):
+    def test_paging_reference_evidence(self):
         path = Path(__file__).resolve().parents[2] / "docs" / "dispatch-runs.json"
-        result = json.loads(path.read_text(encoding="utf-8"))["ouroboros"]
+        result = json.loads(path.read_text(encoding="utf-8"))["reference"]
         self.assertRegex(result["revision"], r"^[0-9a-f]{40}$")
         self.assertGreater(len(result["requests_seen"]), 0)
         if result["status"] == "scored":

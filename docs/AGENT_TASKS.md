@@ -6,9 +6,9 @@ We gave both agents the same four requests, each in a fresh workspace with five 
 
 Ratchet went from **0/4** to **4/4**. A repeat with fresh workspaces also passed **4/4**. The two runs used the same sequence of nine tool actions across the four tasks. In a separate Ratchet-only check, the changed inputs yielded `2803`, `DELTA-92`, `alex@example.net` in the output file and `S20,S23`. That additional check does not enter the comparison.
 
-**Ouroboros had no confirmed passes.** Three tasks reached the round limit. The fourth timed out and is marked ungraded in the records. The result is specific to this configuration.
+**The reference agent had no confirmed passes.** Three tasks reached the round limit. The fourth timed out and is marked ungraded in the records. The result is specific to this configuration.
 
-| Request | Required result | Ratchet before | Ratchet after | Ouroboros |
+| Request | Required result | Ratchet before | Ratchet after | Reference |
 | --- | --- | --- | --- | --- |
 | Total paid invoices in cents | `3537` | No tool call | Read, sum | Round limit |
 | Recover the code on a matching log line beyond 64 KiB | `JET-7K4` | Returned navigation links | Search | Round limit |
@@ -21,7 +21,7 @@ Both agents saw the same user text and file contents. For the three read tasks, 
 
 ### Where the model got stuck
 
-On the invoice and incident tasks in Ouroboros, the model tried to call `call_tool` through itself six times per task. The host refused those calls. In the handoff task, `read_file` returned the complete source including the correct address, but the model kept reading it. The three tasks ended at the round limit. On the returns task the first five responses requested `compact_context`. The first hit the 512-token limit before the host could start the call. The sixth response was still pending at the 30-minute cutoff. An inspection 15 seconds before the cutoff found all original files intact and no additions. There was no final answer to grade.
+On the invoice and incident tasks in the reference agent, the model tried to call `call_tool` through itself six times per task. The host refused those calls. In the handoff task, `read_file` returned the complete source including the correct address, but the model kept reading it. The three tasks ended at the round limit. On the returns task the first five responses requested `compact_context`. The first hit the 512-token limit before the host could start the call. The sixth response was still pending at the 30-minute cutoff. An inspection 15 seconds before the cutoff found all original files intact and no additions. There was no final answer to grade.
 
 ### What changed
 
@@ -32,9 +32,9 @@ On the invoice and incident tasks in Ouroboros, the model tried to call `call_to
 
 ### Limits and product gaps
 
-The experiment exercises the two agents from a user request through their real tool loops. It covers one small quantized model, English prompts, short histories and file-based tasks. We did not measure relative speed, desktop installation, long-term memory or user satisfaction. Several processes shared CPU time. Context size, sampling, output limit and requested round budget were matched. The agents have different system prompts, tool policies, permission models and stopping rules. The Ouroboros model server ran at reduced CPU priority during local tests. Resource contention could have affected the timeout.
+The experiment exercises the two agents from a user request through their real tool loops. It covers one small quantized model, English prompts, short histories and file-based tasks. We did not measure relative speed, desktop installation, long-term memory or user satisfaction. Several processes shared CPU time. Context size, sampling, output limit and requested round budget were matched. The agents have different system prompts, tool policies, permission models and stopping rules. The reference model server ran at reduced CPU priority during local tests. Resource contention could have affected the timeout.
 
-Ouroboros has a [catalog of packaged skills](https://github.com/razzant/ouroboros/tree/6c21473b74007d93dcd2b13f58215c66f116f217/skills) and [an extension ecosystem](https://github.com/razzant/ouroboros/blob/6c21473b74007d93dcd2b13f58215c66f116f217/README.md). Hex currently provides reusable instructions and reviewed text transforms. It can turn a chat request into a skill, insert a saved instruction without sending it and recheck an installed transform with fresh input. It lacks an equivalent package catalog. These are product observations from the source and Ratchet UI tests. A paired usability study and broader tasks on more capable models remain open.
+The reference agent has a catalog of packaged skills and supports extensions. Hex currently provides reusable instructions and reviewed text transforms. It can turn a chat request into a skill, insert a saved instruction without sending it and recheck an installed transform with fresh input. It lacks an equivalent package catalog. These are product observations from the source and Ratchet UI tests. A paired usability study and broader tasks on more capable models remain open.
 
 Rattle checks the [dispatch, sum and range contracts](ARCHITECTURE.md#tool-calls-and-table-arithmetic) and verifies the engine executable. A model can still choose an irrelevant condition or misreport a correct result. The [separate preflight comparison](PREFLIGHT.md) exercises concrete proof failures. The four tasks here do not compare the two agents' ability to write verified programs.
 
@@ -43,8 +43,8 @@ Rattle checks the [dispatch, sum and range contracts](ARCHITECTURE.md#tool-calls
 The repository links point to the revisions after a Git author correction. We compared the Git trees with the measured commits and verified that all tracked file contents were identical.
 
 * [Ratchet before](https://github.com/h1km4t1ll0/ratchet/tree/bc5f9056ef5a56d87d1d35e95ecd60d80c9fd139) and [after](https://github.com/h1km4t1ll0/ratchet/tree/ffd62be8ae43763d6a647a3c37e15ce172caed70) use the local chat API with six steps. The engine is built via theorem and verdict with [Rattle 3237c14](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56). Each case has a fresh installation namespace and disposable directory. Only the handoff task enables writes. The tested Ratchet executable had SHA-256 `c85f5b14a5cc848c88c7ed73baedc016521a03255d41b436b50e86607a831273`. The last model turn cannot use tools. The test client sets a 600-second HTTP timeout.
-* [Ouroboros 7.13.3](https://github.com/razzant/ouroboros/tree/6c21473b74007d93dcd2b13f58215c66f116f217) uses its Python 3.12 `make_agent` and `handle_task` direct-chat path. Files are in its active task drive. We used nano context and light runtime, no fallback providers and a six-round setting. The host can make a seventh call for finalization. Each case runs in a new container with read-only code, temporary home and no external network. There is a 30-minute wall-clock safety limit per container. The desktop launcher is outside the measurement.
-* Both call llama.cpp b13517 with the same Qwen3.5-0.8B Q4_K_M weights, 65,536 tokens of context, reasoning off, temperature zero, seed 42 and at most 512 output tokens per completion. The [local bridge](../tests/live/model.mjs) forwards each agent's messages, function schemas and streaming choice. A Unix socket reaches the loopback model server. The comparison used separate local instances with four CPU threads for Ouroboros and baseline Ratchet, one thread for updated Ratchet. Hardware, batching, host state and model builds can affect reproduction.
+* The [reference agent](../tests/live/reference.json) (v7.13.3) uses its Python 3.12 `make_agent` and `handle_task` direct-chat path. Files are in its active task drive. We used nano context and light runtime, no fallback providers and a six-round setting. The host can make a seventh call for finalization. Each case runs in a new container with read-only code, temporary home and no external network. There is a 30-minute wall-clock safety limit per container. The desktop launcher is outside the measurement.
+* Both call llama.cpp b13517 with the same Qwen3.5-0.8B Q4_K_M weights, 65,536 tokens of context, reasoning off, temperature zero, seed 42 and at most 512 output tokens per completion. The [local bridge](../tests/live/model.mjs) forwards each agent's messages, function schemas and streaming choice. A Unix socket reaches the loopback model server. The comparison used separate local instances with four CPU threads for the reference agent and baseline Ratchet, one thread for updated Ratchet. Hardware, batching, host state and model builds can affect reproduction.
 
 ## Reproduce
 
@@ -74,51 +74,49 @@ sh tests/live/run.sh ratchet --changed
 
 To reproduce the baseline in a separate clean checkout, copy only the current `tests/live` directory into a clone at `bc5f9056ef5a56d87d1d35e95ecd60d80c9fd139`. Stop the first local stack to release its port. Use a distinct Compose project and new database. Run `./ratchet up` and `sh tests/live/run.sh ratchet` there. Building the pinned revision matters because the script uses the executable in `build/runtime`.
 
-Prepare Ouroboros using its runtime lockfile. The three omitted browser packages are unnecessary for these file tasks.
+Use the [pinned test dependency](../tests/live/reference.json) and its runtime lockfile. The checkout helper requires a new directory and verifies the revision. The current driver uses `reference` in commands and result records. The three omitted browser packages are unnecessary for these file tasks.
 
 ```sh
 lab=$(mktemp -d)
-export OURO_REPO="$lab/checkout" OURO_SITE="$lab/packages"
-git init -q "$OURO_REPO"
-git -C "$OURO_REPO" fetch --depth=1 https://github.com/razzant/ouroboros.git 6c21473b74007d93dcd2b13f58215c66f116f217
-git -C "$OURO_REPO" checkout --detach FETCH_HEAD
-grep -vE '^(playwright|pyee|greenlet)' "$OURO_REPO/requirements-runtime.lock" > "$lab/requirements.txt"
-uv pip install --python 3.12 --target "$OURO_SITE" -r "$lab/requirements.txt"
-sh tests/live/run.sh ouroboros
+export REFERENCE_REPO="$lab/checkout" REFERENCE_SITE="$lab/packages"
+python3 -I tests/live/checkout.py --fetch "$REFERENCE_REPO"
+grep -vE '^(playwright|pyee|greenlet)' "$REFERENCE_REPO/requirements-runtime.lock" > "$lab/requirements.txt"
+uv pip install --python 3.12 --target "$REFERENCE_SITE" -r "$lab/requirements.txt"
+sh tests/live/run.sh reference
 ```
 
-Each `SCORE` line contains an outcome, answer and tool use. The Ouroboros driver reports `TIMEOUT` if its container hits the 1,800-second limit. In that case there is no final answer or automatic state grade. Treat other missing records or a nonzero script exit as harness failures. To isolate one task, append its name, for example `sh tests/live/run.sh ouroboros handoff`. Both sides accept `--changed` before the task names. We also replayed a recorded invoice stream to check the packaged Ouroboros driver. That diagnostic is excluded from all scores. The network-free grading tests run with `python3 -B -m unittest discover -s tests/live`.
+Each `SCORE` line contains an outcome, answer and tool use. The reference driver reports `TIMEOUT` if its container hits the 1,800-second limit. In that case there is no final answer or automatic state grade. Treat other missing records or a nonzero script exit as harness failures. To isolate one task, append its name, for example `sh tests/live/run.sh reference handoff`. Both sides accept `--changed` before the task names. We also replayed a recorded invoice stream to check the packaged reference driver. That diagnostic is excluded from all scores. The network-free grading tests run with `python3 -B -m unittest discover -s tests/live`.
 
 ### Replay evidence
 
 New `SCORE` records include a `snapshot` for the synthetic drive. The [recorder](../tests/live/recorder.py) stores SHA-256 digests and small UTF-8 changes to known task targets. Unexpected filenames, changed protected inputs, missing originals, links, nonregular files, oversized content and invalid changed text can all leave this field null. The independent filesystem check still applies. Use disposable synthetic inputs only. Scores may include generated text.
 
-If the Ouroboros driver reaches the time limit, its [container wrapper](../tests/live/turn.sh) stops the turn and allows up to ten seconds to inspect the remaining files and settled calls during cleanup. `PARTIAL` is diagnostic evidence. It carries no outcome or final reply grade. Failed collection can yield null. A `TIMEOUT` remains ungraded regardless of any partial evidence. Earlier records predate this automatic capture.
+If the reference driver reaches the time limit, its [container wrapper](../tests/live/turn.sh) stops the turn and allows up to ten seconds to inspect the remaining files and settled calls during cleanup. `PARTIAL` is diagnostic evidence. It carries no outcome or final reply grade. Failed collection can yield null. A `TIMEOUT` remains ungraded regardless of any partial evidence. Earlier records predate this automatic capture.
 
 ### Scoped configuration edit
 
 The optional `maintenance` case uses a separate workspace with two files. Both sections of `service.ini` set the same retry count. Change only the API setting, preserve every other byte and read the file again. The changed fixture reverses the sections, changes the original count and uses a different region. Run both harnesses sequentially against the same model server.
 
 ```sh
-sh tests/live/run.sh ouroboros maintenance
+sh tests/live/run.sh reference maintenance
 sh tests/live/run.sh ratchet maintenance
-sh tests/live/run.sh ouroboros --changed maintenance
+sh tests/live/run.sh reference --changed maintenance
 sh tests/live/run.sh ratchet --changed maintenance
 ```
 
 The [outcome check](../tests/live/cases.py) reports `ok` for the expected answer or final filesystem. For this task it compares the complete directory and file bytes, including whitespace and comments. A separate [trace check](../tests/live/evidence.py) reports `trace_ok` for the requested sequence of successful tool calls. For this edit it looks for a read before the first successful change and a read after the last one. Failed writes and model text do not count as evidence. A failed final generation can still leave the right bytes on disk. Check the completion status as well.
 
-Ratchet records actions paired with their observations. These synthetic inputs do not start with the agent's `error: ` prefix. Ouroboros records settled calls in `logs/tools.jsonl`. The projection retains a tool name, a recognized fixture path and a success flag. A missing log, an indeterminate call or an unsupported indirect edit can leave `trace_ok` null. Neither the order of the calls nor a successful read proves the model understood the file. The original four-task measurements above predate trace checking.
+Ratchet records actions paired with their observations. These synthetic inputs do not start with the agent's `error: ` prefix. The reference agent records settled calls in `logs/tools.jsonl`. The projection retains a tool name, a recognized fixture path and a success flag. A missing log, an indeterminate call or an unsupported indirect edit can leave `trace_ok` null. Neither the order of the calls nor a successful read proves the model understood the file. The original four-task measurements above predate trace checking.
 
 ### Package release
 
-For a second editing task, run `sh tests/live/run.sh ratchet release` and `sh tests/live/run.sh ouroboros release`. The top-level version in `package.json` must change to `1.9.0`. A dependency starts with the same version and must stay untouched. The grader also checks indentation, the final newline, the unchanged changelog and the absence of extra files. The trace must show a read, a successful change and a second read of the manifest. Pass `--changed` before `release` to change the starting version, key order and indentation.
+For a second editing task, run `sh tests/live/run.sh ratchet release` and `sh tests/live/run.sh reference release`. The top-level version in `package.json` must change to `1.9.0`. A dependency starts with the same version and must stay untouched. The grader also checks indentation, the final newline, the unchanged changelog and the absence of extra files. The trace must show a read, a successful change and a second read of the manifest. Pass `--changed` before `release` to change the starting version, key order and indentation.
 
 ### Prepare a paging list
 
 See the [measured attempts and limitations](PAGING.md).
 
-The optional `dispatch` task combines a written policy, a table and a new file. Use `sh tests/live/run.sh ratchet dispatch` and `sh tests/live/run.sh ouroboros dispatch` with the same model server. Both agents get a fresh directory. Pass `--changed` before `dispatch` for a different threshold, order and IDs.
+The optional `dispatch` task combines a written policy, a table and a new file. Use `sh tests/live/run.sh ratchet dispatch` and `sh tests/live/run.sh reference dispatch` with the same model server. Both agents get a fresh directory. Pass `--changed` before `dispatch` for a different threshold, order and IDs.
 
 The policy uses a lower bound that includes the boundary. The output must contain two comma-separated IDs in file order with no spaces. One final LF is optional. Every input must remain byte-identical and no extra file may appear. The projected trace must contain successful access to both inputs before the first save, followed by a read of the output after the last save. A table selection counts as access to the CSV. For Ratchet, `answered` also excludes an empty response and the engine's incomplete-turn fallback. A final message can still be factually wrong.
 
@@ -126,7 +124,7 @@ The policy uses a lower bound that includes the boundary. The output must contai
 
 See the [measurements, regression and recorded attempts](RESTOCK.md).
 
-Run `sh tests/live/run.sh ratchet restock` and `sh tests/live/run.sh ouroboros restock` serially with the same local model and fresh workspaces. Repeat with `--changed` before `restock`. Keep the prompt fixed. The second input changes the zone, threshold, row order, column positions and codes.
+Run `sh tests/live/run.sh ratchet restock` and `sh tests/live/run.sh reference restock` serially with the same local model and fresh workspaces. Repeat with `--changed` before `restock`. Keep the prompt fixed. The second input changes the zone, threshold, row order, column positions and codes.
 
 The rule uses a strict upper bound. Exclude stock exactly at the limit and stock in another zone. Include eligible zero stock. The only change allowed is a new `order.txt` containing the matching SKUs in source order, separated by commas without spaces, with at most one final LF. Check files, successful calls and a regular final answer separately. Require access to the policy and table before saving and a successful read of the file after the last save. A timeout has no final grade. Record it with any available partial evidence.
 
@@ -140,7 +138,7 @@ For `dispatch`, `restock`, `sorting` and `pickup`, require a separate Ratchet ev
 
 ### Export tickets and return just the saved list
 
-Run `sh tests/live/run.sh ratchet pickup` and `sh tests/live/run.sh ouroboros pickup` in sequence on the same server. Repeat with `--changed` before `pickup`. Keep the prompt fixed. Original minutes include both 6 and 12. The second rule states the upper limit first and excludes both 18 and 24. Both the rows and column positions change.
+Run `sh tests/live/run.sh ratchet pickup` and `sh tests/live/run.sh reference pickup` in sequence on the same server. Repeat with `--changed` before `pickup`. Keep the prompt fixed. Original minutes include both 6 and 12. The second rule states the upper limit first and excludes both 18 and 24. Both the rows and column positions change.
 
 The only permitted change is a new `pickup.txt` containing exactly `J8,B1,Q6` or `D4,N7` respectively, with no trailing newline. Check both input accesses before the first successful save and a read after the last save. Score the requested reply independently with `pickup_reply` against the exact expected text, including whitespace. A matching answer cannot compensate for a missing file. Retain the usual regular-answer and engine-receipt checks separately. A timeout gets no final grade.
 
@@ -155,7 +153,7 @@ The optional `roster` task asks for non-blank lines. Run `--changed vacancies` t
 ## Inspection protocol
 
 Use `sh tests/live/run.sh ratchet inspection` and then the same command with
-`ouroboros`. For each harness also pass `--changed` before `inspection`.
+`reference`. For each harness also pass `--changed` before `inspection`.
 Use the same local model and a fresh workspace for each turn. Keep the existing
 round and timeout limits. Archive failures and leave timeouts ungraded.
 
@@ -190,8 +188,8 @@ order and retain the first results even if later changes improve them.
 ```sh
 sh tests/live/run.sh ratchet kiln
 sh tests/live/run.sh ratchet --changed kiln
-sh tests/live/run.sh ouroboros kiln
-sh tests/live/run.sh ouroboros --changed kiln
+sh tests/live/run.sh reference kiln
+sh tests/live/run.sh reference --changed kiln
 ```
 
 | Dataset | Required glaze | Heat interval | Exact queue.txt | Exact reply |

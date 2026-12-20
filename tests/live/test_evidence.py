@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from evidence import export_attempts, export_receipt, final_answer, ouro_trace, ratchet_trace, supported
+from evidence import export_attempts, export_receipt, final_answer, reference_trace, ratchet_trace, supported
 
 
 def pair(tool, path, result="ok", *, payload="private"):
@@ -77,10 +77,10 @@ class Evidence(unittest.TestCase):
         projection = ratchet_trace("handoff", read)
         self.assertEqual(projection, [{"tool": "read", "path": None, "success": True}])
 
-    def test_ouroboros_settlements(self):
+    def test_reference_settlements(self):
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / "tools.jsonl"
-            self.assertIsNone(ouro_trace("maintenance", log))
+            self.assertIsNone(reference_trace("maintenance", log))
             read = dict(type="tool_call", task_id="bench1", tool="read_file", invocation_id="a",
                         args={"path": "service.ini"}, result_preview="private", is_error=False)
             edit = dict(read, tool="edit_text", invocation_id="b")
@@ -93,7 +93,7 @@ class Evidence(unittest.TestCase):
 
             def project():
                 log.write_text("".join(json.dumps(row) + "\n" for row in rows))
-                return ouro_trace("maintenance", log)
+                return reference_trace("maintenance", log)
 
             trace = project()
             self.assertEqual([item["success"] for item in trace], [True, True, False])
@@ -104,7 +104,7 @@ class Evidence(unittest.TestCase):
             rows.append(dict(read, tool="run_command", invocation_id="f"))
             self.assertIsNone(supported("maintenance", project()))
             log.write_text("{")
-            self.assertIsNone(ouro_trace("maintenance", log))
+            self.assertIsNone(reference_trace("maintenance", log))
 
     def test_dispatch_checks_both_inputs_and_read_after_last_save(self):
         policy = pair("read", "paging.txt")

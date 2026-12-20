@@ -82,14 +82,14 @@ turn without tools. The comparison covers this local configuration only.
 
 The [prior report](PICKUP.md) retains the timeout on the original dataset
 and the provider interruption on the changed dataset. We repeated the
-changed request with a fresh isolated Ouroboros drive and the same local
+changed request with a fresh isolated drive for the reference agent and the same local
 model. The server remained available for all six requests. At the 1,800 s
 cutoff there were five settled `compact_context` calls. One succeeded and
 four failed. The post-timeout snapshot matched every input byte and
 contained no new file. There was no final score. A timeout cannot be
 counted as a graded failure.
 
-## Ouroboros inspection runs
+## Reference agent inspection runs
 
 We ran the [frozen driver](https://github.com/h1km4t1ll0/ratchet/tree/342b4d9049feaa6c78fbf0933faddd0a82bff7e4/tests/live)
 on separate fresh drives. The original dataset reached the six-round
@@ -119,9 +119,9 @@ controlled performance comparison. These prompts are regression cases
 after development use. They do not establish broad superiority.
 
 ```sh
-sh tests/live/run.sh ouroboros --changed pickup
-sh tests/live/run.sh ouroboros inspection
-sh tests/live/run.sh ouroboros --changed inspection
+sh tests/live/run.sh reference --changed pickup
+sh tests/live/run.sh reference inspection
+sh tests/live/run.sh reference --changed inspection
 sh tests/live/run.sh ratchet inspection dispatch
 sh tests/live/run.sh ratchet --changed inspection dispatch
 sh tests/live/run.sh ratchet pickup sorting restock maintenance release handoff returns invoice incident

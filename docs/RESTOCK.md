@@ -35,9 +35,9 @@ Both initial Ratchet attempts read the policy and table. Each had one failed sel
 
 [Strict comparisons](https://github.com/h1km4t1ll0/ratchet/commit/2b01ac61b7be882457482c0da18be09e97a5d464) now work for selection and summation. The model receives the available comparisons and an explanation of inclusive and exclusive bounds. The [contract](../gate/src/lib.rt) specifies the two strict directions and excludes equality without shifting the limit by one. For the revised replenishment runs each trace showed two successful reads, a selection, a write and a readback. The model supplied the filters and file contents.
 
-## Ouroboros on the same inputs
+## Reference agent on the same inputs
 
-[Ouroboros](https://github.com/razzant/ouroboros/tree/6c21473b74007d93dcd2b13f58215c66f116f217) finished the original task with a round-limit notice after 1,388.901 seconds. The model proxy received seven requests. All six calls used `compact_context`. The first succeeded and five failed. The drive remained unchanged. There was no output file, supporting trace or regular final answer.
+The reference agent finished the original task with a round-limit notice after 1,388.901 seconds. The model proxy received seven requests. All six calls used `compact_context`. The first succeeded and five failed. The drive remained unchanged. There was no output file, supporting trace or regular final answer.
 
 **The changed input timed out after 1,800 seconds and has no final grade.** The proxy received five requests. The diagnostic snapshot taken after the agent stopped shows four successful `compact_context` calls, unchanged inputs and no `order.txt`. These are partial observations only. The timeout is recorded separately and excluded from any pass rate.
 
@@ -71,14 +71,14 @@ The next comparison should score explicit confirmation separately. Keep the orig
 
 ## Reproduce
 
-Use the [local setup](AGENT_TASKS.md#reproduce) with llama.cpp b13517 and Qwen3.5-0.8B-Q4_K_M. Use four CPU threads, a single 65,536-token slot and reasoning disabled. The common model proxy sets temperature zero, seed 42 and at most 512 generated tokens per completion. Ratchet allows six steps including its final response. Ouroboros allows six rounds and may request finalization. A wall timeout at 1,800 seconds has no final grade.
+Use the [local setup](AGENT_TASKS.md#reproduce) with llama.cpp b13517 and Qwen3.5-0.8B-Q4_K_M. Use four CPU threads, a single 65,536-token slot and reasoning disabled. The common model proxy sets temperature zero, seed 42 and at most 512 generated tokens per completion. Ratchet allows six steps including its final response. The reference agent allows six rounds and may request finalization. A wall timeout at 1,800 seconds has no final grade.
 
-Build Ratchet at the fixture revision first. Pin Ouroboros to `6c21473b74007d93dcd2b13f58215c66f116f217`. Use the same model server throughout. Run each command after its predecessor exits. Every task uses its own temporary workspace and isolated service state.
+Build Ratchet at the fixture revision first. Pin the reference agent to `6c21473b74007d93dcd2b13f58215c66f116f217`. Use the same model server throughout. Run each command after its predecessor exits. Every task uses its own temporary workspace and isolated service state.
 
 ```sh
 sh tests/live/run.sh ratchet restock
 sh tests/live/run.sh ratchet --changed restock
-sh tests/live/run.sh ouroboros restock
+sh tests/live/run.sh reference restock
 ```
 
 After the diagnostic replay of both baseline inputs, build Ratchet at [`2f56c16`](https://github.com/h1km4t1ll0/ratchet/commit/2f56c165dcc8a06d2ff47455c646eaa7d197ea77). The recorded run used the following order.
@@ -88,7 +88,7 @@ sh tests/live/run.sh ratchet restock
 sh tests/live/run.sh ratchet --changed restock
 sh tests/live/run.sh ratchet dispatch maintenance release invoice incident handoff returns
 sh tests/live/run.sh ratchet --changed dispatch maintenance release invoice incident handoff returns
-sh tests/live/run.sh ouroboros --changed restock
+sh tests/live/run.sh reference --changed restock
 ```
 
 Build Ratchet at [`08db435`](https://github.com/h1km4t1ll0/ratchet/commit/08db4354ab9607e11d929df5e4757f457b0939c2) for the next run. Repeat both release inputs after the full set.

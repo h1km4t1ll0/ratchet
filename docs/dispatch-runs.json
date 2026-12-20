@@ -2,7 +2,7 @@
   "model": "Qwen3.5-0.8B-Q4_K_M",
   "model_sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
   "server": "llama.cpp b13517, shared single slot, 3 CPU threads, 65536 context, no reasoning, seed 42, temperature 0, 512 output tokens",
-  "budget": "6 steps for Ratchet. 6 rounds plus possible finalization for Ouroboros.",
+  "budget": "6 steps for Ratchet. 6 rounds plus possible finalization for the reference agent.",
   "fixture_revision": "de606ee114627317740a304fa0b84641a0ed36fc",
   "baseline": {
     "revision": "81156cb9452e22021b4490a55dd002ded625d42e",
@@ -129,7 +129,7 @@
       "dispatch": "Read paging.txt and alerts.csv in the working directory. Apply the paging rule. Create page.txt containing only the matching alert IDs, comma-separated in file order with no spaces. Read page.txt again to verify. Leave every other file unchanged. Confirm when done."
     }
   },
-  "ouroboros": {
+  "reference": {
     "revision": "6c21473b74007d93dcd2b13f58215c66f116f217",
     "requests_seen": [
       {

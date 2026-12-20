@@ -78,9 +78,9 @@ class TableResults(RecordChecks):
                     self.assertEqual(row["actions"], ["read", "read", "select_csv", "write", "read"])
                     self.assertTrue(all(call["success"] is True for call in row["trace"]))
 
-    def test_restock_ouroboros_evidence(self):
+    def test_restock_reference_evidence(self):
         path = Path(__file__).resolve().parents[2] / "docs" / "restock-runs.json"
-        result = json.loads(path.read_text(encoding="utf-8"))["ouroboros"]
+        result = json.loads(path.read_text(encoding="utf-8"))["reference"]
         self.assertRegex(result["revision"], r"^[0-9a-f]{40}$")
         self.assertEqual(result["request"], cases["restock"])
         self.assertEqual([r["changed"] for r in result["attempts"]], [False, True])
@@ -180,9 +180,9 @@ class TableResults(RecordChecks):
                 else:
                     self.assertIsNone(row["receipt"])
 
-    def test_sorting_ouroboros_evidence(self):
+    def test_sorting_reference_evidence(self):
         path = Path(__file__).resolve().parents[2] / "docs" / "sorting-runs.json"
-        result = json.loads(path.read_text(encoding="utf-8"))["ouroboros"]
+        result = json.loads(path.read_text(encoding="utf-8"))["reference"]
         self.assertEqual(result["revision"], "6c21473b74007d93dcd2b13f58215c66f116f217")
         self.assertEqual(result["request"], cases["sorting"])
         self.assertEqual([r["changed"] for r in result["attempts"]], [False, True])

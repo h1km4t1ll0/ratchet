@@ -1,4 +1,4 @@
-"""Run two reviewed Ouroboros helpers in isolation against fixed Python examples."""
+"""Run two reviewed Python helpers in isolation against fixed Python examples."""
 
 import ast
 import hashlib
@@ -9,15 +9,15 @@ import sys
 import tempfile
 from typing import Any, Dict
 
-REVISION = "6c21473b74007d93dcd2b13f58215c66f116f217"
+PIN = json.loads((pathlib.Path(__file__).parent / "live/reference.json").read_text(encoding="utf-8"))
 
 
 def helper(module, name, digest):
     # Load only the named standalone function, without importing the agent,
     # reading its settings or starting any services. Ignore working tree edits.
-    path = f"ouroboros/tools/{module}.py"
+    path = f"{PIN['package']}/tools/{module}.py"
     code = subprocess.check_output(
-        ["git", "--no-replace-objects", "-C", sys.argv[1], "cat-file", "blob", f"{REVISION}:{path}"]
+        ["git", "--no-replace-objects", "-C", sys.argv[1], "cat-file", "blob", f"{PIN['revision']}:{path}"]
     )
     if hashlib.sha256(code).hexdigest() != digest:
         raise ValueError(f"Unexpected source for {path}")

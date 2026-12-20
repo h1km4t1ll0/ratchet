@@ -1,4 +1,4 @@
-"""One real Ouroboros direct turn in the disposable container from run.sh."""
+"""One direct turn of the reference agent in the disposable container from run.sh."""
 
 import json
 import sys
@@ -7,7 +7,7 @@ import threading
 from bridge import serve
 from cases import cases, exact_reply, seed
 from recorder import assess
-from evidence import ouro_trace, supported
+from evidence import reference_trace, supported
 from ouroboros import config
 from ouroboros.agent import make_agent
 from supervisor import state
@@ -53,7 +53,7 @@ events = agent.handle_task(task)
 messages = [e["text"] for e in events if e["type"] == "send_message"]
 usage = next((e for e in events if e["type"] == "task_metrics"), {})
 answer = (messages or [""])[-1]
-trace = ouro_trace(case, config.DATA_DIR / "logs" / "tools.jsonl")
+trace = reference_trace(case, config.DATA_DIR / "logs" / "tools.jsonl")
 print(
     "SCORE",
     json.dumps(

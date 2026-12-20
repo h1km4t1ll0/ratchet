@@ -49,9 +49,9 @@ class PickupResults(RecordChecks):
                         else:
                             self.assertIn("verified successfully", row["text"])
 
-    def test_pickup_ouroboros(self):
+    def test_pickup_reference(self):
         path = Path(__file__).resolve().parents[2] / "docs" / "pickup-runs.json"
-        result = json.loads(path.read_text(encoding="utf-8"))["ouroboros"]
+        result = json.loads(path.read_text(encoding="utf-8"))["reference"]
         self.assertEqual(result["revision"], "6c21473b74007d93dcd2b13f58215c66f116f217")
         self.assertEqual(result["request"], cases["pickup"])
         self.assertEqual([r["changed"] for r in result["attempts"]], [False, True])
@@ -116,7 +116,7 @@ class PickupResults(RecordChecks):
 
     def test_uninterrupted_pickup_retry(self):
         path = Path(__file__).resolve().parents[2] / "docs" / "inspection-runs.json"
-        result = json.loads(path.read_text(encoding="utf-8"))["ouroboros"]
+        result = json.loads(path.read_text(encoding="utf-8"))["reference"]
         self.assertEqual(result["revision"], "6c21473b74007d93dcd2b13f58215c66f116f217")
         self.assertEqual(result["requests"]["pickup"], cases["pickup"])
         retries = [a for a in result["attempts"] if a["case"] == "pickup"]

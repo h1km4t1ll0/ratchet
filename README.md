@@ -36,7 +36,7 @@ Hex can also build a tool you can call from any chat in the same workspace. Try 
 
 Open **Verify Rattle code** in a new chat. The example promises that `empty(n)` returns true exactly when `n` is zero. Choose **Verify without running**, then expand **Verified by Rattle** to see the executable’s SHA-256 digest. Choose **Try a bug** and verify again. The new implementation gives the same answer for zero but also accepts seven. Rattle blocks it before execution.
 
-Choose **Compare fixes**. One edit removes the extra case for seven. The other keeps the bug and replaces the requirement with `result ≡ result`, which is true for every answer. Ratchet blocks the second edit before sending it to Rattle. Choose **Fix example**, then **Test run** to verify the corrected program and see `true`. [Compare the same bug with the Ouroboros Python preflight](docs/PREFLIGHT.md).
+Choose **Compare fixes**. One edit removes the extra case for seven. The other keeps the bug and replaces the requirement with `result ≡ result`, which is true for every answer. Ratchet blocks the second edit before sending it to Rattle. Choose **Fix example**, then **Test run** to verify the corrected program and see `true`. [See which errors a Python syntax check catches](docs/PREFLIGHT.md).
 
 | Buggy implementation | Corrected implementation |
 | --- | --- |
@@ -90,7 +90,7 @@ Remove the confirmation check from the implementation and keep this contract. Th
 
 ## What happened on real agent turns
 
-[Four file tasks](docs/AGENT_TASKS.md) and [two in-place edits](docs/EDIT_TASKS.md) followed Ratchet and Ouroboros on a local model. One early Ratchet turn removed a section in an INI file and claimed success. With a [scoped INI editor](docs/SCOPED_EDITS.md), Ratchet passed twelve regression checks across the six tasks. Each check required the right file or answer, supporting calls and a completed reply.
+[Four file tasks](docs/AGENT_TASKS.md) and [two in-place edits](docs/EDIT_TASKS.md) tested Ratchet with a local model. One early Ratchet turn removed a section in an INI file and claimed success. With a [scoped INI editor](docs/SCOPED_EDITS.md), Ratchet passed twelve regression checks across the six tasks. Each check required the right file or answer, supporting calls and a completed reply.
 
 [A separate paging task](docs/PAGING.md) exposed another failure. A successful readback can still confirm the wrong list. See the exact request, observed tool calls, file changes and the limits of the comparison. Regrade the published workspaces without a model using `python3 -B -m unittest discover -s tests/live`.
 

@@ -232,7 +232,7 @@ The contracts in [gate](../gate/src/lib.rt) specify decisions over counts and bo
 
 ## Design references
 
-Ratchet adapts ideas from Ouroboros for [knowledge history](https://github.com/razzant/ouroboros/blob/6c21473b74007d93dcd2b13f58215c66f116f217/ouroboros/knowledge_versions.py), [context management](https://github.com/razzant/ouroboros/blob/6c21473b74007d93dcd2b13f58215c66f116f217/ouroboros/context_compaction.py) and [forced finalization](https://github.com/razzant/ouroboros/blob/6c21473b74007d93dcd2b13f58215c66f116f217/ouroboros/loop_forced_finalization.py).
+Ratchet adapts ideas about knowledge history, context compaction and forced finalization from the [pinned reference implementation](../tests/live/reference.json). See `knowledge_versions.py`, `context_compaction.py` and `loop_forced_finalization.py` at revision `6c21473`.
 
 
 ### Selecting the output field

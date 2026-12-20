@@ -3,15 +3,16 @@
 set -eu
 cd "$(dirname "$0")/../.."
 umask 077
-agent=${1:?expected ratchet or ouroboros}
+agent=${1:?expected ratchet or reference}
 shift
 case "$agent" in
   ratchet) test -x build/runtime/ratchet ;;
-  ouroboros)
-    rev=6c21473b74007d93dcd2b13f58215c66f116f217
-    test "$(git -C "${OURO_REPO:?}" rev-parse HEAD)" = "$rev"
-    test -z "$(git -C "$OURO_REPO" status --porcelain --untracked-files=normal)"
-    test -d "${OURO_SITE:?}/openai" ;;
+  reference|ouroboros)
+    agent=reference
+    REFERENCE_REPO=${REFERENCE_REPO:-${OURO_REPO:-}}
+    REFERENCE_SITE=${REFERENCE_SITE:-${OURO_SITE:-}}
+    python3 -I tests/live/checkout.py "${REFERENCE_REPO:?}"
+    test -d "${REFERENCE_SITE:?}/openai" ;;
   *) exit 2 ;;
 esac
 variant=
@@ -48,7 +49,7 @@ for task in "$@"; do
     status=0
     docker run --rm --init --network none --read-only --pids-limit 150 --memory=2g \
       --cap-drop=ALL --security-opt=no-new-privileges --user "$(id -u):$(id -g)" \
-      --tmpfs /tmp:rw,size=256m -v "$OURO_REPO:/repo:ro" -v "$OURO_SITE:/modules:ro" \
+      --tmpfs /tmp:rw,size=256m -v "$REFERENCE_REPO:/repo:ro" -v "$REFERENCE_SITE:/modules:ro" \
       -v "$PWD/tests/live:/suite:ro" -v "$work:/relay:ro" -e HOME=/tmp/user \
       -e PYTHONPATH=/repo:/modules -e OUROBOROS_REPO_DIR=/repo -w /repo \
       python:3.12-slim sh /suite/turn.sh "$task" "$variant" || status=$?

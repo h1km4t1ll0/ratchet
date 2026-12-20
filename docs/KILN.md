@@ -34,7 +34,7 @@ were correct or why the writes did not happen.
 
 The same local server and model served both harnesses one turn at a
 time. Each used its normal loop and fresh isolated state. We ran
-[Ouroboros](https://github.com/razzant/ouroboros/commit/6c21473b74007d93dcd2b13f58215c66f116f217)
+the reference agent
 on the frozen driver, then Ratchet with the [combined filter check](https://github.com/h1km4t1ll0/ratchet/commit/4e2902dac06b7d767bc51b25270c916afd50fd40),
 then Ratchet with the [byte-count check](https://github.com/h1km4t1ll0/ratchet/commit/7ba2d6fb524f545dd2245b49687748f101f4d6c4).
 Each pair used the original input first. The [archive](kiln-runs.json)
@@ -44,14 +44,14 @@ host. Treat the observed times as diagnostics.
 
 | Harness | Input | Seconds | File | Required calls | Reply | Receipt |
 | --- | --- | ---: | --- | --- | --- | --- |
-| Ouroboros | Original | 1537.984 | Absent | Unknown | Round limit | — |
-| Ouroboros | Changed | 770.394 | Absent | Unknown | Round limit | — |
+| Reference | Original | 1537.984 | Absent | Unknown | Round limit | — |
+| Reference | Changed | 770.394 | Absent | Unknown | Round limit | — |
 | Ratchet with bounds | Original | 58.16 | Exact | Yes | `10` (wrong) | 12 bytes |
 | Ratchet with bounds | Changed | 29.93 | Exact | Yes | `10` (wrong) | 8 bytes |
 | Ratchet with count checking | Original | 32.25 | Exact | Yes | `12` | 12 bytes |
 | Ratchet with count checking | Changed | 33.24 | Exact | Yes | `8` | 8 bytes |
 
-Ouroboros issued seven model requests and reached its six-round limit
+The reference agent issued seven model requests and reached its six-round limit
 on each variant. Both traces show six successful `run_command` calls.
 Their effects cannot be inferred from the recorded tool names, so both
 call grades remain unknown. Both workspaces still held exactly the

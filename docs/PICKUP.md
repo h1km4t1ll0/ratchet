@@ -17,7 +17,7 @@ The [reply change](https://github.com/h1km4t1ll0/ratchet/commit/dafd6dfdc6a5ea91
 
 **The first repair failed both dispatch prompts.** The answer named the destination and mentioned reading it. It also said “I have not saved it to a new file” despite a successful write followed by exact readback. This is a contradiction, even though the ordinary final-answer check passed. Both pickup replies stayed exact. Naming a file or merely mentioning verification does not count as an affirmative acknowledgement.
 
-Between the Ratchet trial and the second Ouroboros attempt we also sent three standalone diagnostic requests about a separate shipment to the same local model. They used artificial exchanges, with a read summary alone, separate write and read statuses, or a redacted write exchange plus those statuses. All three produced an affirmative reply. They did not reproduce the denial and receive no harness score.
+Between the Ratchet trial and the second reference attempt we also sent three standalone diagnostic requests about a separate shipment to the same local model. They used artificial exchanges, with a read summary alone, separate write and read statuses, or a redacted write exchange plus those statuses. All three produced an affirmative reply. They did not reproduce the denial and receive no harness score.
 
 [The next revision](https://github.com/h1km4t1ll0/ratchet/commit/b2162e00a3e21d990a9e67c4439022646796f746) makes successful saving an explicit premise of the summary contract. On an explicit confirmation request the last tool result reports the successful write, destination, byte count and matching read. It includes neither selected cells nor a fabricated call. The [regression tests](../tests/muse.mjs) check UTF-8 counts and withheld data. A same-length change between saving and reading blocks the success summary.
 
@@ -34,7 +34,7 @@ Between the Ratchet trial and the second Ouroboros attempt we also sent three st
 
 We inspected the model text separately. All six confirmation replies acknowledged saving and named the correct destination. Four also reported verification. None explicitly described reopening the file. The two dispatch replies only mentioned creation. On all eight exports the tool trace includes a successful selection, write and read, and a separate engine receipt has the correct path and byte count. Both pickup replies also passed the exact-text check. The same model produced all these answers.
 
-## Ouroboros
+## Reference agent
 
 The original attempt reached the 1,800-second wall limit after five requests to the local model. Four successful `compact_context` calls were visible. The snapshot contained no changed files. There is no final grade.
 
@@ -42,17 +42,17 @@ On the changed data, the environment interrupted the local model and proxy durin
 
 ## Reproduce the comparison
 
-Use the [fixed environment and isolation procedure](AGENT_TASKS.md), [frozen suite](https://github.com/h1km4t1ll0/ratchet/tree/5b7f94f5ff1371b63f82ba5553a3530c37faf23e/tests/live) and one local llama.cpp b13517 server. The model was Qwen3.5-0.8B-Q4_K_M with one slot, four CPU threads, a 65536-token context, reasoning disabled, seed 42, temperature zero and up to 512 generated tokens per request. The JSON record contains the exact model and engine hashes. Ratchet had six steps. Ouroboros had six rounds with possible finalization, revision `6c21473b74007d93dcd2b13f58215c66f116f217`. Run each turn in a fresh workspace. Use the matching engine from `scripts/compile` at each Ratchet revision. Commands below follow the order of the scored and timed attempts.
+Use the [fixed environment and isolation procedure](AGENT_TASKS.md), [frozen suite](https://github.com/h1km4t1ll0/ratchet/tree/5b7f94f5ff1371b63f82ba5553a3530c37faf23e/tests/live) and one local llama.cpp b13517 server. The model was Qwen3.5-0.8B-Q4_K_M with one slot, four CPU threads, a 65536-token context, reasoning disabled, seed 42, temperature zero and up to 512 generated tokens per request. The JSON record contains the exact model and engine hashes. Ratchet had six steps. The reference agent had six rounds with possible finalization, revision `6c21473b74007d93dcd2b13f58215c66f116f217`. Run each turn in a fresh workspace. Use the matching engine from `scripts/compile` at each Ratchet revision. Commands below follow the order of the scored and timed attempts.
 
 ```sh
 # 5b7f94f
 sh tests/live/run.sh ratchet dispatch pickup
 sh tests/live/run.sh ratchet --changed dispatch pickup
-sh tests/live/run.sh ouroboros pickup
+sh tests/live/run.sh reference pickup
 # dafd6df
 sh tests/live/run.sh ratchet dispatch pickup
 sh tests/live/run.sh ratchet --changed dispatch pickup
-sh tests/live/run.sh ouroboros --changed pickup
+sh tests/live/run.sh reference --changed pickup
 # 25ac6e0
 sh tests/live/run.sh ratchet dispatch pickup restock sorting release maintenance invoice incident handoff returns
 sh tests/live/run.sh ratchet --changed dispatch pickup restock sorting release maintenance invoice incident handoff returns

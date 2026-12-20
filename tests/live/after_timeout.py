@@ -1,10 +1,10 @@
-"""Preserve bounded evidence from an expired disposable Ouroboros run."""
+"""Preserve bounded evidence from an expired disposable reference run."""
 
 import json
 from pathlib import Path
 import sys
 
-from evidence import ouro_trace, supported
+from evidence import reference_trace, supported
 from recorder import snapshot
 
 
@@ -14,7 +14,7 @@ def partial(case, changed, data):
     try:
         # The task may have stopped halfway through a log entry.
         if not log.is_symlink() and log.is_file() and log.stat().st_size <= 4194304:
-            trace = ouro_trace(case, log)
+            trace = reference_trace(case, log)
     except (OSError, ValueError, TypeError, AttributeError):
         pass
     return {

@@ -19,10 +19,10 @@ class LineRecords(RecordChecks):
         pairs = [("roster", False), ("vacancies", True)]
         self.assertEqual(self.records["requests"], {case: cases[case] for case, _ in pairs})
         self.assertRegex(self.records["model_sha256"], r"^[a-f0-9]{64}$")
-        for agent in ("baseline", "ouroboros", "ratchet"):
+        for agent in ("baseline", "reference", "ratchet"):
             run = self.records[agent]
             self.assertRegex(run["revision"], r"^[a-f0-9]{40}$")
-            if agent != "ouroboros":
+            if agent != "reference":
                 self.assertRegex(run["binary_sha256"], r"^[a-f0-9]{64}$")
             self.assertEqual([(r["case"], r["changed"]) for r in run["attempts"]], pairs)
             for attempt in run["attempts"]:
@@ -30,7 +30,7 @@ class LineRecords(RecordChecks):
                 with self.subTest(agent=agent, case=case):
                     self.assertGreater(attempt["model_requests"], 0)
                     if attempt["status"] == "timeout":
-                        self.assertEqual(agent, "ouroboros")
+                        self.assertEqual(agent, "reference")
                         self.assertEqual(attempt["limit_seconds"], 1800)
                         self.assertNotIn("result", attempt)
                         self.assertNotIn("ok", attempt)
@@ -55,7 +55,7 @@ class LineRecords(RecordChecks):
                         self.check_saved_files([{**row, **row["snapshot"]}])
                     else:
                         self.assertFalse(row["ok"])
-                    if agent != "ouroboros":
+                    if agent != "reference":
                         self.assertIs(final_answer(row["completed"], row["text"]), row["answered"])
                     if agent == "ratchet":
                         self.assertTrue(row["ok"] and row["trace_ok"] and row["answered"] and row["exact_reply_ok"])
@@ -63,7 +63,7 @@ class LineRecords(RecordChecks):
                         self.assertEqual(attempt["model_requests"], 1)
                     if row["trace"] is not None:
                         tools = [e["tool"] for e in row["trace"]]
-                        self.assertEqual(dict(Counter(tools)) if agent == "ouroboros" else tools, row["actions"])
+                        self.assertEqual(dict(Counter(tools)) if agent == "reference" else tools, row["actions"])
                         for step in row["trace"]:
                             self.assertIn(step["path"], set(workspace(case, changed)) | {None})
 

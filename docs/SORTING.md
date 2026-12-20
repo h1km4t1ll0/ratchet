@@ -11,7 +11,7 @@ The second version reverses both equality decisions, changes the weights and lab
 
 ## What failed
 
-The [recorded runs](sorting-runs.json) retain workspace hashes, all changed bytes, observed calls, completion status when available, model text and the two Ouroboros attempts. Each attempt used a fresh directory. Ratchet also used a fresh database namespace.
+The [recorded runs](sorting-runs.json) retain workspace hashes, all changed bytes, observed calls, completion status when available, model text and the two reference attempts. Each attempt used a fresh directory. Ratchet also used a fresh database namespace.
 
 * **Before the fix** the original run wrote `M72,C23,F11` and said “Confirmed.” The changed run selected no rows, created no file and stopped without an answer. A diagnostic replay used the same executable. An observer printed the column, filter and result from stored messages after the turn. The model supplied `grams >= 500 AND grams <= 900` on the original, including the excluded endpoint. On the changed data it supplied `451,450,200,201,199` as the filter. Both failures repeated.
 * **After checking both endpoints**, the original wrote `899,500`. Those are the correct weights but the wrong field. The file had the right byte length. The engine correctly reported that the file matched the selection. The model even said “The belt.txt file has been created and verified.” The file grade still failed. The changed case returned the expected labels.
@@ -36,9 +36,9 @@ The three existing columns count correct workspaces or requested answers, eviden
 
 Both baseline dispatch replies were bare lists (`A27,A09` and `P07,P01`). In the final runs dispatch again returned just the IDs. The model explicitly confirmed both replenishment and both sorting exports. Hex provided a separate receipt on all six exports. Counting explicit model confirmations alone gives 4/6, even though all six turns have regular replies. Each receipt reports the expected file and seven bytes. The offline replay checks those counts against the stored contents.
 
-## Ouroboros
+## Reference agent
 
-Both variants used [razzant/ouroboros at 6c21473](https://github.com/razzant/ouroboros/commit/6c21473b74007d93dcd2b13f58215c66f116f217). The original reached the six-round limit after 1,601.003 seconds. The proxy saw seven model requests. The final workspace was unchanged, so the file grade is a failure. The retained trace was unavailable. The empty action summary cannot establish which tools ran. The round-limit warning is not a confirmation.
+Both variants used the reference agent at `6c21473`. The original reached the six-round limit after 1,601.003 seconds. The proxy saw seven model requests. The final workspace was unchanged, so the file grade is a failure. The retained trace was unavailable. The empty action summary cannot establish which tools ran. The round-limit warning is not a confirmation.
 
 The changed variant also reached the six-round limit, after 1,439.774 seconds and seven model requests. Again the inputs were unchanged, no output appeared and the trace was unavailable. Both turns ended before the 1,800-second process timeout. Both receive a file grade of zero. Neither receives an inferred tool score.
 
@@ -54,7 +54,7 @@ A scripted local provider exercised the real engine's dispatch and approval path
 
 ## Reproduction
 
-Use the [local setup](AGENT_TASKS.md#reproduce) with the model SHA-256 in the record. The server was llama.cpp b13517 with Qwen3.5-0.8B-Q4_K_M, four CPU threads, a single 65,536-token slot and reasoning disabled. The proxy used temperature zero, seed 42 and at most 512 generated tokens per request. Ratchet had six steps. Ouroboros had six rounds plus possible finalization and a 1,800-second process limit. No external model was used.
+Use the [local setup](AGENT_TASKS.md#reproduce) with the model SHA-256 in the record. The server was llama.cpp b13517 with Qwen3.5-0.8B-Q4_K_M, four CPU threads, a single 65,536-token slot and reasoning disabled. The proxy used temperature zero, seed 42 and at most 512 generated tokens per request. Ratchet had six steps. The reference agent had six rounds plus possible finalization and a 1,800-second process limit. No external model was used.
 
 Build each Ratchet revision with the pinned Rattle via `scripts/compile`. Keep the same local server running. Run the commands sequentially. For the optional baseline diagnostic, read `select_csv` action arguments and the following observation from the retrieved chat messages after the turn without changing requests or grades.
 
@@ -62,14 +62,14 @@ Build each Ratchet revision with the pinned Rattle via `scripts/compile`. Keep t
 # f549fcb
 sh tests/live/run.sh ratchet dispatch sorting
 sh tests/live/run.sh ratchet --changed dispatch sorting
-sh tests/live/run.sh ouroboros sorting
+sh tests/live/run.sh reference sorting
 # f549fcb with post-turn diagnostics
 sh tests/live/run.sh ratchet sorting
 sh tests/live/run.sh ratchet --changed sorting
 # 0fcf738
 sh tests/live/run.sh ratchet sorting
 sh tests/live/run.sh ratchet --changed sorting
-sh tests/live/run.sh ouroboros --changed sorting
+sh tests/live/run.sh reference --changed sorting
 # 9bd2a7c
 sh tests/live/run.sh ratchet dispatch restock sorting release maintenance invoice incident handoff returns
 sh tests/live/run.sh ratchet --changed dispatch restock sorting release maintenance invoice incident handoff returns

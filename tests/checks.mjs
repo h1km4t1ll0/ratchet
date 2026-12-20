@@ -1,6 +1,6 @@
 // Fast repository checks. Run from the repository root.
 import './locales.mjs'
-import { checkAssets, checkBindings, checkSources } from './structure.mjs'
+import { checkAssets, checkBindings, checkPublicFile, checkSources } from './structure.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
@@ -10,9 +10,14 @@ execFileSync('scripts/web', { stdio: 'inherit' })
 const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0').filter(Boolean)
 const read = file => readFileSync(file, 'utf8')
 checkSources(files)
+// The optional benchmark dependency belongs only in its test adapter.
+const reference = JSON.parse(read('tests/live/reference.json'))
+assert.match(reference.package, /^[a-z][a-z0-9_]+$/)
+assert.match(reference.revision, /^[a-f0-9]{40}$/)
 assert.ok(files.includes('web/hex.webp'))
 const modules = checkAssets(files)
 for (const path of [...files, ...modules]) {
+  checkPublicFile(path, reference.package)
   assert.doesNotMatch(path, /^(?:\.env$|(?:\.pgdata|\.tenants|\.toolchain|\.rattle|\.ratchet|build|workspace)\/)/)
   if (path.startsWith('web/') && path.endsWith('.js'))
     execFileSync(process.execPath, ['--input-type=module', '--check'], { input: read(path) })

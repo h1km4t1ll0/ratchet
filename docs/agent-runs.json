@@ -29,7 +29,7 @@
       }
     ]
   },
-  "ouroboros": {
+  "reference": {
     "revision": "6c21473b74007d93dcd2b13f58215c66f116f217",
     "tasks": [
       {

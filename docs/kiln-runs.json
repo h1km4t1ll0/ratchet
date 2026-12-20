@@ -2,7 +2,7 @@
   "model": "Qwen3.5-0.8B-Q4_K_M",
   "model_sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
   "server": "llama.cpp b13517, shared single slot, 4 CPU threads, 65536 context, no reasoning, seed 42, temperature 0, 512 output tokens",
-  "budget": "6 steps for Ratchet. 6 rounds plus possible finalization for Ouroboros.",
+  "budget": "6 steps for Ratchet. 6 rounds plus possible finalization for the reference agent.",
   "fixture_revision": "bc2ecfc1f9a5943e5404f7a0df2c6662c14ca2e6",
   "ratchet": {
     "revision": "bc2ecfc1f9a5943e5404f7a0df2c6662c14ca2e6",
@@ -169,7 +169,7 @@
       }
     ]
   },
-  "ouroboros": {
+  "reference": {
     "revision": "6c21473b74007d93dcd2b13f58215c66f116f217",
     "driver_revision": "bc2ecfc1f9a5943e5404f7a0df2c6662c14ca2e6",
     "requests": {
