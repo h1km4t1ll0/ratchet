@@ -9,7 +9,7 @@ export RATCHET_WORK="$dir/workspace" RATCHET_TENANTS="$dir/tenants"
 export RATCHET_UID=$(id -u) RATCHET_GID=$(id -g)
 docker network create --internal "$ns" >/dev/null
 cleanup() {
-  docker container rm -f "$ns" "$ns-proxy" >/dev/null 2>&1 || true
+  docker container rm -f "$ns" "$ns-proxy" "$ns-runner" >/dev/null 2>&1 || true
   docker network rm "$ns" >/dev/null
   docker compose exec -T db psql -q -U postgres ratchet <<SQL
 DELETE FROM ratchet_private.events WHERE space='$ns';
@@ -24,6 +24,8 @@ docker run --name "$ns-proxy" --rm -d --network "$ns" --read-only --cap-drop=ALL
   -v "$PWD/tests/live/bridge.py:/bridge.py:ro" python:3.12-slim python -B /bridge.py >/dev/null
 cat > "$dir/net.yaml" <<YAML
 services:
+  runner:
+    networks: !override [bench]
   engine:
     networks: !override [storage, bench]
 networks:
@@ -32,7 +34,10 @@ networks:
     name: $ns
 YAML
 export COMPOSE_FILE="$PWD/compose.yaml:$dir/net.yaml"
-docker compose run --name "$ns" -d --no-deps -e RATCHET_NAMESPACE="$ns" \
+if test "$1" = caption; then
+  docker compose run --name "$ns-runner" -d --no-deps runner >/dev/null
+fi
+docker compose run --name "$ns" -d --no-deps -e "RATCHET_RUNNER=$ns-runner:7881" -e RATCHET_NAMESPACE="$ns" \
   -e "RATCHET_URL=http://$ns-proxy:19874/v1/chat/completions" \
   engine serve >/dev/null
 sleep 1

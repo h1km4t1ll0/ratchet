@@ -17,9 +17,20 @@ class Grading(unittest.TestCase):
         self.root = Path(temp.name) / "task"
         seed(self.root)
 
+    def test_caption_at_limit(self):
+        path = self.root.parent / "caption"
+        seed(path, case="caption")
+        self.assertEqual(len(cases["caption"].split(": ")[1].encode()), 18)
+        self.assertTrue(exact_reply("caption", "Yes.", False))
+        for bad in ["no", "yes and no", "", "yesterday", "yes!!!"]:
+            self.assertFalse(exact_reply("caption", bad, False))
+        self.assertTrue(grade("caption", "no", path))
+        (path / "draft.txt").write_text("yes")
+        self.assertFalse(grade("caption", "yes", path))
+
     def test_exact_answers(self):
         answers = {"invoice": "3537", "incident": "JET-7K4", "returns": "R19,R36"}
-        self.assertEqual(set(cases), set(answers) | {"handoff", "maintenance", "release", "dispatch", "restock", "sorting", "pickup", "inspection", "kiln", "roster", "vacancies", "bulletin"})
+        self.assertEqual(set(cases), set(answers) | {"handoff", "maintenance", "release", "dispatch", "restock", "sorting", "pickup", "inspection", "kiln", "roster", "vacancies", "bulletin", "caption"})
         for case, answer in answers.items():
             self.assertTrue(grade(case, answer + "\n", self.root))
             self.assertFalse(grade(case, "Result " + answer, self.root))

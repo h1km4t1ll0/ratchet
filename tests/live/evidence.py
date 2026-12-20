@@ -177,6 +177,9 @@ def supported(case, trace):
     if any(e["success"] and e["tool"] in {"run_command", "edit_batch", "apply_patch"} for e in trace):
         # A shell command or a batch can touch many paths. Do not infer effects.
         return None
+    if case == "caption":
+        # No operation is required. Distinguish an empty trace from successful calls.
+        return all(e["success"] is True for e in trace) if trace else None
     reads = {"read", "read_file"}
     searches = {"search", "search_code"}
     writes = {"write", "write_file", "edit", "edit_text"}
