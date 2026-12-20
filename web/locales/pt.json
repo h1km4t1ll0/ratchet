@@ -632,5 +632,6 @@
   "Total capacity": "Capacidade total",
   "Minutes from calendar (.ics)": "Minutos do calendário (.ics)",
   "Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.": "Escolha um evento .ics sem repetição com início e fim em UTC e duração em minutos inteiros.",
-  "Only Test run sends the minutes. The calendar stays on this device.": "Só a execução de teste envia os minutos. O calendário permanece neste dispositivo."
+  "Only Test run sends the minutes. The calendar stays on this device.": "Só a execução de teste envia os minutos. O calendário permanece neste dispositivo.",
+  "Task changed or already ran. No new run started.": "A tarefa mudou ou já foi executada. Nenhuma nova execução foi iniciada."
 }

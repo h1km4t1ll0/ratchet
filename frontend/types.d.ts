@@ -98,6 +98,7 @@ export interface State {
   previous: boolean
   history: RunReport[]
   pendingRuns?: string[]
+  runGuards?: Record<string, string>
   jobs: Job[]
   extensions?: boolean
   patches?: Patch[]

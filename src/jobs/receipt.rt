@@ -25,15 +25,26 @@ fn step(row: &Value, id: &str, fresh: bool, matches: bool) -> Res<bool> {
 }
 
 #[unconfined]
-pub fn reserve(id: &str, source: &str, job: &Value, scheduled: bool, start: u64) -> Res<String> {
+pub fn reserve(id: &str, source: &str, job: &Value, scheduled: bool, start: u64, guard: Option<&str>) -> Res<String> {
     let clock = job.get("next")?.number()?;
     let due = if scheduled { clock } else { 0 };
     let next = if scheduled { next_clock(job, start)? } else { clock };
     let executable = super::identity(job)?.unwrap_or("");
-    let request = format!("{{\"source\":{},\"time\":{start},\"scheduledFor\":{due},\"next\":{next}}}", q(source));
+    let version = match guard {
+        None => String::new(),
+        Some(g) if !scheduled && g.len() == 32 && g.chars().all(|c| c.is_ascii_hexdigit()) =>
+            format!(",\"guard\":{}", q(g)),
+        _ => return Err("Invalid task revision.".to_string()),
+    };
+    let request = format!("{{\"source\":{},\"time\":{start},\"scheduledFor\":{due},\"next\":{next}{version}}}", q(source));
     let raw = db::rpc("run-reserve", id, &request)?;
+    if raw == "changed" { return Err("Task changed or already ran. No new run started.".to_string()); }
     let row = json::parse(&raw)?;
-    let matches = row.get("time")?.number()? == start && row.get("scheduledFor")?.number()? == due
+    let bound = match guard {
+        None => row.get("guard").is_err(),
+        Some(g) => row.field("guard").ok() == Some(g),
+    };
+    let matches = bound && row.get("time")?.number()? == start && row.get("scheduledFor")?.number()? == due
         && row.get("next")?.number()? == next && row.field("executable")? == executable;
     if !step(&row, id, true, matches)? { return Err("Invalid task receipt.".to_string()); }
     Ok(row.field("runId")?.to_string())

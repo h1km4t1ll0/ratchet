@@ -63,6 +63,7 @@ export function watch(app: Workspace, redraw: () => void) {
         if (jobChat || inline.some(card => changed(card.dataset.runTask!))) return render()
       }
       app.state.pendingRuns = latest.pendingRuns
+      app.state.runGuards = latest.runGuards
       app.state.jobs = latest.jobs
       app.state.sessions = latest.sessions
       app.state.history = latest.history

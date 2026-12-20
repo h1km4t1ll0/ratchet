@@ -114,7 +114,7 @@ pub fn pause(id:&str,paused:bool)->Res<()> {
 }
 
 #[unconfined]
-pub fn run(id:&str,scheduled:bool)->Res<bool> {
+pub fn run(id:&str,scheduled:bool,guard:Option<&str>)->Res<bool> {
     let source=db::load(&path(id)?,32768)?;
     let job=json::parse(&source)?;
     let prompt=job.field("prompt")?;
@@ -126,7 +126,7 @@ pub fn run(id:&str,scheduled:bool)->Res<bool> {
     } else if receipt::recover(id)? {
         return Err("Previous report recovered. No new run started.".to_string());
     }
-    let token=receipt::reserve(id,&source,&job,scheduled,start)?;
+    let token=receipt::reserve(id,&source,&job,scheduled,start,guard)?;
     let _=fs::remove_file(&crate::scope::temp("stop"));
     let result=if let Ok(script)=job.field("script"){
         hex::execute(script,id,true,identity(&job)?)
@@ -157,7 +157,7 @@ pub fn tick()->Res<()> {
         let next=json::parse(&source)?.get("next")?.number()?;
         if next==0 || next>now_ms(){continue;}
         let _guard=store::lock()?;
-        if let Err(e)=run(&id,true){eprintln!("job {id}: {e}");}
+        if let Err(e)=run(&id,true,None){eprintln!("job {id}: {e}");}
     }
     Ok(())
 }

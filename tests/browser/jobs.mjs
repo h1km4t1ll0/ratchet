@@ -21,7 +21,7 @@ export async function checkManualRun(page, click) {
     const handler = async route => {
       const req = route.request().postDataJSON()
       if (req.op !== 'runJob') return route.fallback()
-      requests.push([req.id, req.receipt])
+      requests.push([req.id, req.receipt, req.guard])
       await route.fulfill({ json: { data } })
     }
     await page.route(base + '/api', handler)
@@ -29,11 +29,34 @@ export async function checkManualRun(page, click) {
       await click('.live-job [data-act=runJob]')
       await page.waitForFunction(label => document.querySelector('#toast').textContent === label, message)
       assert.equal(await page.textContent('#toast'), message)
-      assert.deepEqual(requests, [[id, 'status']])
+      assert.deepEqual(requests, [[id, 'status', 'c'.repeat(32)]])
       await page.waitForSelector('.live-job [data-act=resumeJob]')
     } finally {
       await page.unroute(base + '/api', handler)
     }
+  }
+  // A stale or missing revision cannot turn into a legacy unguarded run.
+  let sent = 0
+  const intercept = async route => {
+    const req = route.request().postDataJSON()
+    if (req.op === 'runJob') {
+      sent++
+      return route.fulfill({ json: { data: { id, ok: true } } })
+    }
+    return route.fallback()
+  }
+  await page.route(base + '/api', intercept)
+  try {
+    for (const value of ['', 'z'.repeat(32), 'a'.repeat(31)]) {
+      await page.locator('.live-job').evaluate((card, guard) => { card.dataset.runGuard = guard }, value)
+      await click('.live-job [data-act=runJob]')
+      await page.locator('.live-job[data-run-guard="' + 'c'.repeat(32) + '"]').waitFor()
+      await page.waitForFunction(() => document.querySelector('#toast').textContent ===
+        'Task changed or already ran. No new run started.')
+    }
+    assert.equal(sent, 0)
+  } finally {
+    await page.unroute(base + '/api', intercept)
   }
   console.log('PASS  manual job receipts, missing history and unconfirmed results on mobile and desktop')
 }

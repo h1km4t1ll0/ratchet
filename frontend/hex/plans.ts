@@ -78,7 +78,7 @@ function schedules(s: State) {
       const toggle = j.paused
         ? button('resumeJob', 'play', tr('Enable'), j.id, 'quiet')
         : button('pauseJob', 'pause', tr('Pause'), j.id, 'quiet')
-      return `<article class="job" data-job="${h(j.id)}">
+      return `<article class="job" data-job="${h(j.id)}" data-run-guard="${h(s.runGuards?.[j.id])}">
    <div class="row"><span class="job-icon">${icon('clock', 20)}</span><div class="grow"><h3>${h(j.title || j.id)}</h3><small>${h(info)}</small></div>${j.script ? ib('editJob', 'edit', tr('Edit task'), j.id) : ''}${ib('unschedule', 'trash', tr('Delete task'), j.id)}</div>
    <p class="pre">${h(j.prompt)}</p>
    <div class="next-run ${j.paused ? 'paused' : ''}">${j.paused ? tr('Paused') : `${tr('Next run')} · ` + runDate(j.next, j.offset || offset())}</div>
@@ -118,9 +118,9 @@ export function workflow(s: State, k: string) {
  </div></div>`
 }
 
-export function chatPlan(row: Message, active: boolean, job: Job | false | undefined, admin: boolean, pending: boolean) {
+export function chatPlan(row: Message, active: boolean, job: Job | false | undefined, admin: boolean, pending: boolean, guard?: string) {
   if (job) {
-    return `<article class="live-job" data-run-task="${h(job.id)}"><div class="row"><span class="job-icon">${icon('clock', 18)}</span><div class="grow"><strong>${h(job.title)}</strong><small>${h(frequency(job.cron))} · ${zone(job.offset)}</small></div>
+    return `<article class="live-job" data-run-task="${h(job.id)}" data-run-guard="${h(guard)}"><div class="row"><span class="job-icon">${icon('clock', 18)}</span><div class="grow"><strong>${h(job.title)}</strong><small>${h(frequency(job.cron))} · ${zone(job.offset)}</small></div>
    ${admin ? ib('editInThread', 'edit', tr('Edit task'), job.id) : ''}</div>
    ${admin ? `<div class="job-actions">${runButton(job.id, pending)}${job.paused ? button('resumeJob', 'play', tr('Enable'), job.id, 'quiet') : button('pauseJob', 'pause', tr('Pause'), job.id, 'quiet')}${copyLink('#/scripts/' + job.id)}</div>` : ''}</article>`
   }

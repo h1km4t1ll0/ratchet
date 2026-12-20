@@ -632,5 +632,6 @@
   "Total capacity": "Toplam kapasite",
   "Minutes from calendar (.ics)": "Takvimden dakika al (.ics)",
   "Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.": "Başlangıç ve bitişi UTC olarak belirtilen, süresi tam dakika olan, yinelenmeyen tek bir .ics etkinliği seçin.",
-  "Only Test run sends the minutes. The calendar stays on this device.": "Yalnızca deneme çalıştırması dakika sayısını gönderir. Takvim bu cihazda kalır."
+  "Only Test run sends the minutes. The calendar stays on this device.": "Yalnızca deneme çalıştırması dakika sayısını gönderir. Takvim bu cihazda kalır.",
+  "Task changed or already ran. No new run started.": "Görev değişti veya zaten çalıştırıldı. Yeni çalıştırma başlatılmadı."
 }

@@ -155,7 +155,15 @@ export function flows(options: FlowOptions) {
           await render()
           return
         }
-        const receipt = await api('runJob', { id: k, receipt: 'status' }).catch(async error => {
+        // Bind to the displayed card. A background poll can update state
+        // while an unsaved inline edit keeps the older card on screen.
+        const guard = b.closest<HTMLElement>('[data-run-guard]')?.dataset.runGuard
+        if (!guard || !/^[0-9a-f]{32}$/.test(guard)) {
+          await render()
+          notice(tr('Task changed or already ran. No new run started.'))
+          return
+        }
+        const receipt = await api('runJob', { id: k, receipt: 'status', guard }).catch(async error => {
           // A lost response can follow a committed run. Refresh its state,
           // without resubmitting the action or dropping an unrelated draft.
           if (b.isConnected && !modal.open) await render().catch(() => {})

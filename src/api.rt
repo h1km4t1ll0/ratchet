@@ -21,6 +21,9 @@ fn state() -> Res<String> {
     let database = q(&db::health()?);
     let project=q(&crate::project::root());
     let sessions = db::rpc("session-list", "", "")?;
+    // Read guards first. Concurrent edits can invalidate an old guard,
+    // but no fresh guard can be paired with an older job definition.
+    let guards = if crate::scope::admin() { db::rpc("run-guards", "", "")? } else { "{}".to_string() };
     let mut jobs = Vec::new();
     for id in db::list("jobs")? {
         jobs.push(db::load(&format!("jobs/{}", store::name(&id)?), 32768)?);
@@ -43,7 +46,7 @@ fn state() -> Res<String> {
     let previous = !db::optional("policy",65536)?.is_empty();
     let plugin = !http::env("RATCHET_PLUGIN_URL", "").is_empty();
     let busy = store::lock().is_err();
-    Ok(format!("{{\"database\":{database},\"project\":{project},\"config\":{},\"skills\":{skills},\"custom\":{custom},\"files\":{files},\"memory\":{memory},\"memoryRevision\":{revision},\"sessions\":{sessions},\"jobs\":[{}],\"history\":{history},\"pendingRuns\":{pending_runs},\"report\":{report},\"cases\":{cases},\"evaluations\":{evaluations},\"policy\":{policy},\"previous\":{previous},\"plugin\":{plugin},\"busy\":{busy}}}",
+    Ok(format!("{{\"database\":{database},\"project\":{project},\"config\":{},\"skills\":{skills},\"custom\":{custom},\"files\":{files},\"memory\":{memory},\"memoryRevision\":{revision},\"sessions\":{sessions},\"jobs\":[{}],\"history\":{history},\"pendingRuns\":{pending_runs},\"runGuards\":{guards},\"report\":{report},\"cases\":{cases},\"evaluations\":{evaluations},\"policy\":{policy},\"previous\":{previous},\"plugin\":{plugin},\"busy\":{busy}}}",
         cfg.public(), jobs.join(",")))
 }
 
@@ -324,7 +327,8 @@ pub fn dispatch_to(v: &Value, out: &mut http::Live) -> Res<String> {
         "editJob" => jobs::edit(id,v)?,
         "runJob" => {
             // The legacy acknowledgement only means that we recorded a run.
-            let ok = jobs::run(id,false)?;
+            let guard = if v.get("guard").is_ok() { Some(v.field("guard")?) } else { None };
+            let ok = jobs::run(id,false,guard)?;
             if v.field("receipt").ok() == Some("status") {
                 return Ok(format!("{{\"id\":{},\"ok\":{ok}}}", q(id)));
             }

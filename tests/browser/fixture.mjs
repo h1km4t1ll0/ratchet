@@ -7,6 +7,7 @@ const admin = { username: account.username, tenant: 'default', role: 'admin', au
 const state = {
   database: 'postgresql', files: ['inventory.csv', 'readme.txt'], skills: ['sample', ...Array.from({ length: 48 }, (_, i) => 'review_' + (i + 1))], jobs: [], history: [], custom: ['word_count'],
   config: { provider: 'mlx', model: 'local', tools: 'read,list,skill,recall', steps: '12' },
+  runGuards: { 'task-1': 'c'.repeat(32), 'receipt-test': 'e'.repeat(32) },
   memory: '', memoryRevision: '0', policy: '', previous: false, sessions: [],
 }
 const draft = { token: 'task-1', title: 'Check email', prompt: 'A reminder', cron: '0 9 * * 1-5',

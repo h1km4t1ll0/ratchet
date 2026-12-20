@@ -52,3 +52,21 @@ class Interruptions:
         self.assertEqual(history['status'], 'unknown')
         self.assertFalse(history['ok'])
         self.assertNotIn('sample', history['result'])
+
+    def test_manual_guard_must_be_valid_and_echoed_before_execution(self):
+        for guard in ['', 'a' * 31, 'g' * 32, '9' * 33, False, None]:
+            with self.subTest(guard=guard):
+                self.setUp()
+                self.seed_run()
+                error = 'Invalid task revision' if isinstance(guard, str) else 'expected text for guard'
+                self.call('runJob', dict(id='daily', guard=guard), error=error)
+                self.assertNotIn('pending-runs/daily', self.db.records)
+                self.assertNotIn('jobs', self.db.records)
+        for substitute in [{}, dict(guard='b' * 32), dict(guard=None)]:
+            with self.subTest(substitute=substitute):
+                self.setUp()
+                self.seed_run()
+                self.db.substitute = substitute
+                self.call('runJob', dict(id='daily', guard='a' * 32), error='Invalid task receipt')
+                self.assertIn('pending-runs/daily', self.db.records)
+                self.assertNotIn('jobs', self.db.records)

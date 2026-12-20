@@ -23,9 +23,14 @@ export async function testManualRun(url, credentials, root, cfg) {
       for (const [width, ok] of [[375, false], [1280, true]]) {
         await root('config', ok ? cfg : { ...cfg, tools: 'read' })
         await page.setViewportSize({ width, height: 720 })
+        const guard = (await root('state')).runGuards[id]
+        assert.match(guard, /^[0-9a-f]{32}$/)
         const response = page.waitForResponse(r => r.url().endsWith('/api') && r.request().postDataJSON().op === 'runJob')
         await click('[data-job="manual-list"] [data-act=runJob]')
-        assert.deepEqual((await (await response).json()).data, { id, ok })
+        const payload = await response
+        assert.equal(payload.request().postDataJSON().guard, guard)
+        assert.deepEqual((await payload.json()).data, { id, ok })
+        assert.notEqual((await root('state')).runGuards[id], guard)
         const status = ok ? 'Report ready' : 'Task failed with an error'
         await page.waitForFunction(text => document.querySelector('#toast').textContent === text, status)
         const last = (await root('state')).history.at(-1)
@@ -41,6 +46,20 @@ export async function testManualRun(url, credentials, root, cfg) {
         assert.equal(row.role, ok ? 'assistant' : 'error')
         assert.equal(row.content, last.result)
       }
+      // An edit in a second session must invalidate the visible action.
+      const card = page.locator('[data-job="manual-list"]')
+      const previous = await card.getAttribute('data-run-guard')
+      assert.equal(previous, (await root('state')).runGuards[id])
+      const count = (await root('state')).history.length
+      await root('editJob', { ...job, title: 'Revised inventory', base: original })
+      const current = (await root('state')).runGuards[id]
+      assert.notEqual(current, previous)
+      await card.locator('[data-act=runJob]').press('Enter')
+      await page.getByText('Task changed or already ran. No new run started.', { exact: true }).waitFor()
+      await card.getByText('Revised inventory', { exact: true }).waitFor()
+      assert.equal(await card.getAttribute('data-run-guard'), current)
+      assert.equal((await root('state')).history.length, count)
+      assert.equal((await root('state')).runGuards[id], current)
     })
   } finally {
     await root('config', cfg)

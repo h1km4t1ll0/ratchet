@@ -5,6 +5,12 @@ CREATE TABLE IF NOT EXISTS ratchet_private.objects (
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (space, key)
 );
+-- A manual action is conditional on the job last displayed. Keep this
+-- revision outside the user definition and rotate it even on a manual claim.
+ALTER TABLE ratchet_private.objects ADD COLUMN IF NOT EXISTS run_guard uuid;
+UPDATE ratchet_private.objects SET run_guard=gen_random_uuid()
+  WHERE run_guard IS NULL AND starts_with(key,'jobs/');
+
 CREATE TABLE IF NOT EXISTS ratchet_private.events (
     space text NOT NULL, key text NOT NULL,
     seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -143,6 +149,7 @@ RETURNS text LANGUAGE plpgsql SET search_path = pg_catalog, ratchet_private AS $
 DECLARE
   slot text := 'pending-runs/' || k;
   source text;
+  guard uuid;
   job jsonb;
   receipt jsonb;
   report jsonb;
@@ -156,9 +163,12 @@ DECLARE
 BEGIN
   IF k IS NULL OR k !~ '^[A-Za-z0-9_-]{1,58}$' THEN RAISE EXCEPTION 'Invalid task'; END IF;
   IF op = 'run-reserve' THEN
-    SELECT value INTO source FROM objects WHERE space=ns AND key='jobs/'||k FOR UPDATE;
+    SELECT value,run_guard INTO source,guard FROM objects WHERE space=ns AND key='jobs/'||k FOR UPDATE;
     IF NOT FOUND OR source IS DISTINCT FROM data->>'source' THEN
       RAISE EXCEPTION 'Task changed';
+    END IF;
+    IF data ? 'guard' AND (guard IS NULL OR data->>'guard' IS DISTINCT FROM replace(guard::text,'-','')) THEN
+      RETURN 'changed';
     END IF;
     job := source::jsonb;
     due := (data->>'scheduledFor')::bigint;
@@ -176,10 +186,14 @@ BEGIN
       'chat',job ? 'script' OR job->>'prompt'='/evolve');
     -- A conflicting slot rolls back the entire claim, including the clock.
     INSERT INTO objects(space,key,value) VALUES(ns,slot,receipt::text);
-    IF due>0 THEN
-      UPDATE objects SET value=jsonb_set(job,'{next}',to_jsonb(advance))::text,updated_at=clock_timestamp()
-        WHERE space=ns AND key='jobs/'||k;
-    END IF;
+    UPDATE objects SET
+      run_guard=gen_random_uuid(),
+      value=CASE WHEN due>0 THEN jsonb_set(job,'{next}',to_jsonb(advance))::text ELSE value END,
+      updated_at=CASE WHEN due>0 THEN clock_timestamp() ELSE updated_at END
+      WHERE space=ns AND key='jobs/'||k;
+    -- Bind only the response to the consumed revision. The new one is
+    -- available through a fresh state read, never through an old request.
+    IF data ? 'guard' THEN receipt := receipt||jsonb_build_object('guard',data->>'guard'); END IF;
     RETURN receipt::text;
   END IF;
 
@@ -241,6 +255,9 @@ BEGIN
   WHEN 'auth' THEN result := ratchet_private.auth(ns,k,v::jsonb);
   WHEN 'run-reserve', 'run-record', 'run-publish', 'run-pending' THEN
     result := ratchet_private.job_run(op,ns,k,CASE WHEN op='run-pending' THEN '{}'::jsonb ELSE v::jsonb END);
+  WHEN 'run-guards' THEN
+    SELECT coalesce(jsonb_object_agg(substr(key,6),replace(run_guard::text,'-','')),'{}'::jsonb)::text INTO result
+      FROM objects WHERE space=ns AND starts_with(key,'jobs/') AND run_guard IS NOT NULL;
   WHEN 'session-list' THEN
     SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'title',title) ORDER BY modified DESC),'[]'::jsonb)::text INTO result
       FROM (SELECT substr(o.key,10) AS id,coalesce(t.value,'') AS title,o.updated_at AS modified
@@ -312,8 +329,10 @@ BEGIN
       END IF;
       RETURN jsonb_build_object('value','');
     END IF;
-    INSERT INTO objects(space,key,value) VALUES(ns,k,v)
-      ON CONFLICT(space,key) DO UPDATE SET value=excluded.value, updated_at=clock_timestamp();
+    INSERT INTO objects(space,key,value,run_guard)
+      VALUES(ns,k,v,CASE WHEN starts_with(k,'jobs/') THEN gen_random_uuid() END)
+      ON CONFLICT(space,key) DO UPDATE SET value=excluded.value,
+        updated_at=clock_timestamp(),run_guard=excluded.run_guard;
     DELETE FROM events WHERE space=ns AND key=k;
   WHEN 'append' THEN
     INSERT INTO objects(space,key,value) VALUES(ns,k,'')

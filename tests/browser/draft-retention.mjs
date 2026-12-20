@@ -43,7 +43,7 @@ export async function checkInlineRetention(page, click) {
     assert.equal(await page.locator('.live-job').count(), 1)
     assert.equal(await box.count(), 1)
     assert.deepEqual(edits, [])
-    assert.deepEqual(runs, [{ op: 'runJob', id: await box.getAttribute('data-job'), receipt: 'status' }])
+    assert.deepEqual(runs, [{ op: 'runJob', id: await box.getAttribute('data-job'), receipt: 'status', guard: 'c'.repeat(32) }])
   } finally {
     await page.unroute(base + '/api', handler)
   }

@@ -632,5 +632,6 @@
   "Total capacity": "总容量",
   "Minutes from calendar (.ics)": "从日历读取分钟数 (.ics)",
   "Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.": "请选择一个不重复的 .ics 日程，起止时间须为 UTC，时长须为整数分钟。",
-  "Only Test run sends the minutes. The calendar stays on this device.": "仅在试运行时发送分钟数。日历保留在此设备上。"
+  "Only Test run sends the minutes. The calendar stays on this device.": "仅在试运行时发送分钟数。日历保留在此设备上。",
+  "Task changed or already ran. No new run started.": "任务已更改或已运行。未启动新的运行。"
 }

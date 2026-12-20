@@ -55,6 +55,7 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
           job,
           admin,
           !!job && s.pendingRuns?.includes(job.id) === true,
+          job ? s.runGuards?.[job.id] : undefined,
         )
       }
       if (m.role === 'user') {

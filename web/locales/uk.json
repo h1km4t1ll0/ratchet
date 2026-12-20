@@ -632,5 +632,6 @@
   "Total capacity": "Загальна місткість",
   "Minutes from calendar (.ics)": "Хвилини з календаря (.ics)",
   "Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.": "Виберіть одну неповторювану подію .ics з початком і кінцем у UTC та тривалістю в цілих хвилинах.",
-  "Only Test run sends the minutes. The calendar stays on this device.": "Лише пробний запуск надсилає кількість хвилин. Календар залишається на пристрої."
+  "Only Test run sends the minutes. The calendar stays on this device.": "Лише пробний запуск надсилає кількість хвилин. Календар залишається на пристрої.",
+  "Task changed or already ran. No new run started.": "Завдання змінилося або вже запускалось. Нового запуску не було."
 }
