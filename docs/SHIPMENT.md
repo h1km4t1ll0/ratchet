@@ -29,3 +29,23 @@ For a supported question, Hex now identifies a rule and one file operand before 
 * **Reuse query** selects the file name for replacement. **Schedule report** on a saved result opens a separate [report review](LOCAL_REPORTS.md). Review the file name, interval, current result and executable. The timer reports the tool's returned value. The original conversation can also include a unit or other presentation text.
 
 The proof covers the arithmetic formula. Recognizing the question, reading the selected file and translating the result are separate engine responsibilities. The [engine test](../tests/integration/quantity-files.mjs) and [browser test](../tests/integration/quantity-ui.mjs) cover this boundary.
+
+## Observed turns
+
+[Redacted events](shipment-runs.json) include the per-turn driver revision, model hash, request metadata, workspace hashes, action trace and result. The criteria were fixed in `c3dfcfa` before the trials. The revised engine was `83a8ece`. The two agents ran sequentially in isolated directories with separate cold servers using the same Qwen3.5-0.8B file and settings. The CPU was shared with proof and development checks. Times describe these runs only.
+
+| Engine and input | Files intact | Successful actions | Final answer | Correct | Model requests | Seconds |
+| --- | --- | --- | --- | --- | --- | --- |
+| Baseline, 85 items | Yes | 1 of 1 | “The shipment contains 85 crates of 14.” | No | 2 | 13.48 |
+| Reference, 85 items | Yes | 0 of 6 | Round limit notice | No | 7 | 928.784 |
+| Revised, 85 items | Yes | 2 of 2 | 7 | Yes | 0 | 15.02 |
+| Revised, 84 items | Yes | 2 of 2 | 6 | Yes | 0 | 16.50 |
+
+The reference reached its six-round limit. It returned an operational notice and a final record. This counts as a missing answer, separate from a wall timeout. The revised turns both performed a fresh read and a verified preview from an empty installation. The separate restart test installed a program, observed `run_tool` on new data and checked its executable digest. The comparison covers one narrowly defined task.
+
+The raw driver field `ok` grades the workspace. It was true on the wrong baseline response. To check completed answers, exact results, successful actions and workspace integrity together, save standard output from a read-only literal-answer trial and run the [summary checker](../tests/live/exact.py). The checker uses the frozen case, ignores operational notices as answers, and leaves wall timeouts ungraded. It checks the evidence in a record, not its provenance.
+
+```sh
+python3 -B tests/live/exact.py < trial.log
+python3 -B -m unittest discover -s tests/live -p 'test_shipment_records.py'
+```

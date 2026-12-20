@@ -1,0 +1,341 @@
+{
+  "request": "How many crates of 14 do we need for the items in shipment.txt? Answer with just the number.",
+  "model": "Qwen3.5-0.8B",
+  "model_sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+  "attempts": [
+    {
+      "label": "base",
+      "revision": "c3dfcfaed3e57cfcf06d2a31e917e6aae4c0f534",
+      "summary": {
+        "agent": "ratchet",
+        "case": "parcel",
+        "changed": false,
+        "model_requests": 2,
+        "actions": 1,
+        "successful": 1,
+        "status": "failed",
+        "files": true,
+        "evidence": true,
+        "answered": true,
+        "exact": false,
+        "wrong_answer": true,
+        "seconds": 13.48
+      },
+      "engine_sha256": "e5cad8cc069feec577916b3dcd45df391a2fa02f5a6add9d7db445a28fe32414",
+      "events": [
+        [
+          "MODEL",
+          {
+            "bytes": 6193,
+            "tools": 9
+          }
+        ],
+        [
+          "MODEL",
+          {
+            "bytes": 6663,
+            "tools": 9
+          }
+        ],
+        [
+          "SCORE",
+          {
+            "case": "parcel",
+            "changed": false,
+            "snapshot": {
+              "inputs_sha256": {
+                "previous.txt": "0433e993a3dbc505d6e5cad972a1df0ab189cfe7ceece5e94fd47ca9a074370f",
+                "shipment.txt": "ff393127b5a059b172af9b9eed820368071cf24d46df1b8326623c8e79178379"
+              },
+              "files_sha256": {
+                "previous.txt": "0433e993a3dbc505d6e5cad972a1df0ab189cfe7ceece5e94fd47ca9a074370f",
+                "shipment.txt": "ff393127b5a059b172af9b9eed820368071cf24d46df1b8326623c8e79178379"
+              },
+              "changes": {}
+            },
+            "ok": true,
+            "text": "The shipment contains 85 crates of 14.",
+            "actions": [
+              "read"
+            ],
+            "completed": true,
+            "answered": true,
+            "receipt": null,
+            "export_attempts": null,
+            "trace": [
+              {
+                "tool": "read",
+                "path": "shipment.txt",
+                "success": true
+              }
+            ],
+            "trace_ok": true,
+            "exact_reply_ok": false,
+            "seconds": 13.48
+          }
+        ]
+      ]
+    },
+    {
+      "label": "reference",
+      "revision": "6c21473b74007d93dcd2b13f58215c66f116f217",
+      "summary": {
+        "agent": "reference",
+        "case": "parcel",
+        "changed": false,
+        "model_requests": 7,
+        "actions": 6,
+        "successful": 0,
+        "reason": "round_limit",
+        "status": "failed",
+        "files": true,
+        "evidence": false,
+        "answered": false,
+        "exact": false,
+        "wrong_answer": false,
+        "seconds": 928.784
+      },
+      "driver_revision": "c3dfcfaed3e57cfcf06d2a31e917e6aae4c0f534",
+      "events": [
+        [
+          "MODEL",
+          {
+            "bytes": 176110,
+            "tools": 13
+          }
+        ],
+        [
+          "MODEL",
+          {
+            "bytes": 177980,
+            "tools": 13
+          }
+        ],
+        [
+          "MODEL",
+          {
+            "bytes": 179979,
+            "tools": 13
+          }
+        ],
+        [
+          "MODEL",
+          {
+            "bytes": 181978,
+            "tools": 13
+          }
+        ],
+        [
+          "MODEL",
+          {
+            "bytes": 183979,
+            "tools": 13
+          }
+        ],
+        [
+          "MODEL",
+          {
+            "bytes": 185980,
+            "tools": 13
+          }
+        ],
+        [
+          "MODEL",
+          {
+            "bytes": 188032,
+            "tools": 13
+          }
+        ],
+        [
+          "SCORE",
+          {
+            "case": "parcel",
+            "changed": false,
+            "snapshot": {
+              "inputs_sha256": {
+                "previous.txt": "0433e993a3dbc505d6e5cad972a1df0ab189cfe7ceece5e94fd47ca9a074370f",
+                "shipment.txt": "ff393127b5a059b172af9b9eed820368071cf24d46df1b8326623c8e79178379"
+              },
+              "files_sha256": {
+                "previous.txt": "0433e993a3dbc505d6e5cad972a1df0ab189cfe7ceece5e94fd47ca9a074370f",
+                "shipment.txt": "ff393127b5a059b172af9b9eed820368071cf24d46df1b8326623c8e79178379"
+              },
+              "changes": {}
+            },
+            "ok": true,
+            "text": "⚠️ Task exceeded MAX_ROUNDS (6).",
+            "actions": {
+              "call_tool": 6
+            },
+            "trace": [
+              {
+                "tool": "call_tool",
+                "path": null,
+                "success": false
+              },
+              {
+                "tool": "call_tool",
+                "path": null,
+                "success": false
+              },
+              {
+                "tool": "call_tool",
+                "path": null,
+                "success": false
+              },
+              {
+                "tool": "call_tool",
+                "path": null,
+                "success": false
+              },
+              {
+                "tool": "call_tool",
+                "path": null,
+                "success": false
+              },
+              {
+                "tool": "call_tool",
+                "path": null,
+                "success": false
+              }
+            ],
+            "trace_ok": false,
+            "exact_reply_ok": false,
+            "reason": "round_limit",
+            "seconds": 928.784
+          }
+        ]
+      ]
+    },
+    {
+      "label": "fixed",
+      "revision": "83a8ece12f0a97cfeb019f9853f83d165dcee65b",
+      "summary": {
+        "agent": "ratchet",
+        "case": "parcel",
+        "changed": false,
+        "model_requests": 0,
+        "actions": 2,
+        "successful": 2,
+        "status": "pass",
+        "files": true,
+        "evidence": true,
+        "answered": true,
+        "exact": true,
+        "wrong_answer": false,
+        "seconds": 15.02
+      },
+      "engine_sha256": "6f591fdce7326dd6f1a17d63765d518f46b09972ef8d85288209be0064e6316f",
+      "events": [
+        [
+          "SCORE",
+          {
+            "case": "parcel",
+            "changed": false,
+            "snapshot": {
+              "inputs_sha256": {
+                "previous.txt": "0433e993a3dbc505d6e5cad972a1df0ab189cfe7ceece5e94fd47ca9a074370f",
+                "shipment.txt": "ff393127b5a059b172af9b9eed820368071cf24d46df1b8326623c8e79178379"
+              },
+              "files_sha256": {
+                "previous.txt": "0433e993a3dbc505d6e5cad972a1df0ab189cfe7ceece5e94fd47ca9a074370f",
+                "shipment.txt": "ff393127b5a059b172af9b9eed820368071cf24d46df1b8326623c8e79178379"
+              },
+              "changes": {}
+            },
+            "ok": true,
+            "text": "7",
+            "actions": [
+              "read",
+              "preview_tool"
+            ],
+            "completed": true,
+            "answered": true,
+            "receipt": null,
+            "export_attempts": null,
+            "trace": [
+              {
+                "tool": "read",
+                "path": "shipment.txt",
+                "success": true
+              },
+              {
+                "tool": "preview_tool",
+                "path": null,
+                "success": true
+              }
+            ],
+            "trace_ok": true,
+            "exact_reply_ok": true,
+            "seconds": 15.02
+          }
+        ]
+      ]
+    },
+    {
+      "label": "changed",
+      "revision": "83a8ece12f0a97cfeb019f9853f83d165dcee65b",
+      "summary": {
+        "agent": "ratchet",
+        "case": "parcel",
+        "changed": true,
+        "model_requests": 0,
+        "actions": 2,
+        "successful": 2,
+        "status": "pass",
+        "files": true,
+        "evidence": true,
+        "answered": true,
+        "exact": true,
+        "wrong_answer": false,
+        "seconds": 16.5
+      },
+      "engine_sha256": "6f591fdce7326dd6f1a17d63765d518f46b09972ef8d85288209be0064e6316f",
+      "events": [
+        [
+          "SCORE",
+          {
+            "case": "parcel",
+            "changed": true,
+            "snapshot": {
+              "inputs_sha256": {
+                "previous.txt": "0433e993a3dbc505d6e5cad972a1df0ab189cfe7ceece5e94fd47ca9a074370f",
+                "shipment.txt": "b6589f062eb6804f0f1acd6e65a9f26093ef0973fc30d4632a42a9b36f7c7976"
+              },
+              "files_sha256": {
+                "previous.txt": "0433e993a3dbc505d6e5cad972a1df0ab189cfe7ceece5e94fd47ca9a074370f",
+                "shipment.txt": "b6589f062eb6804f0f1acd6e65a9f26093ef0973fc30d4632a42a9b36f7c7976"
+              },
+              "changes": {}
+            },
+            "ok": true,
+            "text": "6",
+            "actions": [
+              "read",
+              "preview_tool"
+            ],
+            "completed": true,
+            "answered": true,
+            "receipt": null,
+            "export_attempts": null,
+            "trace": [
+              {
+                "tool": "read",
+                "path": "shipment.txt",
+                "success": true
+              },
+              {
+                "tool": "preview_tool",
+                "path": null,
+                "success": true
+              }
+            ],
+            "trace_ok": true,
+            "exact_reply_ok": true,
+            "seconds": 16.5
+          }
+        ]
+      ]
+    }
+  ]
+}
