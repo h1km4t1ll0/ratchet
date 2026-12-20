@@ -1,3 +1,4 @@
+import { activate } from './activation.js'
 import { field, h } from '../controls.js'
 import { errorMessage, required } from '../dom.js'
 import { tr } from '../i18n.js'
@@ -67,6 +68,7 @@ export function openReport({ api, modal, dialog, notice, state, render }: Option
   let receipt: ReportPreview | undefined
   let reviewed = ''
   let busy = false
+  let checking = false
   function discard(token?: string) {
     if (token) void api('discardLocalReport', { token }).catch(() => {})
   }
@@ -81,7 +83,8 @@ export function openReport({ api, modal, dialog, notice, state, render }: Option
     test.textContent = busy && !receipt ? tr('Executing') : tr('Test run')
     enable.hidden = !receipt
     enable.disabled = busy
-    back.textContent = receipt ? tr('Edit') : tr('Cancel')
+    enable.textContent = checking ? tr('Check status') : tr('Enable')
+    back.textContent = receipt && !checking ? tr('Edit') : tr('Cancel')
     back.disabled = busy && !!receipt
     if (!receipt) summary.replaceChildren()
   }
@@ -95,16 +98,16 @@ export function openReport({ api, modal, dialog, notice, state, render }: Option
   if (fileOnly) file.value = binding.input
   else fixed.textContent = skill ? `${tr('Skill')} · ${binding.input}\n${skill.instruction}` : binding.input
   sync()
-  form.oninput = () => { if (!busy) reset() }
+  form.oninput = () => { if (!busy && !checking) reset() }
   back.onclick = () => {
-    if (!receipt) return modal.close()
+    if (!receipt || checking) return modal.close()
     reset()
     interval.focus()
   }
   modal.addEventListener('close', function cleanup() {
     if (current()) return
     modal.removeEventListener('close', cleanup)
-    if (!busy || !receipt) discard(receipt?.token)
+    if (!checking && !busy) discard(receipt?.token)
     form.remove()
   })
   form.onsubmit = async event => {
@@ -138,17 +141,21 @@ export function openReport({ api, modal, dialog, notice, state, render }: Option
   }
   enable.onclick = async () => {
     if (busy || !receipt || !current()) return
-    if (JSON.stringify(value()) !== reviewed) return reset()
-    const { token } = receipt
+    if (!checking && JSON.stringify(value()) !== reviewed) return reset()
     busy = true
     sync()
     try {
-      const id = await api('enableLocalReport', { token, decision: 'enable' })
-      if (id !== 'local-' + token) throw Error(tr('Ratchet server unavailable'))
+      if (!await activate(api, receipt, checking)) {
+        checking = true
+        const message = tr('Activation unconfirmed. Check status before creating another report.')
+        if (current()) error.textContent = message
+        else notice(message)
+        return
+      }
       receipt = undefined
       if (current()) modal.close()
       notice(tr('Schedule enabled'))
-      await render()
+      await render().catch(reason => notice(errorMessage(reason)))
     } catch (reason) {
       if (current()) {
         reset()

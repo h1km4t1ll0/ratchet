@@ -645,5 +645,7 @@
   "Editing or deleting this skill stops the report.": "编辑或删除此技能会停止报告。",
   "Report revoked": "报告已撤销",
   "The saved skill changed. Open it again.": "技能已更改，请重新打开。",
-  "Skill access is disabled.": "已禁用技能访问。"
+  "Skill access is disabled.": "已禁用技能访问。",
+  "Check status": "检查状态",
+  "Activation unconfirmed. Check status before creating another report.": "尚未确认启用成功。请先检查状态，再创建其他报告。"
 }

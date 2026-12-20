@@ -645,5 +645,7 @@
   "Editing or deleting this skill stops the report.": "Om du ändrar eller tar bort färdigheten stoppas rapporten.",
   "Report revoked": "Rapport återkallad",
   "The saved skill changed. Open it again.": "Färdigheten har ändrats. Öppna den igen.",
-  "Skill access is disabled.": "Åtkomst till färdigheter är avstängd."
+  "Skill access is disabled.": "Åtkomst till färdigheter är avstängd.",
+  "Check status": "Kontrollera status",
+  "Activation unconfirmed. Check status before creating another report.": "Aktiveringen är obekräftad. Kontrollera status innan du skapar en ny rapport."
 }

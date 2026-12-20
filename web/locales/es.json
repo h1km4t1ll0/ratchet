@@ -645,5 +645,7 @@
   "Editing or deleting this skill stops the report.": "Editar o eliminar esta habilidad detiene el informe.",
   "Report revoked": "Informe revocado",
   "The saved skill changed. Open it again.": "La habilidad cambió. Vuelve a abrirla.",
-  "Skill access is disabled.": "Acceso a habilidades desactivado."
+  "Skill access is disabled.": "Acceso a habilidades desactivado.",
+  "Check status": "Comprobar estado",
+  "Activation unconfirmed. Check status before creating another report.": "Activación sin confirmar. Comprueba el estado antes de crear otro informe."
 }

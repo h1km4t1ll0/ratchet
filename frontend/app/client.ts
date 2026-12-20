@@ -8,6 +8,9 @@ interface ClientHooks {
   onRefusal(op: string, args: Record<string, unknown>, error: string): void
 }
 
+// Distinguish an explicit server refusal from an unreadable or lost reply.
+export class Refusal extends Error {}
+
 export function client(hooks: ClientHooks): Api {
   return async function api<K extends string>(op: K, args: Record<string, unknown> = {}, question?: Message): Promise<Result<K>> {
     const res = await fetch('/api', {
@@ -19,14 +22,14 @@ export function client(hooks: ClientHooks): Api {
       ? await readReasoning(res, String(args.id), question, () => {
           hooks.onProgress(args.id)
         })
-      : await res.json().catch(() => ({ error: tr('Ratchet server unavailable') }))
+      : await res.json().catch(() => { throw Error(tr('Ratchet server unavailable')) })
     if (result.error === 'AUTH' && hooks.authenticated()) {
       location.reload()
       throw Error(tr('Session expired'))
     }
     if (result.error) {
       hooks.onRefusal(op, args, result.error)
-      throw Error(tr(result.error))
+      throw new Refusal(tr(result.error))
     }
     return result.data
   }

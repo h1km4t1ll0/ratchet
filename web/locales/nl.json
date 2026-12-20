@@ -645,5 +645,7 @@
   "Editing or deleting this skill stops the report.": "Deze vaardigheid wijzigen of verwijderen stopt het rapport.",
   "Report revoked": "Rapport ingetrokken",
   "The saved skill changed. Open it again.": "De vaardigheid is gewijzigd. Open deze opnieuw.",
-  "Skill access is disabled.": "Toegang tot vaardigheden is uitgeschakeld."
+  "Skill access is disabled.": "Toegang tot vaardigheden is uitgeschakeld.",
+  "Check status": "Status bekijken",
+  "Activation unconfirmed. Check status before creating another report.": "Activering niet bevestigd. Controleer de status voordat je een nieuw rapport maakt."
 }

@@ -645,5 +645,7 @@
   "Editing or deleting this skill stops the report.": "Зміна або видалення навички зупинить звіт.",
   "Report revoked": "Звіт відкликано",
   "The saved skill changed. Open it again.": "Навичка змінилася. Відкрийте її знову.",
-  "Skill access is disabled.": "Доступ до навичок вимкнено."
+  "Skill access is disabled.": "Доступ до навичок вимкнено.",
+  "Check status": "Перевірити стан",
+  "Activation unconfirmed. Check status before creating another report.": "Увімкнення не підтверджено. Перевірте стан, перш ніж створювати ще один звіт."
 }

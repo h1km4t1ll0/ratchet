@@ -6,7 +6,7 @@ export async function checkLocalReports(page) {
   const name = 'hours_to_minutes'
   const prompt = 'Convert 17 hours to minutes'
   const chat = 'calc-test'
-  const model = { ...state, sessions: [{ id: chat, title: 'Warehouse' }], custom: [name], jobs: [] }
+  const model = { ...state, busy: false, sessions: [{ id: chat, title: 'Warehouse' }], custom: [name], jobs: [] }
   const action = { tool: 'run_tool', path: name, proof }
   const messages = [
     { role: 'user', local: true, content: prompt },
@@ -19,7 +19,12 @@ export async function checkLocalReports(page) {
   const handler = async route => {
     const req = route.request().postDataJSON()
     const ok = data => route.fulfill({ json: { data } })
-    if (req.op === 'state') return ok(model)
+    if (req.op === 'state') {
+      if (fault === 'lost' && model.jobs.length) {
+        return ok({ ...model, jobs: [{ ...model.jobs[0], executable: '2'.repeat(64) }] })
+      }
+      return ok(model)
+    }
     if (req.op === 'messages' && req.id === chat) return ok(messages)
     if (req.op === 'previewTool') return ok({ proof, output: '2100', localKind: 'decimal' })
     if (req.op === 'previewLocalReport') {
@@ -36,6 +41,7 @@ export async function checkLocalReports(page) {
       const id = 'local-' + req.token
       model.jobs = [{ id, localTool: name, title: name, sourceKind: 'file', executable: proof,
         minutes: '180', next: Date.now() + 180 * 60000, paused: false }]
+      if (fault === 'lost') return route.abort('failed')
       return ok(id)
     }
     if (req.op === 'discardLocalReport') {
@@ -98,7 +104,16 @@ export async function checkLocalReports(page) {
     await fits()
     assert.equal(previews.at(-1).sourceKind, 'file')
     assert.equal(previews.at(-1).minutes, '180')
+    fault = 'lost'
     await enable.click()
+    await form.getByText(text('Activation unconfirmed. Check status before creating another report.')).waitFor()
+    assert.equal(await minutes.isDisabled(), true)
+    assert.equal(await preview.isVisible(), false)
+    assert.equal(await enable.innerText(), text('Check status'))
+    assert.equal(approvals.length, 2)
+    await fits()
+    fault = ''
+    await enable.press('Enter')
     await form.waitFor({ state: 'detached' })
     assert.deepEqual(approvals.map(a => Object.keys(a).sort()), Array(2).fill(['decision', 'op', 'token']))
     assert.equal(approvals[1].decision, 'enable')

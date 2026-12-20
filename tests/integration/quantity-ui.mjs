@@ -65,9 +65,23 @@ export async function testQuantityUI(url, credentials, root, cfg) {
       await form.getByText(/expired or changed/).waitFor({ timeout: proofTimeout })
       assert.deepEqual((await root('state')).jobs, before.jobs)
       await review('240')
+      let approvals = 0
+      let reply
+      await page.route('**/api', async route => {
+        if (route.request().postDataJSON().op !== 'enableLocalReport') return route.fallback()
+        approvals++
+        const response = await route.fetch()
+        reply = await response.json()
+        await route.abort('failed')
+      })
       await form.locator('.report-enable').click()
       await form.waitFor({ state: 'detached', timeout: proofTimeout })
-      job = (await root('state')).jobs.find(j => j.localTool === name)
+      assert.match(reply.data, /^local-[0-9a-f]{32}$/)
+      const active = (await root('state')).jobs.filter(j => j.localTool === name)
+      assert.equal(approvals, 1)
+      assert.equal(active.length, 1)
+      job = active[0]
+      assert.equal(job.id, reply.data)
       assert.equal(job.executable, proof)
       assert.equal(job.sourceKind, 'file')
       await writeFile(path, '5')

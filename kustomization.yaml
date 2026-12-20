@@ -48,6 +48,7 @@ configMapGenerator:
       - web/hex/event-duration.js
       - web/hex/flows.js
       - web/hex/forms.js
+      - web/hex/activation.js
       - web/hex/inspection.js
       - web/hex/local-reports.js
       - web/hex/plans.js

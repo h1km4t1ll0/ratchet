@@ -645,5 +645,7 @@
   "Editing or deleting this skill stops the report.": "Bu beceri düzenlenir veya silinirse rapor durur.",
   "Report revoked": "Rapor iptal edildi",
   "The saved skill changed. Open it again.": "Beceri değişti. Yeniden açın.",
-  "Skill access is disabled.": "Beceri erişimi devre dışı."
+  "Skill access is disabled.": "Beceri erişimi devre dışı.",
+  "Check status": "Durumu kontrol et",
+  "Activation unconfirmed. Check status before creating another report.": "Etkinleştirme onaylanmadı. Başka bir rapor oluşturmadan önce durumu kontrol edin."
 }

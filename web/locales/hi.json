@@ -645,5 +645,7 @@
   "Editing or deleting this skill stops the report.": "इस कौशल को बदलने या हटाने पर रिपोर्ट बंद हो जाएगी।",
   "Report revoked": "रिपोर्ट रद्द हुई",
   "The saved skill changed. Open it again.": "कौशल बदल गया है। उसे फिर खोलें।",
-  "Skill access is disabled.": "कौशल का ऐक्सेस बंद है।"
+  "Skill access is disabled.": "कौशल का ऐक्सेस बंद है।",
+  "Check status": "स्थिति जाँचें",
+  "Activation unconfirmed. Check status before creating another report.": "सक्रिय होने की पुष्टि नहीं हुई। दूसरी रिपोर्ट बनाने से पहले स्थिति जाँचें।"
 }

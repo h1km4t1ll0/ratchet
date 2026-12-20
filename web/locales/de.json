@@ -645,5 +645,7 @@
   "Editing or deleting this skill stops the report.": "Ändern oder Löschen dieser Fähigkeit stoppt den Bericht.",
   "Report revoked": "Bericht widerrufen",
   "The saved skill changed. Open it again.": "Die Fähigkeit wurde geändert. Erneut öffnen.",
-  "Skill access is disabled.": "Zugriff auf Fähigkeiten deaktiviert."
+  "Skill access is disabled.": "Zugriff auf Fähigkeiten deaktiviert.",
+  "Check status": "Status prüfen",
+  "Activation unconfirmed. Check status before creating another report.": "Aktivierung unbestätigt. Prüfe den Status, bevor du einen weiteren Bericht erstellst."
 }

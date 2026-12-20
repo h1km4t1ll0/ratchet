@@ -645,5 +645,7 @@
   "Editing or deleting this skill stops the report.": "このスキルを編集または削除するとレポートが停止します。",
   "Report revoked": "レポートは取り消されました",
   "The saved skill changed. Open it again.": "スキルが変更されました。もう一度開いてください。",
-  "Skill access is disabled.": "スキルへのアクセスは無効です。"
+  "Skill access is disabled.": "スキルへのアクセスは無効です。",
+  "Check status": "状態を確認",
+  "Activation unconfirmed. Check status before creating another report.": "有効化を確認できませんでした。別のレポートを作成する前に状態を確認してください。"
 }

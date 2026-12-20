@@ -645,5 +645,7 @@
   "Editing or deleting this skill stops the report.": "При изменении или удалении навыка отчёт отключится.",
   "Report revoked": "Отчёт отозван",
   "The saved skill changed. Open it again.": "Навык изменился. Откройте его заново.",
-  "Skill access is disabled.": "Доступ к навыкам отключён."
+  "Skill access is disabled.": "Доступ к навыкам отключён.",
+  "Check status": "Проверить статус",
+  "Activation unconfirmed. Check status before creating another report.": "Включение не подтверждено. Проверьте статус, прежде чем создавать ещё один отчёт."
 }

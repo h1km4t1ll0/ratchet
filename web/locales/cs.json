@@ -645,5 +645,7 @@
   "Editing or deleting this skill stops the report.": "Úprava nebo odstranění dovednosti zastaví zprávu.",
   "Report revoked": "Zpráva odvolána",
   "The saved skill changed. Open it again.": "Dovednost se změnila. Otevřete ji znovu.",
-  "Skill access is disabled.": "Přístup k dovednostem je vypnutý."
+  "Skill access is disabled.": "Přístup k dovednostem je vypnutý.",
+  "Check status": "Zkontrolovat stav",
+  "Activation unconfirmed. Check status before creating another report.": "Aktivace nebyla potvrzena. Před vytvořením další zprávy zkontrolujte stav."
 }

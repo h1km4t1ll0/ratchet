@@ -50,3 +50,11 @@ A skill report stores the skill name and its database generation privately. Ever
 * Discovery returns no shortcut for missing or different tools. It never opens a workspace file or runs a program. Once selected, the preview sends a name and a revision, without sending the instruction back as authority.
 
 The [gate](../gate/src/lib.rt) checks the caller, current version and supported rule. Parsing and generation storage are runtime boundaries. See [transaction tests](../tests/receipts/skill-reports.sql), [scheduled execution](../tests/receipts/skill-timer.mjs) and [the browser flow](../tests/integration/skill-reports.mjs).
+
+## If activation loses its response
+
+On `83a8ece`, dropping the HTTP reply after PostgreSQL had committed an activation left the browser offering another preview. Creating another schedule could then duplicate the report. The integration probe forwarded the real request and discarded only its response.
+
+The browser now reads the schedule list after a missing or invalid acknowledgement. It checks the ID derived from the review, the tool, executable, source type, interval and active clock. **Check status** only reads the list. An unavailable server, paused job or different executable cannot confirm activation. Closing an unresolved dialog does not undo a committed report. Check **Schedule** before starting another review. The browser does not persist the private request for retries.
+
+The [integration test](../tests/integration/quantity-ui.mjs) counts activation requests and matching jobs after actual response loss. The [browser fixture](../tests/browser/local-reports.mjs) also presents a mismatched executable before returning the original record.
