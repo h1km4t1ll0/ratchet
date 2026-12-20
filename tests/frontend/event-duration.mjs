@@ -107,3 +107,59 @@ test('UTC elapsed time has exactly one source and never rounds a partial minute'
   assert.equal(eventDuration(latest), undefined)
   assert.equal(eventDuration(latest.replace('PT30M', 'PT29M'))?.end, '9999-12-31T23:59:00Z')
 })
+
+test('duration labels accept only possible raw results from the ten exact fixed-unit rules', async () => {
+  const { durationResult } = await import('../../web/hex/event-result.js')
+  const scale = { weeks: 604800, days: 86400, hours: 3600, minutes: 60, seconds: 1 }
+  const visible = html => html?.replace(/<[^>]*>/g, '')
+  for (const [from, size] of Object.entries(scale)) {
+    for (const [to, divisor] of Object.entries(scale)) {
+      const name = from + '_to_' + to
+      if (size <= divisor) {
+        assert.equal(durationResult(name, '0'), undefined)
+        continue
+      }
+      const factor = size / divisor
+      for (const n of [0, 1, 13, 4294967295]) {
+        const value = String(n * factor)
+        const result = durationResult(name, value)
+        assert.equal(visible(result?.html), value + ' ' + to)
+        assert.equal(result.text, visible(result.html))
+      }
+      for (const value of [factor + 1, 4294967296 * factor, -factor, '01', '0.0', '0\n', '42 seconds', '<i>0</i>']) {
+        assert.equal(durationResult(name, String(value)), undefined)
+      }
+    }
+  }
+  for (const name of ['one_to_seconds', 'hours_to_seconds_copy', 'days_to_hours_to_minutes', 'constructor_to_days']) {
+    assert.equal(durationResult(name, '0'), undefined)
+  }
+})
+
+test('units in report history and chat require the matching job, successful receipt and current program', async () => {
+  const { runQuantity, chatQuantity } = await import('../../web/hex/local-reports.js')
+  const id = 'local-' + 'e'.repeat(32)
+  const executable = 'b'.repeat(64)
+  const runId = 'c'.repeat(32)
+  const job = { id, localTool: 'hours_to_minutes', sourceKind: 'file', executable }
+  const run = { id, title: 'hours_to_minutes', runId, status: 'success', ok: true, executable, result: '300' }
+  const s = { jobs: [job], history: [run] }
+  const session = 'job-' + id
+  const m = { job: run.title, role: 'assistant', status: run.status, runId, executable, content: run.result }
+  assert.equal(chatQuantity(s, session, m).text, '300 minutes')
+  assert.match(runQuantity({ jobs: [{ ...job, sourceKind: 'input' }] }, run).html, /minutes/)
+  for (const change of [{ runId: '' }, { ok: false }, { status: 'unknown' }, { status: 'failed' },
+    { id: 'plain' }, { executable: '1'.repeat(64) }, { result: '300 minutes' }]) {
+    assert.equal(runQuantity(s, { ...run, ...change }), undefined)
+  }
+  for (const change of [{ sourceKind: 'question' }, { sourceKind: 'skill' }, { id: 'wrong' },
+    { localTool: undefined }, { localTool: 'unrelated' }, { executable: 'd'.repeat(64) }]) {
+    assert.equal(chatQuantity({ ...s, jobs: [{ ...job, ...change }] }, session, m), undefined)
+  }
+  for (const change of [{ job: 'wrong' }, { status: 'failed' }, { content: '240' }, { role: 'user' },
+    { executable: 'a'.repeat(64) }, { runId: '4'.repeat(32) }]) {
+    assert.equal(chatQuantity(s, session, { ...m, ...change }), undefined)
+  }
+  assert.equal(chatQuantity(s, 'other', m), undefined)
+  assert.equal(chatQuantity({ ...s, history: [] }, session, m), undefined)
+})

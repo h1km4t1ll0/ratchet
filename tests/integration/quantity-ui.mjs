@@ -1,3 +1,4 @@
+import { checkReportCopy } from '../browser/report-copy.mjs'
 import { removeTool } from './remove-tool.mjs'
 import assert from 'node:assert/strict'
 import { writeFile, unlink } from 'node:fs/promises'
@@ -57,6 +58,7 @@ export async function testQuantityUI(url, credentials, root, cfg) {
         await form.locator('.report-preview').press('Enter')
         await form.locator('.report-enable').waitFor({ timeout: proofTimeout })
         assert.equal(await form.locator('.report-review .pre').innerText(), expected)
+        assert.equal(await form.locator('.report-quantity').innerText(), expected + ' minutes')
         assert.equal(await form.locator('.proof-info code').textContent(), proof)
         assert.ok(await form.evaluate(f => f.scrollWidth <= f.clientWidth + 1))
       }
@@ -89,6 +91,25 @@ export async function testQuantityUI(url, credentials, root, cfg) {
       const guard = (await root('state')).runGuards[job.id]
       await root('runJob', { id: job.id, guard, receipt: 'status' })
       assert.equal((await root('state')).history.at(-1).result, '300')
+      const visit = async route => {
+        await page.goto(new URL(url).origin + '/#/' + route)
+        await page.reload()
+      }
+      await visit('scripts')
+      const last = page.locator('[data-job="' + job.id + '"] .report-quantity')
+      await last.waitFor({ state: 'attached' })
+      await page.locator('[data-job="' + job.id + '"] details').filter({ has: page.locator('.report-quantity') })
+        .first().locator(':scope > summary').press('Enter')
+      await last.waitFor()
+      assert.equal(await last.innerText(), '300 minutes')
+      await page.locator('.hex-history > summary').press('Enter')
+      assert.equal(await page.locator('.hex-history .report-quantity').first().innerText(), '300 minutes')
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await visit('chats/job-' + job.id)
+      await page.locator('#feed .report-quantity').waitFor()
+      assert.equal(await page.locator('#feed .report-quantity').innerText(), '300 minutes')
+      assert.equal(await page.locator('#feed .report-quantity .pre').innerText(), '300')
+      await checkReportCopy(page, '300 minutes')
       assert.equal((await root('stats')).usage.count, baseline)
       console.log('PASS  offline file calculation, mobile reuse, stale review refused, report reads latest input')
     })

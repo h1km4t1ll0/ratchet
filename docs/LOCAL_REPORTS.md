@@ -10,6 +10,14 @@ In a chat, run a saved calculation and choose **Schedule report** next to its pr
 
 Choose **Fixed input** or **Workspace file**, set the interval in minutes and select **Test run**. A [quantity from a file](SHIPMENT.md) starts with that file selected. Review the current result. Use **Edit** to change the settings or **Enable** to confirm. Escape closes the preview. In **Schedule**, use **Pause**, **Run**, or the delete button. A revoked task keeps its history but loses the controls for starting it again.
 
+## Reading and confirming quantities
+
+For a fixed trial in the inspector, the schedule preview must reproduce that exact output. Hex drops a contradictory preview and keeps **Enable** unavailable. Switching to a workspace file allows the newly read value. Switching back restores the fixed comparison. The expected output stays in the open editor and is never part of the preview request. Independently, the engine executes the binding again at activation.
+
+A [Chromium fixture](../tests/browser/local-reports.mjs) injected a conflicting preview on [3b43bb9](https://github.com/h1km4t1ll0/ratchet/tree/3b43bb9e5392165d2227a3f4a685c5fc7e5f1125). A 35-hour test returned 2100 and the second response claimed 2160 with the same digest. The old interface offered activation. This was an injected HTTP fault. There is no evidence that the runner produced a wrong conversion.
+
+Fixed and file conversions show the localized unit beside the exact decimal output. The [live browser test](../tests/integration/quantity-ui.mjs) checks three hours, a change to four during review, and a five-hour run that returns 300 minutes. Use **Copy** in the report chat to copy only the visible quantity and its unit. If clipboard access is denied, the browser selects the answer for manual copying. The API and stored receipts keep the raw decimal string. A label in history requires a successful receipt and the matching local job and executable. In a report chat it also requires the corresponding history row and identical content. When that evidence is gone, the original message remains readable. These display checks cover whole-unit conversions. Only the engine reads files or selects and executes programs.
+
 ## Starting from an earlier chat result
 
 A report started from a chat belongs to the installation that produced the answer. If another administrator removes and reinstalls that tool, run the calculation again and review the new result. A previous receipt cannot schedule the replacement, even if the program and its SHA-256 are identical. An older message without an installation marker still shows its historical answer and proof. Start a fresh run to schedule from chat.

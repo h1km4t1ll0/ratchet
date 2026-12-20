@@ -1,3 +1,4 @@
+import { checkReportCopy } from './report-copy.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { base, state, proof, checkpoint } from './fixture.mjs'
@@ -7,6 +8,9 @@ export async function checkLocalReports(page) {
   const prompt = 'Convert 17 hours to minutes'
   const chat = 'calc-test'
   const model = { ...state, busy: false, sessions: [{ id: chat, title: 'Warehouse' }], custom: [name], jobs: [] }
+  const jobId = 'local-' + 'f'.repeat(32)
+  const run = { id: jobId, executable: proof, status: 'success', ok: true, runId: '4'.repeat(32),
+    time: 23, scheduledFor: 0, title: name, result: '2100' }
   const receipt = '7'.repeat(64)
   const action = { tool: 'run_tool', path: name, proof, receipt }
   const messages = [
@@ -26,6 +30,9 @@ export async function checkLocalReports(page) {
       }
       return ok(model)
     }
+    if (req.op === 'messages' && req.id === 'job-' + jobId) {
+      return ok([{ ...run, role: 'assistant', job: name, content: run.result }])
+    }
     if (req.op === 'messages' && req.id === chat) return ok(messages)
     if (req.op === 'previewTool') return ok({ proof, output: '2100', localKind: 'decimal' })
     if (req.op === 'previewLocalReport' || req.op === 'previewRunReport' || req.op === 'previewInspectorReport') {
@@ -33,7 +40,7 @@ export async function checkLocalReports(page) {
       const token = String(previews.length).padStart(32, '0')
       if (late) await new Promise(resolve => { reply = resolve; late() })
       return ok({ token, proof: fault === 'digest' ? '9'.repeat(64) : proof,
-        result: req.sourceKind === 'question' ? '1020 minutes' : '2100',
+        result: fault === 'quantity' ? '2160' : req.sourceKind === 'question' ? '1020 minutes' : '2100',
         sourceKind: req.sourceKind, minutes: req.minutes, tool: req.id })
     }
     if (req.op === 'enableLocalReport') {
@@ -96,6 +103,7 @@ export async function checkLocalReports(page) {
     await preview.click()
     await form.locator('.hex-error:not(:empty)').waitFor()
     assert.equal(await enable.isVisible(), false)
+    assert.equal(await form.locator('.report-quantity').count(), 0)
     fault = 'expired'
     await preview.click()
     await enable.click()
@@ -106,6 +114,11 @@ export async function checkLocalReports(page) {
     await preview.click()
     await enable.waitFor()
     await fits()
+    const labelled = new Intl.NumberFormat(locale, {
+      style: 'unit', unit: 'minute', unitDisplay: 'long', useGrouping: false, numberingSystem: 'latn',
+    }).format(2100)
+    assert.equal(await form.locator('.report-review .report-quantity').innerText(), labelled)
+    assert.equal(await form.locator('.report-review .pre').innerText(), '2100')
     assert.equal(previews.at(-1).sourceKind, 'file')
     assert.equal(previews.at(-1).op, 'previewRunReport')
     assert.equal(previews.at(-1).receipt, receipt)
@@ -143,6 +156,32 @@ export async function checkLocalReports(page) {
     await page.click('[data-act=scheduleTrial]')
     await preview.waitFor()
     await fits()
+    fault = 'quantity'
+    const rejected = async () => {
+      const dropped = page.waitForRequest(req => req.method() === 'POST' && req.postDataJSON()?.op === 'discardLocalReport')
+      await preview.click()
+      assert.equal((await dropped).postDataJSON().token, String(previews.length).padStart(32, '0'))
+      await form.locator('.hex-error:not(:empty)').waitFor()
+      assert.equal(await enable.isVisible(), false)
+      assert.equal(await form.locator('.report-review').textContent(), '')
+      assert.ok(!JSON.stringify(previews.at(-1)).includes('2100'))
+      assert.ok(!('expected' in previews.at(-1)))
+      assert.equal(approvals.length, 2)
+    }
+    await rejected()
+    await form.locator('[value=file]').check()
+    await form.locator('[name=file]').fill('changed.txt')
+    await preview.click()
+    await enable.waitFor()
+    assert.equal(await form.locator('.report-review .pre').innerText(), '2160')
+    assert.equal(previews.at(-1).op, 'previewInspectorReport')
+    assert.equal(previews.at(-1).receipt, receipt)
+    assert.equal(previews.at(-1).sourceKind, 'file')
+    assert.ok(!('expected' in previews.at(-1)))
+    await form.locator('.report-back').click()
+    await form.locator('[value=fixed]').check()
+    await rejected()
+    fault = ''
     const started = new Promise(resolve => { late = resolve })
     await preview.click()
     await started
@@ -157,6 +196,12 @@ export async function checkLocalReports(page) {
     assert.equal(previews.at(-1).receipt, receipt)
     assert.equal(approvals.length, 2)
     assert.equal(await page.locator('.local-report').count(), 0)
+    model.sessions.push({ id: 'job-' + jobId, title: name })
+    model.jobs = [{ id: jobId, title: name, localTool: name, sourceKind: 'file', executable: proof, minutes: '180' }]
+    model.history = [run]
+    await go('chats/job-' + jobId)
+    await page.locator('#feed .report-quantity').waitFor()
+    await checkReportCopy(page, labelled, true)
     console.log('PASS  report review from chat and library, edit, stale approval, changed proof, late close and revocation')
   } finally {
     reply?.()

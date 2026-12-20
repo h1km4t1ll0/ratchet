@@ -39,6 +39,7 @@ export function listen(app: Workspace, { action, form, commandAllowed }: Control
   document.addEventListener('click', (e) => {
     if (!(e.target instanceof Element)) return
     const b = e.target.closest<HTMLButtonElement>('button[data-act]')
+    if (b?.dataset.act === 'copy' && !e.isTrusted) return
     if (b?.dataset.act === 'hex') return playHex(required('.hex', b))
     if (b?.dataset.act === 'snippet') {
       navigator.clipboard

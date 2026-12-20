@@ -1,5 +1,6 @@
 import { installedRun, numericDraft, operand } from './local.js'
-import { openReport } from '../hex/local-reports.js'
+import { selectQuantity } from '../hex/event-result.js'
+import { chatQuantity, openReport } from '../hex/local-reports.js'
 import { required, errorMessage } from '../dom.js'
 import type { Message } from '../types.js'
 import { locale, tr } from '../i18n.js'
@@ -258,8 +259,24 @@ export function conversation(app: Workspace, options: ChatOptions) {
         `<form id="rename"><input type="hidden" name="id" value="${h(k)}">${field(tr('Name'), 'input', app.state.sessions.find((x) => x.id === k)?.title, 'text', 'required') + submit(tr('Save'))}</form>`,
       )
     },
-    async copy(k) {
-      await navigator.clipboard.writeText(app.messages[+k].content)
+    async copy(k, button) {
+      const row = app.messages[+k]
+      if (!row || !button?.isConnected || app.page !== 'chat') return
+      const value = button.closest('.msg')?.querySelector<HTMLElement>('.report-quantity')
+      const answer = chatQuantity(app.state, app.chatId, row)
+      if (answer || value) {
+        // Never substitute the underlying number, a proof or a different
+        // message when the displayed receipt has changed.
+        if (!answer || !value || value.textContent !== answer.text) return notice(tr('Refresh'))
+        try {
+          await navigator.clipboard.writeText(answer.text)
+        } catch {
+          if (value.isConnected && value.textContent === answer.text) selectQuantity(value, notice)
+          return
+        }
+      } else {
+        await navigator.clipboard.writeText(row.content)
+      }
       return notice(tr('Response copied'))
     },
     feedback(k) {

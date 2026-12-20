@@ -94,7 +94,10 @@ export function inspection(
             schedule.onclick = e => {
               e.stopPropagation()
               if (!active(f) || hasAttachment(f) || input !== trialInput(f) || tool.proof !== result.proof) return
-              openReport(options, { id: tool.name, proof: result.proof, sourceKind: 'input', input, receipt: tool.receipt })
+              openReport(options, {
+                id: tool.name, proof: result.proof, sourceKind: 'input', input,
+                receipt: tool.receipt, expected: result.output,
+              })
             }
           }
         }

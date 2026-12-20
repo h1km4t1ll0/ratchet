@@ -1,4 +1,4 @@
-import { reportSource } from './local-reports.js'
+import { reportSource, runQuantity } from './local-reports.js'
 import { proofBadge } from './proof.js'
 import type { State, Plan, Job, Review, Message, RunReceipt, RunReport } from '../types.js'
 import { frequency, offset, zone, runDate } from './calendar.js'
@@ -63,8 +63,8 @@ function reportLabel(run: RunReport, latest = false) {
   return latest ? tr('Last report') : tr('Report ready')
 }
 
-function reportBody(run: RunReport) {
-  const body = run.status === 'unknown' ? unknownReport() : `<div class="pre">${h(run.result)}</div>`
+function reportBody(s: State, run: RunReport) {
+  const body = run.status === 'unknown' ? unknownReport() : runQuantity(s, run)?.html || `<div class="pre">${h(run.result)}</div>`
   return body + runEvidence(run)
 }
 
@@ -83,7 +83,7 @@ function schedules(s: State) {
    <div class="row"><span class="job-icon">${icon('clock', 20)}</span><div class="grow"><h3>${h(j.title || j.id)}</h3><small>${h(info)}</small></div>${j.script ? ib('editJob', 'edit', tr('Edit task'), j.id) : ''}${ib('unschedule', 'trash', tr('Delete task'), j.id)}</div>
    ${j.localTool && j.sourceKind ? `<p>${tr('No model')} · ${reportSource(j.sourceKind)}</p>${proofBadge(j.executable, 'verify')}` : `<p class="pre">${h(j.prompt)}</p>`}
    <div class="next-run ${j.paused ? 'paused' : ''}">${j.revoked ? (j.sourceKind === 'skill' ? tr('Report revoked') : tr('Tool revoked')) : j.paused ? tr('Paused') : `${tr('Next run')} · ` + runDate(j.next, j.offset || offset())}</div>
-   ${result ? `<details><summary>${reportLabel(result, true)} · ${date(result.time)}</summary>${reportBody(result)}</details>` : ''}
+   ${result ? `<details><summary>${reportLabel(result, true)} · ${date(result.time)}</summary>${reportBody(s, result)}</details>` : ''}
    <div class="job-actions">${j.revoked ? '' : runButton(j.id, pending)}${!j.revoked && (j.script || j.localTool) ? toggle : ''}${copyLink('#/scripts/' + j.id)}${s.sessions.some((x) => x.id === 'job-' + j.id) ? button('open', 'chat', tr('Reports'), 'job-' + j.id, 'quiet') : ''}</div>
    </article>`
     })
@@ -100,7 +100,7 @@ function schedules(s: State) {
          .reverse()
          .map(
            (j) =>
-             `<div><small>${date(j.time)} · ${h(j.title || j.id)} · ${reportLabel(j)}</small>${reportBody(j)}</div>`,
+             `<div><small>${date(j.time)} · ${h(j.title || j.id)} · ${reportLabel(j)}</small>${reportBody(s, j)}</div>`,
          )
          .join('')}</details>`
      : ''

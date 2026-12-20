@@ -1,20 +1,42 @@
+import { durationResult } from './event-result.js'
 import { activate } from './activation.js'
 import { field, h } from '../controls.js'
 import { errorMessage, required } from '../dom.js'
 import { tr } from '../i18n.js'
-import type { Context, ReportPreview, ReportSource, SkillReport, State } from '../types.js'
+import type { Context, Message, ReportPreview, ReportSource, RunReport, SkillReport, State } from '../types.js'
 import { proofBadge } from './proof.js'
 import { proofDigest } from './toolcases.js'
 
 type Binding = { id: string; proof: string; input: string } & (
   { sourceKind: 'file' | 'question'; receipt: string } |
-  { sourceKind: 'input'; receipt: string } | { sourceKind: 'skill'; skillVersion: string }
+  { sourceKind: 'input'; receipt: string; expected: string } | { sourceKind: 'skill'; skillVersion: string }
 )
 type Options = Context & { render: () => Promise<void>; state: () => State }
 
 export function reportSource(kind: ReportSource) {
   if (kind === 'skill') return tr('Skill')
   return kind === 'file' ? tr('Workspace file') : tr('Fixed input')
+}
+
+// The engine admits only canonical local rules for these source kinds.
+// Neither ordinary job titles nor free-form chat text can confer that status.
+function quantity(tool: string, kind: ReportSource | undefined, result: string) {
+  return kind === 'input' || kind === 'file' ? durationResult(tool, result) : undefined
+}
+
+export function runQuantity(s: State, run: RunReport) {
+  if (run.status !== 'success' || !run.ok || !proofDigest(run.executable) ||
+      !run.runId || !/^[a-f0-9]{32}$/.test(run.runId) || !/^local-[a-f0-9]{32}$/.test(run.id)) return
+  const job = s.jobs.find(j => j.id === run.id)
+  if (!job?.localTool || job.executable !== run.executable) return
+  return quantity(job.localTool, job.sourceKind, run.result)
+}
+
+export function chatQuantity(s: State, session: string, message: Message) {
+  if (!message.job || message.role !== 'assistant' || !message.runId || message.status !== 'success') return
+  const run = s.history.find(r => 'job-' + r.id === session && r.runId === message.runId &&
+    r.executable === message.executable && r.result === message.content && r.title === message.job)
+  return run && runQuantity(s, run)
 }
 
 // Keep a receipt in this editor only. No inputs or tokens in links, button
@@ -63,7 +85,8 @@ export function openReport({ api, modal, dialog, notice, state, render }: Option
   const enable = required<HTMLButtonElement>('.report-enable', form)
   const fromFile = () => fileOnly || !!form.querySelector('[value=file]:checked')
   const value = () => ({
-    ...binding, input: fromFile() ? file.value : binding.input,
+    id: binding.id, proof: binding.proof, input: fromFile() ? file.value : binding.input,
+    ...(binding.sourceKind === 'skill' ? { skillVersion: binding.skillVersion } : { receipt: binding.receipt }),
     sourceKind: fromFile() ? 'file' as const : binding.sourceKind, minutes: interval.value,
   })
   let receipt: ReportPreview | undefined
@@ -131,9 +154,16 @@ export function openReport({ api, modal, dialog, notice, state, render }: Option
           typeof result.result !== 'string' || typeof result.token !== 'string' || !/^[a-f0-9]{32}$/.test(result.token)) {
         throw Error(tr('Ratchet server unavailable'))
       }
+      // A file can change between runs. An identical fixed trial cannot.
+      // Keep the earlier result in memory only, never in the request.
+      if (binding.sourceKind === 'input' && request.sourceKind === 'input' && result.result !== binding.expected) {
+        discard(result.token)
+        throw Error(tr('The result did not match the requested rule. Nothing was enabled.'))
+      }
       receipt = result
       reviewed = JSON.stringify(request)
-      summary.innerHTML = `<div class="pre">${h(result.result)}</div>${proofBadge(result.proof, 'preview')}`
+      const answer = quantity(result.tool, result.sourceKind, result.result)?.html || `<div class="pre">${h(result.result)}</div>`
+      summary.innerHTML = answer + proofBadge(result.proof, 'preview')
     } catch (reason) {
       if (current()) error.textContent = errorMessage(reason)
     } finally {

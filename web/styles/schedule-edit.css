@@ -97,7 +97,9 @@
   margin: 0;
 }
 
-.local-report .pre {
+.local-report .report-input,
+.local-report .report-review > .pre,
+.local-report .report-quantity {
   max-height: 24vh;
   overflow: auto;
   overflow-wrap: anywhere;
