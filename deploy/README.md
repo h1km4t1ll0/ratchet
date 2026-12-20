@@ -9,8 +9,13 @@ Use a private namespace, a Linux amd64 node with AVX2, a default StorageClass an
 # Package the checked Rattle libraries for the Kubernetes runner.
 scripts/runner amd64 --bundle
 docker build --platform linux/amd64 -t ratchet:local .
+python3 -I tests/image.py ratchet:local
 kubectl kustomize . > build/deployment.yml
 ```
+
+Use a Dockerfile frontend that supports symbolic `COPY --chmod` modes. The engine runs as UID 10001 and reads its modules when reviewing a source change. The image build makes the module tree readable even with a private checkout. Only Rattle source files belong under `/app/source`.
+
+The [image check](../tests/image.py) uses a stopped container without network access or host mounts. It compares the engine and every tracked module with the checkout and rejects missing, extra, inaccessible or changed files. For a build in another directory, pass `--engine path/to/ratchet` to compare against that verified binary. This checks packaging integrity. Run the normal theorem and verdict build before packaging.
 
 Run `scripts/web` before regenerating the manifest from a fresh checkout if you built the images elsewhere. It produces the ES modules required by Kustomize. Roll out the Rattle engine and runner together so they agree on the verdict protocol.
 

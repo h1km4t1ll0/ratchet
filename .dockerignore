@@ -5,7 +5,6 @@
 !.rattle/LICENSE
 !.rattle/NOTICE
 !.toolchain/notices/rattle/**
-!src/
 !src/*.rt
 !src/**/*.rt
 !build/
