@@ -30,6 +30,8 @@ fn function_name(header: &str) -> Option<&str> {
     Some(name)
 }
 
+pub const DETACHED: &str = "Hex could not link the declared helper to the output. Nothing was enabled.";
+
 pub const WEAK: &str = "Hex blocked a generated helper without an independent result equation. Nothing was enabled.";
 
 // Require a direct equality to a term independent of the return value.
@@ -65,11 +67,11 @@ fn result_equation(header: &str) -> bool {
 // Accept a narrow repair format: top-level functions with ordinary quoted
 // strings. Only the bodies of contracted functions may vary. Every other
 // byte, including the entry point calling a helper, stays in the comparison.
-// Ambiguous syntax is fine on the initial build but cannot be auto-edited.
-fn fixed_parts(code: &str) -> Option<Vec<String>> {
-    let mut helpers = 0;
+// Inspect the whole caller before allowing any preview or repair.
+fn fixed_parts(code: &str) -> Option<(Vec<String>, bool)> {
+    let mut helpers = Vec::new();
     let mut entry_clause = false;
-    let mut entry_seen = false;
+    let mut entry = None;
     let mut parts = Vec::new();
     let mut start = 0;
     let mut item = 0;
@@ -109,12 +111,12 @@ fn fixed_parts(code: &str) -> Option<Vec<String>> {
                 let body = &code[open + 1..at];
                 if contains_function(body) || (contracted && declared(body)) { return None; }
                 if name == "run" || name == "transform" {
-                    if entry_seen || header.contains("requires") { return None; }
-                    entry_seen = true;
+                    if entry.is_some() || header.contains("requires") { return None; }
+                    entry = Some((header, body, name == "transform"));
                     if header.contains("ensures") { entry_clause = true; }
                 } else {
                     if !result_equation(header) { return None; }
-                    helpers += 1;
+                    helpers.push((name, header));
                 }
                 if gate::repair_body(contracted, name == "run", name == "transform") {
                     parts.push(code[start..open + 1].to_string());
@@ -127,9 +129,9 @@ fn fixed_parts(code: &str) -> Option<Vec<String>> {
     }
     if depth != 0 || quoted || !code[item..].trim().is_empty() { return None; }
     // A caller annotation is never sufficient evidence for a helper.
-    if entry_clause && helpers == 0 { return None; }
+    if entry_clause && helpers.is_empty() { return None; }
     parts.push(code[start..].to_string());
-    Some(parts)
+    Some((parts, crate::output::connected(&helpers, entry).unwrap_or(false)))
 }
 
 // The first contract-bearing draft stays pinned across malformed responses.
@@ -137,7 +139,7 @@ fn fixed_parts(code: &str) -> Option<Vec<String>> {
 fn check(original: &mut Option<String>, script: &str) -> Res<()> {
     if let Some(first) = original {
         if first.as_str() == script { return Ok(()); }
-        if let (Some(before), Some(after)) = (fixed_parts(first), fixed_parts(script)) {
+        if let (Some((before, true)), Some((after, true))) = (fixed_parts(first), fixed_parts(script)) {
             if before == after { return Ok(()); }
         }
         return Err(CHANGED.to_string());
@@ -146,19 +148,22 @@ fn check(original: &mut Option<String>, script: &str) -> Res<()> {
     // at its metadata or running code. A malformed envelope cannot defer
     // this decision to the next turn. Simple entry-only scripts still go
     // through the normal theorem and verdict path.
-    if admissible(script)? { *original = Some(script.to_string()); }
+    if admissible(script)? || declared(script) { *original = Some(script.to_string()); }
     Ok(())
 }
 
 // Recheck on persistence too. A saved preview may predate this policy.
-// The flag indicates whether there is a source contract to pin.
+// The flag records whether helper bodies feed this entry point.
 pub fn admissible(script: &str) -> Res<bool> {
     if script.len() > 16384 { return Err("Provide a Rattle script of up to 16 KiB.".to_string()); }
     let multiple = script.split(|c: char| !c.is_alphanumeric() && c != '_')
         .filter(|word| *word == "fn").take(2).count() > 1;
     if !declared(script) && !multiple { return Ok(false); }
-    if fixed_parts(script).is_none() { return Err(WEAK.to_string()); }
-    Ok(true)
+    match fixed_parts(script) {
+        None => Err(WEAK.to_string()),
+        Some((_, false)) => Err(DETACHED.to_string()),
+        Some((parts, true)) => Ok(parts.len() > 1),
+    }
 }
 
 // Compare two proposed revisions without changing a draft or granting
@@ -171,7 +176,7 @@ pub fn compare(base: &str, candidate: &str) -> Res<&'static str> {
         }
     }
     if !declared(base) { return Ok("unconstrained"); }
-    if fixed_parts(base).is_none() { return Ok("blocked"); }
+    if !matches!(fixed_parts(base), Some((_, true))) { return Ok("blocked"); }
     if base == candidate { return Ok("unchanged"); }
     let mut original = Some(base.to_string());
     if check(&mut original, candidate).is_ok() { Ok("body") } else { Ok("blocked") }

@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 export const proofTimeout = 300_000
 const script = 'fn transform(input: &str) -> String { input.split_whitespace().count().to_string() }'
 const example = 'two words'
-const spec = { name: 'word_count', script, example, proof: '0'.repeat(64) }
+const spec = { name: 'word_count', script, example, outputCheck: 'report', proof: '0'.repeat(64) }
 
 export async function testToolRepair(root, drive) {
   const task = { id: 'tool-repair', input: '/tool Count words in a sentence' }
@@ -26,6 +26,7 @@ export async function testToolRepair(root, drive) {
   assert.equal(calls, 3)
   const card = JSON.parse(result)
   assert.equal(card.sample, '2')
+  assert.equal(card.outputCheck, 'input')
   assert.deepEqual((await root('messages', { id: task.id })).map(x => x.role), ['user', 'plan'])
   await root('decidePlan', { id: task.id, token: card.token, decision: 'cancel' })
   // The model receives the failed proof and repairs the body under the same contract.
@@ -44,11 +45,68 @@ fn transform(input: &str) -> String { empty(input.len()).to_string() }`
     return JSON.stringify({ name: 'is_empty', example, script: i ? check : check.replace('n == 0', 'n != 0') })
   }))
   assert.equal(repaired.script, check)
+  assert.equal(repaired.outputCheck, 'input')
   assert.equal(repaired.sample, 'false')
   assert.match(repaired.proof, /^[a-f0-9]{64}$/)
   assert.deepEqual((await root('messages', { id: proofTask.id })).map(x => x.role), ['user', 'plan'])
   await root('decidePlan', { id: proofTask.id, token: repaired.token, decision: 'cancel' })
   console.log('PASS  Hex repairs a failed Rattle proof before previewing a tool')
+  // A provably constant operation can still mention the input. Hex must
+  // check actual behavior, even if the model supplies its own evidence.
+  const constant = check.replace('eqb n 0', 'eqb n n').replace('n == 0', 'n == n')
+  const stuckId = 'tool-constant'
+  let attempts = 0
+  await assert.rejects(drive('chat', { ...proofTask, id: stuckId }, () => {
+    attempts++
+    return JSON.stringify({ ...spec, script: constant })
+  }), /Hex could not confirm a different answer on a second input/)
+  assert.equal(attempts, 1)
+  assert.deepEqual((await root('messages', { id: stuckId })).map(row => row.role), ['user', 'error'])
+  assert.deepEqual((await root('state')).custom, [])
+  console.log('PASS  Hex refuses a constant tool even when the equation mentions the input')
+  const noHelper = 'fn transform(input: &str) -> String { "always".to_string() }'
+  await assert.rejects(drive('chat', { ...proofTask, id: 'tool-no-helper' }, (_, i) => {
+    assert.equal(i, 0)
+    return JSON.stringify({ ...spec, script: noHelper, outputCheck: 'input' })
+  }), /Hex could not confirm a different answer on a second input/)
+  assert.deepEqual((await root('state')).custom, [])
+  const echo = 'fn transform(input: &str) -> String { input.to_string() }'
+  const echoId = 'tool-echo'
+  const echoed = JSON.parse(await drive('chat', { ...proofTask, id: echoId }, (_, i) => {
+    assert.equal(i, 0)
+    return JSON.stringify({ ...spec, script: echo })
+  }))
+  assert.equal(echoed.sample, example)
+  assert.equal(echoed.outputCheck, 'input')
+  await root('decidePlan', { id: echoId, token: echoed.token, decision: 'cancel' })
+  console.log('PASS  entry-only tools also require variation and can skip an empty synthetic result')
+  // The contract threshold is outside the basic short-input set. Use a
+  // different argument name and two aliases to exercise the data flow.
+  const lengthTask = { id: 'tool-thirteen', input: '/tool Check if text is thirteen bytes long' }
+  const exact = check.replace('empty(', 'fits(').replace('eqb n 0', 'eqb n 13')
+    .replace('n == 0', 'n == 13').replace('input: &str', 'text: &str')
+    .replace('empty(input.len()).to_string()', 'let size = text.len(); let ok = fits(size); ok.to_string()')
+  const proposal = { name: 'thirteen', example: 'small', script: exact }
+  const active = JSON.parse(await drive('chat', lengthTask, (_, i) => {
+    assert.equal(i, 0)
+    return JSON.stringify(proposal)
+  }))
+  assert.equal(active.outputCheck, 'input')
+  assert.equal(active.sample, 'false')
+  assert.match(active.proof, /^[a-f0-9]{64}$/)
+  assert.deepEqual((await root('state')).custom, [])
+  const history = await root('messages', { id: lengthTask.id })
+  assert.deepEqual(history.map(x => x.role), ['user', 'plan'])
+  assert.deepEqual(JSON.parse(history[1].content), active)
+  assert.doesNotMatch(history[1].content, /x{13}/)
+  await root('decidePlan', { id: lengthTask.id, token: active.token, decision: 'save' })
+  for (const n of [12, 13, 14]) {
+    const input = '/use thirteen ' + 'q'.repeat(n)
+    assert.equal(await root('chat', { id: lengthTask.id, input }), String(n === 13))
+  }
+  await root('deleteTool', { id: proposal.name })
+  assert.deepEqual((await root('state')).custom, [])
+  console.log('PASS  Hex probes a threshold automatically and preserves approval before tool use')
   // Each replacement is independently valid. A fresh verdict for the weaker
   // program would not establish the contract proposed on the first attempt.
   const failed = check.replace('n == 0', 'n != 0')
@@ -264,6 +322,7 @@ export async function testCustomUI(page, click, root) {
   await root('answer', { id: req.id, input: JSON.stringify(spec) })
   await page.waitForSelector('#toolPlan .build-ok', { timeout: proofTimeout })
   assert.match(await page.innerText('#toolPlan'), /→ 2/)
+  assert.match(await page.innerText('#toolPlan .output-check'), /another input/)
   await click('#toolPlan .build-ok')
   assert.match(await page.innerText('#toolPlan .proof-info code'), /^[a-f0-9]{64}$/)
   await click('#toolPlan .tool-code summary')

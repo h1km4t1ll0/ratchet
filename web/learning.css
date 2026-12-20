@@ -490,10 +490,10 @@ dialog:has(.hex-panel, .hex-request) {
 .proof summary::-webkit-details-marker {
   display: none;
 }
-.proof .build-ok svg:last-child {
+.proof .build-ok svg:last-of-type {
   margin-left: auto;
 }
-.proof[open] .build-ok svg:last-child {
+.proof[open] .build-ok svg:last-of-type {
   transform: rotate(180deg);
 }
 .proof-info {
@@ -592,13 +592,17 @@ dialog:has(.hex-panel, .hex-request) {
   gap: 8px;
   line-height: 1.4;
 }
-.proof .build-ok svg:last-child {
+.proof .build-ok svg:last-of-type {
   grid-column: 4;
   grid-row: 1;
 }
 .proof .build-ok span {
   color: #b7d6ca;
   font-size: 12px;
+}
+.proof .build-ok .output-check {
+  grid-area: 2 / 2 / 3 / -1;
+  overflow-wrap: anywhere;
 }
 .example-guide {
   display: flex;
@@ -715,7 +719,7 @@ dialog:has(.hex-panel, .hex-request) {
   .proof .build-ok span {
     grid-area: 2 / 2 / 3 / 4;
   }
-  .proof .build-ok svg:last-child {
+  .proof .build-ok svg:last-of-type {
     grid-column: 3;
   }
   .example-guide .quiet {

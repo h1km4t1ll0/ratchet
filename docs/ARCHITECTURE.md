@@ -61,6 +61,12 @@ The [engine](../src/hex.rt) checks SDK requests against two [Rattle contracts](.
 
 These proofs cover the decisions given the flags and count. The dispatcher still has to classify SDK requests, map them to workspace permissions and count successful reads. [Integration tests](../tests/integration.mjs) exercise that wiring and revoke read access between runs of the same verified script.
 
+### Following a result into a preview
+
+[Hex checks the caller](HELPER_OUTPUT.md) before allowing a generated helper through to a preview. The engine tracks which equations contribute to the output and whether a tool uses its input. The Rattle gate requires all helpers, complete parsing and distinct reports when a condition selects the output. A standalone verification operation makes no admission decision.
+
+For each text tool, even one without helpers, Hex tests synthetic inputs against the reviewed executable. A different nonblank result must be repeatable at preview and installation. This adds no model requests or user steps. The server supplies `outputCheck` on new previews. The UI separates observed results from the proof details and discards both on a stale preview. Neither source text in chat nor a model-supplied field establishes that a check ran.
+
 ### Keeping the same promise across repairs
 
 A verdict only covers the submitted program. For example, a model could respond to a failed postcondition by dropping `ensures` and returning code that now passes. The export from `rattle contracts` alone cannot distinguish this change for a private helper in the pinned toolchain.
@@ -71,7 +77,7 @@ The first draft to reach the runner also fixes two fields for the rest of this g
 
 At `342b4d9`, a local relay supplied a failing helper and then a correct body with different settings. The real runner produced verified previews for all four substitutions. An empty input replaced `two words`, the tool was renamed, the task title changed, or a daily 09:00 schedule became every minute. All four plans were cancelled. The [regression](../tests/drafts.mjs) now requires a refusal before a plan is stored, including when an incomplete reply separates the failed proof from the replacement. It also checks recovery from an invalid hour.
 
-The comparison supports simple top-level functions, balanced blocks and ordinary quoted strings. It is intentionally conservative. Comments, raw strings, character literals, nested declarations and even contract keywords inside text can prevent automatic edits. This restriction applies only to retries. The first draft, user-directed revisions and manual editor submissions still go through normal Rattle checks. The comparison does not determine whether the original contract captures the user's intent.
+The comparison supports simple top-level functions, balanced blocks and ordinary quoted strings. It is intentionally conservative. Comments, raw strings, character literals, nested declarations and even contract keywords inside text can prevent automatic edits. The same conservative parser screens helper-bearing drafts and job submissions. Standalone editor verification still uses the normal Rattle checks without granting installation. The comparison does not determine whether the original contract captures the user's intent.
 
 A [regression through both generators](../tests/drafts.mjs) starts with a complete script but missing metadata. At `2b01ac6`, revising a caller with its own trivial postcondition could replace the call to a proved helper. A local tool preview returned `true` for a nonempty string, and a scheduled preview returned `unexpected`. Both previews had proof digests. Neither plan was approved. These attempts must now stop before a plan appears. A second test repairs a helper whose name starts with `run_` or `transform_` and checks the verified preview with its caller unchanged.
 

@@ -347,6 +347,36 @@ assert.equal(await compare(repairFile('weakened'), repairFile('weakened')), 'blo
 await assert.rejects(root('createJob', { ...job, script: repairFile('weakened'), proof: standalone.proof }),
   /Hex blocked a generated helper/)
 assert.deepEqual((await root('state')).jobs, [])
+const detached = contract.replace('if deny()', 'if false')
+const disconnected = /Hex could not link the declared helper to the output/
+assert.equal(await compare(detached, detached), 'blocked')
+await assert.rejects(root('createJob', { ...job, script: detached, proof: verified.proof }), disconnected)
+assert.deepEqual((await root('state')).jobs, [])
+{
+  // The offline comparator uses the same adapter classification as admission.
+  // Check dependency propagation through nested calls, including a helper
+  // that takes an argument but makes no promise about it.
+  const check = '#[total] fn zero(n: usize) -> bool ensures { result ≡ eqb n 0 } { n == 0 }'
+  const pass = '#[total] fn keep(x: bool) -> bool ensures { result ≡ x } { x }'
+  const drop = '#[total] fn keep(x: bool) -> bool ensures { result ≡ false } { false }'
+  const run = body => 'fn run() { ' + body + ' }'
+  const tool = body => 'fn transform(text: &str) -> String { ' + body + ' }'
+  const chain = tool('let n = text.trim().len(); let ok = zero(n); return keep(ok).to_string();')
+  for (const [source, expected] of [
+    [check + pass + chain, 'unchanged'],
+    [check + drop + chain, 'blocked'],
+    [check + pass + tool('keep(zero(7)).to_string()'), 'blocked'],
+    [check + tool('format!("Empty: {}", zero(text.len()))'), 'unchanged'],
+    [check + tool('format!("{{}}", zero(text.len()))'), 'blocked'],
+    [check + tool('if zero(text.len()) { "empty".to_string() } else { "full".to_string() }'), 'unchanged'],
+    [check + run('let files = hex::files("."); hex::post(&format!("Empty: {}", zero(files.len())));'), 'unchanged'],
+    [check + run('let answer = zero(0); println!("{}", answer.to_string().len());'), 'blocked'],
+    [check + run('let value = zero(0); println!("{}", value); println!("true");'), 'blocked'],
+    [check + run('println!("{}", ' + '('.repeat(17) + 'zero(0)' + ')'.repeat(17) + ');'), 'blocked'],
+    [check + run('if zero(0) { println!(" "); } else { println!("full"); }'), 'blocked'],
+  ]) assert.equal(await compare(source, source), expected, source)
+  console.log('PASS  repair eligibility follows nested helper results, referenced parameters and visible reports')
+}
 assert.equal(await compare(vacuous, vacuous.replace('{ true }', '{ false }')), 'blocked')
 const grouped = broken.replace('result ≡ false', 'result ≡ (false)')
 assert.equal(await compare(grouped, grouped.replace('{ true }', '{ false }')), 'body')
@@ -452,6 +482,8 @@ await root('pauseJob', job)
 await assert.rejects(root('editJob', { ...job, cron: 'bad' }))
 const pausedJob = await nextJob()
 await assert.rejects(root('editJob', { ...job, script: vacuous }), /Hex blocked a generated helper/)
+assert.deepEqual(await nextJob(), pausedJob)
+await assert.rejects(root('editJob', { ...job, script: detached, proof: verified.proof }), disconnected)
 assert.deepEqual(await nextJob(), pausedJob)
 await root('editJob', { ...job, script: 'fn run() { hex::changes("."); }' })
 assert.equal((await nextJob()).next, 0)

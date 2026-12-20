@@ -39,6 +39,11 @@ class InvalidReply(StreamRequestHandler):
         request = json.loads(self.rfile.readline(65536))
         self.server.mode = request["mode"]
         self.server.reviewed = request.get("reviewed")
+        if hasattr(self.server, "replies"):
+            self.server.requests.append(request)
+            if self.server.replies:
+                self.wfile.write(self.server.replies.pop(0))
+            return
         self.wfile.write(self.server.reply)
 
 
@@ -92,7 +97,51 @@ def exercise_previews(settings, peer, env):
                 or result.returncode != 1 or result.stdout
                 or not result.stderr.startswith(b"The verified program changed since preview.")):
             raise AssertionError((label, peer.mode, peer.reviewed, settings.changes, result.stderr[:128]))
+        # Old drafts can carry an authentic digest and a forged UI status.
+        # Reject the source before contacting the runner or updating storage.
+        disconnected = '#[total] fn unused() -> bool ensures { result ≡ true } { true }\n' + card["script"]
+        stale = dict(card, script=disconnected, outputCheck="report" if card is job else "input")
+        settings.plan = json.dumps(dict(role="plan", content=json.dumps(stale))) + "\n"
+        peer.mode = None
+        payload["script"] = disconnected
+        result = subprocess.run(["/engine", "api", json.dumps(payload)], env=env, capture_output=True, timeout=10)
+        if (peer.mode is not None or settings.changes or result.returncode != 1 or result.stdout
+                or not result.stderr.startswith(b"Hex could not link the declared helper to the output.")):
+            raise AssertionError((label, peer.mode, settings.changes, result.stderr[:128]))
+    print("PASS  refused disconnected stored plans before runner contact or persistence")
     print("PASS  refused changed program identities for tool trials, installations and unchanged schedules")
+
+
+def exercise_probes(settings, peer, env):
+    # Synthetic frames test the host protocol only. Make the first sample
+    # match the stored plan, then change only a synthetic follow-up run.
+    reviewed = "a" * 64
+    source = ('#[total] fn zero(n: usize) -> bool ensures { result ≡ eqb n 0 } { n == 0 }\n'
+              'fn transform(s: &str) -> String { zero(s.len()).to_string() }')
+    card = dict(kind="tool", title="is_empty", token="preview", script=source, sample="false",
+                example="example", proof=reviewed, outputCheck="input")
+    settings.plan = json.dumps(dict(role="plan", content=json.dumps(card))) + "\n"
+    payload = json.dumps(dict(op="decidePlan", id="review", token="preview", decision="save"))
+
+    def sample(result, digest=reviewed):
+        return frame(verdict="passed", sha256=digest) + frame(line=result) + frame(done=True)
+
+    for label, replies, expected in [
+        ("probe digest", [sample("false"), sample("true", "b" * 64)], b"The verified program changed"),
+        ("repeat digest", [sample("false"), sample("true"), sample("true", "c" * 64)], b"The verified program changed"),
+        ("unstable", [sample("false"), sample("true"), sample("false")], b"Hex could not confirm"),
+        ("constant", [sample("false")] * 9, b"Hex could not confirm"),
+    ]:
+        settings.changes = []
+        peer.requests = []
+        peer.replies = list(replies)
+        result = subprocess.run(["/engine", "api", payload], env=env, capture_output=True, timeout=15)
+        if (result.returncode != 1 or result.stdout or not result.stderr.startswith(expected)
+                or settings.changes or len(peer.requests) != len(replies)
+                or any(r["mode"] != "run" or r.get("reviewed") != reviewed for r in peer.requests)
+                or len({r["source"] for r in peer.requests}) != 1):
+            raise AssertionError((label, len(peer.requests), settings.changes, result.stderr[:128]))
+    print("PASS  refused changed, unstable and constant results while rechecking stored tools")
 
 
 def main():
@@ -114,6 +163,7 @@ def main():
             if peer.mode != mode or result.returncode != 1 or result.stdout or result.stderr.strip() != expected:
                 failures.append((label, peer.mode, result.returncode, result.stderr[:120]))
         exercise_previews(settings, peer, env)
+        exercise_probes(settings, peer, env)
         for server in (settings, peer):
             server.shutdown()
     if failures:

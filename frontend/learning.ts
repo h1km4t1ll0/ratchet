@@ -165,8 +165,7 @@ function planCard(plan: Plan, edit = false, inline = false) {
 
 // Show the operations observed by the runner, never infer them from source text.
 export function reviewResult(plan: Review) {
-  const proof = proofBadge(plan.proof)
-  if (typeof plan.checked !== 'string') return proof
+  if (typeof plan.checked !== 'string') return proofBadge(plan.proof)
   const names: Record<string, string> = {
     changes: tr('Find changes'),
     list: tr('List files'),
@@ -177,7 +176,13 @@ export function reviewResult(plan: Review) {
     ask: tr('Prepare report'),
   }
   const aliases: Record<string, string> = { diff: 'changes', files: 'list', load: 'read', memory: 'recall' }
-  const steps = plan.checked.split(',').map(key => names[aliases[key] || key]).filter(Boolean)
+  const calls = plan.checked.split(',')
+  // Hex withholds data-dependent output but still records SDK reads.
+  // Show the trace and the source check without copying workspace data.
+  const withheld = plan.sample === '' && calls.some(key => Object.hasOwn(aliases, key))
+  const linked = plan.outputCheck === 'report' && (withheld || (typeof plan.sample === 'string' && plan.sample.trim()))
+  const proof = proofBadge(plan.proof, undefined, linked ? 'report' : undefined)
+  const steps = calls.map(key => names[aliases[key] || key]).filter(Boolean)
   const detail = plan.sample || [...new Set(steps)].join(' → ')
   return `${proof}${detail ? `<div class="build-preview pre">${h(detail)}</div>` : ''}`
 }

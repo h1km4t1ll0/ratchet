@@ -3,7 +3,7 @@
 use crate::{Res, db, http, json, store, scope, hex};
 use crate::json::{Value, quote as q};
 
-const RULE: &str = "Write a reusable Rattle text tool. Return ONLY JSON with fields name (short lowercase ASCII identifier), example (one realistic input), script (complete Rattle source). Define fn transform(input: &str) -> String. No main, imports, SDK, files, network or printing. Rattle syntax is similar to Rust. For testable logic, call a pure helper. Every helper needs #[total] and one ensures { result ≡ expression } with no preconditions. Use only inputs and constants on the right, with parentheses around compound expressions. Never refer to result on the right. Rattle example: #[total] fn empty(n: usize) -> bool ensures { result ≡ eqb n 0 } { n == 0 }. Keep contracts intact when fixing proof failures. Example: {\"name\":\"word_count\",\"example\":\"two words\",\"script\":\"fn transform(input: &str) -> String { input.split_whitespace().count().to_string() }\"}. If the task requires external access, return an error field explaining the limitation. Never simulate external results.";
+const RULE: &str = "Write a reusable Rattle text tool. Return ONLY JSON with fields name (short lowercase ASCII identifier), example (one realistic input), script (complete Rattle source). Define fn transform(input: &str) -> String. No main, imports, SDK, files, network or printing. Rattle syntax is similar to Rust. For testable logic, call a pure helper. Every helper needs #[total] and one ensures { result ≡ expression } with no preconditions. Use only inputs and constants on the right, with parentheses around compound expressions. Never refer to result on the right. Rattle example: #[total] fn empty(n: usize) -> bool ensures { result ≡ eqb n 0 } { n == 0 }. Pass the actual input or its length to the helper. Return its result directly, for example empty(input.len()).to_string(). Use immutable let bindings. The tool must produce different results for different inputs. Keep contracts intact when fixing proof failures. Example: {\"name\":\"word_count\",\"example\":\"two words\",\"script\":\"fn transform(input: &str) -> String { input.split_whitespace().count().to_string() }\"}. If the task requires external access, return an error field explaining the limitation. Never simulate external results.";
 
 fn name(id: &str) -> Res<&str> {
     let key = store::name(id)?;
@@ -33,8 +33,9 @@ fn preview(data: &Value, fields: &mut crate::repair::Fields) -> Res<String> {
     }
     let (result, proof) = hex::transform_with_proof(script, example)?;
     if result.len() > 4096 { return Err("Use a shorter sample output.".to_string()); }
+    hex::check_variation(script, example, &result, &proof)?;
     let token = format!("tool-{}", crate::now_ms());
-    Ok(format!("{{\"kind\":\"tool\",\"token\":{},\"title\":{},\"script\":{},\"example\":{},\"sample\":{},\"proof\":{}}}",
+    Ok(format!("{{\"kind\":\"tool\",\"token\":{},\"title\":{},\"script\":{},\"example\":{},\"sample\":{},\"proof\":{},\"outputCheck\":\"input\"}}",
         q(&token), q(id), q(script), q(example), q(&result), q(&proof)))
 }
 
@@ -88,6 +89,7 @@ pub fn install(card: &Value) -> Res<String> {
     if hex::reviewed_transform(card, card.field("example")?)? != card.field("sample")? {
         return Err("Sample output changed. Generate a new tool.".to_string());
     }
+    hex::check_variation(script, card.field("example")?, card.field("sample")?, card.field("proof")?)?;
     db::save(&format!("custom/{id}"), script)?;
     Ok(format!("Rattle tool enabled. Try `/use {id} your input` or ask me to use it. [Tools](#/tools)"))
 }

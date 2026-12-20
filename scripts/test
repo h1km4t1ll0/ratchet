@@ -5,11 +5,13 @@ scripts/web
 node tests/locales.mjs
 scripts/compile
 sh tests/compare-repair.sh
-# Check the real engine against malformed frames before starting the real runner.
-docker run --rm -i --platform linux/amd64 --network none --read-only --pids-limit 64 --memory=256m \
-  --cap-drop=ALL --security-opt=no-new-privileges --user "$(id -u):$(id -g)" \
-  --tmpfs /tmp:rw,size=8m -w /tmp -v "$PWD/build/runtime/ratchet:/engine:ro" \
-  python:3.12-slim python -B - < tests/runner_frames.py
+# Both suites use the compiled engine offline before starting a real runner.
+for suite in tests/runner_frames.py tests/output_limits.py; do
+  docker run --rm -i --platform linux/amd64 --network none --read-only --pids-limit 64 --memory=256m \
+    --cap-drop=ALL --security-opt=no-new-privileges --user "$(id -u):$(id -g)" \
+    --tmpfs /tmp:rw,size=8m -w /tmp -v "$PWD/build/runtime/ratchet:/engine:ro" \
+    python:3.12-slim python -B - < "$suite"
+done
 scripts/runner
 ns="test_$(openssl rand -hex 8)"
 dir="$PWD/build/$ns"

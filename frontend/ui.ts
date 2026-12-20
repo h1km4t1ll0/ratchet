@@ -383,16 +383,25 @@ function validToolReview(plan: ToolPlan): plan is ToolPlan & { sample: string } 
     typeof plan.script === 'string' && !!plan.script.trim() && !plan.script.includes('\0')
 }
 
-export function pendingExample(messages: Message[], token: string) {
+function pendingPlan(messages: Message[], token: string): Plan | ToolPlan | undefined {
   const current = messages.findLast(m => m.role === 'plan' || m.decision)
   if (current?.role !== 'plan' || !token) return
   try {
     const plan = JSON.parse(current.content)
-    if (plan?.kind === 'tool' && plan.token === token && validToolReview(plan))
-      return { input: plan.example, expected: plan.sample }
+    if (plan?.token === token) return plan
   } catch {
     return
   }
+}
+
+export function pendingExample(messages: Message[], token: string) {
+  const plan = pendingPlan(messages, token)
+  if (plan && 'kind' in plan && plan.kind === 'tool' && validToolReview(plan))
+    return { input: plan.example, expected: plan.sample }
+}
+
+export function matchesPendingSource(messages: Message[], token: string, script: unknown) {
+  return typeof script === 'string' && pendingPlan(messages, token)?.script === script
 }
 
 // Keep ordinary examples readable. Expose empty strings, edge spaces and
@@ -415,7 +424,7 @@ function toolPlan(plan: ToolPlan, active: boolean) {
   const initial = valid && !/[\r\0]/.test(plan.example) ? plan.example : ''
   return `<form id="toolPlan" class="hex-panel in-plan" data-token="${h(plan.token)}"${valid ? '' : ' data-rejected="true"'}>
     <div class="row"><span class="job-icon">${i('tool', 18)}</span><strong class="grow clip"><small>/use</small> ${title}</strong></div>
-    ${valid ? `${proofBadge(plan.proof)}
+    ${valid ? `${proofBadge(plan.proof, undefined, plan.outputCheck === 'input' ? 'input' : undefined)}
       <div class="build-preview tool-example">
         <div><small>${tr('Input')}</small><div class="pre">${sampleText(plan.example)}</div></div>
         <div><small>${tr('Actual output')}</small><div class="pre">→ ${sampleText(plan.sample)}</div></div>

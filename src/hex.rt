@@ -8,7 +8,7 @@ use std::net::TcpStream;
 
 const RULE:&str="Write a scheduled Hex script. Return ONLY one valid JSON object with three strings: title (short, in user's language), cron (five numeric cron fields in user's local time, weekdays 1-5, default daily 09:00), script (escaped Rattle source). No markdown. \
 Rattle syntax is similar to Rust. Define fn run() returning (), no main, no imports needed. You can define functions, use let mut, for, if, strings, vectors, format! and println!. \
-For testable logic, call a pure helper. Every helper needs #[total] and one ensures { result ≡ expression } with no preconditions. Use only inputs and constants on the right, with parentheses around compound expressions. Never refer to result on the right. Rattle example: #[total] fn empty(n: usize) -> bool ensures { result ≡ eqb n 0 } { n == 0 }. Keep contracts intact when fixing proof failures. Use only the following SDK for external data. All take one &str. hex::files(dir), hex::load(file), hex::diff(dir), hex::memory(query) return String for processing by your code; use . for workspace root, relative paths only, at most 8 reads. \
+For testable logic, call a pure helper. Every helper needs #[total] and one ensures { result ≡ expression } with no preconditions. Use only inputs and constants on the right, with parentheses around compound expressions. Never refer to result on the right. Rattle example: #[total] fn empty(n: usize) -> bool ensures { result ≡ eqb n 0 } { n == 0 }. Return the helper result with println! or hex::post, or use it directly as the condition for two distinct literal reports. Use immutable let bindings. Keep contracts intact when fixing proof failures. Use only the following SDK for external data. All take one &str. hex::files(dir), hex::load(file), hex::diff(dir), hex::memory(query) return String for processing by your code; use . for workspace root, relative paths only, at most 8 reads. \
 hex::post(text) or println! writes to the job chat. hex::list(dir), hex::changes(dir), hex::read(file), hex::recall(query) append data directly to the report. Always produce output even if empty data. \
 Optional last call hex::ask(instruction) summarizes previously printed data with a model. Or hex::agent(task) alone for a read-only agent task. No other I/O, network, writes or notifications. Do not invent paths. Prefer deterministic code where possible. \
 Example: {\"title\":\"Files\",\"cron\":\"0 9 * * 1-5\",\"script\":\"fn run() { let files = hex::files(\\\".\\\"); let count = files.lines().count(); hex::post(&format!(\\\"Files: {count}\\\")); }\"}";
@@ -23,8 +23,10 @@ fn candidate(parsed:&json::Value,offset:&str,fields:&mut crate::repair::Fields)-
     let cron=parsed.field("cron")?;
     let next=crate::cron::preview(cron,offset,crate::now_ms())?;
     if !crate::repair::keep_fields(fields,title,cron) {return Err(CHANGED_SCHEDULE.to_string());}
+    let linked=crate::repair::admissible(script)?;
     let report=dispatch(script,"",Mode::Check,None,None)?;
-    Ok(format!("{{\"title\":{},\"cron\":{},\"script\":{},\"next\":{next},\"checked\":{},\"sample\":{},\"proof\":{}}}",q(title),q(cron),q(script),q(&report.trace),q(&report.output),q(&report.proof)))
+    let evidence=if linked { ",\"outputCheck\":\"report\"" } else { "" };
+    Ok(format!("{{\"title\":{},\"cron\":{},\"script\":{},\"next\":{next},\"checked\":{},\"sample\":{},\"proof\":{}{evidence}}}",q(title),q(cron),q(script),q(&report.trace),q(&report.output),q(&report.proof)))
 }
 
 #[unconfined]
@@ -136,6 +138,51 @@ fn run_transform(script: &str, input: &str, reviewed: Option<&str>) -> Res<(Stri
     Ok((report.output,report.proof))
 }
 
+// Look for observable input dependence, independently of the model's
+// example. Only generate synthetic strings. Decimal constants suggest
+// widths at which a threshold may change, never the expected answer.
+fn probes(script: &str) -> Vec<String> {
+    let mut inputs = vec![String::new(), "x".to_string(), "x y".to_string()];
+    for tail in script.split("ensures").skip(1) {
+        let clause = tail.split('}').next().unwrap_or("");
+        for token in clause.split(|c: char| !c.is_alphanumeric() && c != '_') {
+            if let Ok(n) = token.parse::<usize>() {
+                if n > 1024 { continue; }
+                for width in [n, n + 1] {
+                    let sample = "x".repeat(width);
+                    if !inputs.contains(&sample) { inputs.push(sample); }
+                    if inputs.len() == 8 { return inputs; }
+                }
+            }
+        }
+    }
+    for text in ["0", "17", "é", "x\ny", "x x x x"] {
+        if inputs.len() == 8 { break; }
+        inputs.push(text.to_string());
+    }
+    inputs
+}
+
+pub const NO_VARIATION: &str = "Hex could not confirm a different answer on a second input. Nothing was enabled.";
+
+// Apply the same rule to a newly generated preview and a stored draft
+// at activation. Pin every check to the executable that gave the sample.
+// Never send the probe inputs or outputs to the model or store them.
+#[unconfined]
+pub fn check_variation(script: &str, example: &str, sample: &str, proof: &str) -> Res<()> {
+    let started = crate::now_ms();
+    for input in probes(script) {
+        if input == example { continue; }
+        if crate::now_ms().saturating_sub(started) >= 10000 { break; }
+        let other = dispatch(script, "", Mode::Probe, Some(&input), Some(proof))?.output;
+        if other.trim().is_empty() || other.trim() == sample.trim() { continue; }
+        let repeated = dispatch(script, "", Mode::Probe, Some(&input), Some(proof))?.output;
+        if other != repeated { break; }
+        return Ok(());
+    }
+    Err(NO_VARIATION.to_string())
+}
+
 #[unconfined]
 pub fn inspect_tool(script: &str, input: &str, preview: bool) -> Res<String> {
     let (output, proof) = if preview { transform_with_proof(script, input)? }
@@ -150,7 +197,7 @@ fn fields(message: &json::Value) -> usize {
     }
 }
 
-enum Mode { Verify, Check, Preview, Commit }
+enum Mode { Verify, Check, Preview, Probe, Commit }
 struct Report { trace:String, output:String, proof:String }
 
 #[unconfined]
@@ -273,7 +320,9 @@ fn dispatch(script:&str,id:&str,mode:Mode,input:Option<&str>,reviewed:Option<&st
         }
         if output.len()>65536 {return Err("Too much data for one report.".to_string());}
     }
-    if model.is_empty() && output.trim().is_empty() && reads==0 {return Err("Add output with println! or hex::post.".to_string());}
+    // A transform can legitimately return an empty string on a synthetic
+    // input. It cannot count as evidence. Ordinary previews still require output.
+    if !matches!(mode,Mode::Probe) && model.is_empty() && output.trim().is_empty() && reads==0 {return Err("Add output with println! or hex::post.".to_string());}
     if checking {
         // Only include deterministic, data-free output in the draft event.
         let sample=if reads==0 && model.is_empty() && output.len()<=1024 {output}else{String::new()};

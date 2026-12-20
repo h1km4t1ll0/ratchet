@@ -75,6 +75,10 @@ if (spawnSync('go', ['version']).error?.code === 'ENOENT')
 else
   execFileSync('go', ['test', 'runtime/runner/request.go', 'runtime/runner/request_test.go'], { stdio: 'inherit' })
 execFileSync('python3', ['-B', '-m', 'unittest', 'discover', '-s', 'tests/live'], { stdio: 'inherit' })
-execFileSync(process.execPath, ['--check', 'tests/live/model.mjs'])
+// Some integration modules load only after several cold proofs. Reject
+// syntax errors before bringing up any containers or waiting for the runner.
+const suites = files.filter(path => path.startsWith('tests/') && path.endsWith('.mjs'))
+for (const path of suites) execFileSync(process.execPath, ['--check', path], { stdio: 'inherit' })
+console.log('PASS', suites.length, 'JavaScript test modules parse')
 execFileSync(process.execPath, ['--test', 'tests/frontend.mjs'], { stdio: 'inherit' })
 console.log('PASS  repository layout, browser modules, Kubernetes assets, shell syntax and documentation links')

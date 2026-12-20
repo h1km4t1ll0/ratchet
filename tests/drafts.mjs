@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 
 export async function testIncompleteDrafts(root, drive, schedule) {
+  await testPrivateReport(root, drive)
   const transform = `#[total]
 fn empty(n: usize) -> bool
     ensures { result ≡ eqb n 0 }
@@ -44,6 +45,39 @@ fn transform(input: &str) -> String { empty(input.len()).to_string() }`
       assert.ok(!(await root('messages', { id })).some(row => row.role === 'plan'), id)
     }
     console.log('PASS  ' + kind + ' rejects eleven unsafe first drafts before preview without asking the user')
+    // A real equation and a correct implementation are insufficient if the
+    // entry point can ignore them. No preview, retry or approval is allowed.
+    const head = source.slice(0, source.indexOf(tool ? 'fn transform' : 'fn run'))
+    const adapter = body => head + (tool ? 'fn transform(input: &str) -> String' : 'fn run()') + ' { ' + body + ' }'
+    const call = tool ? 'empty(input.len())' : 'deny()'
+    const unrelated = tool ? 'true.to_string()' : 'hex::post("ok");'
+    const send = tool ? 'x.to_string()' : 'println!("{}", x);'
+    const ignored = adapter(unrelated)
+    for (const [label, invalid] of [
+      ['literal', draft(ignored, { proof: 'a'.repeat(64), outputCheck: tool ? 'input' : 'report' })],
+      ['incomplete', draft(ignored).slice(0, -1)],
+      ['discard', draft(adapter('let _ = ' + call + '; ' + unrelated))],
+      ['unused', draft(adapter('let x = ' + call + '; ' + unrelated))],
+      ['shadow', draft(adapter('let x = ' + call + '; let x = true; ' + send))],
+      ['mask', draft(adapter('let x = ' + call + ' || true; ' + send))],
+      ['string', draft(adapter(tool ? '"empty(input.len())".to_string()' : 'hex::post("deny()");'))],
+      ['extra', draft(source + '\n#[total] fn unused() -> bool ensures { result ≡ true } { true }')],
+      ['identical', draft(adapter('if ' + call + (tool
+        ? ' { "yes".to_string() } else { " yes ".to_string() }'
+        : ' { hex::post("ok"); } else { hex::post("ok"); }')))],
+      ['bypass', draft(adapter(tool ? 'empty(0).to_string()' : 'println!("{}", deny()); hex::post("ok");'))],
+      ['early', draft(adapter('return; ' + (tool ? call + '.to_string()' : 'println!("{}", deny());')))],
+    ]) {
+      const id = kind + '-detached-' + label
+      let turns = 0
+      await assert.rejects(drive('chat', { ...request, id }, () => {
+        turns++
+        return invalid
+      }), /Hex could not link the declared helper to the output/, id)
+      assert.equal(turns, 1, id)
+      assert.deepEqual((await root('messages', { id })).map(row => row.role), ['user', 'error'], id)
+    }
+    console.log('PASS  ' + kind + ' rejects disconnected first drafts, hidden calls and identical branches')
     const changed = /Repair changed the Rattle contract/
     const ambiguous = /Rattle source is incomplete or ambiguous/
     const missing = JSON.stringify({ script: broken, example: 42, title: 42, ignored: 'untrusted-metadata' })
@@ -142,6 +176,7 @@ fn transform(input: &str) -> String { empty(input.len()).to_string() }`
       return draft(prefixed)
     }))
     assert.equal(pinned.script, prefixed)
+    assert.equal(pinned.outputCheck, tool ? 'input' : 'report')
     assert.match(pinned.proof, /^[a-f0-9]{64}$/)
     assert.equal(pinned.sample, tool ? 'false' : 'ok')
     await root('decidePlan', { id: pinnedId, token: pinned.token, decision: 'cancel' })
@@ -170,4 +205,36 @@ fn transform(input: &str) -> String { empty(input.len()).to_string() }`
     assert.deepEqual(state.jobs, [])
     console.log('PASS  ' + kind + ' drafts pin contracts before metadata, reject ambiguous source and repair under the original goal')
   }
+}
+
+// text.txt contains HELLO in the isolated integration workspace. The
+// preview must identify the SDK operations without logging the report.
+export async function testPrivateReport(root, drive) {
+  const script = `#[total]
+fn five(n: usize) -> bool
+    ensures { result ≡ eqb n 5 }
+{ n == 5 }
+fn run() {
+    let text = hex::load("text.txt");
+    if five(text.len()) { hex::post("exact"); } else { hex::post("different"); }
+}`
+  const id = 'private-report'
+  const request = { id, input: 'Check the file length at nine', offset: '0', intent: 'schedule' }
+  const plan = JSON.parse(await drive('chat', request, (_, i) => {
+    assert.equal(i, 0)
+    return JSON.stringify({ title: 'Length', cron: '0 9 * * *', script, sample: 'untrusted' })
+  }))
+  assert.match(plan.proof, /^[a-f0-9]{64}$/)
+  assert.equal(plan.outputCheck, 'report')
+  assert.equal(plan.checked, 'load,post')
+  assert.equal(plan.sample, '')
+  const history = await root('messages', { id })
+  assert.deepEqual(history.map(row => row.role), ['user', 'plan'])
+  assert.deepEqual(JSON.parse(history[1].content), plan)
+  assert.doesNotMatch(history[1].content, /HELLO|untrusted/)
+  assert.equal(await root('testScript', { script }), 'exact')
+  assert.deepEqual(await root('messages', { id }), history)
+  await root('decidePlan', { id, token: plan.token, decision: 'cancel' })
+  assert.deepEqual((await root('state')).jobs, [])
+  console.log('PASS  report checks retain the SDK trace without leaking the file or preview output')
 }

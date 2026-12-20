@@ -15,6 +15,11 @@ const state = {
 }
 const draft = { token: 'task-1', title: 'Check email', prompt: 'A reminder', cron: '0 9 * * 1-5',
   offset: '0', checked: 'post', proof, sample: 'Email', script: 'fn run() { hex::post("Email"); }' }
+const refusal = {
+  constant: 'Hex could not confirm a different answer on a second input. Nothing was enabled.',
+  weak: 'Hex blocked a generated helper without an independent result equation. Nothing was enabled.',
+  detached: 'Hex could not link the declared helper to the output. Nothing was enabled.',
+}
 const messages = []
 const exactExample = '\nA\r\n雪\0</textarea><img src=x>'
 const exactOutput = 'OK\r\n'
@@ -50,10 +55,15 @@ function respond(req) {
         messages.push({ role: 'plan', content: JSON.stringify({
           ...draft, kind: 'tool', title: 'measure', token: 'verbatim', example: exactExample, sample: exactOutput, script: snippet.replaceAll('\n', '\r\n'),
         }) })
+      } else if (req.input.startsWith('Old preview ')) {
+        const token = req.input.slice('Old preview '.length)
+        const plan = token === 'detached' ? { ...draft, token }
+          : { ...draft, token, kind: 'tool', example: 'one two', sample: '2' }
+        messages.push({ role: 'plan', content: JSON.stringify(plan) })
       } else if (req.input === 'Preview a tool' || req.input === 'Preview a task') {
         const plan = req.input === 'Preview a tool'
-          ? { ...draft, kind: 'tool', token: 'trial', example: 'one two', sample: '2' }
-          : { ...draft, token: 'changed' }
+          ? { ...draft, kind: 'tool', token: 'trial', outputCheck: 'input', example: 'one two', sample: '2' }
+          : { ...draft, token: 'changed', outputCheck: 'report' }
         messages.push({ role: 'plan', content: JSON.stringify(plan) })
       } else if (req.input === 'Route the package list') {
         const action = args => messages.push({ role: 'action', content: JSON.stringify(args) })
@@ -144,11 +154,12 @@ async function setup(page) {
   await page.route(base + '/api', async route => {
     const req = route.request().postDataJSON()
     requests.push(req.op)
-    if (req.token === 'trial' || req.token === 'changed') {
+    if (req.token === 'trial' || req.token === 'changed' || Object.hasOwn(refusal, req.token)) {
       if (req.op === 'decidePlan' && req.decision === 'cancel') {
         messages.push({ role: 'assistant', content: 'Cancelled', decision: req.token })
         return route.fulfill({ json: { data: true } })
       }
+      if (Object.hasOwn(refusal, req.token)) return route.fulfill({ json: { error: refusal[req.token] } })
       if (req.op === 'tryTool' && req.input === 'temporary')
         return route.fulfill({ json: { error: 'Try again' } })
       return route.fulfill({ json: { error: 'The verified program changed since preview. Generate a new draft before approving.' } })
@@ -300,6 +311,55 @@ async function checkExampleReplay(page, click) {
   console.log('PASS  original tool example replays exactly, separates manual input and blocks changed output')
 }
 
+async function checkRejectedPlans(page, click) {
+  for (const [label, tool] of [['constant', true], ['weak', true], ['detached', false]]) {
+    await page.setViewportSize({ width: tool ? 320 : 1280, height: 720 })
+    const input = page.locator('#compose textarea')
+    await input.fill('Old preview ' + label)
+    await input.press('Enter')
+    const form = page.locator(tool ? '#toolPlan' : '#chatPlan')
+    await form.locator('.proof').waitFor()
+    await page.waitForSelector('#compose .send[type=submit]')
+    const enable = form.locator('.primary')
+    if (!tool) {
+      // Rejecting a manually changed source must leave the editable
+      // schedule available for correction, including the original source.
+      const source = form.locator('textarea[name=script]')
+      await source.evaluate(el => el.closest('details').open = true)
+      const original = await source.inputValue()
+      await source.fill('fn run() { println!("changed"); }')
+      await enable.click()
+      await form.getByText(refusal[label], { exact: true }).waitFor()
+      assert.ok(await source.isEditable())
+      assert.ok(await enable.isEnabled())
+      await source.fill(original)
+    }
+    await (label === 'weak' ? form.locator('[data-act=replayTool]') : enable).click()
+    await form.getByText(refusal[label], { exact: true }).waitFor()
+    assert.ok(await enable.isDisabled(), label)
+    assert.equal(await form.locator('.proof, .build-preview, .dry-run:visible').count(), 0)
+    if (tool) assert.ok(await form.locator('[data-act=tryTool]').isDisabled())
+    if (!tool) assert.ok(await form.locator('[data-act=revisePlan]').isEnabled())
+    await click('#top .language')
+    await click('[data-language=ru]')
+    await form.getByText(/Ничего не включено/).waitFor()
+    assert.ok(await enable.isDisabled())
+    assert.equal(await form.locator('.proof, .build-preview').count(), 0)
+    assert.ok(await form.evaluate(el => el.scrollWidth <= el.clientWidth))
+    await click('#top .language')
+    await click('[data-language=en]')
+    const start = requests.length
+    await form.evaluate(el => el.requestSubmit())
+    await form.locator(tool ? '[data-act=cancelTool]' : '[data-act=cancelPlan]').click()
+    await form.waitFor({ state: 'detached' })
+    assert.deepEqual(requests.slice(start).filter(op => op === 'decidePlan'), ['decidePlan'])
+    await page.setViewportSize({ width: 1280, height: 800 })
+    messages.length = 0
+    await click('#rail [data-act=new]')
+  }
+  console.log('PASS  permanent Hex refusals clear old previews without locking an edited schedule')
+}
+
 async function checkChangedPreview(page, click) {
   for (const [width, tool] of [[320, true], [1280, false]]) {
     await page.setViewportSize({ width, height: 720 })
@@ -309,6 +369,10 @@ async function checkChangedPreview(page, click) {
     const form = page.locator(tool ? '#toolPlan' : '#chatPlan')
     await form.locator('.proof').waitFor()
     await page.waitForSelector('#compose .send[type=submit]')
+    const evidence = form.locator('.output-check')
+    assert.ok(await evidence.isVisible())
+    assert.match(await evidence.textContent(), tool ? /another input/ : /report to the function result/)
+    assert.ok(await form.evaluate(el => el.scrollWidth <= el.clientWidth))
     const action = form.locator(tool ? '[data-act=tryTool]' : '.primary')
     if (tool) {
       await form.locator('.tool-test summary').click()
@@ -321,6 +385,7 @@ async function checkChangedPreview(page, click) {
     }
     await action.click()
     await form.getByText(/changed since preview/).waitFor()
+    assert.equal(await evidence.count(), 0)
     assert.equal(await form.locator('.proof, .build-preview, .dry-run:visible').count(), 0)
     assert.ok(await action.isDisabled())
     assert.ok(await form.locator('.primary').isDisabled())
@@ -939,6 +1004,7 @@ async function check(page, click) {
   await checkReceipt(page, click)
   await checkExampleReplay(page, click)
   await checkChangedPreview(page, click)
+  await checkRejectedPlans(page, click)
   await checkChatSwitch(page, click)
   await click('.suggestions [data-act=writeScript]')
   const code = page.locator('#jobPlan [name=script]')

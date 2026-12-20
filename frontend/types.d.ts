@@ -31,7 +31,12 @@ export interface Config {
   canPropose: boolean
 }
 export interface Message { role: string; content: string; time: number; decision?: string; job?: string }
-export interface Review { checked?: string; sample?: string; proof?: string }
+export interface Review {
+  checked?: string
+  sample?: string
+  proof?: string
+  outputCheck?: 'input' | 'report'
+}
 export interface Plan extends Review {
   title: string
   script: string

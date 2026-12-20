@@ -63,6 +63,11 @@ const modes = controls({ api, modal, dialog, notice, user: () => me, readOnly: q
 // the stored digest for every trial and approval, including after a reload.
 const changedProgram = 'The verified program changed since preview. Generate a new draft before approving.'
 const changedSample = 'Sample output changed. Generate a new tool.'
+const blockedSource = new Set([
+  'Hex could not link the declared helper to the output. Nothing was enabled.',
+  'Hex blocked a generated helper without an independent result equation. Nothing was enabled.',
+  'Hex could not confirm a different answer on a second input. Nothing was enabled.',
+])
 const rejectedPlans = new Map<string, string>()
 const reviewKey = (chat: string, token: string) => JSON.stringify([me.tenant, chat, token])
 
@@ -98,9 +103,14 @@ async function api<K extends string>(op: K, args: Record<string, unknown> = {}, 
     location.reload()
     throw Error(tr('Session expired'))
   }
-  if ((op === 'tryTool' || op === 'decidePlan') && (result.error === changedProgram || result.error === changedSample) &&
-      typeof args.id === 'string' && typeof args.token === 'string')
-    rejectedPlans.set(reviewKey(args.id, args.token), result.error)
+  if ((op === 'tryTool' || op === 'decidePlan') && typeof args.id === 'string' && typeof args.token === 'string') {
+    // A refused edit is correctable. Only retire evidence for the actual
+    // stored program. Tools use the server's copy and submit no source.
+    const refused = blockedSource.has(result.error) && (args.script === undefined ||
+      (args.id === id && ui.matchesPendingSource(messages, args.token, args.script)))
+    if (result.error === changedProgram || result.error === changedSample || refused)
+      rejectedPlans.set(reviewKey(args.id, args.token), result.error)
+  }
   if (result.error) throw Error(tr(result.error))
   return result.data
 }

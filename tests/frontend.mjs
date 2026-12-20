@@ -9,7 +9,7 @@ import { route, locationFor } from '../web/inside.js'
 import { proofBadge, proofError, alternateExample, exampleGuide, repairExamples, repairComparison } from '../web/proof.js'
 import { readReasoning, reasoningSlot } from '../web/reasoning.js'
 import { reviewResult, workflow } from '../web/learning.js'
-import { feed, memoryHistory, pendingExample, csvAction, csvSkill, csvReadback, exportRecord } from '../web/ui.js'
+import { feed, memoryHistory, pendingExample, matchesPendingSource, csvAction, csvSkill, csvReadback, exportRecord } from '../web/ui.js'
 import { access, login } from '../web/access.js'
 
 const proof = 'abcdef01'.repeat(8)
@@ -82,12 +82,47 @@ test('legacy SDK traces and legacy tool drafts have no proof badge', () => {
   assert.match(reviewResult({ proof, sample: '<img>', checked: '' }), /&lt;img&gt;/)
 })
 
+test('automatic checks belong only to complete matching previews', () => {
+  const report = { proof, checked: 'post', sample: 'ok', outputCheck: 'report' }
+  const card = changes => render([plan({ ...tool, proof, outputCheck: 'input', ...changes })])
+  assert.match(card({}), /another input/)
+  assert.match(reviewResult(report), /report to the function result/)
+  for (const change of [{ outputCheck: 'report' }, { outputCheck: '<img>' }, { outputCheck: true },
+    { proof: 'bad' }, { sample: '' }, { example: null }])
+    assert.doesNotMatch(card(change), /output-check|<img>/)
+  for (const change of [{ outputCheck: 'input' }, { proof: 'bad' }, { sample: ' ' }, { checked: null }])
+    assert.doesNotMatch(reviewResult({ ...report, ...change }), /output-check/)
+  for (const mode of ['preview', 'verify']) assert.doesNotMatch(proofBadge(proof, mode, 'input'), /output-check/)
+})
+
+test('private reports keep the automatic check without displaying workspace output', () => {
+  const draft = { proof, sample: '', outputCheck: 'report' }
+  for (const read of ['files', 'load', 'memory', 'diff']) {
+    const html = reviewResult({ ...draft, checked: read + ',post' })
+    assert.match(html, /output-check/)
+    assert.match(html, /→ Message/)
+    assert.doesNotMatch(html, /Actual output/)
+  }
+  for (const checked of ['post', 'reload', 'unknown', '', 'agent', 'ask'])
+    assert.doesNotMatch(reviewResult({ ...draft, checked }), /output-check/)
+})
+
 test('schedule cards hide earlier proof and output if HTML changes the source', () => {
-  const draft = { token: 't', title: 'Daily', cron: '0 9 * * *', offset: '0', proof, checked: 'post', sample: 'Sample' }
+  const draft = { token: 't', title: 'Daily', cron: '0 9 * * *', offset: '0', proof, checked: 'post', sample: 'Sample', outputCheck: 'report' }
   const card = script => render([plan({ ...draft, script })])
   assert.match(card('\nfn run() {}'), /build-ok/)
   for (const script of ['fn run() {\r\n}', 'fn run() {\r}', 'fn run() {\0}'])
-    assert.doesNotMatch(card(script), /build-ok|build-preview/)
+    assert.doesNotMatch(card(script), /build-ok|build-preview|output-check/)
+})
+
+test('a refused edit cannot retire a different pending schedule', () => {
+  const script = 'fn run() { println!("hello"); }'
+  const first = plan({ token: 't', script })
+  assert.ok(matchesPendingSource([first], 't', script))
+  for (const change of [null, undefined, [script], script + ' ', script + '\n'])
+    assert.equal(matchesPendingSource([first], 't', change), false)
+  for (const next of [plan({ token: 'u', script }), { decision: 't' }, { role: 'plan', content: '{' }])
+    assert.equal(matchesPendingSource([first, next], 't', script), false)
 })
 
 test('only the current admin tool draft offers approval, with escaped code and input', () => {

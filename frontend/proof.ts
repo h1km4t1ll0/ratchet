@@ -1,17 +1,22 @@
+import type { Review } from './types.js'
 import { proofDigest, toolCases } from './toolcases.js'
 import { tr } from './i18n.js'
 import { button, h } from './controls.js'
 import { icon } from './art.js'
 
 // Legacy drafts may include an SDK trace without a verified executable.
-export function proofBadge(digest: unknown, mode?: 'verify' | 'preview'): string {
+export function proofBadge(digest: unknown, mode?: 'verify' | 'preview', check?: Review['outputCheck']): string {
   if (!proofDigest(digest)) return ''
+  // Only saved plan evidence belongs here. A fresh standalone verdict
+  // says nothing about a tool's behavior on additional inputs.
+  const evidence = mode ? '' : check === 'input' ? tr('Hex reproduced a different result on another input.')
+    : check === 'report' ? tr('Hex traced the report to the function result.') : ''
   const state = mode === 'verify' ? tr('Not executed') : mode === 'preview' ? tr('Test run') : ''
   return `<details class="proof">
-    <summary class="build-ok">${icon('shield', 17)}<strong>${tr('Verified by Rattle')}</strong>${state ? `<span>${state}</span>` : ''}${icon('down', 14)}</summary>
+    <summary class="build-ok">${icon('shield', 17)}<strong>${tr('Verified by Rattle')}</strong>${state ? `<span>${state}</span>` : ''}${icon('down', 14)}${evidence ? `<span class="output-check">${evidence}</span>` : ''}</summary>
     <div class="proof-info">
       <div class="proof-steps">${icon('check', 15)} theorem ${icon('right', 13)} ${icon('check', 15)} verdict</div>
-      <p>${tr('Rattle checks program safety and declared contracts. Review the result separately.')}</p>
+      <p>${tr('Rattle verified program safety and the declared contracts for this build.')}</p>
       <small>SHA-256 · ${tr('Executable')}</small>
       <code>${digest}</code>
     </div>

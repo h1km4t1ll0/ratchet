@@ -163,6 +163,20 @@ pub fn repair_body(contracted: bool, schedule: bool, transform: bool) -> bool
     contracted && !schedule && !transform
 }
 
+/// Each declared helper owns one bit. Only bits carried by the emitted
+/// value (or by the condition of two different reports) reach the gate.
+/// A transform must also carry a dependency on its external input.
+#[total]
+pub fn helper_output(helpers: usize, linked: usize, tool: bool, input: bool, complete: bool, branch: bool, distinct: bool) -> bool
+    ensures { result ≡ ((((ltb 0 helpers && eqb helpers linked) && (not tool || input)) && complete) && (not branch || distinct)) }
+    ensures covered { result ≡ true → eqb helpers linked ≡ true }
+    ensures consumes { result ≡ true → tool ≡ true → input ≡ true }
+    ensures reports { result ≡ true → branch ≡ true → distinct ≡ true }
+    ensures entire { result ≡ true → complete ≡ true }
+{
+    helpers > 0 && helpers == linked && (!tool || input) && complete && (!branch || distinct)
+}
+
 /// Once a draft reaches the runner, a retry must keep both the label
 /// and the input to the preview (tool example or schedule expression).
 #[total]
