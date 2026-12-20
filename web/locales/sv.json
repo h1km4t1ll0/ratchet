@@ -652,5 +652,6 @@
   "Linked reports changed. Reopen the skill before saving or deleting it.": "De kopplade rapporterna har ändrats. Öppna färdigheten igen innan du sparar eller tar bort den.",
   "Delete tool?": "Ta bort verktyget?",
   "Reports that will stop": "Rapporter som stoppas",
-  "The tool or its reports changed. Review the removal again.": "Verktyget eller rapporterna har ändrats. Granska borttagningen igen."
+  "The tool or its reports changed. Review the removal again.": "Verktyget eller rapporterna har ändrats. Granska borttagningen igen.",
+  "Tool removed": "Verktyget har tagits bort"
 }

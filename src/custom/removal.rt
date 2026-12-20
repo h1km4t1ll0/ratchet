@@ -10,9 +10,12 @@ fn token(text: &str) -> bool {
 }
 
 #[unconfined]
-fn current(id: &str) -> Res<(String, String)> {
+fn current(id: &str, receipt: Option<&str>) -> Res<(String, String)> {
     if !scope::admin() { return Err("Insufficient permissions".to_string()); }
-    let raw = db::rpc("tool-impact", store::name(id)?, "")?;
+    let raw = match receipt {
+        Some(marker) => db::rpc("receipt-impact", store::name(id)?, crate::hex::stored_digest(marker)?)?,
+        None => db::rpc("tool-impact", store::name(id)?, "")?,
+    };
     if raw.is_empty() || raw.len() > 4096 { return Err(CHANGED.to_string()); }
     let review = json::parse(&raw)?;
     let generation = review.field("generation")?;
@@ -37,15 +40,15 @@ fn fields(id: &str, generation: &str, reports: &str) -> String {
 }
 
 #[unconfined]
-pub fn review(id: &str) -> Res<String> {
-    let (generation, reports) = current(id)?;
+pub fn review(id: &str, receipt: Option<&str>) -> Res<String> {
+    let (generation, reports) = current(id, receipt)?;
     Ok(fields(id, &generation, &reports))
 }
 
 #[unconfined]
 pub fn remove(request: &Value) -> Res<()> {
     let id = request.field("id")?;
-    let (generation, reports) = current(id)?;
+    let (generation, reports) = current(id, None)?;
     let confirmed = request.field("decision")? == "delete";
     let installed = request.field("generation")? == generation;
     let linked = request.field("reports")? == reports;

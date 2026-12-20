@@ -652,5 +652,6 @@
   "Linked reports changed. Reopen the skill before saving or deleting it.": "関連するレポートが変わりました。保存または削除する前にスキルを開き直してください。",
   "Delete tool?": "ツールを削除しますか？",
   "Reports that will stop": "停止するレポート数",
-  "The tool or its reports changed. Review the removal again.": "ツールまたはレポートが変更されました。削除内容を再度確認してください。"
+  "The tool or its reports changed. Review the removal again.": "ツールまたはレポートが変更されました。削除内容を再度確認してください。",
+  "Tool removed": "ツールを削除しました"
 }

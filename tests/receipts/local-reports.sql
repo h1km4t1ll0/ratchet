@@ -10,6 +10,7 @@ DECLARE
   source text := 'private code';
   generation text;
   removal jsonb;
+  marker text;
   plan jsonb;
   activate jsonb;
   ticket text;
@@ -22,6 +23,13 @@ BEGIN
   ASSERT generation ~ '^[0-9a-f]{32}$';
   removal := (public.ratchet('tool-impact',ns,tool,'')->>'value')::jsonb;
   ASSERT removal=jsonb_build_object('id',tool,'generation',generation,'reports','');
+  marker := (public.ratchet('chat-tool',ns,tool,'')->>'value')::jsonb->>'receipt';
+  ASSERT marker=encode(sha256(convert_to(generation,'UTF8')),'hex');
+  ASSERT (public.ratchet('chat-tool',ns,tool,'')->>'value')::jsonb=jsonb_build_object('record',source,'receipt',marker);
+  ASSERT (public.ratchet('receipt-impact',ns,tool,marker)->>'value')::jsonb=removal;
+  ASSERT public.ratchet('receipt-impact',ns,tool,'')->>'value'='';
+  ASSERT public.ratchet('receipt-impact',peer,tool,marker)->>'value'='';
+  ASSERT public.ratchet('receipt-impact',ns,'missing',marker)->>'value'='';
   ASSERT public.ratchet('remove-tool',peer,tool,removal::text)->>'value'='changed';
   ASSERT public.ratchet('remove-tool',ns,'missing',removal::text)->>'value'='changed';
   ASSERT (public.ratchet('report-tool',peer,tool,'')->>'value')::jsonb->>'generation'<>generation;
@@ -81,6 +89,8 @@ BEGIN
   ASSERT public.ratchet('get',peer,'custom/'||tool,'')->>'value'=source;
   PERFORM public.ratchet('put',ns,'custom/'||tool,source);
   ASSERT (public.ratchet('report-tool',ns,tool,'')->>'value')::jsonb->>'generation'<>generation;
+  ASSERT public.ratchet('receipt-impact',ns,tool,marker)->>'value'='';
+  ASSERT (public.ratchet('chat-tool',ns,tool,'')->>'value')::jsonb->>'receipt'<>marker;
   ASSERT public.ratchet('report-enable',ns,ticket,activate::text)->>'value'='';
   ASSERT public.ratchet('report-clock',ns,task,'{"next":600,"paused":false}')->>'value'='changed';
   ticket := public.ratchet('report-preview',ns,tool,plan::text)->>'value';

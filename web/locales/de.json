@@ -652,5 +652,6 @@
   "Linked reports changed. Reopen the skill before saving or deleting it.": "Verknüpfte Berichte haben sich geändert. Öffne die Fähigkeit vor dem Speichern oder Löschen erneut.",
   "Delete tool?": "Werkzeug löschen?",
   "Reports that will stop": "Berichte, die gestoppt werden",
-  "The tool or its reports changed. Review the removal again.": "Das Werkzeug oder seine Berichte haben sich geändert. Prüfe das Löschen erneut."
+  "The tool or its reports changed. Review the removal again.": "Das Werkzeug oder seine Berichte haben sich geändert. Prüfe das Löschen erneut.",
+  "Tool removed": "Werkzeug entfernt"
 }

@@ -652,5 +652,6 @@
   "Linked reports changed. Reopen the skill before saving or deleting it.": "关联的报告已更改。请重新打开技能后再保存或删除。",
   "Delete tool?": "删除工具？",
   "Reports that will stop": "将停止的报告数量",
-  "The tool or its reports changed. Review the removal again.": "工具或其报告已更改。请重新检查删除操作。"
+  "The tool or its reports changed. Review the removal again.": "工具或其报告已更改。请重新检查删除操作。",
+  "Tool removed": "工具已移除"
 }

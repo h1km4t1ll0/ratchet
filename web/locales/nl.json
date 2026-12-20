@@ -652,5 +652,6 @@
   "Linked reports changed. Reopen the skill before saving or deleting it.": "De gekoppelde rapporten zijn gewijzigd. Open de vaardigheid opnieuw voordat je deze opslaat of verwijdert.",
   "Delete tool?": "Hulpmiddel verwijderen?",
   "Reports that will stop": "Rapporten die stoppen",
-  "The tool or its reports changed. Review the removal again.": "Het hulpmiddel of de rapporten zijn gewijzigd. Controleer de verwijdering opnieuw."
+  "The tool or its reports changed. Review the removal again.": "Het hulpmiddel of de rapporten zijn gewijzigd. Controleer de verwijdering opnieuw.",
+  "Tool removed": "Hulpmiddel verwijderd"
 }

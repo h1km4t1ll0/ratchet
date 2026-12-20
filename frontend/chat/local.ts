@@ -23,3 +23,23 @@ export function operand(messages: Message[], step: number) {
     return
   }
 }
+
+// An old executable digest can match a fresh installation. Only a settled
+// local run with its own installation marker can request a removal review.
+export function removableRun(messages: Message[], step: number) {
+  const row = messages[step]
+  const seen = messages[step + 1]
+  if (!operand(messages, step) || row?.role !== 'action' || seen?.role !== 'observation' ||
+      !/^(?:0|[1-9]\d{0,15}|true|false)$/.test(seen.content)) return
+  try {
+    const data: unknown = JSON.parse(row.content)
+    if (!data || typeof data !== 'object') return
+    const { tool, path, proof, receipt } = data as Record<string, unknown>
+    if (tool !== 'run_tool' || typeof path !== 'string' || !/^[a-zA-Z0-9_-]{1,32}$/.test(path) ||
+        typeof proof !== 'string' || !/^[0-9a-f]{64}$/.test(proof) ||
+        typeof receipt !== 'string' || !/^[0-9a-f]{64}$/.test(receipt)) return
+    return { id: path, proof, receipt }
+  } catch {
+    return
+  }
+}

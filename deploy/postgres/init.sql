@@ -157,6 +157,14 @@ BEGIN
     result := ratchet_private.job_run(op,ns,k,CASE WHEN op='run-pending' THEN '{}'::jsonb ELSE v::jsonb END);
   WHEN 'report-tool','report-skill','report-preview','report-review','report-enable','report-clock' THEN
     result := ratchet_private.local_report(op,ns,k,v);
+  WHEN 'chat-tool' THEN
+    -- Read program and incarnation in a single snapshot, even during replacement.
+    SELECT jsonb_build_object('record',value,
+      'receipt',ratchet_private.tool_marker(replace(run_guard::text,'-','')))::text INTO result
+      FROM objects WHERE space=ns AND key='custom/'||k AND run_guard IS NOT NULL;
+  WHEN 'receipt-impact' THEN
+    SELECT impact::text INTO result FROM ratchet_private.tool_impact(ns,k) AS impact
+      WHERE ratchet_private.tool_marker(impact->>'generation')=v;
   WHEN 'tool-impact' THEN result := ratchet_private.tool_impact(ns,k)::text;
   WHEN 'remove-tool' THEN result := ratchet_private.remove_tool(ns,k,v::jsonb);
   WHEN 'skill-reports' THEN

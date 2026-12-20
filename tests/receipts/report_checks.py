@@ -1,5 +1,6 @@
 """Inject inconsistent receipts and runner responses at a local report boundary."""
 
+from hashlib import sha256
 import json
 from runner_frames import frame
 
@@ -11,10 +12,15 @@ def answer(number, proof=PIN):
     return frame(verdict="passed", sha256=proof) + frame(line=str(number)) + frame(done=True)
 
 
-def installed(handler, key):
+def installed(handler, key, *, chat):
     server = handler.server
     record = server.records.get("custom/" + key)
-    data = dict(record=record, generation=getattr(server, "generation", VERSION))
+    generation = getattr(server, "generation", VERSION)
+    if chat:
+        marker = sha256(generation.encode("ascii")).hexdigest()
+        data = dict(record=record, receipt=getattr(server, "marker", marker))
+    else:
+        data = dict(record=record, generation=generation)
     handler.respond({"value": json.dumps(data) if record is not None else ""})
 
 

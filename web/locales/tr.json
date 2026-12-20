@@ -652,5 +652,6 @@
   "Linked reports changed. Reopen the skill before saving or deleting it.": "Bağlı raporlar değişti. Kaydetmeden veya silmeden önce beceriyi yeniden açın.",
   "Delete tool?": "Araç silinsin mi?",
   "Reports that will stop": "Durdurulacak raporlar",
-  "The tool or its reports changed. Review the removal again.": "Araç veya raporları değişti. Silme işlemini yeniden gözden geçirin."
+  "The tool or its reports changed. Review the removal again.": "Araç veya raporları değişti. Silme işlemini yeniden gözden geçirin.",
+  "Tool removed": "Araç kaldırıldı"
 }

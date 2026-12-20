@@ -652,5 +652,6 @@
   "Linked reports changed. Reopen the skill before saving or deleting it.": "लिंक की गई रिपोर्टें बदल गई हैं। सेव करने या हटाने से पहले कौशल फिर से खोलें।",
   "Delete tool?": "टूल हटाएँ?",
   "Reports that will stop": "बंद होने वाली रिपोर्टें",
-  "The tool or its reports changed. Review the removal again.": "टूल या उसकी रिपोर्टें बदल गई हैं। हटाने से पहले फिर से जाँचें।"
+  "The tool or its reports changed. Review the removal again.": "टूल या उसकी रिपोर्टें बदल गई हैं। हटाने से पहले फिर से जाँचें।",
+  "Tool removed": "टूल हटा दिया गया"
 }

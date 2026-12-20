@@ -40,8 +40,8 @@ class Records(BaseHTTPRequestHandler):
         records = self.server.records
         op, key, value = data["op"], data["k"], data["v"]
         result = ""
-        if op == "report-tool":
-            return installed(self, key)
+        if op in ("report-tool", "chat-tool"):
+            return installed(self, key, chat=op == "chat-tool")
         if op.startswith("run-"):
             return peer.handle(self, op, key, value)
         if op == "get":
@@ -357,6 +357,11 @@ class SavedPrograms(Interruptions, ReportChecks, unittest.TestCase):
         self.assertNotIn("abc", installed)
         # One CLI engine process per call. No in-memory lookup or prior result.
         changed = dict(request, input="Does this fit in 3 bytes: 🥭")
+        for broken in ("", "b" * 63, "g" * 64):
+            self.db.marker = broken
+            self.call("chat", changed, error="Invalid stored program identity")
+            self.pins()
+        del self.db.marker
         self.call("chat", changed, [report(NEW, "false")], CHANGED)
         self.pins(OLD)
         self.call("chat", changed, [report(line="true")], "did not match the requested rule")

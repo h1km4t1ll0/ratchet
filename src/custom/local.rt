@@ -27,7 +27,10 @@ pub fn respond(chat: &str, request: Request, writable: bool) -> Res<String> {
     super::name(&id)?;
     let source = task.rule.source();
     crate::repair::admissible(&source)?;
-    let stored = if db::list("custom")?.contains(&id) { Some(super::installed::load(&id)?) } else { None };
+    let (stored, receipt) = if db::list("custom")?.contains(&id) {
+        let (tool, marker) = super::installed::for_chat(&id)?;
+        (Some(tool), marker)
+    } else { (None, String::new()) };
     let identical = stored.as_ref().is_some_and(|tool| tool.script == source && tool.reference.is_none());
     let proof = stored.as_ref().and_then(|tool| tool.proof.as_deref());
     let reuse = gate::chat_tool(admin, writable, stored.is_some(), identical, proof.is_some())
@@ -40,7 +43,7 @@ pub fn respond(chat: &str, request: Request, writable: bool) -> Res<String> {
     };
     let (output, card) = if reuse {
         let digest = proof.ok_or("Missing approval for this program.")?;
-        let action = format!("{{\"tool\":\"run_tool\",\"path\":{},\"proof\":{}{operands}}}", q(&id), q(digest));
+        let action = format!("{{\"tool\":\"run_tool\",\"path\":{},\"proof\":{},\"receipt\":{}{operands}}}", q(&id), q(digest), q(&receipt));
         store::log(chat, "action", &action)?;
         (hex::transform(&source, &task.input, None, Some(digest))?, None)
     } else {

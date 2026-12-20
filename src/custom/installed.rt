@@ -29,6 +29,18 @@ pub(super) fn load(id: &str) -> Res<Installed> {
     decode(&record)
 }
 
+// A chat receipt identifies the exact installation we read, including
+// the case where the same source and executable are later installed again.
+#[unconfined]
+pub(super) fn for_chat(id: &str) -> Res<(Installed, String)> {
+    if !scope::admin() { return Err("Insufficient permissions".to_string()); }
+    let raw = db::rpc("chat-tool", store::name(id)?, "")?;
+    if raw.is_empty() || raw.len() > 131072 { return Err(INVALID.to_string()); }
+    let row = crate::json::parse(&raw)?;
+    let marker = hex::stored_digest(row.field("receipt")?)?;
+    Ok((decode(row.field("record")?)?, marker.to_string()))
+}
+
 pub(super) fn decode(record: &str) -> Res<Installed> {
     let (script, proof, unit) = if let Some(data) = record.strip_prefix(TOOL) {
         let (header, source) = data.split_once('\n').ok_or(INVALID)?;

@@ -1,4 +1,4 @@
-import { operand } from './local.js'
+import { operand, removableRun } from './local.js'
 import { proofBadge, proofError } from '../hex/proof.js'
 import type { State, Message, ToolPlan, Plan } from '../types.js'
 import { tr } from '../i18n.js'
@@ -104,8 +104,10 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
             const inspect = admin && typeof action.path === 'string' && s.custom?.includes(action.path)
               ? button('inspectTool', 'shield', tr('Try your own input'), action.path, 'quiet') +
                 button('scheduleAnswer', 'clock', tr('Schedule report'), n, 'quiet') : ''
+            const remove = inspect && !waiting && removableRun(messages, n)
+              ? button('deleteSavedTool', 'trash', tr('Delete'), n, 'quiet', tr('Delete') + ' · ' + action.path) : ''
             return `<div class="msg saved-run"><strong>${tr('Ran the saved tool without a model')}</strong>
-              <code>${h(action.path)}</code>${packingBreakdown(action.packing, observation)}${badge}${inspect}</div>`
+              <code>${h(action.path)}</code>${packingBreakdown(action.packing, observation)}${badge}${inspect}${remove}</div>`
           }
         }
         const setting = m.role === 'action' && tool === 'set_ini' && settingPreview(action)

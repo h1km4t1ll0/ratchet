@@ -120,6 +120,14 @@ RETURNS void LANGUAGE sql SET search_path = pg_catalog, ratchet_private AS $$
 $$;
 REVOKE ALL ON FUNCTION ratchet_private.revoke_skill(text,text) FROM PUBLIC;
 
+-- Public correlation for a past run. The review generation itself never
+-- needs to enter the chat stream. This marker grants no write permission.
+CREATE OR REPLACE FUNCTION ratchet_private.tool_marker(generation text)
+RETURNS text LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog AS $$
+  SELECT encode(sha256(convert_to(generation,'UTF8')),'hex')
+$$;
+REVOKE ALL ON FUNCTION ratchet_private.tool_marker(text) FROM PUBLIC;
+
 -- A preview grants nothing. Approval consumes one expiring review and
 -- commits its private input and public clock together. Reinstalling the
 -- exact executable creates a new generation of the workspace tool.

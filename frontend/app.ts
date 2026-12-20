@@ -113,7 +113,7 @@ const commands: Commands = {
   ...settings.actions,
   ...accountActions(workspace).actions,
   ...memoryActions(workspace).actions,
-  deleteTool: toolRemoval(workspace),
+  ...toolRemoval(workspace),
 }
 
 function notice(text: string) {

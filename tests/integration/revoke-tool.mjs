@@ -1,3 +1,4 @@
+import { savedRun, removeFromChat } from './chat-removal.mjs'
 import assert from 'node:assert/strict'
 import { withChat } from '../composer.mjs'
 import { reviewRemoval } from './remove-tool.mjs'
@@ -25,6 +26,14 @@ export async function testToolRemoval(url, credentials, root, other, operator, c
     const proof = await install()
     const first = await impact()
     assert.equal(first.reports, '')
+    const old = await savedRun(root, chat, 'Convert 4 hours to minutes', '240 minutes', first, proof)
+    const fromRun = (client, receipt) => client('reviewRunRemoval', { id, receipt })
+    assert.deepEqual(await fromRun(root, old), first)
+    for (const marker of [undefined, '', null, 0, proof, first.generation, 'f'.repeat(64)]) {
+      await assert.rejects(fromRun(root, marker))
+    }
+    await assert.rejects(fromRun(operator, old), /Insufficient/)
+    await assert.rejects(fromRun(other, old))
     await assert.rejects(operator('reviewToolRemoval', { id }), /Insufficient/)
     await assert.rejects(remove(first, operator), /Insufficient/)
     await assert.rejects(remove(first, other))
@@ -112,7 +121,16 @@ export async function testToolRemoval(url, credentials, root, other, operator, c
     assert.equal(replacement.reports, '')
     await assert.rejects(remove(first))
     assert.deepEqual(await impact(), replacement)
-    await remove(replacement)
+    await assert.rejects(fromRun(root, old), /changed/)
+    const current = await savedRun(root, chat, 'Convert 5 hours to minutes', '300 minutes', replacement, proof)
+    assert.notEqual(current, old)
+    const linked = await activate(await preview())
+    const finalReview = await impact()
+    assert.equal(finalReview.reports, linked)
+    assert.deepEqual(await fromRun(root, current), finalReview)
+    await removeFromChat(url, credentials, root, chat, old, current, finalReview)
+    await assert.rejects(fromRun(root, current), /changed/)
+    await assert.rejects(remove(finalReview))
     await assert.rejects(remove(replacement))
     assert.equal((await root('stats')).usage.count, usage)
     console.log('PASS  stale tool removal, report substitution, pauses, explicit review and identical reinstall')
