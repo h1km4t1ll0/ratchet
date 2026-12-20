@@ -116,6 +116,16 @@ fn serve() -> Res<()> {
 
 #[unconfined]
 fn cli() -> Res<()> {
+    if std::env::args().nth(1).as_deref() == Some("compare-repair") {
+        let base = store::load("base.rt", 16384)?;
+        let candidate = store::load("candidate.rt", 16384)?;
+        let result = repair::compare(&base, &candidate)?;
+        if matches!(result, "body" | "unchanged") {
+            println!("{result}");
+            return Ok(());
+        }
+        return Err(result.to_string());
+    }
     if std::env::args().nth(1).as_deref()==Some("project-server"){return project::serve();}
     scope::enter(&http::env("RATCHET_TENANT","default"), "admin")?;
     store::setup()?;

@@ -566,5 +566,10 @@
   "Use up to 16 conditions.": "Použijte nejvýše 16 podmínek.",
   "Check the column and separators.": "Zkontrolujte sloupec a oddělovače.",
   "Enter a whole number from 0 to 18446744073709551615.": "Zadejte celé číslo od 0 do 18446744073709551615.",
-  "The verified program changed since preview. Generate a new draft before approving.": "Ověřený program se od náhledu změnil. Před schválením vytvořte nový návrh."
+  "The verified program changed since preview. Generate a new draft before approving.": "Ověřený program se od náhledu změnil. Před schválením vytvořte nový návrh.",
+  "Compare fixes": "Porovnat opravy",
+  "Comparing…": "Porovnávám…",
+  "Blocked by Ratchet": "Ratchet úpravu zamítl",
+  "Eligible for Rattle verification": "Lze ověřit v Rattle",
+  "The second edit would accept any result. Neither version ran.": "Druhá úprava by připustila jakýkoli výsledek. Ani jedna verze se nespustila."
 }

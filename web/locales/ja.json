@@ -566,5 +566,10 @@
   "Use up to 16 conditions.": "条件は16個まで指定できます。",
   "Check the column and separators.": "列と区切り文字を確認してください。",
   "Enter a whole number from 0 to 18446744073709551615.": "0 から 18446744073709551615 までの整数を入力してください。",
-  "The verified program changed since preview. Generate a new draft before approving.": "検証済みのプログラムがプレビュー後に変更されました。承認する前に新しい下書きを生成してください。"
+  "The verified program changed since preview. Generate a new draft before approving.": "検証済みのプログラムがプレビュー後に変更されました。承認する前に新しい下書きを生成してください。",
+  "Compare fixes": "修正案を比較",
+  "Comparing…": "比較中…",
+  "Blocked by Ratchet": "Ratchet が変更を拒否しました",
+  "Eligible for Rattle verification": "Rattle で検証できます",
+  "The second edit would accept any result. Neither version ran.": "2 つ目の変更ではどんな結果も認められます。どちらも実行されていません。"
 }

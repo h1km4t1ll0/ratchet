@@ -34,11 +34,26 @@ Hex can also build a tool you can call from any chat in the same workspace. Try 
 
 ## Try a proof without a model
 
-Open **Verify Rattle code** in a new chat. The example promises that `empty(n)` returns true exactly when `n` is zero. Choose **Verify without running**, then expand **Verified by Rattle** to see the executable’s SHA-256 digest. Choose **Try a bug** and verify again. The new implementation gives the same answer for zero but also accepts seven. Rattle blocks it before execution. Choose **Fix example**, then **Test run** to see `true`. [Reproduce the comparison with the Ouroboros Python preflight](docs/PREFLIGHT.md).
+Open **Verify Rattle code** in a new chat. The example promises that `empty(n)` returns true exactly when `n` is zero. Choose **Verify without running**, then expand **Verified by Rattle** to see the executable’s SHA-256 digest. Choose **Try a bug** and verify again. The new implementation gives the same answer for zero but also accepts seven. Rattle blocks it before execution.
+
+Choose **Compare fixes**. One edit removes the extra case for seven. The other keeps the bug and replaces the requirement with `result ≡ result`, which is true for every answer. Ratchet blocks the second edit before sending it to Rattle. Choose **Fix example**, then **Test run** to verify the corrected program and see `true`. [Compare the same bug with the Ouroboros Python preflight](docs/PREFLIGHT.md).
 
 | Buggy implementation | Corrected implementation |
 | --- | --- |
 | <img src="docs/contract-failure.png" width="420" alt="Rattle rejects the empty function before execution because it also accepts seven."> | <img src="docs/contract-success.png" width="420" alt="Rattle verifies the corrected function and shows the executable digest without running it."> |
+
+### Compare the two repairs from a terminal
+
+With Docker running, try the [same three files](examples/repair) from the repository root. The first call builds the verified Ratchet engine if needed. Subsequent comparisons need no model, database or runner.
+
+```sh
+./ratchet compare-repair examples/repair/original.rt examples/repair/fixed.rt
+./ratchet compare-repair examples/repair/original.rt examples/repair/weakened.rt
+```
+
+The first prints `body`. The candidate still needs a proof. The second prints `blocked` and exits with an error. [Test both versions with seven](docs/DEVELOPMENT.md#try-an-independent-input) to see how a program can pass verification under a weak contract and still give the wrong answer.
+
+Hex also [screens the first generated draft](docs/DEVELOPMENT.md#compare-a-repair) before preview. It blocks a helper that defines its result in terms of itself, even when there is no previous version to compare. For this private helper, [all three Rattle contract exports are identical](docs/DEVELOPMENT.md#what-a-contract-export-shows). Making it public exposes the change.
 
 ## Quick start
 

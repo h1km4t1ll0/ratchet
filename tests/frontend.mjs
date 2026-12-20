@@ -1,11 +1,12 @@
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { readExamples, writeExamples, captureIndex, checkInspection, compareCases, firstDifference } from '../web/toolcases.js'
 import { editableConditions, unsigned } from '../web/filters.js'
 import { commandMatches, skillDraft } from '../web/composer.js'
 import { editPreview, markdown, preview, reviewable, settingPreview } from '../web/chat.js'
 import { route, locationFor } from '../web/inside.js'
-import { proofBadge, proofError, alternateExample, exampleGuide } from '../web/proof.js'
+import { proofBadge, proofError, alternateExample, exampleGuide, repairExamples, repairComparison } from '../web/proof.js'
 import { readReasoning, reasoningSlot } from '../web/reasoning.js'
 import { reviewResult, workflow } from '../web/learning.js'
 import { feed, memoryHistory, pendingExample, csvAction, csvSkill, csvReadback, exportRecord } from '../web/ui.js'
@@ -45,6 +46,32 @@ test('proof errors distinguish open goals, timeouts and untrusted plain messages
   assert.equal(proofError('failed <script>'), 'failed &lt;script&gt;')
   assert.equal(exampleGuide('my own program'), '')
   assert.equal(alternateExample('my own program'), undefined)
+})
+
+test('repair comparison changes one line at a time and never issues a verdict', () => {
+  const script = '#[total]\nfn empty(n: usize) -> bool\n    ensures { result ≡ eqb n 0 }\n{ n == 0 || n == 7 }\n\nfn run() {\n    println!("{}", empty(0));\n}'
+  assert.equal(repairExamples('my own program'), undefined)
+  assert.equal(repairExamples(alternateExample(script)), undefined)
+  const [fix, weakened] = repairExamples(script)
+  const fixture = name => readFileSync(new URL(`../examples/repair/${name}.rt`, import.meta.url), 'utf8')
+  assert.equal(fixture('original'), script + '\n')
+  assert.equal(fixture('fixed'), fix.script + '\n')
+  assert.equal(fixture('weakened'), weakened.script + '\n')
+  assert.equal(fix.base, script)
+  assert.equal(weakened.base, script)
+  assert.equal(fix.script, alternateExample(script))
+  assert.equal(weakened.script, script.replace('result ≡ eqb n 0', 'result ≡ result'))
+  for (const [change, status] of [[fix, 'body'], [weakened, 'blocked']]) {
+    const row = repairComparison(change.base, change.script, status)
+    assert.match(row, /<del>.*<ins>/)
+    assert.doesNotMatch(row, /Verified by Rattle|build-ok|data-act=/)
+  }
+  for (const value of ['unchanged', 'unconstrained', 'true', {}, null])
+    assert.throws(() => repairComparison(script, fix.script, value))
+  for (const candidate of [script, script + '\n', 'x\ny', fix.script.replace('run', 'go')])
+    assert.throws(() => repairComparison(script, candidate, 'body'))
+  assert.match(repairComparison('<svg>', '<img>', 'blocked'), /&lt;img&gt;/)
+  assert.doesNotMatch(repairComparison('<svg>', '<img>', 'blocked'), /<svg>|<img>/)
 })
 
 test('legacy SDK traces and legacy tool drafts have no proof badge', () => {

@@ -566,5 +566,10 @@
   "Use up to 16 conditions.": "Använd högst 16 villkor.",
   "Check the column and separators.": "Kontrollera kolumnen och avgränsarna.",
   "Enter a whole number from 0 to 18446744073709551615.": "Ange ett heltal mellan 0 och 18446744073709551615.",
-  "The verified program changed since preview. Generate a new draft before approving.": "Det verifierade programmet har ändrats sedan förhandsvisningen. Skapa ett nytt utkast innan du godkänner."
+  "The verified program changed since preview. Generate a new draft before approving.": "Det verifierade programmet har ändrats sedan förhandsvisningen. Skapa ett nytt utkast innan du godkänner.",
+  "Compare fixes": "Jämför rättelser",
+  "Comparing…": "Jämför…",
+  "Blocked by Ratchet": "Blockerad av Ratchet",
+  "Eligible for Rattle verification": "Kan verifieras med Rattle",
+  "The second edit would accept any result. Neither version ran.": "Den andra ändringen skulle godta alla resultat. Ingen av versionerna har körts."
 }

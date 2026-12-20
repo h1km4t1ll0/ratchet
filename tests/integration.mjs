@@ -293,6 +293,7 @@ const leaps = await root('cronPreview', { ...job, cron: '0 0 29 2 *', offset: '-
 assert.ok(leaps.every((t) => new Date(t).toISOString().slice(5, 16) === '02-29T01:00'))
 for (const op of [
   'plan',
+  'compareRepair',
   'verifyScript',
   'previewScript',
   'testScript',
@@ -332,6 +333,47 @@ await assert.rejects(root('verifyScript', { script: broken, proof: verified.proo
 await assert.rejects(root('testScript', { script: broken }), /rattle build: theorem[\s\S]*error: `deny` has goals/)
 assert.equal(await root('testScript', { script: contract }), 'ok')
 console.log('PASS  Rattle rejects a false contract before execution and preserves the verified program')
+// Prove the vacuous variant as a separate program. Its real verdict
+// cannot make it a repair of the failed, stronger specification.
+const vacuous = broken.replace('result ≡ false', 'result ≡ result')
+const repairFile = name => readFileSync(new URL(`../examples/repair/${name}.rt`, import.meta.url), 'utf8')
+const standalone = await root('verifyScript', { script: repairFile('weakened') })
+assert.match(standalone.proof, /^[a-f0-9]{64}$/)
+assert.equal(standalone.output, '')
+const compare = (base, script) => root('compareRepair', { base, script, proof: standalone.proof })
+assert.equal(await compare(broken, vacuous), 'blocked')
+assert.equal(await compare(repairFile('original'), repairFile('weakened')), 'blocked')
+assert.equal(await compare(repairFile('weakened'), repairFile('weakened')), 'blocked')
+await assert.rejects(root('createJob', { ...job, script: repairFile('weakened'), proof: standalone.proof }),
+  /Hex blocked a generated helper/)
+assert.deepEqual((await root('state')).jobs, [])
+assert.equal(await compare(vacuous, vacuous.replace('{ true }', '{ false }')), 'blocked')
+const grouped = broken.replace('result ≡ false', 'result ≡ (false)')
+assert.equal(await compare(grouped, grouped.replace('{ true }', '{ false }')), 'body')
+assert.equal(await compare(repairFile('original'), repairFile('fixed')), 'body')
+assert.equal(await compare(broken, contract), 'body')
+assert.equal(await compare(broken, broken), 'unchanged')
+assert.equal(await compare(broken, contract.replace('if deny()', 'if false')), 'blocked')
+assert.equal(await compare('fn run() {}', contract), 'unconstrained')
+assert.equal(await compare(broken, contract + ' // ambiguous'), 'blocked')
+await assert.rejects(compare('', contract), /16 KiB/)
+await assert.rejects(compare(broken, '雪'.repeat(5462)), /16 KiB/)
+await assert.rejects(root('compareRepair', { script: contract }))
+await assert.rejects(root('compareRepair', { base: contract }))
+assert.equal(await compare(broken, vacuous), 'blocked')
+console.log('PASS  a new verdict for a vacuous contract cannot authorize a repair of the original')
+// Supply the same independent witness to both standalone programs. The
+// runner must prove each new entry point before producing any output.
+const atSeven = async name => {
+  const script = repairFile(name).replace('empty(0)', 'empty(7)')
+  assert.match(script, /println!\("\{\}", empty\(7\)\);/)
+  const run = await root('previewScript', { script })
+  assert.match(run.proof, /^[a-f0-9]{64}$/)
+  return run.output.trimEnd()
+}
+assert.equal(await atSeven('fixed'), 'false')
+assert.equal(await atSeven('weakened'), 'true')
+console.log('PASS  the independent input seven exposes a wrong answer under a proved but vacuous contract')
 assert.equal(await root('testScript', job), 'Check')
 assert.notEqual((await root('previewScript', job)).proof, verified.proof)
 const compiled = `fn sum(n: u64) -> u64 {
@@ -408,6 +450,9 @@ assert.equal((await nextJob()).next, due)
 assert.equal((await root('messages', { id: 'job-' + job.id })).at(-1).content, 'Check')
 await root('pauseJob', job)
 await assert.rejects(root('editJob', { ...job, cron: 'bad' }))
+const pausedJob = await nextJob()
+await assert.rejects(root('editJob', { ...job, script: vacuous }), /Hex blocked a generated helper/)
+assert.deepEqual(await nextJob(), pausedJob)
 await root('editJob', { ...job, script: 'fn run() { hex::changes("."); }' })
 assert.equal((await nextJob()).next, 0)
 await root('runJob', job)

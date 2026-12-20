@@ -35,6 +35,12 @@ function respond(req) {
     case 'approval': return null
     case 'devices': return [{ device: 'browser', label: 'Chromium' }]
     case 'cronPreview': return [1, 2, 3].map(d => Date.now() + d * 86400000)
+    case 'compareRepair': {
+      assert.match(req.base, /n == 7/)
+      if (req.script === req.base.replace('n == 0 || n == 7', 'n == 0')) return 'body'
+      assert.equal(req.script, req.base.replace('result ≡ eqb n 0', 'result ≡ result'))
+      return 'blocked'
+    }
     case 'verifyScript': return { proof, output: '' }
     case 'previewScript': return { proof, output: '<em>preview</em>' }
     case 'chat': {
@@ -943,6 +949,56 @@ async function check(page, click) {
   await click('[data-act=toggleExample]')
   assert.equal(await code.inputValue(), initial.replace('n == 0', 'n == 0 || n == 7'))
   assert.match(await page.innerText('.example-guide'), /violating the contract/)
+  const brokenSource = await code.inputValue()
+  const checkRepairs = page.locator('[data-act=compareFixes]')
+  const comparison = page.locator('#repairChanges')
+  // An old reply must not apply to a new edit, even after undo.
+  let calls = 0
+  const stale = async route => {
+    if (route.request().postDataJSON().op !== 'compareRepair') return route.fallback()
+    calls++
+    await code.fill('fn run() {}')
+    await code.fill(brokenSource)
+    return route.fulfill({ json: { data: 'body' } })
+  }
+  await page.route(base + '/api', stale)
+  const pending = page.waitForResponse(response => response.url() === base + '/api' &&
+    response.request().postDataJSON().op === 'compareRepair')
+  await checkRepairs.click()
+  await (await pending).finished()
+  await page.unroute(base + '/api', stale)
+  assert.equal(calls, 1)
+  assert.equal(await comparison.isVisible(), false)
+  assert.equal(await checkRepairs.getAttribute('aria-expanded'), 'false')
+  // A malformed second result must not leave the first card behind.
+  const malformed = async route => {
+    const req = route.request().postDataJSON()
+    if (req.op !== 'compareRepair') return route.fallback()
+    return route.fulfill({ json: { data: req.script.includes('result ≡ result') ? { proof } : 'body' } })
+  }
+  await page.route(base + '/api', malformed)
+  await checkRepairs.click()
+  await comparison.filter({ hasText: 'Ratchet server unavailable' }).waitFor()
+  await page.unroute(base + '/api', malformed)
+  assert.equal(await comparison.locator('.repair-change').count(), 0)
+  assert.equal(await badge.count(), 0)
+  const baseline = requests.length
+  await checkRepairs.click()
+  await comparison.locator('.blocked').waitFor()
+  assert.equal(await checkRepairs.getAttribute('aria-expanded'), 'true')
+  assert.equal(await code.inputValue(), brokenSource)
+  assert.equal(await comparison.locator('.eligible del').textContent(), '− { n == 0 || n == 7 }')
+  assert.equal(await comparison.locator('.eligible ins').textContent(), '+ { n == 0 }')
+  assert.match(await comparison.locator('.blocked ins').textContent(), /result ≡ result/)
+  assert.equal(await badge.count(), 0)
+  assert.equal(await output.isVisible(), false)
+  assert.ok(await comparison.evaluate(el => el.scrollWidth <= el.clientWidth))
+  await checkRepairs.click()
+  assert.equal(await comparison.isVisible(), false)
+  await checkRepairs.click()
+  assert.equal(await comparison.isVisible(), true)
+  assert.deepEqual(requests.slice(baseline).filter(op => /Repair|Script|Job|plan|chat/.test(op)), ['compareRepair', 'compareRepair'])
+  console.log('PASS  repair comparison sends only two read-only requests and preserves the editor')
   await click('[data-act=verifyJob]')
   const error = page.locator('#jobPlan .hex-error')
   await error.locator('.proof-failure').waitFor()
@@ -955,6 +1011,7 @@ async function check(page, click) {
   assert.equal(await badge.count(), 0)
   await click('[data-act=toggleExample]')
   assert.equal(await code.inputValue(), initial)
+  assert.equal(await comparison.count(), 0)
   assert.equal(await error.textContent(), '')
   await click('[data-act=verifyJob]')
   await badge.waitFor()
@@ -1142,6 +1199,11 @@ async function check(page, click) {
   console.log('PASS  new chat actions fit at 320x550 and 320x680 in every language')
   await click('.suggestions [data-act=writeScript]')
   await click('[data-act=toggleExample]')
+  await checkRepairs.click()
+  await comparison.locator('.blocked').waitFor()
+  assert.match(await comparison.innerText(), /допускает любой результат/)
+  assert.ok(await comparison.locator('code').evaluateAll(nodes => nodes.length === 2 &&
+    nodes.every(node => node.scrollWidth <= node.clientWidth)))
   await click('[data-act=verifyJob]')
   await error.locator('.proof-failure').waitFor()
   assert.match(await error.innerText(), /Контракт не доказан/)

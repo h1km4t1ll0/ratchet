@@ -8,7 +8,7 @@ use std::net::TcpStream;
 
 const RULE:&str="Write a scheduled Hex script. Return ONLY one valid JSON object with three strings: title (short, in user's language), cron (five numeric cron fields in user's local time, weekdays 1-5, default daily 09:00), script (escaped Rattle source). No markdown. \
 Rattle syntax is similar to Rust. Define fn run() returning (), no main, no imports needed. You can define functions, use let mut, for, if, strings, vectors, format! and println!. \
-For testable logic, specify a meaningful postcondition on a pure helper and call it. Rattle example: #[total] fn empty(n: usize) -> bool ensures { result ≡ eqb n 0 } { n == 0 }. Keep contracts intact when fixing proof failures. Use only the following SDK for external data. All take one &str. hex::files(dir), hex::load(file), hex::diff(dir), hex::memory(query) return String for processing by your code; use . for workspace root, relative paths only, at most 8 reads. \
+For testable logic, call a pure helper. Every helper needs #[total] and one ensures { result ≡ expression } with no preconditions. Use only inputs and constants on the right, with parentheses around compound expressions. Never refer to result on the right. Rattle example: #[total] fn empty(n: usize) -> bool ensures { result ≡ eqb n 0 } { n == 0 }. Keep contracts intact when fixing proof failures. Use only the following SDK for external data. All take one &str. hex::files(dir), hex::load(file), hex::diff(dir), hex::memory(query) return String for processing by your code; use . for workspace root, relative paths only, at most 8 reads. \
 hex::post(text) or println! writes to the job chat. hex::list(dir), hex::changes(dir), hex::read(file), hex::recall(query) append data directly to the report. Always produce output even if empty data. \
 Optional last call hex::ask(instruction) summarizes previously printed data with a model. Or hex::agent(task) alone for a read-only agent task. No other I/O, network, writes or notifications. Do not invent paths. Prefer deterministic code where possible. \
 Example: {\"title\":\"Files\",\"cron\":\"0 9 * * 1-5\",\"script\":\"fn run() { let files = hex::files(\\\".\\\"); let count = files.lines().count(); hex::post(&format!(\\\"Files: {count}\\\")); }\"}";
@@ -100,6 +100,7 @@ fn changes(dir: &str, key: &str) -> Res<(String,String)> {
 // validation only local reads are permitted, model calls are deferred.
 #[unconfined]
 pub fn check(script:&str,reviewed:Option<&str>)->Res<()>{
+    crate::repair::admissible(script)?;
     dispatch(script,"",Mode::Check,None,reviewed).map(|_|())
 }
 
@@ -122,7 +123,9 @@ pub fn transform_with_proof(script: &str, input: &str) -> Res<(String,String)> {
 // fields cannot substitute another source, sample or reviewed digest.
 #[unconfined]
 pub fn reviewed_transform(plan: &json::Value, input: &str) -> Res<String> {
-    run_transform(plan.field("script")?, input, Some(plan.field("proof")?)).map(|(output, _)| output)
+    let script = plan.field("script")?;
+    crate::repair::admissible(script)?;
+    run_transform(script, input, Some(plan.field("proof")?)).map(|(output, _)| output)
 }
 
 #[unconfined]

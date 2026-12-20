@@ -1,6 +1,6 @@
 import { captureCase, changeCases, checkInspection, exampleFile, offerCase, resetCases, runCases } from './toolcases.js'
 import type { InstalledTool } from './toolcases.js'
-import { proofBadge, proofError, alternateExample, exampleGuide, codeEditor } from './proof.js'
+import { proofBadge, proofError, repairExamples, repairComparison, alternateExample, exampleGuide, codeEditor } from './proof.js'
 import { required, errorMessage } from './dom.js'
 import type { State, Plan, Job, Review, Message, Feedback, Proposal, Context, Actions } from './types.js'
 import { tr, localized, locale } from './i18n.js'
@@ -379,6 +379,39 @@ export function flows({ state, api, dialog, notice, render, modal, clearChat, pl
       const input = required<HTMLTextAreaElement>('[name=input]', b.form)
       input.value = examples[b.form.dataset.flow][+k]
       input.focus()
+    },
+    compareFixes: async (_, button) => {
+      const f = button.form
+      if (!f || button.disabled || f.ariaBusy === 'true') return
+      const source = required<HTMLTextAreaElement>('#codeSource', f)
+      const base = source.value
+      const candidates = repairExamples(base)
+      if (!candidates) return
+      const result = required('.repair-comparison', f)
+      const current = () => active(f) && result.isConnected && source.value === base
+      if (result.childElementCount) {
+        result.hidden = !result.hidden
+        button.setAttribute('aria-expanded', String(!result.hidden))
+        return
+      }
+      button.disabled = true
+      result.hidden = false
+      button.setAttribute('aria-expanded', 'true')
+      result.textContent = tr('Comparing…')
+      try {
+        const cards = []
+        for (const candidate of candidates) {
+          const status = await api('compareRepair', candidate)
+          if (!current()) return
+          cards.push(repairComparison(base, candidate.script, status))
+        }
+        result.innerHTML = cards.join('') + `<small>${tr('The second edit would accept any result. Neither version ran.')}</small>`
+        result.scrollIntoView({ block: 'nearest' })
+      } catch (error) {
+        if (current()) result.textContent = errorMessage(error)
+      } finally {
+        if (current()) button.disabled = false
+      }
     },
     toggleExample: (_, button) => {
       const f = button.form

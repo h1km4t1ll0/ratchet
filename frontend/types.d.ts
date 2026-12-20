@@ -118,6 +118,7 @@ export interface Results {
   plan: Plan
   cronPreview: number[]
   previewScript: Inspection
+  compareRepair: 'body' | 'blocked' | 'unchanged' | 'unconstrained'
   verifyScript: Inspection
   tryTool: string
   toolSource: string

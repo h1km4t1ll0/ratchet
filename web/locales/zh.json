@@ -566,5 +566,10 @@
   "Use up to 16 conditions.": "最多可使用 16 个条件。",
   "Check the column and separators.": "请检查列和分隔符。",
   "Enter a whole number from 0 to 18446744073709551615.": "请输入 0 到 18446744073709551615 之间的整数。",
-  "The verified program changed since preview. Generate a new draft before approving.": "已验证的程序在预览后发生了变化。请先生成新草稿，再批准。"
+  "The verified program changed since preview. Generate a new draft before approving.": "已验证的程序在预览后发生了变化。请先生成新草稿，再批准。",
+  "Compare fixes": "比较修复方案",
+  "Comparing…": "正在比较…",
+  "Blocked by Ratchet": "Ratchet 已拒绝此更改",
+  "Eligible for Rattle verification": "可用 Rattle 验证",
+  "The second edit would accept any result. Neither version ran.": "第二项更改会接受任何结果。两个版本均未运行。"
 }

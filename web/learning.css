@@ -621,15 +621,60 @@ dialog:has(.hex-panel, .hex-request) {
   color: #accbea;
   border: 1px solid #44515e;
   padding: 7px 10px;
+  max-width: 100%;
+  white-space: normal;
 }
 .example-guide.changed {
   background: #312722;
   color: #f3cfb6;
 }
+.example-guide.changed > div { flex-basis: 100%; }
 .example-guide.changed .quiet {
+  flex: 1 1 150px;
   color: #ffb080;
   border-color: #79513a;
 }
+.example-guide .clip {
+  white-space: normal;
+}
+.repair-comparison {
+  flex: 1 1 100%;
+  min-width: 0;
+  color: #d7dce0;
+  overflow-wrap: anywhere;
+}
+.repair-comparison .repair-change {
+  margin: 6px 0;
+  padding: 10px 12px;
+  border: 1px solid #49474a;
+  border-radius: 9px;
+  background: #191b1e;
+}
+.repair-change strong {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 5px;
+  line-height: 1.4;
+  color: #acd8ff;
+}
+.repair-change.blocked strong { color: #ffb197; }
+.repair-change code {
+  display: block;
+  padding: 0;
+  font-size: 12px;
+  white-space: pre-wrap;
+  direction: ltr;
+}
+.repair-change del,
+.repair-change ins {
+  display: block;
+  color: #f7b3b3;
+  text-decoration: none;
+  text-wrap: balance;
+}
+.repair-change ins { color: #b7e7c6; }
+.repair-comparison small { color: #dcc8bd; }
 .proof-failure {
   white-space: normal;
   overflow-wrap: anywhere;

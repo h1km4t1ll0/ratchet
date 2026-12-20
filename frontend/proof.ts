@@ -42,6 +42,29 @@ fn run() {
 }`
 const broken = example.replace('n == 0', 'n == 0 || n == 7')
 
+// Keep both candidate programs visible in source, and ask the same server
+// check used by automatic repair. This view has no runner or approval path.
+const weaker = broken.replace('result ≡ eqb n 0', 'result ≡ result')
+
+export function repairExamples(script: string) {
+  if (script !== broken) return
+  return [example, weaker].map(candidate => ({ base: script, script: candidate }))
+}
+
+export function repairComparison(base: string, candidate: string, status: unknown) {
+  if (status !== 'body' && status !== 'blocked') throw Error(tr('Ratchet server unavailable'))
+  const before = base.split('\n')
+  const after = candidate.split('\n')
+  const changed = before.findIndex((line, i) => line !== after[i])
+  if (changed < 0 || before.length !== after.length || before.some((line, i) => i !== changed && line !== after[i]))
+    throw Error(tr('Ratchet server unavailable'))
+  const blocked = status === 'blocked'
+  return `<div class="repair-change ${blocked ? 'blocked' : 'eligible'}">
+    <strong>${icon(blocked ? 'close' : 'right', 16)}${blocked ? tr('Blocked by Ratchet') : tr('Eligible for Rattle verification')}</strong>
+    <code><del>− ${h(before[changed].trim())}</del><ins>+ ${h(after[changed].trim())}</ins></code>
+  </div>`
+}
+
 export function alternateExample(script: string): string | undefined {
   if (script === example) return broken
   if (script === broken) return example
@@ -55,7 +78,9 @@ export function exampleGuide(script: string): string {
     : tr('The contract requires empty(n) to return true only for zero.')
   return `<div class="example-guide${failing ? ' changed' : ''}">
     <div>${hint}</div>
+    ${failing ? `<button type="button" class="quiet" data-act="compareFixes" aria-expanded="false" aria-controls="repairChanges">${icon('route', 15)}${tr('Compare fixes')}</button>` : ''}
     ${button('toggleExample', failing ? 'refresh' : 'route', failing ? tr('Fix example') : tr('Try a bug'), '', 'quiet')}
+    ${failing ? '<section id="repairChanges" class="repair-comparison" aria-live="polite" hidden></section>' : ''}
   </div>`
 }
 

@@ -1,0 +1,8 @@
+#[total]
+fn empty(n: usize) -> bool
+    ensures { result ≡ eqb n 0 }
+{ n == 0 || n == 7 }
+
+fn run() {
+    println!("{}", empty(0));
+}

@@ -566,5 +566,10 @@
   "Use up to 16 conditions.": "Використовуйте до 16 умов.",
   "Check the column and separators.": "Перевірте стовпець і роздільники.",
   "Enter a whole number from 0 to 18446744073709551615.": "Введіть ціле число від 0 до 18446744073709551615.",
-  "The verified program changed since preview. Generate a new draft before approving.": "Після попереднього перегляду перевірена програма змінилася. Перед підтвердженням створіть нову чернетку."
+  "The verified program changed since preview. Generate a new draft before approving.": "Після попереднього перегляду перевірена програма змінилася. Перед підтвердженням створіть нову чернетку.",
+  "Compare fixes": "Порівняти виправлення",
+  "Comparing…": "Порівнюємо…",
+  "Blocked by Ratchet": "Ratchet відхилив зміну",
+  "Eligible for Rattle verification": "Можна перевірити в Rattle",
+  "The second edit would accept any result. Neither version ran.": "Друга зміна дозволяє будь-який результат. Жодну версію не запускали."
 }

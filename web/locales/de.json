@@ -566,5 +566,10 @@
   "Use up to 16 conditions.": "Verwende bis zu 16 Bedingungen.",
   "Check the column and separators.": "Spalte und Trennzeichen prüfen.",
   "Enter a whole number from 0 to 18446744073709551615.": "Gib eine ganze Zahl von 0 bis 18446744073709551615 ein.",
-  "The verified program changed since preview. Generate a new draft before approving.": "Das geprüfte Programm hat sich seit der Vorschau geändert. Erstelle vor der Freigabe einen neuen Entwurf."
+  "The verified program changed since preview. Generate a new draft before approving.": "Das geprüfte Programm hat sich seit der Vorschau geändert. Erstelle vor der Freigabe einen neuen Entwurf.",
+  "Compare fixes": "Korrekturen vergleichen",
+  "Comparing…": "Vergleich läuft…",
+  "Blocked by Ratchet": "Von Ratchet blockiert",
+  "Eligible for Rattle verification": "Zur Prüfung mit Rattle zugelassen",
+  "The second edit would accept any result. Neither version ran.": "Die zweite Änderung würde jedes Ergebnis zulassen. Keine Version wurde ausgeführt."
 }

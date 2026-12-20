@@ -566,5 +566,10 @@
   "Use up to 16 conditions.": "Gebruik maximaal 16 voorwaarden.",
   "Check the column and separators.": "Controleer de kolom en scheidingstekens.",
   "Enter a whole number from 0 to 18446744073709551615.": "Voer een geheel getal in van 0 tot en met 18446744073709551615.",
-  "The verified program changed since preview. Generate a new draft before approving.": "Het geverifieerde programma is sinds de voorvertoning gewijzigd. Maak een nieuw concept voordat je het goedkeurt."
+  "The verified program changed since preview. Generate a new draft before approving.": "Het geverifieerde programma is sinds de voorvertoning gewijzigd. Maak een nieuw concept voordat je het goedkeurt.",
+  "Compare fixes": "Correcties vergelijken",
+  "Comparing…": "Vergelijken…",
+  "Blocked by Ratchet": "Geblokkeerd door Ratchet",
+  "Eligible for Rattle verification": "Kan door Rattle worden geverifieerd",
+  "The second edit would accept any result. Neither version ran.": "De tweede wijziging zou elk resultaat accepteren. Geen van beide versies is uitgevoerd."
 }

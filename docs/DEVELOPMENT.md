@@ -38,6 +38,44 @@ Integration tests use a running Compose database, a new namespace, disposable co
 
 Use `./ratchet logs` for service logs. The CLI runs with administrator privileges. Set `RATCHET_TENANT` explicitly before running a command for another tenant. Never publish raw state or test artifacts.
 
+## Compare a repair
+
+In **Verify Rattle code**, choose **Try a bug** and **Compare fixes**. Both candidates start with the same failing helper. You can compare them without connecting a model or starting the runner.
+
+<img src="repair-comparison.png" width="476" alt="Ratchet accepts the body edit for verification and blocks the replacement of the postcondition with result equals result.">
+
+A verdict binds an executable to the specification it was checked against. A new verdict alone cannot tell you whether the specification changed. During an automatic repair, the engine keeps the first contract-bearing source across retries. The model cannot replace it by passing a new baseline. Hex screens the first generated tool or schedule before preview, even if the answer is missing metadata. It repeats this check on trials and installation of pending tools and before creating or editing a scheduled job. The [first-draft tests](../tests/drafts.mjs) exercise this path without manual examples or a browser.
+
+A generated helper must be total and state a direct equation of the form `ensures { result ≡ expression }`. The right side must be independent of `result`. Simple names, literals and prefix applications are accepted. Group compound expressions in parentheses. A precondition, missing equation, self-reference, ambiguous body or trailing disjunction blocks the draft. The generator cannot discard the failed requirement and start over within the same request. A valid equation with an incorrect body still goes through the normal automatic repair loop.
+
+The rule applies to helpers in generated drafts and at those persistence boundaries. Simple entry-only scripts still require the regular proof pipeline. Standalone source inspection can verify a weak specification for diagnosis. An independent equation can itself specify the wrong behavior. Neither the source check nor a proof establishes agreement with every natural-language request.
+
+`./ratchet compare-repair ORIGINAL.rt CANDIDATE.rt` calls the same [source check](../src/repair.rt) on two regular UTF-8 files of up to 16 KiB each. With a built engine and the base image cached, the comparison works offline. The wrapper mounts private copies read-only and runs the engine without networking. It does not initialize a tenant. The admin API operation `compareRepair` takes `base` and `script`. Both interfaces are read-only and never build, execute or approve either candidate. Manual comparisons cannot update an automatic repair.
+
+| Result | CLI exit | Interpretation |
+| --- | --- | --- |
+| `body` | 0 | Only eligible helper bodies changed. The new program still needs theorem and verdict. |
+| `unchanged` | 0 | The matching sources pass the structural check and contain a recognized contract marker. |
+| `blocked` | nonzero | A fixed region changed or the check could not isolate the helper bodies safely. |
+| `unconstrained` | nonzero | The original contains no recognized contract marker. |
+
+This conservative source comparison preserves signatures, clauses, entry points and other fixed bytes. It can block equivalent rewrites, including formatting changes. A marker alone says nothing about the strength of the requirement. Invalid inputs return errors. Run [the CLI tests](../tests/compare-repair.sh) with `sh tests/compare-repair.sh` after compiling. The [integration test](../tests/integration.mjs) asks Rattle to prove the weakened example independently, then checks that its digest cannot authorize a change to the original requirement.
+
+### What a contract export shows
+
+Run `sh tests/repair-contracts.sh` after `scripts/compile`. The [experiment](../tests/repair-contracts.sh) exports each [example](../examples/repair) twice from the same crate and source path. The second pass changes only the visibility of `empty` to `pub`. It compares the bytes of both the main export and the accompanying records.
+
+| Visibility | Original | Fixed body | Weakened clause |
+| --- | --- | --- | --- |
+| `fn empty` | `35a2dbef7098` | `35a2dbef7098` | `35a2dbef7098` |
+| `pub fn empty` | `c8f46ab10baa` | `c8f46ab10baa` | `ba57ca362bcb` |
+
+These are abbreviated SHA-256 digests of the **contract exports** on Rattle `3237c1496bb7566637d2bacf51c67d8c984d4e56`. The records showed the same equality pattern. The public control distinguishes a change in the requirement from a change in the body. The private exports are byte-identical across all three versions. This explains why Ratchet also compares the private helper in the original source. Rattle still checks the private helper during proof. None of the export digests identifies an executable or authorizes execution.
+
+### Try an independent input
+
+The three examples print `empty(0)`. The fixed and weakened programs both print `true` for zero. In separate copies change only that call to `empty(7)` and use **Test run** for each copy. Each changed program requires its own proof. The requirement “true exactly for zero” gives an expected answer of `false` for seven. The fixed helper produces `false`. The weakened helper still produces `true`. The integration suite checks these outputs independently of the source comparison. No changed program inherits a previous verdict.
+
 ## Inspect an instruction evaluation
 
 After `./ratchet evolve`, inspect the latest decision without printing prompts, answers or provider settings.

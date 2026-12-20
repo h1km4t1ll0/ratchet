@@ -17,6 +17,33 @@ fn transform(input: &str) -> String { empty(input.len()).to_string() }`
     const weaker = source.replace(/ensures \{[^}]+\}/, 'ensures { result ≡ result }')
     const fields = tool ? { name: 'is_empty', example: 'two words' } : { title: 'Check', cron: '0 9 * * *' }
     const draft = (script, changes = {}) => JSON.stringify({ ...fields, ...changes, script })
+    // No earlier draft exists to compare against. A self-justifying
+    // declaration must fail before any preview, even in a broken envelope.
+    const emptyClause = expression => source.replace(/ensures \{[^}]+\}/, 'ensures { ' + expression + ' }')
+    const unsafe = /Hex blocked a generated helper/
+    for (const [label, invalid] of [
+      ['reflexive', draft(weaker)],
+      ['incomplete', draft(weaker).slice(0, -1)],
+      ['metadata', JSON.stringify({ script: weaker })],
+      ['grouped', draft(emptyClause('result ≡ ((result))'))],
+      ['whitespace', draft(emptyClause('result\n  ≡\t result'))],
+      ['constant', draft(emptyClause('true ≡ true'))],
+      ['escape', draft(emptyClause('result ≡ (false) || (true)'))],
+      ['dependency', draft(emptyClause('result ≡ (result || true)'))],
+      ['missing', draft(source.replace(/ensures \{[^}]+\}/, ''))],
+      ['precondition', draft(source.replace('ensures', 'requires { false } ensures'))],
+      ['extra', draft(source + '\n#[total] fn other() -> bool ensures { result ≡ result } { true }')],
+    ]) {
+      const id = kind + '-first-' + label
+      let turns = 0
+      await assert.rejects(drive('chat', { ...request, id }, () => {
+        turns++
+        return invalid
+      }), unsafe)
+      assert.equal(turns, 1, id)
+      assert.ok(!(await root('messages', { id })).some(row => row.role === 'plan'), id)
+    }
+    console.log('PASS  ' + kind + ' rejects eleven unsafe first drafts before preview without asking the user')
     const changed = /Repair changed the Rattle contract/
     const ambiguous = /Rattle source is incomplete or ambiguous/
     const missing = JSON.stringify({ script: broken, example: 42, title: 42, ignored: 'untrusted-metadata' })

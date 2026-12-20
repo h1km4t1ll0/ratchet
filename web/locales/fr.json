@@ -566,5 +566,10 @@
   "Use up to 16 conditions.": "Utilisez 16 conditions au maximum.",
   "Check the column and separators.": "Vérifiez la colonne et les séparateurs.",
   "Enter a whole number from 0 to 18446744073709551615.": "Saisissez un entier de 0 à 18446744073709551615.",
-  "The verified program changed since preview. Generate a new draft before approving.": "Le programme vérifié a changé depuis l’aperçu. Générez un nouveau brouillon avant de le valider."
+  "The verified program changed since preview. Generate a new draft before approving.": "Le programme vérifié a changé depuis l’aperçu. Générez un nouveau brouillon avant de le valider.",
+  "Compare fixes": "Comparer les corrections",
+  "Comparing…": "Comparaison…",
+  "Blocked by Ratchet": "Modification bloquée par Ratchet",
+  "Eligible for Rattle verification": "Vérification possible avec Rattle",
+  "The second edit would accept any result. Neither version ran.": "La seconde modification accepterait tout résultat. Aucune version n’a été exécutée."
 }

@@ -1,7 +1,33 @@
 #!/bin/sh
 set -eu
-cd "$(dirname "$0")"
 umask 077
+
+ensure_engine() {
+    if [ ! -x build/runtime/ratchet ] || [ -n "$(find src gate scripts/compile scripts/prove scripts/setup scripts/hashes scripts/logic scripts/verify-engine scripts/proof-kit scripts/library-archives -newer build/runtime/ratchet -print -quit)" ]; then scripts/compile; fi
+}
+
+# This command needs only the proved engine. Do not initialize a tenant,
+# read Compose credentials or pass the input sources as process arguments.
+if [ "${1:-}" = compare-repair ]; then
+    if [ "$#" != 3 ]; then echo "Usage: ./ratchet compare-repair ORIGINAL.rt CANDIDATE.rt" >&2; exit 2; fi
+    for file in "$2" "$3"; do
+        if [ ! -f "$file" ] || [ -L "$file" ]; then echo "Expected two regular files" >&2; exit 2; fi
+    done
+    root=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+    (cd "$root"; unset RATCHET_SRC RATCHET_OUT; ensure_engine >&2)
+    dir=$(mktemp -d "$root/build/compare.XXXXXXXX")
+    trap 'rm -f "$dir/base.rt" "$dir/candidate.rt"; rmdir "$dir"' EXIT
+    # Preserve the first excess byte so the engine can reject oversized inputs.
+    head -c 16385 < "$2" > "$dir/base.rt"
+    head -c 16385 < "$3" > "$dir/candidate.rt"
+    docker run --rm --platform linux/amd64 --network none --read-only --pids-limit 32 --memory=128m \
+        --cap-drop=ALL --security-opt=no-new-privileges --user "$(id -u):$(id -g)" \
+        -v "$root/build/runtime/ratchet:/engine:ro" -v "$dir:/review:ro" -w /review \
+        ubuntu:24.04 /engine compare-repair
+    exit
+fi
+
+cd "$(dirname "$0")"
 export RATCHET_UID=$(id -u) RATCHET_GID=$(id -g)
 for key in RATCHET_PG_PASSWORD RATCHET_GATEWAY_PASSWORD RATCHET_KEY; do
     if ! grep -qs "^$key=" .env; then printf '\n%s=%s\n' "$key" "$(openssl rand -hex 32)" >>.env; fi
@@ -18,7 +44,7 @@ case "${1:-up}" in
   review) shift; exec scripts/review "$@" ;;
   up|serve)
     scripts/web
-    if [ ! -x build/runtime/ratchet ] || [ -n "$(find src gate scripts/compile scripts/prove scripts/setup scripts/hashes scripts/logic scripts/verify-engine scripts/proof-kit scripts/library-archives -newer build/runtime/ratchet -print -quit)" ]; then scripts/compile; fi
+    ensure_engine
     if [ -z "${RATCHET_DB_URL:-}" ] && ! grep -q '^RATCHET_DB_URL=.' .env; then scripts/db; fi
     scripts/runner
     set -- runner engine web
