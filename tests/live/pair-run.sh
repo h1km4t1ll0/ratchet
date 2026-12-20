@@ -69,7 +69,11 @@ turn() {
     *) exit "$status" ;;
   esac
 }
-echo "PAIR $agent booking"
+if [ "$agent" = ratchet ]; then
+  echo 'PAIR ratchet booking/2'
+else
+  echo 'PAIR reference booking'
+fi
 echo "PHASE first"
 start_proxy model
 turn first 1800

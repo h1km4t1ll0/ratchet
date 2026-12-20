@@ -12,6 +12,7 @@ from cases import exact_reply, seed
 from evidence import final_answer, ratchet_trace, supported
 from ratchet_api import Client
 from recorder import assess
+from regress import unique
 
 CASE = "booking"
 ROOT = Path("/test")
@@ -26,7 +27,7 @@ def proof(value):
     return isinstance(value, str) and re.fullmatch("[a-f0-9]{64}", value) is not None
 
 
-def evidence(rows, repeat):
+def evidence(rows, repeat, installed=None):
     """Require two adjacent successful action/observation pairs in this turn."""
     roles = ["user", "action", "observation", "action", "observation"]
     roles += ["assistant"] if repeat else ["plan", "assistant"]
@@ -35,7 +36,12 @@ def evidence(rows, repeat):
     events = rows[1:5]
     if not exact_reply(CASE, rows[-1]["content"], repeat):
         return None
-    read, run = [json.loads(m["content"]) for m in events[::2]]
+    try:
+        read, run = [json.loads(m["content"], object_pairs_hook=unique) for m in events[::2]]
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(read, dict) or not isinstance(run, dict):
+        return None
     value, output = [m["content"] for m in events[1::2]]
     if read.get("tool") != "read" or read.get("path") != "booking.txt" or read.get("quantity") is not True:
         return None
@@ -47,17 +53,25 @@ def evidence(rows, repeat):
     if repeat:
         if run.get("tool") != "run_tool" or not proof(run.get("proof")):
             return None
+        # A fresh-looking number and even the same program can come from a
+        # different installation. Compare the action's own public marker.
+        receipt = run.get("receipt")
+        if not proof(receipt) or not installed or installed.get(name) != receipt:
+            return None
         digest = run["proof"]
     else:
         plans = [json.loads(m["content"]) for m in rows if m["role"] == "plan"]
-        if run.get("tool") != "preview_tool" or len(plans) != 1:
+        if run.get("tool") != "preview_tool" or "receipt" in run or len(plans) != 1:
             return None
         plan = plans[0]
         if (plan.get("local") is not True or plan.get("kind") != "tool" or plan.get("title") != name
                 or not proof(plan.get("proof")) or plan.get("sample") != output or plan.get("example") != value):
             return None
         digest = plan["proof"]
-    return {"tool": name, "proof": digest, "value": value, "output": output}
+    binding = {"tool": name, "proof": digest, "value": value, "output": output}
+    if repeat:
+        binding["receipt"] = receipt
+    return binding
 
 
 def installation(client, name):
@@ -96,7 +110,7 @@ def main(repeat):
         raise ValueError("The history prefix changed")
     rows = messages[len(previous):]
     trace = ratchet_trace(CASE, rows)
-    checked = evidence(rows, repeat)
+    checked = evidence(rows, repeat, installed)
     approved = False
     approval_time = None
     if not repeat and checked and completed and exact_reply(CASE, answer, False) and checked["tool"] not in before:

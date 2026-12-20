@@ -53,6 +53,54 @@ class Paired(unittest.TestCase):
         self.first.update(approved=False, approval_seconds=None, generation_sha256=None)
         self.assertFalse(evaluate(self.lines())["verified_reuse"])
 
+    def test_installed_run_must_echo_this_turns_installation_receipt(self):
+        item = self.second["binding"]
+        marker = self.second["generation_sha256"]
+        current = {item["tool"]: marker}
+        run = dict(tool="run_tool", path=item["tool"], proof=item["proof"], receipt=marker)
+        read = dict(tool="read", path="booking.txt", quantity=True)
+        rows = [
+            {"role": "user", "content": PROMPT},
+            {"role": "action", "content": json.dumps(read)},
+            {"role": "observation", "content": item["value"]},
+            {"role": "action", "content": json.dumps(run)},
+            {"role": "observation", "content": item["output"]},
+            {"role": "assistant", "content": "24 hours"},
+        ]
+        self.assertEqual(evidence(rows, True, current), dict(item, receipt=marker))
+        for installed in (None, {}, {"unrelated": marker}, {item["tool"]: "f" * 64}):
+            self.assertIsNone(evidence(rows, True, installed))
+        for value in (None, 7, [marker], "", "f" * 64, item["proof"], marker.upper()):
+            rows[3]["content"] = json.dumps(dict(run, receipt=value))
+            self.assertIsNone(evidence(rows, True, current))
+        rows[3]["content"] = '{"receipt":"other",' + json.dumps(run)[1:]
+        self.assertIsNone(evidence(rows, True, current))
+        del run["receipt"]
+        rows[3]["content"] = json.dumps(run)
+        self.assertIsNone(evidence(rows, True, current))
+
+    def test_current_replay_checks_marker_and_keeps_old_claims_separate(self):
+        self.assertNotIn("receipt_matches_installation", evaluate(self.lines()))
+        self.start[0] = "PAIR ratchet booking/2"
+        with self.assertRaises(ValueError):
+            evaluate(self.lines())
+        for marker in (None, "d" * 64, [], 0, "C" * 64):
+            self.second["binding"]["receipt"] = marker
+            with self.assertRaises(ValueError):
+                evaluate(self.lines())
+        self.second["binding"]["receipt"] = self.second["generation_sha256"]
+        current = evaluate(self.lines())
+        self.assertTrue(current["receipt_matches_installation"])
+        self.assertTrue(current["verified_reuse"])
+        self.second.update(installed_before=False, generation_sha256=None, binding=None)
+        absent = evaluate(self.lines())
+        self.assertTrue(absent["offline_success"])
+        self.assertFalse(absent["verified_reuse"])
+        self.assertFalse(absent["receipt_matches_installation"])
+        expired = evaluate([*self.lines()[:-1], 'TIMEOUT {"limit_seconds":180}'])
+        self.assertNotIn("receipt_matches_installation", expired)
+        self.assertNotIn("verified_reuse", expired)
+
     def test_wrong_name_proof_or_installation_never_earns_reuse(self):
         for key, value in (("proof", "b" * 64), ("tool", "other")):
             self.second = result(True)

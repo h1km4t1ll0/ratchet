@@ -73,3 +73,11 @@ For a new file run, start a fresh model server after the pairs. Use the same wei
 ) >files.log
 python3 -B tests/live/regress.py <files.log
 ```
+
+## Installation evidence in the second turn
+
+The current Ratchet recorder identifies its events with `PAIR ratchet booking/2`. It reads the installation before the repeat, checks the marker from the current chat action, and reads the installation again after execution. The marker must equal the public SHA-256 of that exact installation. The name, executable and answer can all be identical after removing and reinstalling a tool.
+
+On [3b43bb9](https://github.com/h1km4t1ll0/ratchet/tree/3b43bb9e5392165d2227a3f4a685c5fc7e5f1125), three synthetic action records with missing, non-string and foreign markers each produced the same binding as a valid run. The [recorder tests](../tests/live/test_pair.py) now reject all three and duplicate fields. This was an evidence gap. It does not show that a wrong installation actually ran.
+
+A missing or mismatched action loses its binding. The file, action and final answer scores remain separate. The offline result may be correct even when verified reuse is unconfirmed. Current replay validates the marker independently against the recorded installation identity. It rejects contradictory bindings. Older records preserve their original grades and have no `receipt_matches_installation` field. A timeout likewise provides no final reuse grade.
