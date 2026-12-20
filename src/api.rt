@@ -35,12 +35,15 @@ fn state() -> Res<String> {
     let report = records("checks", 1)?;
     let cases = records("cases", 32)?;
     let evaluations = records("evaluations", 50)?;
+    // Check outstanding reports before reading history. If delivery commits
+    // between the two reads the next poll can only clear a stale pending flag.
+    let pending_runs = strings(&db::list("pending-runs")?);
     let history = records("jobs", 10)?;
     let policy = q(&evolve::current()?);
     let previous = !db::optional("policy",65536)?.is_empty();
     let plugin = !http::env("RATCHET_PLUGIN_URL", "").is_empty();
     let busy = store::lock().is_err();
-    Ok(format!("{{\"database\":{database},\"project\":{project},\"config\":{},\"skills\":{skills},\"custom\":{custom},\"files\":{files},\"memory\":{memory},\"memoryRevision\":{revision},\"sessions\":{sessions},\"jobs\":[{}],\"history\":{history},\"report\":{report},\"cases\":{cases},\"evaluations\":{evaluations},\"policy\":{policy},\"previous\":{previous},\"plugin\":{plugin},\"busy\":{busy}}}",
+    Ok(format!("{{\"database\":{database},\"project\":{project},\"config\":{},\"skills\":{skills},\"custom\":{custom},\"files\":{files},\"memory\":{memory},\"memoryRevision\":{revision},\"sessions\":{sessions},\"jobs\":[{}],\"history\":{history},\"pendingRuns\":{pending_runs},\"report\":{report},\"cases\":{cases},\"evaluations\":{evaluations},\"policy\":{policy},\"previous\":{previous},\"plugin\":{plugin},\"busy\":{busy}}}",
         cfg.public(), jobs.join(",")))
 }
 

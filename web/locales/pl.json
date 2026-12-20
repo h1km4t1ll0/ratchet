@@ -615,5 +615,15 @@
   "This request cannot run locally.": "Nie można wykonać tego żądania lokalnie.",
   "Another tool already uses this name. No program was run.": "Inne narzędzie używa już tej nazwy. Nie uruchomiono programu.",
   "The result did not match the requested rule. Nothing was enabled.": "Wynik nie spełnia podanej reguły. Niczego nie włączono.",
-  "Insufficient permissions": "Brak wystarczających uprawnień"
+  "Insufficient permissions": "Brak wystarczających uprawnień",
+  "Waiting for report": "Oczekiwanie na raport",
+  "Outcome unknown": "Wynik nieznany",
+  "Report recovered": "Raport odzyskany",
+  "The outcome could not be confirmed. Hex did not repeat the action.": "Nie udało się potwierdzić wyniku. Hex nie powtórzył działania.",
+  "Manual run": "Uruchomienie ręczne",
+  "Scheduled run": "Według harmonogramu",
+  "Run ID": "ID uruchomienia",
+  "Approved executable": "Zatwierdzony program",
+  "Previous report recovered. No new run started.": "Odzyskano poprzedni raport. Nie uruchomiono ponownie.",
+  "Report delivery interrupted. Check run history before starting again.": "Przerwano dostarczanie raportu. Przed ponownym uruchomieniem sprawdź historię."
 }

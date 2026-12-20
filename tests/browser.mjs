@@ -10,7 +10,7 @@ import { checkCommands } from './browser/commands.mjs'
 import { checkInlineRetention } from './browser/draft-retention.mjs'
 import { checkCalendar } from './browser/calendar.mjs'
 import { checkRecovery } from './browser/schedule-edit.mjs'
-import { checkManualRun, checkStaleEditor } from './browser/jobs.mjs'
+import { checkManualRun, checkRunRecovery, checkStaleEditor } from './browser/jobs.mjs'
 import { checkTools } from './browser/tools.mjs'
 import { checkExportApproval, checkReceipt } from './browser/tables.mjs'
 import {
@@ -30,6 +30,7 @@ async function check(page, click) {
   await checkFailedCount(page, click)
   await checkChatSwitch(page, click)
   await checkLocalDraft(page, click)
+  await checkRunRecovery(page)
   await checkVerification(page, click)
   report([...coverage, ...await page.coverage.stopJSCoverage()])
 }

@@ -136,6 +136,100 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION ratchet_private.auth(text,text,jsonb) FROM PUBLIC;
 
+-- Each transition is one RPC transaction. Keep only the reviewed identity
+-- and report metadata in transit, never the task prompt or program source.
+CREATE OR REPLACE FUNCTION ratchet_private.job_run(op text, ns text, k text, data jsonb)
+RETURNS text LANGUAGE plpgsql SET search_path = pg_catalog, ratchet_private AS $$
+DECLARE
+  slot text := 'pending-runs/' || k;
+  source text;
+  job jsonb;
+  receipt jsonb;
+  report jsonb;
+  event jsonb;
+  due bigint;
+  started bigint;
+  advance bigint;
+  recovered boolean;
+  uncertain boolean;
+  session_id text := 'job-' || k;
+BEGIN
+  IF k IS NULL OR k !~ '^[A-Za-z0-9_-]{1,58}$' THEN RAISE EXCEPTION 'Invalid task'; END IF;
+  IF op = 'run-reserve' THEN
+    SELECT value INTO source FROM objects WHERE space=ns AND key='jobs/'||k FOR UPDATE;
+    IF NOT FOUND OR source IS DISTINCT FROM data->>'source' THEN
+      RAISE EXCEPTION 'Task changed';
+    END IF;
+    job := source::jsonb;
+    due := (data->>'scheduledFor')::bigint;
+    started := (data->>'time')::bigint;
+    advance := (data->>'next')::bigint;
+    IF (job->>'id'=k AND started>0 AND (
+          (due=0 AND advance=(job->>'next')::bigint) OR
+          (due>0 AND due=(job->>'next')::bigint AND due<=started AND advance>started
+             AND NOT coalesce((job->>'paused')::boolean,false)))) IS NOT TRUE THEN
+      RAISE EXCEPTION 'Invalid task clock';
+    END IF;
+    receipt := jsonb_build_object('id',k,'runId',replace(gen_random_uuid()::text,'-',''),
+      'time',started,'scheduledFor',due,'next',advance,'phase','reserved',
+      'executable',coalesce(job->>'executable',''),'title',coalesce(job->>'title',k),
+      'chat',job ? 'script' OR job->>'prompt'='/evolve');
+    -- A conflicting slot rolls back the entire claim, including the clock.
+    INSERT INTO objects(space,key,value) VALUES(ns,slot,receipt::text);
+    IF due>0 THEN
+      UPDATE objects SET value=jsonb_set(job,'{next}',to_jsonb(advance))::text,updated_at=clock_timestamp()
+        WHERE space=ns AND key='jobs/'||k;
+    END IF;
+    RETURN receipt::text;
+  END IF;
+
+  SELECT value::jsonb INTO receipt FROM objects WHERE space=ns AND key=slot FOR UPDATE;
+  IF op='run-pending' THEN RETURN coalesce((receipt-'result')::text,''); END IF;
+  IF NOT FOUND OR receipt->>'id' IS DISTINCT FROM k OR
+      receipt->>'runId' IS DISTINCT FROM data->>'runId' THEN RETURN 'stale'; END IF;
+
+  IF op='run-record' THEN
+    IF jsonb_typeof(data->'ok') IS DISTINCT FROM 'boolean'
+        OR jsonb_typeof(data->'result') IS DISTINCT FROM 'string' THEN RETURN 'invalid'; END IF;
+    report := jsonb_build_object('phase','recorded','ok',data->'ok','result',data->'result');
+    IF receipt->>'phase'='recorded' THEN
+      -- A lost acknowledgement permits an identical write, never a replacement.
+      RETURN CASE WHEN receipt @> report THEN 'recorded' ELSE 'stale' END;
+    END IF;
+    IF receipt->>'phase' IS DISTINCT FROM 'reserved' THEN RETURN 'stale'; END IF;
+    UPDATE objects SET value=(receipt||report)::text,updated_at=clock_timestamp() WHERE space=ns AND key=slot;
+    RETURN 'recorded';
+  END IF;
+
+  IF op<>'run-publish' OR receipt->>'phase' IS DISTINCT FROM data->>'phase'
+      OR jsonb_typeof(data->'recovered') IS DISTINCT FROM 'boolean' THEN RETURN 'stale'; END IF;
+  recovered := (data->>'recovered')::boolean;
+  uncertain := receipt->>'phase'='reserved';
+  IF uncertain AND recovered THEN
+    receipt := receipt || jsonb_build_object('ok',false,'result',
+      'The outcome could not be confirmed. Hex did not repeat the action.');
+  ELSIF receipt->>'phase' IS DISTINCT FROM 'recorded' THEN
+    RETURN 'stale';
+  END IF;
+  event := jsonb_build_object('runId',receipt->'runId','scheduledFor',receipt->'scheduledFor',
+    'executable',receipt->'executable','recovered',recovered,'status',
+    CASE WHEN uncertain THEN 'unknown' WHEN receipt->'ok'='true'::jsonb THEN 'success' ELSE 'failed' END);
+  -- Agent jobs already trace their own replies. A deleted conversation stays deleted.
+  IF ((receipt->>'chat')::boolean OR uncertain) AND NOT (receipt ? 'deleted') THEN
+    INSERT INTO objects(space,key,value) VALUES(ns,'titles/'||session_id,'Hex · '||(receipt->>'title'))
+      ON CONFLICT(space,key) DO UPDATE SET value=excluded.value WHERE objects.value='';
+    PERFORM public.ratchet('append',ns,'sessions/'||session_id,(event || jsonb_build_object(
+      'time',floor(extract(epoch FROM clock_timestamp())*1000)::bigint,'job',receipt->'title',
+      'role',CASE WHEN receipt->'ok'='true'::jsonb THEN 'assistant' ELSE 'error' END,
+      'content',receipt->'result'))::text||chr(10));
+  END IF;
+  PERFORM public.ratchet('append',ns,'jobs',(event || jsonb_build_object('id',k,'title',receipt->'title',
+    'time',receipt->'time','ok',receipt->'ok','result',receipt->'result'))::text||chr(10));
+  DELETE FROM objects WHERE space=ns AND key=slot;
+  RETURN 'published';
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.job_run(text,text,text,jsonb) FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION public.ratchet(op text, ns text, k text, v text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, ratchet_private AS $$
 DECLARE result text; previous_note objects%ROWTYPE; next_text text;
@@ -145,6 +239,8 @@ BEGIN
   END IF;
   CASE op
   WHEN 'auth' THEN result := ratchet_private.auth(ns,k,v::jsonb);
+  WHEN 'run-reserve', 'run-record', 'run-publish', 'run-pending' THEN
+    result := ratchet_private.job_run(op,ns,k,CASE WHEN op='run-pending' THEN '{}'::jsonb ELSE v::jsonb END);
   WHEN 'session-list' THEN
     SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'title',title) ORDER BY modified DESC),'[]'::jsonb)::text INTO result
       FROM (SELECT substr(o.key,10) AS id,coalesce(t.value,'') AS title,o.updated_at AS modified
@@ -234,6 +330,10 @@ BEGIN
       FROM (SELECT key,updated_at FROM objects WHERE space=ns AND starts_with(key,k)
         ORDER BY updated_at DESC LIMIT 512) t;
   WHEN 'delete-chat' THEN
+    IF starts_with(k,'job-') THEN
+      UPDATE objects SET value=(value::jsonb||'{"deleted":true}'::jsonb)::text
+        WHERE space=ns AND key='pending-runs/'||substr(k,5);
+    END IF;
     DELETE FROM objects WHERE space=ns AND key IN ('sessions/'||k, 'titles/'||k);
     DELETE FROM events WHERE space=ns AND key='sessions/'||k;
   WHEN 'delete' THEN

@@ -615,5 +615,15 @@
   "This request cannot run locally.": "Tento požadavek nelze spustit místně.",
   "Another tool already uses this name. No program was run.": "Tento název už používá jiný nástroj. Žádný program se nespustil.",
   "The result did not match the requested rule. Nothing was enabled.": "Výsledek neodpovídá požadovanému pravidlu. Nic se neaktivovalo.",
-  "Insufficient permissions": "Nedostatečná oprávnění"
+  "Insufficient permissions": "Nedostatečná oprávnění",
+  "Waiting for report": "Čekání na zprávu",
+  "Outcome unknown": "Výsledek neznámý",
+  "Report recovered": "Zpráva obnovena",
+  "The outcome could not be confirmed. Hex did not repeat the action.": "Výsledek se nepodařilo potvrdit. Hex akci neopakoval.",
+  "Manual run": "Ruční spuštění",
+  "Scheduled run": "Plánované spuštění",
+  "Run ID": "ID spuštění",
+  "Approved executable": "Schválený program",
+  "Previous report recovered. No new run started.": "Předchozí zpráva byla obnovena. K novému spuštění nedošlo.",
+  "Report delivery interrupted. Check run history before starting again.": "Doručení zprávy bylo přerušeno. Před dalším spuštěním zkontrolujte historii."
 }

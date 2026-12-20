@@ -1,0 +1,69 @@
+// The workspace lock spans admission, execution and reporting. After an
+// interruption the scheduler may only publish, even if execution never began.
+use crate::{Res, cron, db, json};
+use crate::json::{Value, quote as q};
+
+fn next_clock(job: &Value, start: u64) -> Res<u64> {
+    if job.get("script").is_ok() {
+        return cron::next(job.field("cron")?, job.field("offset")?, start);
+    }
+    let minutes = job.field("minutes")?.parse::<u64>().unwrap_or(0);
+    if minutes == 0 || minutes > 43200 { return Err("Invalid task interval.".to_string()); }
+    Ok(start + minutes * 60000)
+}
+
+fn step(row: &Value, id: &str, fresh: bool, matches: bool) -> Res<bool> {
+    let token = row.field("runId")?;
+    let valid = token.len() == 32 && token.chars().all(|c| c.is_ascii_hexdigit());
+    let saved = match row.field("phase")? {
+        "reserved" => false,
+        "recorded" => true,
+        _ => return Err("Invalid task receipt.".to_string()),
+    };
+    gate::run_step(row.field("id")? == id && matches, valid, fresh, saved)
+        .ok_or("Invalid task receipt.".to_string())
+}
+
+#[unconfined]
+pub fn reserve(id: &str, source: &str, job: &Value, scheduled: bool, start: u64) -> Res<String> {
+    let clock = job.get("next")?.number()?;
+    let due = if scheduled { clock } else { 0 };
+    let next = if scheduled { next_clock(job, start)? } else { clock };
+    let executable = super::identity(job)?.unwrap_or("");
+    let request = format!("{{\"source\":{},\"time\":{start},\"scheduledFor\":{due},\"next\":{next}}}", q(source));
+    let raw = db::rpc("run-reserve", id, &request)?;
+    let row = json::parse(&raw)?;
+    let matches = row.get("time")?.number()? == start && row.get("scheduledFor")?.number()? == due
+        && row.get("next")?.number()? == next && row.field("executable")? == executable;
+    if !step(&row, id, true, matches)? { return Err("Invalid task receipt.".to_string()); }
+    Ok(row.field("runId")?.to_string())
+}
+
+#[unconfined]
+fn publish(id: &str, token: &str, phase: &str, recovered: bool) -> Res<()> {
+    let data = format!("{{\"runId\":{},\"phase\":{},\"recovered\":{recovered}}}", q(token), q(phase));
+    if db::rpc("run-publish", id, &data)? != "published" {
+        return Err("Task report changed.".to_string());
+    }
+    Ok(())
+}
+
+#[unconfined]
+pub fn finish(id: &str, token: &str, ok: bool, text: &str) -> Res<()> {
+    let data = format!("{{\"runId\":{},\"ok\":{ok},\"result\":{}}}", q(token), q(text));
+    // Retry only the idempotent write. Never repeat a runner or provider call.
+    let saved = db::rpc("run-record", id, &data).or_else(|_| db::rpc("run-record", id, &data))?;
+    if saved != "recorded" { return Err("Task report changed.".to_string()); }
+    publish(id, token, "recorded", false)
+}
+
+#[unconfined]
+pub fn recover(id: &str) -> Res<bool> {
+    super::path(id)?;
+    let raw = db::rpc("run-pending", id, "")?;
+    if raw.is_empty() { return Ok(false); }
+    let row = json::parse(&raw)?;
+    if step(&row, id, false, true)? { return Err("Invalid task receipt.".to_string()); }
+    publish(id, row.field("runId")?, row.field("phase")?, true)?;
+    Ok(true)
+}

@@ -19,6 +19,8 @@ for (const key of [
   'Another tool already uses this name. No program was run.',
   'The result did not match the requested rule. Nothing was enabled.',
   'Insufficient permissions',
+  'Previous report recovered. No new run started.',
+  'Report delivery interrupted. Check run history before starting again.',
 ]) assert.ok(reference[key], 'Missing server message: ' + key)
 const codes = Array.from(read('../frontend/i18n.ts').matchAll(/^  ([a-z]{2}): \[/gm), (match) => match[1])
 assert.deepEqual(codes.sort(), ['en', ...locales.map((file) => file.slice(0, -5))].sort())

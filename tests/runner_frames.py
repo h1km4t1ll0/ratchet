@@ -30,7 +30,10 @@ class TestSettings(BaseHTTPRequestHandler):
             return
         operation = request["op"]
         if hasattr(self.server, "plan"):
-            if operation not in ("get", "list", "load-settings"):
+            # A schedule approval checks for a stranded receipt before
+            # contacting the runner. Only its read-only lookup is allowed.
+            pending = operation == "run-pending" and request.get("k") == "preview" and request.get("v") == ""
+            if operation not in ("get", "list", "load-settings") and not pending:
                 self.server.changes.append((operation, request.get("k")))
         if operation not in ("get", "load-settings") and not hasattr(self.server, "plan"):
             self.send_error(400)

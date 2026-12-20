@@ -1,7 +1,7 @@
 import { proofBadge, proofError } from '../hex/proof.js'
 import type { State, Message, ToolPlan, Plan } from '../types.js'
 import { tr } from '../i18n.js'
-import { chatPlan } from '../hex/plans.js'
+import { chatPlan, runEvidence, unknownReport } from '../hex/plans.js'
 import { editPreview, markdown, settingPreview } from './markdown.js'
 import { reasoningSlot } from './reasoning.js'
 import { icon as i } from '../art.js'
@@ -54,6 +54,7 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
           active,
           job,
           admin,
+          !!job && s.pendingRuns?.includes(job.id) === true,
         )
       }
       if (m.role === 'user') {
@@ -62,9 +63,11 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
         const save = admin && !m.content.trimStart().startsWith('/') ? ib('skillFromMessage', 'skill', tr('Save skill'), n) : ''
         return `<div class="msg user pre"><span>${text}</span>${reuse}${save}</div>${reasoningSlot(session, m.time)}`
       }
+      if (m.job && m.status === 'unknown')
+        return `<div class="msg"><strong>${tr('Outcome unknown')}</strong> · ${date(m.time)}${unknownReport()}${runEvidence(m)}</div>`
       if (m.role === 'assistant')
-        return `<div class="msg"><div class="author"><img src="/mark.svg" alt="">Ratchet <small>${date(m.time)}</small><div class="grow"></div>${ib('copy', 'copy', tr('Copy'), n)}${admin ? ib('noteDraft', 'memory', tr('Add to memory'), n) : ''}${button('feedback', 'evolve', tr('Improve'), n, 'quiet feedback', tr('How should Hex respond differently?'))}</div><div class="pre">${markdown(m.content, admin)}</div></div>`
-      if (m.role === 'error') return `<div class="msg danger pre">${proofError(tr(m.content))}</div>`
+        return `<div class="msg"><div class="author"><img src="/mark.svg" alt="">Ratchet <small>${date(m.time)}</small><div class="grow"></div>${ib('copy', 'copy', tr('Copy'), n)}${admin ? ib('noteDraft', 'memory', tr('Add to memory'), n) : ''}${button('feedback', 'evolve', tr('Improve'), n, 'quiet feedback', tr('How should Hex respond differently?'))}</div><div class="pre">${markdown(m.content, admin)}</div>${runEvidence(m)}</div>`
+      if (m.role === 'error') return `<div class="msg danger pre">${proofError(tr(m.content))}${runEvidence(m)}</div>`
       if (m.role === 'export_receipt') {
         const enabled = s.config.tools.split(',')
         return exportCard(messages, n, tenant, admin && !waiting && enabled.includes('read'), enabled.includes('skill'))

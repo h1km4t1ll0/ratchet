@@ -615,5 +615,15 @@
   "This request cannot run locally.": "Bu istek yerel olarak çalıştırılamaz.",
   "Another tool already uses this name. No program was run.": "Bu adı başka bir araç kullanıyor. Hiçbir program çalıştırılmadı.",
   "The result did not match the requested rule. Nothing was enabled.": "Sonuç istenen kurala uymadı. Hiçbir araç etkinleştirilmedi.",
-  "Insufficient permissions": "Yetersiz izin"
+  "Insufficient permissions": "Yetersiz izin",
+  "Waiting for report": "Rapor bekleniyor",
+  "Outcome unknown": "Sonuç bilinmiyor",
+  "Report recovered": "Rapor kurtarıldı",
+  "The outcome could not be confirmed. Hex did not repeat the action.": "Sonuç doğrulanamadı. Hex işlemi tekrarlamadı.",
+  "Manual run": "Elle çalıştırma",
+  "Scheduled run": "Zamanlanmış çalıştırma",
+  "Run ID": "Çalıştırma kimliği",
+  "Approved executable": "Onaylanan program",
+  "Previous report recovered. No new run started.": "Önceki rapor kurtarıldı. Yeni çalıştırma başlatılmadı.",
+  "Report delivery interrupted. Check run history before starting again.": "Rapor iletimi kesildi. Tekrar çalıştırmadan önce geçmişi kontrol edin."
 }

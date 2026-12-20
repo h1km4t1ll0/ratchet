@@ -16,9 +16,11 @@ docker run --rm --platform linux/amd64 --network none --read-only --pids-limit 6
   --cap-drop=ALL --security-opt=no-new-privileges --user "$(id -u):$(id -g)" \
   --tmpfs /tmp:rw,size=8m -w /tmp -v "$PWD/build/runtime/ratchet:/engine:ro" \
   -v "$PWD/tests/runner_frames.py:/suite/runner_frames.py:ro" \
+  -v "$PWD/tests/receipts:/suite/receipts:ro" \
   -v "$PWD/tests/saved_programs.py:/suite/saved_programs.py:ro" \
   python:3.12-slim python -B /suite/saved_programs.py
 scripts/runner
+sh tests/receipts/run.sh
 ns="test_$(openssl rand -hex 8)"
 dir="$PWD/build/$ns"
 mkdir -p "$dir/workspace" "$dir/tenants" "$dir/project/docs"

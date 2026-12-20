@@ -615,5 +615,15 @@
   "This request cannot run locally.": "无法在本地执行此请求。",
   "Another tool already uses this name. No program was run.": "其他工具已使用此名称。未运行任何程序。",
   "The result did not match the requested rule. Nothing was enabled.": "结果不符合指定规则。未启用任何工具。",
-  "Insufficient permissions": "权限不足"
+  "Insufficient permissions": "权限不足",
+  "Waiting for report": "等待报告",
+  "Outcome unknown": "结果未知",
+  "Report recovered": "报告已恢复",
+  "The outcome could not be confirmed. Hex did not repeat the action.": "无法确认结果。Hex 没有重复执行此操作。",
+  "Manual run": "手动运行",
+  "Scheduled run": "定时运行",
+  "Run ID": "运行 ID",
+  "Approved executable": "已批准的可执行文件",
+  "Previous report recovered. No new run started.": "已恢复上次的报告。未启动新的运行。",
+  "Report delivery interrupted. Check run history before starting again.": "报告发送中断。请先查看运行历史再决定是否重新运行。"
 }

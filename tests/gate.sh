@@ -135,3 +135,8 @@ expect_rejection chat_tool '/^    if admin /s/writable \&\& //' 'local tool exec
 expect_rejection chat_tool '/^    if admin /s/identical \&\& //' 'a matching name with a different program'
 expect_rejection chat_tool '/^    if admin /s/identical \&\& pinned/identical/' 'a program without approval evidence'
 expect_rejection chat_tool 's/Some(installed)/Some(true)/' 'using a proposal before approval'
+expect_rejection run_step '/^    if bound /s/bound \&\& //' 'dispatching another task’s receipt'
+expect_rejection run_step '/^    if bound /s/token \&\& //' 'accepting a missing run token'
+expect_rejection run_step '/^    if bound /s/ \&\& (!fresh || !recorded)//' 'dispatching a recorded outcome'
+expect_rejection run_step '/^    if bound /s/Some(fresh)/Some(true)/' 'repeating an interrupted side effect on recovery'
+expect_rejection run_step '/^    if bound /s/!fresh || //' 'dropping a recorded outcome during recovery'

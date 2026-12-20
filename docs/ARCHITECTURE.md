@@ -72,6 +72,8 @@ A verified program may request a model report. An unexecuted tool request on the
 
 For manual runs the browser asks for a status receipt. The server returns the job ID and the outcome recorded for this invocation after writing the event. Older callers still receive the acknowledgement that an event was recorded, including on failure. The browser never takes an acknowledgement, a missing entry or an earlier success as evidence of this run's success. [Browser checks](../tests/browser/jobs.mjs) cover ambiguous responses. [Integration tests](../tests/integration/manual.mjs) revoke a saved script's permission and restore it between manual runs.
 
+Each run also has a [durable receipt](SCHEDULE_RECOVERY.md). A restart can deliver a recorded outcome without invoking the job again. If the outcome was never recorded, the report explicitly states that it is unknown.
+
 ### Compiler isolation
 
 The compiler reads the [proof kit](../scripts/proof-kit) at `/proof` inside its chroot. AnTT reads the ELF build ID at `/proc/self/exe` to check artifact compatibility. The image places the actual pinned compiler at that path in the compiler jail. No procfs is mounted there. The program runs in a smaller root containing only its executable, with a separate eight-second wall clock limit and three seconds of CPU time.

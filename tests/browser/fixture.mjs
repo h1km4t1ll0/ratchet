@@ -217,6 +217,6 @@ async function setup(page) {
 }
 
 export {
-  base, account, coverage, checkpoint, setup, messages, requests, proof, snippet, draft,
+  base, state, account, coverage, checkpoint, setup, messages, requests, proof, snippet, draft,
   refusal, exactExample, exactOutput, exportName,
 }

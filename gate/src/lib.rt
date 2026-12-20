@@ -435,3 +435,14 @@ pub fn chat_tool(admin: bool, writable: bool, installed: bool, identical: bool, 
 {
     if admin && writable && (!installed || (identical && pinned)) { Some(installed) } else { None }
 }
+
+/// Only a fresh, matching reservation can start work. A recovered receipt
+/// can deliver an outcome (including uncertainty) but can never start work.
+#[total]
+pub fn run_step(bound: bool, token: bool, fresh: bool, recorded: bool) -> Option<bool>
+    ensures allowed { elim result [ Some it ↦ ((bound && token) && (not fresh || not recorded)) ≡ true | None ↦ ((bound && token) && (not fresh || not recorded)) ≡ false ] }
+    ensures dispatch { elim result [ Some it ↦ it ≡ fresh | None ↦ true ≡ true ] }
+    ensures unused { elim result [ Some it ↦ it ≡ true → recorded ≡ false | None ↦ true ≡ true ] }
+{
+    if bound && token && (!fresh || !recorded) { Some(fresh) } else { None }
+}

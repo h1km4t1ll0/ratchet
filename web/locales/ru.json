@@ -615,5 +615,15 @@
   "This request cannot run locally.": "Не удалось выполнить этот запрос локально.",
   "Another tool already uses this name. No program was run.": "Это имя уже занято другим инструментом. Запуска не было.",
   "The result did not match the requested rule. Nothing was enabled.": "Результат не соответствует запрошенному правилу. Инструмент не включён.",
-  "Insufficient permissions": "Недостаточно прав"
+  "Insufficient permissions": "Недостаточно прав",
+  "Waiting for report": "Ожидаем отчёт",
+  "Outcome unknown": "Исход неизвестен",
+  "Report recovered": "Отчёт восстановлен",
+  "The outcome could not be confirmed. Hex did not repeat the action.": "Подтвердить результат не удалось. Хекс не повторял действие.",
+  "Manual run": "Ручной запуск",
+  "Scheduled run": "По расписанию",
+  "Run ID": "ID запуска",
+  "Approved executable": "Одобренная программа",
+  "Previous report recovered. No new run started.": "Прошлый отчёт восстановлен. Нового запуска не было.",
+  "Report delivery interrupted. Check run history before starting again.": "Доставка отчёта прервалась. Перед повторным запуском проверьте историю."
 }

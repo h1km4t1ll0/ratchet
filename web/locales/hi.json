@@ -615,5 +615,15 @@
   "This request cannot run locally.": "यह अनुरोध स्थानीय रूप से नहीं चल सकता।",
   "Another tool already uses this name. No program was run.": "यह नाम किसी दूसरे टूल का है। कोई प्रोग्राम नहीं चला।",
   "The result did not match the requested rule. Nothing was enabled.": "नतीजा दिए गए नियम से मेल नहीं खाता। कोई टूल चालू नहीं किया गया।",
-  "Insufficient permissions": "पर्याप्त अनुमतियाँ नहीं हैं"
+  "Insufficient permissions": "पर्याप्त अनुमतियाँ नहीं हैं",
+  "Waiting for report": "रिपोर्ट की प्रतीक्षा है",
+  "Outcome unknown": "परिणाम अज्ञात है",
+  "Report recovered": "रिपोर्ट बहाल हुई",
+  "The outcome could not be confirmed. Hex did not repeat the action.": "परिणाम की पुष्टि नहीं हो सकी। Hex ने कार्रवाई नहीं दोहराई।",
+  "Manual run": "मैन्युअल रन",
+  "Scheduled run": "निर्धारित रन",
+  "Run ID": "रन आईडी",
+  "Approved executable": "स्वीकृत प्रोग्राम",
+  "Previous report recovered. No new run started.": "पिछली रिपोर्ट बहाल हुई। नया रन शुरू नहीं हुआ।",
+  "Report delivery interrupted. Check run history before starting again.": "रिपोर्ट भेजने में बाधा आई। दोबारा शुरू करने से पहले इतिहास देखें।"
 }

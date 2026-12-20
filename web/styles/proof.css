@@ -362,3 +362,40 @@
 .file-content code {
   white-space: pre-wrap;
 }
+
+.run-unknown,
+.run-wait {
+  color: #f3cb88;
+  line-height: 1.5;
+}
+.run-unknown {
+  margin: 8px 0;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid currentColor;
+}
+.run-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+details.run-evidence {
+  margin-block: 8px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  white-space: normal;
+  font-size: 14px;
+}
+details.run-evidence summary {
+  padding: 9px 0;
+  color: #bbc8da;
+}
+.run-evidence code {
+  display: block;
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  direction: ltr;
+  user-select: all;
+}

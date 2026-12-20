@@ -155,7 +155,12 @@ export function flows(options: FlowOptions) {
           await render()
           return
         }
-        const receipt = await api('runJob', { id: k, receipt: 'status' })
+        const receipt = await api('runJob', { id: k, receipt: 'status' }).catch(async error => {
+          // A lost response can follow a committed run. Refresh its state,
+          // without resubmitting the action or dropping an unrelated draft.
+          if (b.isConnected && !modal.open) await render().catch(() => {})
+          throw error
+        })
         await render()
         if (receipt === true || receipt?.id !== k || typeof receipt.ok !== 'boolean') {
           notice(tr('Could not confirm the task result'))

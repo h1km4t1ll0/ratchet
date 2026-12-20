@@ -30,7 +30,22 @@ export interface Config {
   tools: string
   canPropose: boolean
 }
-export interface Message { local?: boolean; role: string; content: string; time: number; decision?: string; job?: string }
+// Older rows predate the durable scheduler ledger.
+export interface RunReceipt {
+  runId?: string
+  scheduledFor?: number
+  status?: 'unknown' | 'success' | 'failed'
+  executable?: string
+  recovered?: boolean
+}
+export interface RunReport extends RunReceipt {
+  id: string
+  ok: boolean
+  time: number
+  title: string
+  result: string
+}
+export interface Message extends RunReceipt { local?: boolean; role: string; content: string; time: number; decision?: string; job?: string }
 export interface Review {
   checked?: string
   sample?: string
@@ -79,7 +94,8 @@ export interface State {
   memoryRevision: string
   policy: string
   previous: boolean
-  history: { id: string; ok: boolean; time: number; title: string; result: string }[]
+  history: RunReport[]
+  pendingRuns?: string[]
   jobs: Job[]
   extensions?: boolean
   patches?: Patch[]

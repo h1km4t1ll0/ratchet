@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { base, draft } from './fixture.mjs'
+import { base, draft, state, proof } from './fixture.mjs'
 
 export async function checkManualRun(page, click) {
   // The fixture returns an empty history. A missing entry cannot tell the
@@ -73,4 +73,73 @@ export async function checkStaleEditor(page, click, form) {
     await page.unroute(base + '/api', handler)
   }
   await title.fill(initial)
+}
+
+// A paused task can have a report in transit. Follow it through the real
+// poller without clicking Run again or reloading the application.
+export async function checkRunRecovery(page) {
+  const origin = page.url()
+  const id = 'receipt-test'
+  const trigger = { ...draft, id, executable: proof, next: 0, paused: true }
+  const time = Date.now()
+  const known = { id, title: 'Folder check', time, scheduledFor: time - 60000,
+    ok: true, status: 'success', result: 'Folder unchanged', runId: '1'.repeat(32), executable: proof, recovered: true }
+  const unknown = { ...known, time: time + 1, scheduledFor: 0, ok: false, status: 'unknown',
+    result: 'Unconfirmed output must stay hidden', runId: '2'.repeat(32) }
+  const stale = { ...known, runId: '3'.repeat(32), executable: 'b'.repeat(64), result: 'Previous version' }
+  const chat = 'job-' + id
+  let pending = true
+  let runs = 0
+  const handler = async route => {
+    const req = route.request().postDataJSON()
+    if (req.op === 'runJob') runs++
+    if (req.op === 'state') return route.fulfill({ json: { data: {
+      ...state, jobs: [trigger], sessions: [{ id: chat, title: 'Reports' }],
+      pendingRuns: pending ? [id] : [], history: pending ? [known] : [known, unknown, stale],
+    } } })
+    if (req.op === 'messages' && req.id === chat) return route.fulfill({ json: { data: [
+      { ...known, role: 'assistant', job: known.title, content: known.result },
+      { ...unknown, role: 'error', job: unknown.title, content: unknown.result },
+    ] } })
+    return route.fallback()
+  }
+  await page.route(base + '/api', handler)
+  try {
+    await page.setViewportSize({ width: 320, height: 720 })
+    await page.evaluate(() => { location.hash = '#/scripts' })
+    const task = page.locator('[data-job="receipt-test"]')
+    await task.getByText('Waiting for report').waitFor()
+    assert.equal(await task.locator('[data-act=runJob]').count(), 0)
+    assert.match(await task.innerText(), /Report recovered/)
+    pending = false
+    await task.getByText('Outcome unknown', { exact: false }).waitFor({ timeout: 35000 })
+    assert.equal(await task.locator('[data-act=runJob]').count(), 1)
+    assert.doesNotMatch(await task.textContent(), /Previous version|Unconfirmed output/)
+    await task.locator(':scope > details > summary').press('Enter')
+    await task.getByText('Manual run').press('Space')
+    const evidence = task.locator('.run-evidence')
+    await evidence.locator('code').first().waitFor()
+    assert.deepEqual(await evidence.locator('code').allTextContents(), [unknown.runId, proof])
+    assert.match(await task.innerText(), /Hex did not repeat the action/)
+    assert.ok(await task.evaluate(el => el.scrollWidth <= el.clientWidth))
+    await page.locator('.hex-history > summary').press('Enter')
+    await page.getByText('Folder unchanged', { exact: true }).waitFor()
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await task.locator('[data-act=open]').click()
+    await page.locator('#feed .run-unknown').waitFor()
+    assert.doesNotMatch(await page.innerText('#feed'), /Unconfirmed output|Task failed/)
+    const receipts = page.locator('#feed .run-evidence')
+    assert.equal(await receipts.count(), 2)
+    assert.match(await receipts.first().innerText(), /Report recovered.*Scheduled run/)
+    await receipts.last().locator('summary').press('Enter')
+    assert.deepEqual(await receipts.last().locator('code').allTextContents(), [unknown.runId, proof])
+    await page.setViewportSize({ width: 320, height: 720 })
+    assert.ok(await receipts.last().evaluate(el => el.scrollWidth <= el.clientWidth))
+    assert.equal(runs, 0)
+  } finally {
+    await page.unroute(base + '/api', handler)
+    await page.goto(origin)
+    await page.waitForSelector('.suggestions [data-act=writeScript]')
+  }
+  console.log('PASS  pending, recovered and unknown task outcomes, proof identity, keyboard and stale versions')
 }

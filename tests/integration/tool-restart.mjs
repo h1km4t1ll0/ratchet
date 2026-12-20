@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 // scripts/test owns this ephemeral namespace. Pin the container ID and the
 // current loopback mapping before restarting only the disposable engine.
-async function restart(root, url, reconnect) {
+export async function restart(root, url, reconnect) {
   const name = process.env.RATCHET_TEST_ENGINE
   assert.match(name, /^test_[0-9a-f]{16}$/)
   const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', timeout: 60000 }).trim()

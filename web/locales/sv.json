@@ -615,5 +615,15 @@
   "This request cannot run locally.": "Den här begäran kan inte köras lokalt.",
   "Another tool already uses this name. No program was run.": "Ett annat verktyg använder redan namnet. Inget program kördes.",
   "The result did not match the requested rule. Nothing was enabled.": "Resultatet följer inte den begärda regeln. Inget aktiverades.",
-  "Insufficient permissions": "Otillräcklig behörighet"
+  "Insufficient permissions": "Otillräcklig behörighet",
+  "Waiting for report": "Väntar på rapport",
+  "Outcome unknown": "Okänt resultat",
+  "Report recovered": "Rapporten återställd",
+  "The outcome could not be confirmed. Hex did not repeat the action.": "Resultatet kunde inte bekräftas. Hex upprepade inte åtgärden.",
+  "Manual run": "Manuell körning",
+  "Scheduled run": "Schemalagd körning",
+  "Run ID": "Körnings-ID",
+  "Approved executable": "Godkänt program",
+  "Previous report recovered. No new run started.": "Föregående rapport återställd. Ingen ny körning startade.",
+  "Report delivery interrupted. Check run history before starting again.": "Rapportleveransen avbröts. Kontrollera historiken innan du startar igen."
 }

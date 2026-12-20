@@ -1,5 +1,5 @@
 import { proofBadge } from './proof.js'
-import type { State, Plan, Job, Review, Message } from '../types.js'
+import type { State, Plan, Job, Review, Message, RunReceipt, RunReport } from '../types.js'
 import { frequency, offset, zone, runDate } from './calendar.js'
 import { dayPicker } from './schedule-time.js'
 import { tr, localized } from '../i18n.js'
@@ -32,13 +32,49 @@ export function requestForm(k: string, text = '', compact = false) {
  ${compact ? '' : `<div class="samples"><small>${tr('Try')}</small>${templates(k)}</div>`}
  </form>`
 }
+function runButton(id: string, pending: boolean) {
+  return pending
+    ? `<span class="run-wait" role="status">${icon('clock', 16)}${tr('Waiting for report')}</span>`
+    : button('runJob', 'play', tr('Run'), id, 'quiet')
+}
+
+// The digest identifies the approved program, even when execution is
+// uncertain. It cannot certify that this action completed successfully.
+export function runEvidence(run: RunReceipt) {
+  const { runId, scheduledFor, executable } = run
+  if (!runId || !/^[a-f0-9]{32}$/.test(runId) || scheduledFor === undefined ||
+      !Number.isSafeInteger(scheduledFor) || scheduledFor < 0) return ''
+  const when = scheduledFor ? tr('Scheduled run') + ' · ' + date(scheduledFor) : tr('Manual run')
+  const recovered = run.recovered && run.status !== 'unknown' ? tr('Report recovered') + ' · ' : ''
+  const program = executable && /^[a-fA-F0-9]{64}$/.test(executable)
+    ? `<small>${tr('Approved executable')} · SHA-256</small><code>${h(executable)}</code>` : ''
+  return `<details class="run-evidence"><summary>${recovered}${when}</summary><small>${tr('Run ID')}</small><code>${h(runId)}</code>${program}</details>`
+}
+
+export function unknownReport() {
+  return `<div class="run-unknown">${tr('The outcome could not be confirmed. Hex did not repeat the action.')}</div>`
+}
+
+function reportLabel(run: RunReport, latest = false) {
+  if (run.status === 'unknown') return tr('Outcome unknown')
+  if (run.ok === false) return tr('Error')
+  if (run.recovered) return tr('Report recovered')
+  return latest ? tr('Last report') : tr('Report ready')
+}
+
+function reportBody(run: RunReport) {
+  const body = run.status === 'unknown' ? unknownReport() : `<div class="pre">${h(run.result)}</div>`
+  return body + runEvidence(run)
+}
+
 function schedules(s: State) {
   const cards = s.jobs
     .map((j) => {
       const info = j.cron
         ? frequency(j.cron) + ' · ' + zone(j.offset)
         : `${tr('Interval in minutes')} · ` + j.minutes
-      const result = s.history.findLast((x) => x.id === j.id)
+      const result = s.history.findLast(x => x.id === j.id && (!x.runId || x.executable === (j.executable || '')))
+      const pending = s.pendingRuns?.includes(j.id) === true
       const toggle = j.paused
         ? button('resumeJob', 'play', tr('Enable'), j.id, 'quiet')
         : button('pauseJob', 'pause', tr('Pause'), j.id, 'quiet')
@@ -46,8 +82,8 @@ function schedules(s: State) {
    <div class="row"><span class="job-icon">${icon('clock', 20)}</span><div class="grow"><h3>${h(j.title || j.id)}</h3><small>${h(info)}</small></div>${j.script ? ib('editJob', 'edit', tr('Edit task'), j.id) : ''}${ib('unschedule', 'trash', tr('Delete task'), j.id)}</div>
    <p class="pre">${h(j.prompt)}</p>
    <div class="next-run ${j.paused ? 'paused' : ''}">${j.paused ? tr('Paused') : `${tr('Next run')} · ` + runDate(j.next, j.offset || offset())}</div>
-   ${result ? `<details><summary>${result.ok === false ? tr('Error') : tr('Last report')} · ${date(result.time)}</summary><div class="pre">${h(result.result)}</div></details>` : ''}
-   <div class="job-actions">${button('runJob', 'play', tr('Run'), j.id, 'quiet')}${j.script ? toggle : ''}${copyLink('#/scripts/' + j.id)}${s.sessions.some((x) => x.id === 'job-' + j.id) ? button('open', 'chat', tr('Reports'), 'job-' + j.id, 'quiet') : ''}</div>
+   ${result ? `<details><summary>${reportLabel(result, true)} · ${date(result.time)}</summary>${reportBody(result)}</details>` : ''}
+   <div class="job-actions">${runButton(j.id, pending)}${j.script ? toggle : ''}${copyLink('#/scripts/' + j.id)}${s.sessions.some((x) => x.id === 'job-' + j.id) ? button('open', 'chat', tr('Reports'), 'job-' + j.id, 'quiet') : ''}</div>
    </article>`
     })
     .join('')
@@ -63,7 +99,7 @@ function schedules(s: State) {
          .reverse()
          .map(
            (j) =>
-             `<div><small>${date(j.time)} · ${h(j.title || j.id)}</small><p class="pre">${h(j.result)}</p></div>`,
+             `<div><small>${date(j.time)} · ${h(j.title || j.id)} · ${reportLabel(j)}</small>${reportBody(j)}</div>`,
          )
          .join('')}</details>`
      : ''
@@ -82,11 +118,11 @@ export function workflow(s: State, k: string) {
  </div></div>`
 }
 
-export function chatPlan(row: Message, active: boolean, job: Job | false | undefined, admin: boolean) {
+export function chatPlan(row: Message, active: boolean, job: Job | false | undefined, admin: boolean, pending: boolean) {
   if (job) {
-    return `<article class="live-job"><div class="row"><span class="job-icon">${icon('clock', 18)}</span><div class="grow"><strong>${h(job.title)}</strong><small>${h(frequency(job.cron))} · ${zone(job.offset)}</small></div>
+    return `<article class="live-job" data-run-task="${h(job.id)}"><div class="row"><span class="job-icon">${icon('clock', 18)}</span><div class="grow"><strong>${h(job.title)}</strong><small>${h(frequency(job.cron))} · ${zone(job.offset)}</small></div>
    ${admin ? ib('editInThread', 'edit', tr('Edit task'), job.id) : ''}</div>
-   ${admin ? `<div class="job-actions">${button('runJob', 'play', tr('Run'), job.id, 'quiet')}${job.paused ? button('resumeJob', 'play', tr('Enable'), job.id, 'quiet') : button('pauseJob', 'pause', tr('Pause'), job.id, 'quiet')}${copyLink('#/scripts/' + job.id)}</div>` : ''}</article>`
+   ${admin ? `<div class="job-actions">${runButton(job.id, pending)}${job.paused ? button('resumeJob', 'play', tr('Enable'), job.id, 'quiet') : button('pauseJob', 'pause', tr('Pause'), job.id, 'quiet')}${copyLink('#/scripts/' + job.id)}</div>` : ''}</article>`
   }
 
   const data = JSON.parse(row.content)

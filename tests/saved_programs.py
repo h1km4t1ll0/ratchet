@@ -14,6 +14,8 @@ from socketserver import TCPServer
 from threading import Thread
 
 from runner_frames import InvalidReply, frame
+from receipts import peer
+from receipts.interruptions import Interruptions
 
 
 OLD = "a" * 64
@@ -37,6 +39,8 @@ class Records(BaseHTTPRequestHandler):
         records = self.server.records
         op, key, value = data["op"], data["k"], data["v"]
         result = ""
+        if op.startswith("run-"):
+            return peer.handle(self, op, key, value)
         if op == "get":
             result = records.get(key, "")
         elif op == "put":
@@ -72,7 +76,7 @@ def report(digest=OLD, line="sample"):
     return frame(verdict="passed", sha256=digest) + frame(line=line) + frame(done=True)
 
 
-class SavedPrograms(unittest.TestCase):
+class SavedPrograms(Interruptions, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db = HTTPServer(("127.0.0.1", 0), Records)
@@ -89,9 +93,16 @@ class SavedPrograms(unittest.TestCase):
         self.db.settings = ""
         self.db.requests = []
         self.db.refuse = None
+        self.db.refusals = 0
+        self.db.after = self.db.before = None
+        self.db.substitute = {}
         self.env = dict(self.env, RATCHET_URL=f"http://127.0.0.1:{self.db.server_port}/v1/chat/completions")
         self.peer.requests = []
         self.peer.replies = []
+
+    def seed_run(self):
+        self.db.records["jobs/daily"] = json.dumps(dict(SCHEDULE, prompt="", next=0, executable=OLD))
+        self.report_frame = report()
 
     def call(self, op, args, replies=(), error=None):
         self.peer.requests = []
@@ -387,8 +398,17 @@ class SavedPrograms(unittest.TestCase):
         self.assertEqual(json.loads(self.db.records["jobs/daily"])["next"], next_run)
         events = [json.loads(row) for row in self.db.records["jobs"].splitlines()]
         self.assertTrue(any(event["id"] == "second" and event["ok"] for event in events))
-        # A missing record is a separate recovery problem. Do not require
-        # its absence or count a database failure as a successful delivery.
+        self.assertEqual([e["id"] for e in events], ["daily", "second"])
+        first = events[0]
+        self.assertTrue(first["recovered"] and first["ok"])
+        self.assertEqual(first["executable"], OLD)
+        self.assertEqual(first["scheduledFor"], 1)
+        self.assertNotEqual(first["runId"], events[1]["runId"])
+        message = json.loads(self.db.records["sessions/job-daily"])
+        self.assertEqual(message["runId"], first["runId"])
+        self.assertEqual(message["content"], "first occurrence")
+        self.assertEqual(first["result"], message["content"])
+        self.assertNotIn("pending-runs/daily", self.db.records)
         self.assertNotIn("second occurrence", self.db.records.get("sessions/job-daily", ""))
 
     def test_due_run_keeps_approval_when_advancing_the_clock(self):

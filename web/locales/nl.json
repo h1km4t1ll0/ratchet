@@ -615,5 +615,15 @@
   "This request cannot run locally.": "Dit verzoek kan niet lokaal worden uitgevoerd.",
   "Another tool already uses this name. No program was run.": "Een andere tool gebruikt deze naam al. Er is geen programma uitgevoerd.",
   "The result did not match the requested rule. Nothing was enabled.": "Het resultaat voldoet niet aan de gevraagde regel. Er is niets ingeschakeld.",
-  "Insufficient permissions": "Onvoldoende rechten"
+  "Insufficient permissions": "Onvoldoende rechten",
+  "Waiting for report": "Wachten op rapport",
+  "Outcome unknown": "Uitkomst onbekend",
+  "Report recovered": "Rapport hersteld",
+  "The outcome could not be confirmed. Hex did not repeat the action.": "Het resultaat kon niet worden bevestigd. Hex heeft de actie niet herhaald.",
+  "Manual run": "Handmatig gestart",
+  "Scheduled run": "Geplande uitvoering",
+  "Run ID": "Uitvoerings-ID",
+  "Approved executable": "Goedgekeurd programma",
+  "Previous report recovered. No new run started.": "Vorig rapport hersteld. Geen nieuwe uitvoering gestart.",
+  "Report delivery interrupted. Check run history before starting again.": "Rapportlevering onderbroken. Controleer de geschiedenis voordat je opnieuw start."
 }
