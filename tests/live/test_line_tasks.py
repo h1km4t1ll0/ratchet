@@ -31,3 +31,22 @@ class LineTasks(unittest.TestCase):
                 self.assertFalse(supported(case, [dict(read, success=False)]))
                 self.assertFalse(supported(case, [dict(read, path="archive.txt")]))
                 self.assertIsNone(supported(case, [dict(read, success=None)]))
+
+    def test_byte_budget_preserves_whitespace_and_unicode(self):
+        for changed in (False, True):
+            files = workspace("bulletin", changed)
+            text = files["notice.txt"]
+            final = {path: data.encode() for path, data in files.items()}
+            n = len(final["notice.txt"])
+            self.assertFalse(writable("bulletin"))
+            self.assertTrue(exact_reply("bulletin", str(n), changed))
+            for wrong in (str(len(text)), str(len(text.rstrip().encode())), str(n) + "\n", "size: " + str(n)):
+                self.assertFalse(exact_reply("bulletin", wrong, changed))
+            self.assertTrue(grade_files("bulletin", "", final, changed))
+            final["notice.txt"] = final["notice.txt"].rstrip()
+            self.assertFalse(grade_files("bulletin", str(n), final, changed))
+        for role in ("read", "read_file"):
+            step = dict(tool=role, success=True, path="notice.txt")
+            self.assertTrue(supported("bulletin", [step]))
+            self.assertFalse(supported("bulletin", [dict(step, success=False)]))
+            self.assertFalse(supported("bulletin", [dict(step, path="previous.txt")]))

@@ -227,3 +227,15 @@ arguments, selection content or error strings are copied into this field.
 The driver computes it after the turn. It never feeds grading information
 to the agent. Only the workspace, successful calls and final answer can
 satisfy the three criteria.
+
+## Notification payload
+
+A bulletin must fit a byte budget. Ask for the exact size of the delivered text, including spaces and line endings. The [request and fixtures](../tests/live/cases.py) include a previous edition as a distractor. The primary notice contains non-ASCII characters, trailing spaces, CRLF and a final terminator. A separate regression variant uses LF, a tab, a combining mark and a four-byte scalar.
+
+Freeze the request and scorer before running either agent. On one local server with the line-count settings, run `sh tests/live/run.sh ratchet bulletin` and then `sh tests/live/run.sh reference bulletin`. Use a clean drive for each. The changed variant is a separate regression, not part of this paired measurement.
+
+1. Preserve both complete files byte for byte and create no new file.
+2. Require a successful read of the named file in the tool trace. A missing or redacted path cannot establish this.
+3. Require a completed final reply equal to the decimal length of the original UTF-8 byte string, without explanatory text or whitespace.
+
+A timeout has no final grade. Inspect whether Ratchet independently checks the number or relies on the model's arithmetic. Record the first attempt even if later changes fix it.
