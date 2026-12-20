@@ -505,6 +505,55 @@ export async function testMuse(root, drive) {
         absent(shipment)
         return [offer.messages.at(-1).content, steps.filter(s => s.role === 'observation').at(-1).content]
       }
+      const bounded = 'Ship a bin only if zone is east and units is at least 10 and less than 32.'
+      const boundsFirst = 'Include rows when units is at most 32 and more than 9 and zone is east.'
+      for (const [id, policy, filter, hint, expected] of [
+        ['middle', bounded, 'units<=31,zone=east,units>9', 'zone=east,units>=10,units<32', 'S2'],
+        ['last', boundsFirst, 'units>=10,units<33,zone=east', 'zone=east,units>9,units<=32', 'S2,S4'],
+        ['zero', 'Zone is east and units is at least 0 and at most 9.', 'east,units>=0,units<10', 'zone=east,units>=0,units<=9', 'S3'],
+      ]) {
+        const [offer, result] = await intervalTrace('bounded-' + id, policy, filter)
+        assert.ok(offer.includes(hint))
+        assert.equal(result, expected)
+      }
+      for (const [id, filter] of [
+        ['no-label', 'units>=10,units<32'], ['no-low', 'zone=east,units<32'],
+        ['no-high', 'zone=east,units>=10'], ['wrong-label', 'zone=west,units>=10,units<32'],
+        ['inclusive', 'zone=east,units>=10,units<=32'], ['same-rows', 'zone=east,units>=10,units<30'],
+        ['other-metric', 'zone=east,units>=10,bin<32'], ['extra', 'zone=east,units>=10,units<32,bin=S2'],
+        ['double-label', 'zone=east,zone=east,units<32'], ['empty', 'zone=east,units>31,units<32'],
+      ]) {
+        const [, result] = await intervalTrace('bounded-' + id, bounded, filter)
+        assert.match(result, /error: Filter disagrees with the category and numeric limit/)
+      }
+      for (const [id, policy, filter] of [
+        ['duplicate-upper', 'Zone is east and units is at least 0 and at most 9.', 'east,units<=9,units<10'],
+        ['duplicate-lower', 'Units is at most 18446744073709551615 and at least 10 and zone is east.', 'east,units>=10,units>9'],
+      ]) {
+        const [, result] = await intervalTrace('bounded-' + id, policy, filter)
+        assert.match(result, /error: Filter disagrees with the category and numeric limit/)
+      }
+      for (const [id, policy] of [
+        ['or', bounded.replace('and less', 'or less')],
+        ['two-low', bounded.replace('less than', 'more than')],
+        ['negative', boundsFirst.replace('Include', 'Exclude')],
+        ['extra-clause', boundsFirst.replace('zone is east', 'zone is east and bin is S2')],
+      ]) {
+        const [offer, result] = await intervalTrace('bounded-' + id, policy, 'zone=west')
+        assert.doesNotMatch(offer, /Conditions from the rule/)
+        assert.equal(result, 'S1')
+      }
+      writeFileSync(file(rules), bounded)
+      local.push(readRules, readItems, pick(inventory, 'zone=east,units>=10'), save())
+      await assert.rejects(exportRun('bounded-missing', named), /invalid tool call/)
+      assert.deepEqual(receipts(await trace('export-bounded-missing')), [])
+      absent(shipment)
+      local.push(readRules, readItems, pick(inventory, 'zone=east,units>=10,units<32'), save('S2'), readSaved, { content: 'Verified.' })
+      assert.equal(await exportRun('bounded-exact', named), 'Verified.')
+      assert.equal(readFileSync(file(shipment), 'utf8'), 'S2')
+      assert.deepEqual(receipts(await trace('export-bounded-exact')), [{ path: shipment, bytes: 2 }])
+      unlinkSync(file(shipment))
+      console.log('PASS  category and both numeric limits required together before export and readback')
       for (const [id, filter] of [
         ['missing-number', 'zone=east'], ['missing-label', 'units>=10'],
         ['wrong-label', 'zone=west,units>=10'], ['wrong-field', 'bin=east,units>=10'],

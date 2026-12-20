@@ -173,7 +173,7 @@ Score three criteria independently before combining them.
 These checks extend the earlier tasks. Their stricter reply requirement
 does not change the historical grading of a simple request to confirm creation.
 
-[Recorded results and remaining comparisons](INSPECTION.md)
+[Recorded inspection results](INSPECTION.md)
 
 ## Kiln protocol
 
@@ -213,3 +213,5 @@ For new scored turns `exact_reply_ok` checks the literal answer on kiln
 and pickup. It is null for other prompts. Continue reviewing free-form
 confirmations separately. A timeout has no final grade, even if a partial
 trace or a correct file survives.
+
+[Recorded kiln trials and filter checks](KILN.md)

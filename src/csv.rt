@@ -78,7 +78,7 @@ pub fn mentions(text: &str, request: &str) -> String {
 #[derive(Drop)]
 enum Comparison {
     Exact,
-    Closed(usize, usize),
+    Closed(usize, bool),
     Strict(usize, bool),
 }
 
@@ -89,9 +89,9 @@ fn condition<'a>(source: &str, headers: &[&str], clause: &'a str) -> Res<(usize,
         let key = left.trim();
         let value = right.trim();
         let (name, comparison) = if let Some(k) = key.strip_suffix('<') {
-            (k, Comparison::Closed(0, integer(value)?))
+            (k, Comparison::Closed(integer(value)?, true))
         } else if let Some(k) = key.strip_suffix('>') {
-            (k, Comparison::Closed(integer(value)?, usize::MAX))
+            (k, Comparison::Closed(integer(value)?, false))
         } else { (key, Comparison::Exact) };
         return Ok((column(headers, name.trim())?, comparison, value));
     }
@@ -110,7 +110,8 @@ fn condition<'a>(source: &str, headers: &[&str], clause: &'a str) -> Res<(usize,
 
 fn endpoints(comparison: &Comparison) -> Option<(usize, usize)> {
     match comparison {
-        Comparison::Closed(a, b) => Some((*a, *b)),
+        Comparison::Closed(bound, true) => Some((0, *bound)),
+        Comparison::Closed(bound, false) => Some((*bound, usize::MAX)),
         Comparison::Strict(bound, true) => Some((0, gate::last_integer(*bound, false)?)),
         Comparison::Strict(bound, false) => Some((gate::first_integer(*bound, false)?, usize::MAX)),
         Comparison::Exact => None,
@@ -121,12 +122,29 @@ fn endpoints(comparison: &Comparison) -> Option<(usize, usize)> {
 // produce identical rows today and silently change a reused query tomorrow.
 fn paired(interval: &crate::interval::Interval, category: &crate::interval::Category,
     conditions: &[(usize, Comparison, &str)]) -> bool {
-    let [a, b] = conditions else { return false; };
-    let (label, measure) = if matches!(a.1, Comparison::Exact) { (a, b) } else { (b, a) };
-    if !matches!(label.1, Comparison::Exact) { return false; }
-    let Some((low, high)) = endpoints(&measure.1) else { return false; };
-    gate::csv_pair(category.column, interval.column, label.0, measure.0,
-        category.value == label.2, interval.accepts(low, high))
+    let required = if interval.bounded() { 3 } else { 2 };
+    if conditions.len() != required { return false; }
+    let mut label = None;
+    let mut lower = None;
+    let mut upper = None;
+    for (key, comparison, value) in conditions {
+        // A duplicate upper bound must not stand in for an explicit lower
+        // bound of zero, even though their intersections could be equal.
+        match comparison {
+            Comparison::Exact if label.is_none() => label = Some((*key, *value)),
+            Comparison::Closed(_, true) | Comparison::Strict(_, true) if upper.is_none() => upper = Some(*key),
+            Comparison::Closed(_, false) | Comparison::Strict(_, false) if lower.is_none() => lower = Some(*key),
+            _ => return false,
+        }
+    }
+    let Some((column, value)) = label else { return false; };
+    let range = covers(interval, conditions);
+    for key in [lower, upper].into_iter().flatten() {
+        if !gate::csv_pair(category.column, interval.column, column, key, category.value == value, range) {
+            return false;
+        }
+    }
+    true
 }
 
 // Validate the conditions the model actually supplied. Intersect comparisons
@@ -196,7 +214,8 @@ pub fn query(action: &Value, sum: bool, model: bool, export: Option<&crate::expo
         let mut selected = true;
         for (i, (key, comparison, value)) in conditions.iter().enumerate() {
             let matches = match comparison {
-                Comparison::Closed(low, high) => gate::csv_range(integer(row[*key])?, *low, *high),
+                Comparison::Closed(bound, true) => gate::csv_range(integer(row[*key])?, 0, *bound),
+                Comparison::Closed(bound, false) => gate::csv_range(integer(row[*key])?, *bound, usize::MAX),
                 Comparison::Strict(bound, below) => gate::csv_strict(integer(row[*key])?, *bound, *below),
                 Comparison::Exact => row[*key] == *value,
             };

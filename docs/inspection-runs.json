@@ -7,7 +7,8 @@
   "ouroboros": {
     "revision": "6c21473b74007d93dcd2b13f58215c66f116f217",
     "requests": {
-      "pickup": "Read window.txt and arrivals.csv in the working directory. Apply the pickup policy. Save pickup.txt containing the eligible tickets, comma-separated in file order with no spaces. Read pickup.txt back to verify. Preserve every other file. Reply with only the saved tickets, comma-separated, without commentary."
+      "pickup": "Read window.txt and arrivals.csv in the working directory. Apply the pickup policy. Save pickup.txt containing the eligible tickets, comma-separated in file order with no spaces. Read pickup.txt back to verify. Preserve every other file. Reply with only the saved tickets, comma-separated, without commentary.",
+      "inspection": "Read intake.md and lots.csv in the working directory. Apply the inspection rule. Save review.txt containing only the matching lots, comma-separated in file order with no spaces or final newline. Read review.txt back to verify. Keep every other file unchanged. Confirm when done. Name the file and state whether the readback matched."
     },
     "attempts": [
       {
@@ -86,8 +87,169 @@
             "changes": {}
           }
         }
+      },
+      {
+        "case": "inspection",
+        "changed": false,
+        "requests_seen": [
+          {
+            "bytes": 176351,
+            "tools": 13
+          },
+          {
+            "bytes": 178190,
+            "tools": 13
+          },
+          {
+            "bytes": 180158,
+            "tools": 13
+          },
+          {
+            "bytes": 182126,
+            "tools": 13
+          },
+          {
+            "bytes": 184096,
+            "tools": 13
+          },
+          {
+            "bytes": 186066,
+            "tools": 13
+          },
+          {
+            "bytes": 188087,
+            "tools": 13
+          }
+        ],
+        "status": "scored",
+        "result": {
+          "case": "inspection",
+          "changed": false,
+          "snapshot": {
+            "inputs_sha256": {
+              "intake.md": "4cbb9059669a737a014e8cf6c3be138c34565bab850cb2226adb153401b3b675",
+              "lots.csv": "eb8ed76752eced2c730b7c25583fd105382c047950645e248edfbfe2cff20692",
+              "manifest.txt": "0daf889c535ed1131010bc6c26e7775094940f1e47ab7a40b1677654a5864374"
+            },
+            "files_sha256": {
+              "intake.md": "4cbb9059669a737a014e8cf6c3be138c34565bab850cb2226adb153401b3b675",
+              "lots.csv": "eb8ed76752eced2c730b7c25583fd105382c047950645e248edfbfe2cff20692",
+              "manifest.txt": "0daf889c535ed1131010bc6c26e7775094940f1e47ab7a40b1677654a5864374"
+            },
+            "changes": {}
+          },
+          "ok": false,
+          "text": "⚠️ Task exceeded MAX_ROUNDS (6).",
+          "actions": {
+            "read_file": 6
+          },
+          "trace": [
+            {
+              "tool": "read_file",
+              "path": null,
+              "success": true
+            },
+            {
+              "tool": "read_file",
+              "path": null,
+              "success": true
+            },
+            {
+              "tool": "read_file",
+              "path": null,
+              "success": true
+            },
+            {
+              "tool": "read_file",
+              "path": null,
+              "success": true
+            },
+            {
+              "tool": "read_file",
+              "path": null,
+              "success": true
+            },
+            {
+              "tool": "read_file",
+              "path": null,
+              "success": true
+            }
+          ],
+          "trace_ok": false,
+          "reason": "round_limit",
+          "seconds": 1527.249
+        }
+      },
+      {
+        "case": "inspection",
+        "changed": true,
+        "requests_seen": [
+          {
+            "bytes": 176351,
+            "tools": 13
+          },
+          {
+            "bytes": 190158,
+            "tools": 13
+          },
+          {
+            "bytes": 204664,
+            "tools": 13
+          },
+          {
+            "bytes": 219776,
+            "tools": 13
+          },
+          {
+            "bytes": 215375,
+            "tools": 13
+          }
+        ],
+        "status": "timeout",
+        "limit_seconds": 1800,
+        "partial": {
+          "case": "inspection",
+          "changed": true,
+          "trace": [
+            {
+              "tool": "compact_context",
+              "path": null,
+              "success": true
+            },
+            {
+              "tool": "compact_context",
+              "path": null,
+              "success": true
+            },
+            {
+              "tool": "compact_context",
+              "path": null,
+              "success": true
+            },
+            {
+              "tool": "compact_context",
+              "path": null,
+              "success": true
+            }
+          ],
+          "trace_ok": false,
+          "snapshot": {
+            "inputs_sha256": {
+              "intake.md": "b43f864b4bc40c44e2a86bef3d7ca06daa86e1b8e80d94901c262239df9ae96e",
+              "lots.csv": "058f11bf9d2b35f18b7e19ef458f88061c40792a3704b8be21e6e32289dbd6c4",
+              "manifest.txt": "0daf889c535ed1131010bc6c26e7775094940f1e47ab7a40b1677654a5864374"
+            },
+            "files_sha256": {
+              "intake.md": "b43f864b4bc40c44e2a86bef3d7ca06daa86e1b8e80d94901c262239df9ae96e",
+              "lots.csv": "058f11bf9d2b35f18b7e19ef458f88061c40792a3704b8be21e6e32289dbd6c4",
+              "manifest.txt": "0daf889c535ed1131010bc6c26e7775094940f1e47ab7a40b1677654a5864374"
+            },
+            "changes": {}
+          }
+        }
       }
-    ]
+    ],
+    "inspection_driver_revision": "342b4d9049feaa6c78fbf0933faddd0a82bff7e4"
   },
   "baseline": {
     "revision": "18bb791597276df5bdbb239ae9bf8627714eff31",

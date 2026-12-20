@@ -89,15 +89,25 @@ four failed. The post-timeout snapshot matched every input byte and
 contained no new file. There was no final score. A timeout cannot be
 counted as a graded failure.
 
-## Remaining comparison
+## Ouroboros inspection runs
 
-The inspection results above cover Ratchet. Both Ouroboros inspection
-variants are pending. The uninterrupted pickup retry occupied the shared
-slot for its full limit. The Ratchet regression run was still in progress
-at the end of the scheduled hour. Start the next comparison with the
-frozen [inspection commands](AGENT_TASKS.md#inspection-protocol).
-Keep the original and changed datasets separate. Preserve any partial
-trace without assigning a score on timeout.
+We ran the [frozen driver](https://github.com/h1km4t1ll0/ratchet/tree/342b4d9049feaa6c78fbf0933faddd0a82bff7e4/tests/live)
+on separate fresh drives. The original dataset reached the six-round
+limit after 1,527.249 seconds. The proxy counted seven model requests.
+Six `read_file` calls succeeded. None of the retained paths identifies
+a fixture, so we cannot say which files were read. All input hashes
+remained unchanged. No `review.txt` appeared. The trace contains no write
+or readback. The final text was a round-limit warning. This is a
+scored attempt with no pass on any of the three criteria.
+
+The changed dataset reached the 1,800-second cutoff. The proxy recorded
+five model requests. The partial trace contained four successful
+`compact_context` calls. All three input hashes were unchanged and
+there was no output. The timeout has **no final grade**. We retain the
+partial evidence without substituting an answer or counting a failure.
+
+The earlier Ratchet run passed all three checks on both datasets.
+Only the original has a scored result from each harness.
 
 ## Reproduce
 
@@ -110,6 +120,8 @@ after development use. They do not establish broad superiority.
 
 ```sh
 sh tests/live/run.sh ouroboros --changed pickup
+sh tests/live/run.sh ouroboros inspection
+sh tests/live/run.sh ouroboros --changed inspection
 sh tests/live/run.sh ratchet inspection dispatch
 sh tests/live/run.sh ratchet --changed inspection dispatch
 sh tests/live/run.sh ratchet pickup sorting restock maintenance release handoff returns invoice incident

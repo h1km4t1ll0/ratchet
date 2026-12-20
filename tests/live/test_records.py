@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from recorder import grade
-from cases import cases, outputs, pickup_reply, seed, workspace
+from cases import cases, exact_reply, outputs, pickup_reply, seed, workspace
 from evidence import final_answer, supported
 
 
@@ -536,3 +536,81 @@ class PublishedResults(unittest.TestCase):
             self.assertEqual(row["snapshot"], {
                 "inputs_sha256": hashes(root), "files_sha256": hashes(root), "changes": {},
             })
+
+    def test_inspection_ouroboros(self):
+        path = Path(__file__).resolve().parents[2] / "docs" / "inspection-runs.json"
+        record = json.loads(path.read_text(encoding="utf-8"))
+        experiment = record["ouroboros"]
+        self.assertEqual(experiment["inspection_driver_revision"], "342b4d9049feaa6c78fbf0933faddd0a82bff7e4")
+        self.assertEqual(experiment["requests"]["inspection"], record["final"]["requests"]["inspection"])
+        runs = [row for row in experiment["attempts"] if row["case"] == "inspection"]
+        self.assertEqual([row["changed"] for row in runs], [False, True])
+        original, changed = runs
+        self.assertEqual(original["status"], "scored")
+        self.assertEqual(len(original["requests_seen"]), 7)
+        result = original["result"]
+        self.assertEqual(result["reason"], "round_limit")
+        self.assertEqual(result["actions"], {"read_file": 6})
+        self.assertEqual(result["trace"], [{"tool": "read_file", "path": None, "success": True}] * 6)
+        self.assertIn("MAX_ROUNDS", result["text"])
+        self.assertTrue(0 < result["seconds"] < 1800)
+        self.assertEqual((result["case"], result["changed"]), ("inspection", False))
+        self.assertIs(result["trace_ok"], supported("inspection", result["trace"]))
+        self.assertFalse(result["trace_ok"])
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["snapshot"]["changes"], {})
+        self.check_saved_files([{**result, **result["snapshot"]}])
+
+        self.assertEqual(changed["status"], "timeout")
+        self.assertEqual(len(changed["requests_seen"]), 5)
+        self.assertEqual(changed["limit_seconds"], 1800)
+        self.assertNotIn("result", changed)
+        self.assertNotIn("ok", changed)
+        partial = changed["partial"]
+        self.assertNotIn("ok", partial)
+        self.assertNotIn("answered", partial)
+        self.assertEqual((partial["case"], partial["changed"]), ("inspection", True))
+        self.assertIs(partial["trace_ok"], supported("inspection", partial["trace"]))
+        self.assertFalse(partial["trace_ok"])
+        self.assertEqual(partial["trace"], [{"tool": "compact_context", "path": None, "success": True}] * 4)
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            seed(root, True, "inspection")
+            self.assertEqual(partial["snapshot"], {
+                "inputs_sha256": hashes(root), "files_sha256": hashes(root), "changes": {},
+            })
+
+    def test_kiln_baseline(self):
+        path = Path(__file__).resolve().parents[2] / "docs" / "kiln-runs.json"
+        record = json.loads(path.read_text(encoding="utf-8"))
+        reference = json.loads(path.with_name("inspection-runs.json").read_text(encoding="utf-8"))
+        for key in ("model", "model_sha256", "server", "budget"):
+            self.assertEqual(record[key], reference[key])
+        self.assertEqual(record["fixture_revision"], "bc2ecfc1f9a5943e5404f7a0df2c6662c14ca2e6")
+        run = record["ratchet"]
+        self.assertEqual(run["revision"], record["fixture_revision"])
+        self.assertEqual(run["binary_sha256"], reference["final"]["binary_sha256"])
+        self.assertEqual(run["requests"], {"kiln": cases["kiln"]})
+        self.assertEqual([a["changed"] for a in run["attempts"]], [False, True])
+        for attempt in run["attempts"]:
+            self.assertEqual(attempt["status"], "scored")
+            result = attempt["result"]
+            self.assertEqual((result["case"], result["changed"]), ("kiln", attempt["changed"]))
+            self.assertIs(result["trace_ok"], supported("kiln", result["trace"]))
+            self.assertIs(result["answered"], final_answer(result["completed"], result["text"]))
+            self.assertIs(result["exact_reply_ok"], exact_reply("kiln", result["text"], result["changed"]))
+            self.assertEqual(result["actions"], [event["tool"] for event in result["trace"]])
+            self.check_saved_files([{**result, **result["snapshot"]}])
+            self.assertEqual(len(attempt["requests_seen"]), 6)
+            self.assertEqual(result["trace"], [
+                {"tool": "read", "path": "firing.md", "success": True},
+                {"tool": "read", "path": "ceramics.csv", "success": True},
+                {"tool": "select_csv", "path": "ceramics.csv", "success": True},
+            ])
+            self.assertEqual(result["snapshot"]["changes"], {})
+            self.assertIsNone(result["receipt"])
+            self.assertTrue(result["completed"])
+            self.assertFalse(result["answered"])
+            self.assertIn("The export was not saved.", result["text"])
+            for key in ("ok", "trace_ok", "exact_reply_ok"):
+                self.assertIs(result[key], False)
