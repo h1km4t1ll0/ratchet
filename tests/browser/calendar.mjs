@@ -24,6 +24,12 @@ export async function checkCalendar(page, click, form, width) {
   const handler = async route => {
     const req = route.request().postDataJSON()
     if (['editJob', 'decidePlan', 'createJob'].includes(req.op)) peers.push(req.op)
+    if (req.op === 'cronPreview' && req.cron === '0 0 29 2 *') {
+      const data = [2028, 2032, 2036].map(year => Date.UTC(year, 1, 29) - Number(req.offset) * 60000)
+      return route.fulfill({ json: { data } })
+    }
+    if (req.op === 'cronPreview' && req.cron === '0 0 30 3 *')
+      return route.fulfill({ json: { data: [60000, 60000, 120000] } })
     if (req.op !== 'cronPreview' || req.cron !== '45 7 * * 1-5') return route.fallback()
     await pause
     return route.fulfill({ json: { error: 'Superseded preview' } })
@@ -48,6 +54,18 @@ export async function checkCalendar(page, click, form, width) {
     assert.equal(await next.innerText(), preview)
     assert.ok(await picker.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth))
     await click(form + ' details details > summary')
+    await rule.fill('0 0 29 2 *')
+    await next.getByText(/2028/).waitFor()
+    const rows = next.locator('time')
+    assert.deepEqual(await rows.locator('strong').allTextContents(), ['00:00', '00:00', '00:00'])
+    for (const [i, year] of [2028, 2032, 2036].entries()) {
+      assert.match(await rows.nth(i).innerText(), new RegExp(String(year)))
+      assert.equal(await rows.nth(i).getAttribute('datetime'), new Date(Date.UTC(year, 1, 29)).toISOString())
+    }
+    assert.ok(await next.evaluate(el => el.scrollWidth <= el.clientWidth))
+    await rule.fill('0 0 30 3 *')
+    await next.getByText('Could not confirm upcoming runs').waitFor()
+    assert.equal(await rows.count(), 0)
     await rule.fill('30 10 * * 7')
     assert.deepEqual(await chosen(), [0])
     assert.equal(await day(0).getAttribute('aria-disabled'), 'true')
@@ -68,6 +86,12 @@ export async function checkCalendar(page, click, form, width) {
     await time.fill('')
     assert.equal(await time.evaluate(el => el.validity.valueMissing), true)
     assert.match(await next.innerText(), /Choose a run time/)
+    // Selecting a weekday cannot silently restore the old time.
+    await day(4).click()
+    assert.equal(await time.inputValue(), '')
+    assert.equal(await time.evaluate(el => el === document.activeElement), true)
+    await click(form + ' .cron-picks [data-id="0"]')
+    assert.equal(await time.inputValue(), '')
     await box.evaluate(el => el.requestSubmit())
     await rule.fill(original)
     await next.getByText(/Upcoming runs/).waitFor()

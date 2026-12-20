@@ -239,7 +239,7 @@ fn run() {
 | `hex::ask` | Analyze the collected report with a final model call. |
 | `hex::agent` | Run a standalone read-only task instead of collecting data first. |
 
-Open **Edit schedule** to set a weekly routine. Select the days and enter a time. For example, start with **On weekdays**, turn off Monday, Wednesday and Friday, turn on Saturday and set **Run time** to 07:45. Check the three upcoming runs and the fixed UTC offset before saving. One or more days must stay selected. The picker only appears for a single daily time without a month or calendar date restriction. A complex schedule keeps its expression until you edit it or choose a preset.
+Open **Edit schedule** to set a weekly routine. Select the days and enter a time. For example, start with **On weekdays**, turn off Monday, Wednesday and Friday, turn on Saturday and set **Run time** to 07:45. The preview lists three runs with weekday, year and 24-hour time at the task’s fixed UTC offset. Check the dates before saving. One or more days must stay selected. The picker only appears for a single daily time without a month or calendar date restriction. A complex schedule keeps its expression until you edit it or choose a preset.
 
 Cron accepts five numeric fields with lists, ranges and steps. Sunday is 0 or 7. The UTC offset is fixed at creation. Review schedules after daylight saving changes. Manual runs leave the next scheduled time intact. The schedule page lets you pause, edit, resume or delete a task. Results and errors appear in its own chat.
 

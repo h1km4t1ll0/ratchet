@@ -600,5 +600,6 @@
   "Apply to draft": "Применить к черновику",
   "Verified program changed": "Проверенная программа изменилась",
   "Days of the week": "Дни недели",
-  "Choose a run time.": "Выберите время запуска."
+  "Choose a run time.": "Выберите время запуска.",
+  "Could not confirm upcoming runs": "Не удалось подтвердить даты следующих запусков"
 }

@@ -600,5 +600,6 @@
   "Apply to draft": "Taslağa uygula",
   "Verified program changed": "Doğrulanan program değişti",
   "Days of the week": "Haftanın günleri",
-  "Choose a run time.": "Çalıştırma saatini seçin."
+  "Choose a run time.": "Çalıştırma saatini seçin.",
+  "Could not confirm upcoming runs": "Sonraki çalıştırma zamanları doğrulanamadı"
 }

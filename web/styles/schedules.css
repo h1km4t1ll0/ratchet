@@ -461,3 +461,22 @@ dialog:has(.hex-panel, .hex-request) {
 .week-picks [aria-disabled='true'] {
   cursor: default;
 }
+#nextDates time {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 12px;
+  padding: 3px 0;
+  color: #d3d6db;
+  font-variant-numeric: tabular-nums;
+}
+#nextDates time:first-of-type {
+  margin-top: 5px;
+}
+#nextDates time + time {
+  border-top: 1px solid var(--line);
+}
+#nextDates time strong {
+  color: var(--ink);
+  white-space: nowrap;
+}

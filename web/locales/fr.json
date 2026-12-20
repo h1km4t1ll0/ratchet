@@ -600,5 +600,6 @@
   "Apply to draft": "Appliquer au brouillon",
   "Verified program changed": "Le programme vérifié a changé",
   "Days of the week": "Jours de la semaine",
-  "Choose a run time.": "Choisissez une heure d’exécution."
+  "Choose a run time.": "Choisissez une heure d’exécution.",
+  "Could not confirm upcoming runs": "Impossible de confirmer les prochaines exécutions"
 }

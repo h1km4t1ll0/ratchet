@@ -180,7 +180,11 @@ export async function checkRejectedPlans(page, click) {
     assert.ok(await enable.isDisabled(), label)
     assert.equal(await form.locator('.proof, .build-preview, .dry-run:visible').count(), 0)
     if (tool) assert.ok(await form.locator('[data-act=tryTool]').isDisabled())
-    if (!tool) assert.ok(await form.locator('[data-act=revisePlan]').isEnabled())
+    if (!tool) {
+      assert.ok(await form.locator('[data-act=revisePlan]').isEnabled())
+      assert.equal(await form.locator('[data-act=cronDay]:disabled').count(), 7)
+      assert.equal(await form.locator('[data-act=cronPreset]:disabled').count(), 3)
+    }
     await click('#top .language')
     await click('[data-language=ru]')
     await form.getByText(label === 'count' ? /единиц/ : /Ничего не включено/).waitFor()
@@ -237,7 +241,11 @@ export async function checkChangedPreview(page, click) {
     assert.ok(await action.isDisabled())
     assert.ok(await form.locator('.primary').isDisabled())
     assert.ok(await form.evaluate(el => el.scrollWidth <= el.clientWidth))
-    if (!tool) assert.ok(await form.locator('[data-act=revisePlan]').isEnabled())
+    if (!tool) {
+      assert.ok(await form.locator('[data-act=revisePlan]').isEnabled())
+      assert.equal(await form.locator('[data-act=cronDay]:disabled').count(), 7)
+      assert.equal(await form.locator('[data-act=cronPreset]:disabled').count(), 3)
+    }
     await click('#top .language')
     await click('[data-language=ru]')
     await form.getByText(/проверенная программа изменилась/).waitFor()

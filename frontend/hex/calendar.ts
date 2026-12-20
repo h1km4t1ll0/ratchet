@@ -63,11 +63,29 @@ export function frequency(cron: string) {
 export const offset = () => String(-new Date().getTimezoneOffset())
 export const zone = (n: string) =>
   `UTC${+n < 0 ? '−' : '+'}${String(Math.floor(Math.abs(+n) / 60)).padStart(2, '0')}:${String(Math.abs(+n) % 60).padStart(2, '0')}`
-export const runDate = (t: number, n: string) =>
-  new Date(t + Number(n) * 60000).toLocaleString(locale, {
-    timeZone: 'UTC',
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
+
+function localRun(timestamp: number, shift: string) {
+  const local = new Date(timestamp + Number(shift) * 60000)
+  const day = local.toLocaleDateString(locale, {
+    timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
   })
+  const clock = local.toLocaleTimeString(locale, {
+    timeZone: 'UTC', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  })
+  return { day, clock }
+}
+
+export function runDate(timestamp: number, shift: string) {
+  const { day, clock } = localRun(timestamp, shift)
+  return day + ' · ' + clock
+}
+
+export function upcomingRuns(times: number[], shift: string) {
+  if (!Array.isArray(times) || times.length !== 3 || !/^[+-]?\d+$/.test(shift) ||
+      +shift < -720 || +shift > 840) throw Error(tr('Could not confirm upcoming runs'))
+  return times.map((t, i) => {
+    if (!Number.isSafeInteger(t) || t <= (times[i - 1] ?? 0) || !Number.isFinite(new Date(t).getTime()) ||
+        !Number.isFinite(new Date(t + Number(shift) * 60000).getTime())) throw Error(tr('Could not confirm upcoming runs'))
+    return { instant: new Date(t).toISOString(), ...localRun(t, shift) }
+  })
+}

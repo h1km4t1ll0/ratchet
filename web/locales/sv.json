@@ -600,5 +600,6 @@
   "Apply to draft": "Tillämpa på utkastet",
   "Verified program changed": "Det verifierade programmet har ändrats",
   "Days of the week": "Veckodagar",
-  "Choose a run time.": "Välj en starttid."
+  "Choose a run time.": "Välj en starttid.",
+  "Could not confirm upcoming runs": "Det gick inte att bekräfta kommande körningar"
 }

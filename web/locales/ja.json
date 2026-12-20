@@ -600,5 +600,6 @@
   "Apply to draft": "下書きに適用",
   "Verified program changed": "検証済みプログラムが変更されました",
   "Days of the week": "曜日",
-  "Choose a run time.": "実行時刻を選択してください。"
+  "Choose a run time.": "実行時刻を選択してください。",
+  "Could not confirm upcoming runs": "次の実行日時を確認できませんでした"
 }

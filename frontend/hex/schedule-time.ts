@@ -2,7 +2,7 @@ import type { Actions, Api } from '../types.js'
 import { tr } from '../i18n.js'
 import { button } from '../controls.js'
 import { required, errorMessage } from '../dom.js'
-import { week, dayName, timeOfDay, frequency, weeklyDays, toggleDay, offset, runDate } from './calendar.js'
+import { week, dayName, timeOfDay, frequency, weeklyDays, toggleDay, offset, upcomingRuns } from './calendar.js'
 
 export function dayPicker() {
   const days = week.map(day => button('cronDay', null, dayName(day, 'short'), day, 'quiet', dayName(day, 'long')))
@@ -47,7 +47,18 @@ export function scheduleTime(api: Api, active: (form: HTMLFormElement) => boolea
       if (!current()) return
       try {
         const times = await api('cronPreview', { cron, offset: shift })
-        if (current()) el.textContent = tr('Upcoming runs') + ' · ' + times.map(t => runDate(t, shift)).join('  ·  ')
+        if (!current()) return
+        const rows = upcomingRuns(times, shift).map(({ instant, day, clock }) => {
+          const row = document.createElement('time')
+          row.dateTime = instant
+          const label = document.createElement('span')
+          label.textContent = day
+          const value = document.createElement('strong')
+          value.textContent = clock
+          row.append(label, ' ', value)
+          return row
+        })
+        el.replaceChildren(tr('Upcoming runs'), ...rows)
       } catch (e) {
         if (current()) el.textContent = errorMessage(e)
       }
@@ -80,6 +91,10 @@ export function scheduleTime(api: Api, active: (form: HTMLFormElement) => boolea
     cronDay: (key, b) => {
       const f = b.form
       if (!f || f.dataset.rejected || b.disabled || b.ariaDisabled === 'true') return
+      if (!clock(f).value) {
+        clock(f).focus()
+        return
+      }
       const cron = rule(f).value
       const next = toggleDay(cron, Number(key))
       if (next !== cron) update(f, next)
@@ -87,6 +102,10 @@ export function scheduleTime(api: Api, active: (form: HTMLFormElement) => boolea
     cronPreset: (key, b) => {
       const f = b.form
       if (!f || f.dataset.rejected || b.disabled) return
+      if (key !== '2' && clock(f).required && !clock(f).value) {
+        clock(f).focus()
+        return
+      }
       const [h, m] = (clock(f).value || '09:00').split(':')
       const next = [`${+m} ${+h} * * 1-5`, `${+m} ${+h} * * *`, '0 * * * *'][+key]
       if (next) update(f, next)
