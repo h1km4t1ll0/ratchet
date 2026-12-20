@@ -76,5 +76,5 @@ const suites = files.filter(path => path.startsWith('tests/') && path.endsWith('
 for (const path of suites) execFileSync(process.execPath, ['--check', path], { stdio: 'inherit' })
 console.log('PASS', suites.length, 'JavaScript test modules parse')
 checkBindings(suites)
-execFileSync(process.execPath, ['--test', 'tests/frontend.mjs', 'tests/structure.test.mjs'], { stdio: 'inherit' })
+execFileSync(process.execPath, ['--test', 'tests/frontend.mjs', 'tests/structure.test.mjs', 'tests/compose-web.test.mjs'], { stdio: 'inherit' })
 console.log('PASS  repository layout, browser modules, Kubernetes assets, shell syntax and documentation links')

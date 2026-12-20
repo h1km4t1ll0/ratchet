@@ -1,0 +1,31 @@
+#!/bin/sh
+# Compose runs this inside nginx with a fresh tmpfs as the document root.
+# Only publish paths also projected by Kubernetes. Do not clean the checkout.
+set -eu
+umask 022
+source=${1:?expected source directory}
+root=${2:?expected empty document root}
+test -d "$root" && test ! -L "$root" && test -z "$(ls -A "$root")" || exit 1
+test -d "$source/web" && test ! -L "$source/web" || exit 1
+
+reject() {
+    echo 'Invalid, missing or duplicate public asset in kustomization.yaml' >&2
+    exit 1
+}
+
+while read -r item asset extra || test -n "$item"; do
+    case "$item $asset" in '- web/'*) ;; *) continue ;; esac
+    test -z "$extra" || reject
+    path=${asset#web/}
+    # Each ConfigMap currently supplies the root or one named subdirectory.
+    printf '%s\n' "$path" | grep -Eq '^([a-zA-Z0-9_-]+/)?[a-zA-Z0-9_-]+\.(js|html|css|svg|webp|json)$' || reject
+    case "$path" in
+        */*) test ! -L "$source/web/${path%/*}" || reject
+             mkdir -p "$root/${path%/*}" ;;
+    esac
+    test -f "$source/$asset" && test ! -L "$source/$asset" && test ! -e "$root/$path" || reject
+    cp -P "$source/$asset" "$root/$path"
+    test ! -L "$root/$path" || reject
+    chmod 0444 "$root/$path"
+done < "$source/kustomization.yaml"
+test -f "$root/index.html" && test -f "$root/app.js" || reject
