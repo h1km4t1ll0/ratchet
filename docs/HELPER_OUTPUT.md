@@ -55,3 +55,23 @@ Run `node tests/checks.mjs`, `sh tests/gate.sh` and `./ratchet test` in a develo
 * [Integration tests](../tests/integration.mjs) cover nested calls, silent parameters, stale proofs and job changes.
 * [Protocol tests](../tests/runner_frames.py) use synthetic peers to reject changed executables, unstable results and disconnected stored plans. Only the separate integration suite runs actual generated programs.
 * [Offline classifier tests](../tests/output_limits.py) cover 1,229 combinations of dependency chains, binding limits and argument positions, including similar names such as `n1` and `n10`.
+
+## Local generation check at [f1c86bd](https://github.com/h1km4t1ll0/ratchet/commit/f1c86bd6c8569a938fa506594b76abf36da49901)
+
+**0 of 2 tools reached preview.** Unlike the controlled replay above, the replies came from local Qwen3.5-0.8B Q4_K_M using the [recorded llama.cpp setup](AGENT_TASKS.md#reproduce), build 13517, temperature 0, seed 42, 512 output tokens and reasoning off. Each request used a fresh disposable Ratchet installation. The local relay forwarded the complete messages and unedited model replies to the normal tool generation flow. Both runs completed without a timeout.
+
+| Request | Model replies | Final failure |
+| --- | --- | --- |
+| `/tool Count the UTF-8 bytes of the input text, including spaces. Return only the decimal number.` | 3 identical replies in 13.45 s | The transform returned `u32`. The wrapper expected a string. |
+| `/tool Count the Unicode scalar values of the input text, including spaces. Return only the decimal number.` | 3 identical replies in 11.54 s | The transform declared `String` but returned `usize`. It also filtered out ordinary letters. |
+
+The pass criteria were fixed before generation. Require a real digest and automatic variation check before approval. Try the pending tool on the four inputs below without sending them or their expected answers to the generator. Require exact decimal strings, an unchanged chat after trials, no installation and successful cancellation.
+
+| Input as JSON | UTF-8 bytes | Unicode scalar values |
+| --- | --- | --- |
+| `"  a b "` | 6 | 6 |
+| `"ratchet"` | 7 | 7 |
+| `"雪🪁"` | 7 | 2 |
+| `"e\u0301"` | 3 | 2 |
+
+Rattle rejected all six submissions at the theorem stage. No output comparisons ran. No tool or job was installed. Both failures count against task completion. The next repair test should prevent identical resubmissions after a type diagnostic and preserve pinned contracts and callers. Formatting the second answer as a string alone would still leave its incorrect filter.
