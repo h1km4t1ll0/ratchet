@@ -81,3 +81,9 @@ The current Ratchet recorder identifies its events with `PAIR ratchet booking/2`
 On [3b43bb9](https://github.com/h1km4t1ll0/ratchet/tree/3b43bb9e5392165d2227a3f4a685c5fc7e5f1125), three synthetic action records with missing, non-string and foreign markers each produced the same binding as a valid run. The [recorder tests](../tests/live/test_pair.py) now reject all three and duplicate fields. This was an evidence gap. It does not show that a wrong installation actually ran.
 
 A missing or mismatched action loses its binding. The file, action and final answer scores remain separate. The offline result may be correct even when verified reuse is unconfirmed. Current replay validates the marker independently against the recorded installation identity. It rejects contradictory bindings. Older records preserve their original grades and have no `receipt_matches_installation` field. A timeout likewise provides no final reuse grade.
+
+## Accepting the first preview
+
+The disposable Ratchet driver can accept only a local offer tied to the same turn. It requires the input-linked output check, a nonblank source, a tool token, the executable digest and the matching example and result. Duplicate JSON keys invalidate the offer. The driver takes the token from that single validated record and keeps it out of the public binding. A successful answer can still receive credit when the driver declines to save the tool.
+
+On [fd4e154](https://github.com/h1km4t1ll0/ratchet/tree/fd4e154190729b15c3fdf495750d28d041c5babd), four synthetic plans passed the recorder with a duplicate proof, duplicate token, report-only output check or empty source. The [negative tests](../tests/live/test_pair.py) now refuse each. This checks how a benchmark grants consent. The product still requires explicit approval and the server independently verifies the program at installation. Older archives lack the original private proposals and cannot be rechecked for this property.

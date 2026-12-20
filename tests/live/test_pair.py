@@ -60,14 +60,14 @@ class Paired(unittest.TestCase):
         run = dict(tool="run_tool", path=item["tool"], proof=item["proof"], receipt=marker)
         read = dict(tool="read", path="booking.txt", quantity=True)
         rows = [
-            {"role": "user", "content": PROMPT},
+            {"role": "user", "content": PROMPT, "local": True},
             {"role": "action", "content": json.dumps(read)},
             {"role": "observation", "content": item["value"]},
             {"role": "action", "content": json.dumps(run)},
             {"role": "observation", "content": item["output"]},
             {"role": "assistant", "content": "24 hours"},
         ]
-        self.assertEqual(evidence(rows, True, current), dict(item, receipt=marker))
+        self.assertEqual(evidence(rows, True, current), (dict(item, receipt=marker), None))
         for installed in (None, {}, {"unrelated": marker}, {item["tool"]: "f" * 64}):
             self.assertIsNone(evidence(rows, True, installed))
         for value in (None, 7, [marker], "", "f" * 64, item["proof"], marker.upper()):
@@ -194,9 +194,10 @@ class Paired(unittest.TestCase):
                 change(path)
 
     def test_only_an_adjacent_preview_of_the_actual_input_can_be_approved(self):
-        plan = dict(kind="tool", title="convert", sample="312", example="13", local=True, proof="a" * 64)
+        plan = dict(kind="tool", title="convert", sample="312", example="13", local=True, proof="a" * 64,
+                    outputCheck="input", token="tool-123", script="synthetic source")
         rows = [
-            {"role": "user", "content": PROMPT},
+            {"role": "user", "content": PROMPT, "local": True},
             {"role": "action", "content": '{"tool":"read","path":"booking.txt","quantity":true}'},
             {"role": "observation", "content": "13"},
             {"role": "action", "content": '{"tool":"preview_tool","path":"convert"}'},
@@ -204,11 +205,26 @@ class Paired(unittest.TestCase):
             {"role": "plan", "content": json.dumps(plan)},
             {"role": "assistant", "content": "312 hours"},
         ]
-        self.assertEqual(evidence(rows, False), self.first["binding"])
+        binding, token = evidence(rows, False)
+        self.assertEqual(binding, self.first["binding"])
+        self.assertEqual(token, plan["token"])
+        self.assertNotIn(token, json.dumps(binding))
+        for marker in (False, 1, None):
+            self.assertIsNone(evidence([dict(rows[0], local=marker), *rows[1:]], False))
         self.assertIsNone(evidence(rows, True))
         self.assertIsNone(evidence(rows[:2] + [rows[-1]] + rows[2:], False))
         self.assertNotEqual(history(rows), history(rows[:-1]))
-        for fields in ({"title": "other"}, {"sample": "wrong"}, {"local": 1}, {"example": "19"}):
+        for key in ("token", "proof", "script", "outputCheck", "sample", "local"):
+            rows[-2]["content"] = '{"' + key + '":null,' + json.dumps(plan)[1:]
+            self.assertIsNone(evidence(rows, False))
+            rows[-2]["content"] = json.dumps({k: v for k, v in plan.items() if k != key})
+            self.assertIsNone(evidence(rows, False))
+        for malformed in ("null", "[]", "{}", "{"):
+            rows[-2]["content"] = malformed
+            self.assertIsNone(evidence(rows, False))
+        for fields in ({"title": "other"}, {"sample": "wrong"}, {"local": 1}, {"example": "19"},
+                       {"token": 10}, {"token": "job-12"}, {"token": "tool-7 "},
+                       {"script": []}, {"script": "  "}, {"outputCheck": "report"}):
             rows[-2]["content"] = json.dumps(dict(plan, **fields))
             self.assertIsNone(evidence(rows, False))
 

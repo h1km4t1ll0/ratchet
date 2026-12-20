@@ -28,17 +28,17 @@ def proof(value):
 
 
 def evidence(rows, repeat, installed=None):
-    """Require two adjacent successful action/observation pairs in this turn."""
+    """Return the public binding and a private approval token from one parse."""
     roles = ["user", "action", "observation", "action", "observation"]
     roles += ["assistant"] if repeat else ["plan", "assistant"]
     if [m["role"] for m in rows] != roles or rows[0]["content"] != PROMPT:
         return None
     events = rows[1:5]
-    if not exact_reply(CASE, rows[-1]["content"], repeat):
+    if rows[0].get("local") is not True or not exact_reply(CASE, rows[-1]["content"], repeat):
         return None
     try:
         read, run = [json.loads(m["content"], object_pairs_hook=unique) for m in events[::2]]
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return None
     if not isinstance(read, dict) or not isinstance(run, dict):
         return None
@@ -50,6 +50,7 @@ def evidence(rows, repeat, installed=None):
     name = run.get("path")
     if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", name):
         return None
+    token = None
     if repeat:
         if run.get("tool") != "run_tool" or not proof(run.get("proof")):
             return None
@@ -60,18 +61,26 @@ def evidence(rows, repeat, installed=None):
             return None
         digest = run["proof"]
     else:
-        plans = [json.loads(m["content"]) for m in rows if m["role"] == "plan"]
-        if run.get("tool") != "preview_tool" or "receipt" in run or len(plans) != 1:
+        if run.get("tool") != "preview_tool" or "receipt" in run:
             return None
-        plan = plans[0]
+        try:
+            plan = json.loads(rows[-2]["content"], object_pairs_hook=unique)
+        except (ValueError, TypeError, RecursionError):
+            return None
+        if not isinstance(plan, dict):
+            return None
+        token = plan.get("token")
+        script = plan.get("script")
         if (plan.get("local") is not True or plan.get("kind") != "tool" or plan.get("title") != name
-                or not proof(plan.get("proof")) or plan.get("sample") != output or plan.get("example") != value):
+                or not proof(plan.get("proof")) or plan.get("sample") != output or plan.get("example") != value
+                or not isinstance(token, str) or not re.fullmatch("tool-[0-9]{1,20}", token)
+                or not isinstance(script, str) or not script.strip() or plan.get("outputCheck") != "input"):
             return None
         digest = plan["proof"]
     binding = {"tool": name, "proof": digest, "value": value, "output": output}
     if repeat:
         binding["receipt"] = receipt
-    return binding
+    return binding, token
 
 
 def installation(client, name):
@@ -110,13 +119,13 @@ def main(repeat):
         raise ValueError("The history prefix changed")
     rows = messages[len(previous):]
     trace = ratchet_trace(CASE, rows)
-    checked = evidence(rows, repeat, installed)
+    checked, token = evidence(rows, repeat, installed) or (None, None)
     approved = False
     approval_time = None
-    if not repeat and checked and completed and exact_reply(CASE, answer, False) and checked["tool"] not in before:
-        plan, = [json.loads(m["content"]) for m in rows if m["role"] == "plan"]
+    if (not repeat and checked and token and completed and exact_reply(CASE, answer, False)
+            and checked["tool"] not in before):
         started = time.monotonic()
-        client.request("decidePlan", id=CHAT, token=plan["token"], decision="save")
+        client.request("decidePlan", id=CHAT, token=token, decision="save")
         approval_time = time.monotonic() - started
         approved = checked["tool"] in client.request("state")["custom"]
     generation = None
