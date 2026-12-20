@@ -2,14 +2,19 @@ import { tr } from '../i18n.js'
 import { required } from '../dom.js'
 import { sampleText } from './preview.js'
 import { eventDuration } from './event-duration.js'
+import type { InstalledTool } from './toolcases.js'
 import type { Wait } from './forms.js'
 
 // Never place file contents in a form field, session storage or chat. A
 // textarea would normalize CRLF, silently changing a length calculation.
-const files = new WeakMap<HTMLFormElement, string>()
+const files = new WeakMap<HTMLFormElement, { text: string; event: boolean }>()
+
+export function hasEvent(form: HTMLFormElement) {
+  return files.get(form)?.event === true
+}
 
 export function trialInput(form: HTMLFormElement) {
-  return files.get(form) ?? required<HTMLTextAreaElement>('[name=input]', form).value
+  return files.get(form)?.text ?? required<HTMLTextAreaElement>('[name=input]', form).value
 }
 
 export function hasAttachment(form: HTMLFormElement) {
@@ -29,17 +34,20 @@ export function discardFile(form: HTMLFormElement) {
   required('.file-content', form).replaceChildren()
   required('.file-size', form).replaceChildren()
   required('.event-range', form).replaceChildren()
+  required('.event-operand', form).replaceChildren()
   required('.file-send', form).replaceChildren()
   display(form, false)
   required('[name=input]', form).focus()
 }
 
-export function chooseFile(button: HTMLButtonElement, wait: Wait, active: (f: HTMLFormElement) => boolean, kind: 'text' | 'event') {
+export function chooseFile(button: HTMLButtonElement, wait: Wait, active: (f: HTMLFormElement) => boolean, source: 'text' | InstalledTool) {
   const form = button.form
   if (!form || files.has(form) || form.ariaBusy === 'true') return
+  const calendar = source === 'text' ? undefined : source.calendar
+  if (source !== 'text' && !calendar) return
   const picker = document.createElement('input')
   picker.type = 'file'
-  picker.accept = kind === 'event' ? '.ics,text/calendar' : '.txt,text/plain'
+  picker.accept = calendar ? '.ics,text/calendar' : '.txt,text/plain'
   picker.onchange = () => {
     const file = picker.files?.[0]
     if (!file || files.has(form) || !active(form)) return
@@ -58,15 +66,21 @@ export function chooseFile(button: HTMLButtonElement, wait: Wait, active: (f: HT
       if (!active(form)) return
       let label = tr('UTF-8 bytes') + ' · ' + file.size
       let notice = tr('Only Test run sends this text to the Ratchet server.')
-      if (kind === 'event') {
+      if (calendar && source !== 'text') {
         const duration = eventDuration(text)
         if (!duration) throw Error(tr('Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.'))
+        const units = duration.minutes / calendar.unitMinutes
+        if (!Number.isInteger(units)) {
+          throw Error(tr('The event must span a whole number of tool input units.') +
+            ' ' + tr('Interval in minutes') + ' · ' + calendar.unitMinutes)
+        }
+        required('.event-operand', form).textContent = source.name + '(' + units + ')'
         text = String(duration.minutes)
         label = tr('Interval in minutes')
         notice = tr('Only Test run sends the minutes. The calendar stays on this device.')
         required('.event-range', form).textContent = duration.start + ' → ' + duration.end
       }
-      files.set(form, text)
+      files.set(form, { text, event: !!calendar })
       required('.file-content', form).innerHTML = sampleText(text)
       required('.file-size', form).textContent = label
       required('.file-send', form).textContent = notice

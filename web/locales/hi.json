@@ -653,5 +653,6 @@
   "Delete tool?": "टूल हटाएँ?",
   "Reports that will stop": "बंद होने वाली रिपोर्टें",
   "The tool or its reports changed. Review the removal again.": "टूल या उसकी रिपोर्टें बदल गई हैं। हटाने से पहले फिर से जाँचें।",
-  "Tool removed": "टूल हटा दिया गया"
+  "Tool removed": "टूल हटा दिया गया",
+  "The event must span a whole number of tool input units.": "इवेंट की अवधि टूल की इनपुट इकाई का पूर्ण गुणज होनी चाहिए।"
 }

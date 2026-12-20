@@ -653,5 +653,6 @@
   "Delete tool?": "Видалити інструмент?",
   "Reports that will stop": "Буде зупинено звітів",
   "The tool or its reports changed. Review the removal again.": "Інструмент або його звіти змінилися. Ще раз перевірте видалення.",
-  "Tool removed": "Інструмент видалено"
+  "Tool removed": "Інструмент видалено",
+  "The event must span a whole number of tool input units.": "Тривалість події має бути кратною одиниці часу на вході інструмента."
 }

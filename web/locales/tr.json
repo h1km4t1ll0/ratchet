@@ -653,5 +653,6 @@
   "Delete tool?": "Araç silinsin mi?",
   "Reports that will stop": "Durdurulacak raporlar",
   "The tool or its reports changed. Review the removal again.": "Araç veya raporları değişti. Silme işlemini yeniden gözden geçirin.",
-  "Tool removed": "Araç kaldırıldı"
+  "Tool removed": "Araç kaldırıldı",
+  "The event must span a whole number of tool input units.": "Etkinlik süresi, aracın giriş biriminin tam katı olmalıdır."
 }

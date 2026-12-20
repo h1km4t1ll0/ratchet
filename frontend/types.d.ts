@@ -142,6 +142,11 @@ export interface Approval {
 export interface Feedback { previous?: string; question?: string }
 export interface Proposal { base: string; answer: string; question: string; rule: string }
 export interface Version { id: string; time: number; text: string }
+export interface EventProfile {
+  unitMinutes: 1 | 60 | 1440 | 10080
+  receipt: string
+  proof: string
+}
 export interface Inspection { proof: string; output: string; localKind?: 'decimal' | 'text' }
 export interface Results {
   me: User | { authenticated: false; setup: boolean }
@@ -170,7 +175,8 @@ export interface Results {
   compareRepair: 'body' | 'blocked' | 'unchanged' | 'unconstrained'
   verifyScript: Inspection
   tryTool: string
-  toolSource: string
+  toolSource: string | { script: string; calendar?: EventProfile }
+  previewEventMinutes: Inspection & { operand: string }
   reviewRunRemoval: Results['reviewToolRemoval']
   reviewToolRemoval: { id: string; generation: string; reports: string }
   verifyTool: Inspection

@@ -653,5 +653,6 @@
   "Delete tool?": "ツールを削除しますか？",
   "Reports that will stop": "停止するレポート数",
   "The tool or its reports changed. Review the removal again.": "ツールまたはレポートが変更されました。削除内容を再度確認してください。",
-  "Tool removed": "ツールを削除しました"
+  "Tool removed": "ツールを削除しました",
+  "The event must span a whole number of tool input units.": "予定の長さはツールの入力単位の整数倍である必要があります。"
 }

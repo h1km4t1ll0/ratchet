@@ -44,6 +44,18 @@ impl Duration {
         Some((Self::new(from, to)?, input.to_string(), russian))
     }
 
+    pub fn minutes_per_unit(&self) -> Option<u32> {
+        // A whole-minute source can feed only a duration measured in an
+        // integral number of minutes. Calendar years and months are absent.
+        match self.from {
+            0 => Some(10080),
+            1 => Some(1440),
+            2 => Some(60),
+            3 => Some(1),
+            _ => None,
+        }
+    }
+
     pub fn name(&self) -> String {
         format!("{}_to_{}", UNITS[self.from], UNITS[self.to])
     }

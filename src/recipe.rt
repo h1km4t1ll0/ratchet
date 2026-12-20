@@ -10,7 +10,7 @@ use packing::Packing;
 
 const INVALID: &str = "Enter a whole number from 0 to 4294967295.";
 
-fn number(input: &str) -> Res<u32> {
+pub(crate) fn number(input: &str) -> Res<u32> {
     if input.is_empty() || input.len() > 10 || !input.bytes().all(|b| b.is_ascii_digit()) {
         return Err(INVALID.to_string());
     }

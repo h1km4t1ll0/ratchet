@@ -1,7 +1,7 @@
 import { button } from '../controls.js'
 import { openReport } from './local-reports.js'
-import { chooseFile, discardFile, trialInput, hasAttachment } from './tool-input.js'
-import { captureCase, changeCases, checkInspection, exampleFile, offerCase, resetCases, runCases } from './toolcases.js'
+import { chooseFile, discardFile, trialInput, hasEvent, hasAttachment } from './tool-input.js'
+import { captureCase, changeCases, checkInspection, proofDigest, exampleFile, offerCase, resetCases, runCases } from './toolcases.js'
 import type { InstalledTool } from './toolcases.js'
 import { proofBadge, repairExamples, repairComparison, alternateExample, exampleGuide, codeEditor } from './proof.js'
 import type { Actions, Plan } from '../types.js'
@@ -50,11 +50,23 @@ export function inspection(
     output.hidden = true
     output.replaceChildren()
     await wait(f, b, preview ? tr('Executing') : tr('Verifying…'), async () => {
-      const result = tool
+      const event = tool && preview && hasEvent(f)
+      const calendar = tool?.calendar
+      if (event && !calendar) throw Error(tr('Ratchet server unavailable'))
+      const result = event && calendar
+        ? await api('previewEventMinutes', {
+          id: tool.name, script: tool.script, input, proof: calendar.proof,
+          receipt: calendar.receipt, unitMinutes: String(calendar.unitMinutes),
+        })
+        : tool
         ? await api(preview ? 'previewTool' : 'verifyTool', { id: tool.name, script: tool.script, input: preview ? input : '' })
         : await api(preview ? 'previewScript' : 'verifyScript', { id: f.dataset.job, script })
       if (!active(f) || scriptSource(f) !== script) return
       if (tool && preview && trialInput(f) !== input) return
+      if (event && calendar && (!result || !('operand' in result) ||
+          result.operand !== String(Number(input) / calendar.unitMinutes) || result.proof !== calendar.proof)) {
+        throw Error(tr('Ratchet server unavailable'))
+      }
       checkInspection(result, preview, tool)
       const badge = proofBadge(result.proof, preview ? 'preview' : 'verify')
       if (!badge) throw Error(tr('Ratchet server unavailable'))
@@ -133,15 +145,22 @@ export function inspection(
       review({ script, proof, title: tr('Task'), cron: '0 9 * * 1-5', prompt: '' })
     },
     inspectTool: async (name, b) => {
-      const script = await api('toolSource', { id: name })
+      const profile = await api('toolSource', { id: name, view: 'inspector' })
+      const script = typeof profile === 'string' ? profile : profile?.script
+      const calendar = typeof profile === 'string' ? undefined : profile?.calendar
       if (!b.isConnected || modal.open) return
-      const tool: InstalledTool = { name, script }
+      if (!script || typeof script !== 'string' || (calendar !== undefined &&
+          (!calendar || ![1, 60, 1440, 10080].includes(calendar.unitMinutes) ||
+            !proofDigest(calendar.proof) || !proofDigest(calendar.receipt)))) {
+        throw Error(tr('Ratchet server unavailable'))
+      }
+      const tool: InstalledTool = { name, script, calendar, proof: calendar?.proof }
       // A receipt may refer to a removed program whose name was reused.
       // Compare executable identities before accepting any new input.
       const saved = b.closest('.saved-run')
       if (saved) {
         const proof = required('.proof-info code', saved).textContent
-        if (!proof) throw Error(tr('The executable changed. Reopen this tool.'))
+        if (!proof || (calendar && proof !== calendar.proof)) throw Error(tr('The executable changed. Reopen this tool.'))
         tool.proof = proof
         const current = await api('verifyTool', { id: name, script, input: '' })
         if (!b.isConnected || modal.open) return
@@ -171,7 +190,8 @@ export function inspection(
       if (b.form && installed.has(b.form)) chooseFile(b, wait, active, 'text')
     },
     openEventFile: (_, b) => {
-      if (b.form && installed.has(b.form)) chooseFile(b, wait, active, 'event')
+      const tool = b.form && installed.get(b.form)
+      if (tool?.calendar) chooseFile(b, wait, active, tool)
     },
     discardToolFile: (_, b) => {
       if (b.form && installed.has(b.form) && b.form.ariaBusy !== 'true') discardFile(b.form)

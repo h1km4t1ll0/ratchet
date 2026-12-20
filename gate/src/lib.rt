@@ -462,4 +462,15 @@ pub fn pack_count(items: u32, capacity: u32, packs: u32) -> bool
     size > 0 && count * size >= needed && (count == 0 || (count - 1) * size < needed)
 }
 
+/// Reject partial units. Reconstruct the entire positive duration using
+/// a wide product, independently of how the caller obtained its quotient.
+#[total]
+pub fn event_quantity(minutes: u32, unit: u32, quantity: u32) -> bool
+    ensures { result ≡ (ltb 0 minutes && eqb (quantity * unit) minutes) }
+    ensures positive { result ≡ true → ltb 0 minutes ≡ true }
+    ensures exact { result ≡ true → quantity * unit ≡ minutes }
+{
+    minutes > 0 && (quantity as u64) * (unit as u64) == minutes as u64
+}
+
 pub mod reports;

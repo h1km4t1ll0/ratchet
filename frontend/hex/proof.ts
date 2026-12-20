@@ -89,7 +89,7 @@ export function exampleGuide(script: string): string {
   </div>`
 }
 
-export function codeEditor(tool?: { name: string; script: string }) {
+export function codeEditor(tool?: { name: string; script: string; calendar?: unknown }) {
   return `<form id="jobPlan" class="hex-panel code-check" data-job="${crypto.randomUUID()}">
     <div class="code-source">
       <label for="codeSource">${icon('terminal', 16)} ${h(tool?.name ?? 'main')}.rt</label>
@@ -99,11 +99,11 @@ export function codeEditor(tool?: { name: string; script: string }) {
     ${tool ? `<label class="manual-input">${tr('Try your own input')}<textarea name="input" rows="3" spellcheck="false"></textarea></label>
     <div class="file-choices">
       ${button('openToolFile', 'folder', tr('Choose text file'), '', 'quiet')}
-      ${button('openEventFile', 'clock', tr('Minutes from calendar (.ics)'), '', 'quiet')}
+      ${tool.calendar ? button('openEventFile', 'clock', tr('Minutes from calendar (.ics)'), '', 'quiet') : ''}
     </div>
     <div class="file-input" hidden>
       <div class="row"><strong class="file-size grow"></strong>${button('discardToolFile', null, tr('Detach file'), '', 'quiet')}</div>
-      <small class="event-range"></small>
+      <small class="event-range"></small><code class="event-operand"></code>
       <div class="file-content pre" tabindex="0"></div>
       <small class="file-send"></small>
     </div>` : ''}

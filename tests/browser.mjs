@@ -8,6 +8,7 @@ import { account, base, checkpoint, coverage, setup } from './browser/fixture.mj
 import { checkLocalReports } from './browser/local-reports.mjs'
 import { checkToolRemoval } from './browser/tool-removal.mjs'
 import { checkChatRemoval } from './browser/chat-removal.mjs'
+import { checkCalendarTools } from './browser/calendar-tools.mjs'
 import { checkLocalDraft } from './browser/local-drafts.mjs'
 import { checkCommands } from './browser/commands.mjs'
 import { checkInlineRetention } from './browser/draft-retention.mjs'
@@ -38,6 +39,7 @@ async function check(page, click) {
   await checkLocalReports(page)
   await checkToolRemoval(page)
   await checkChatRemoval(page)
+  await checkCalendarTools(page)
   report([...coverage, ...await page.coverage.stopJSCoverage()])
 }
 

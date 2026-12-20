@@ -2,7 +2,7 @@ import { button, h, ib } from '../controls.js'
 import { required } from '../dom.js'
 import { tr } from '../i18n.js'
 import { icon } from '../art.js'
-import type { Inspection } from '../types.js'
+import type { Inspection, EventProfile } from '../types.js'
 
 const limit = 6
 type Sample = { input: string; expected: string }
@@ -12,6 +12,7 @@ export interface InstalledTool {
   name: string
   script: string
   proof?: string
+  calendar?: EventProfile
 }
 
 export function proofDigest(value: unknown): value is string {

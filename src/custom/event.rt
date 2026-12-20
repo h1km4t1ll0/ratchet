@@ -1,0 +1,48 @@
+// The browser extracts whole minutes locally. A calendar preview must
+// establish an exact conversion into this particular tool's input unit.
+use crate::{Res, hex, recipe::Rule, json::Value};
+use crate::json::quote as q;
+use super::installed::{Installed, for_chat};
+
+const CHANGED: &str = "The executable changed. Reopen this tool.";
+const FRACTION: &str = "The event must span a whole number of tool input units.";
+
+fn scale(id: &str, tool: &Installed) -> Option<u32> {
+    if tool.reference.is_some() || tool.proof.is_none() { return None; }
+    let rule = Rule::recognize(&tool.script)?;
+    if rule.name() != id { return None; }
+    match rule {
+        Rule::Duration(span) => span.minutes_per_unit(),
+        _ => None,
+    }
+}
+
+#[unconfined]
+pub fn profile(id: &str) -> Res<String> {
+    let (tool, marker) = for_chat(id)?;
+    let calendar = match scale(id, &tool) {
+        Some(unit) => format!(",\"calendar\":{{\"unitMinutes\":{unit},\"proof\":{},\"receipt\":{}}}",
+            q(tool.proof.as_deref().ok_or(CHANGED)?), q(&marker)),
+        None => String::new(),
+    };
+    Ok(format!("{{\"script\":{}{calendar}}}", q(&tool.script)))
+}
+
+#[unconfined]
+pub fn preview(id: &str, request: &Value) -> Res<String> {
+    let (tool, marker) = for_chat(id)?;
+    let unit = scale(id, &tool).ok_or(CHANGED)?;
+    let proof = tool.proof.as_deref().ok_or(CHANGED)?;
+    if request.field("script")? != tool.script || request.field("unitMinutes")? != unit.to_string() ||
+        request.field("proof")? != proof || request.field("receipt")? != marker {
+        return Err(CHANGED.to_string());
+    }
+    let input = request.field("input")?;
+    let minutes = crate::recipe::number(input)?;
+    if minutes.to_string() != input || unit == 0 { return Err(FRACTION.to_string()); }
+    let quantity = minutes / unit;
+    if !gate::event_quantity(minutes, unit, quantity) { return Err(FRACTION.to_string()); }
+    let operand = quantity.to_string();
+    let (output, digest) = hex::inspect_tool(&tool.script, &operand, true, None, Some(proof))?;
+    Ok(format!("{{\"proof\":{},\"output\":{},\"operand\":{}}}", q(&digest), q(&output), q(&operand)))
+}

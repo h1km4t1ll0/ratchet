@@ -168,3 +168,7 @@ expect_rejection tool_removal '/^    admin /s/admin \&\& //' 'tool removal witho
 expect_rejection tool_removal '/^    admin /s/confirmed \&\& //' 'tool removal without a decision'
 expect_rejection tool_removal '/^    admin /s/installed \&\& //' 'tool removal after replacement with the same executable'
 expect_rejection tool_removal '/^    admin /s/ \&\& reports$//' 'tool removal after new reports were linked'
+expect_rejection event_quantity '/^    minutes > 0 /s/minutes > 0 \&\& //' 'a zero-length calendar interval'
+expect_rejection event_quantity '/^    minutes > 0 /s/== minutes/<= minutes/' 'truncating a partial duration unit'
+expect_rejection event_quantity '/^    minutes > 0 /s/== minutes/>= minutes/' 'rounding a calendar interval up'
+expect_rejection event_quantity '/^    minutes > 0 /s/ \* (unit as u64)//' 'supplying raw minutes to an hours transform'

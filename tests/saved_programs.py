@@ -15,6 +15,7 @@ from threading import Thread
 
 from runner_frames import InvalidReply, frame
 from receipts import peer
+from receipts.calendar_checks import CalendarChecks
 from receipts.report_checks import ReportChecks, installed
 from receipts.interruptions import Interruptions
 
@@ -79,7 +80,7 @@ def report(digest=OLD, line="sample"):
     return frame(verdict="passed", sha256=digest) + frame(line=line) + frame(done=True)
 
 
-class SavedPrograms(Interruptions, ReportChecks, unittest.TestCase):
+class SavedPrograms(Interruptions, ReportChecks, CalendarChecks, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db = HTTPServer(("127.0.0.1", 0), Records)
@@ -111,7 +112,10 @@ class SavedPrograms(Interruptions, ReportChecks, unittest.TestCase):
         self.peer.requests = []
         self.peer.replies = list(replies)
         # An untrusted request must not be able to choose the persisted pin.
-        payload = json.dumps(dict(args, op=op, proof=NEW, reviewed=NEW))
+        # Event trials require a separate explicit equality check against
+        # the editor's proof. Keep injecting an unrelated runner override.
+        confirmation = args.get("proof") if op == "previewEventMinutes" else NEW
+        payload = json.dumps(dict(args, op=op, proof=confirmation, reviewed=NEW))
         result = subprocess.run(["/engine", "api", payload], env=self.env, capture_output=True, timeout=15)
         if error is not None:
             self.assertEqual(result.returncode, 1, op)
