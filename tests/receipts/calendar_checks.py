@@ -1,8 +1,9 @@
 """Contradictory inputs and runner replies at the event conversion boundary."""
 
+from hashlib import sha256
 import json
 
-from .report_checks import answer, PIN
+from .report_checks import answer, PIN, VERSION
 
 
 class CalendarChecks:
@@ -21,6 +22,7 @@ class CalendarChecks:
             calendar = profile["calendar"]
             self.assertEqual(calendar["unitMinutes"], scale)
             self.assertEqual(calendar["proof"], PIN)
+            self.assertEqual(profile["receipt"], calendar["receipt"])
             operation = "previewEventMinutes"
             request = dict(id=name, proof=PIN, script=plan["script"], input=str(2 * scale),
                            unitMinutes=str(scale), receipt=calendar["receipt"])
@@ -49,7 +51,21 @@ class CalendarChecks:
         script = "fn transform(s: &str) -> String { s.to_string() }"
         self.db.records["custom/" + name] = "ratchet:tool:v2:" + PIN + ":\n" + script
         profile = json.loads(self.call("toolSource", dict(id=name, view="inspector")))
-        self.assertEqual(profile, {"script": script})
+        receipt = sha256(VERSION.encode("ascii")).hexdigest()
+        self.assertEqual(profile, {"script": script, "receipt": receipt})
+        inspect = dict(id=name, script=script, view="inspector", input="80")
+        stale = "The executable changed"
+        for op in ("verifyTool", "previewTool"):
+            self.call(op, inspect, error="missing field receipt")
+            self.call(op, dict(inspect, receipt=7), error="expected text for receipt")
+            self.call(op, dict(inspect, receipt=PIN), error=stale)
+            self.call(op, dict(inspect, receipt=receipt, view="different"), error=stale)
+            self.call(op, dict(inspect, receipt=receipt, script=script + " "), error="Tool changed")
+        self.addCleanup(self.db.__dict__.pop, "generation", None)
+        self.db.generation = "42" * 16
+        for op in ("toolSource", "verifyTool", "previewTool"):
+            self.call(op, dict(inspect, receipt=receipt), error=stale)
+            self.pins()
         self.call("previewEventMinutes", dict(id=name, script=script, proof=PIN, receipt="a" * 64,
                   unitMinutes="1", input="80"), error="The executable changed")
         self.pins()

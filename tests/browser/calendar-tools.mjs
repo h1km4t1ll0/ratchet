@@ -17,7 +17,7 @@ export async function checkCalendarTools(page) {
       assert.equal(req.view, 'inspector')
       assert.ok([name, other].includes(req.id))
       const unitMinutes = req.id === name ? 1 : 60
-      return reply({ script: req.id, calendar: { proof, receipt, unitMinutes } })
+      return reply({ script: req.id, receipt, calendar: { proof, receipt, unitMinutes } })
     }
     if (req.op === 'verifyTool') return reply({ proof, output: '' })
     if (req.op === 'previewEventMinutes') {

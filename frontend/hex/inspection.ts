@@ -5,14 +5,19 @@ import { chooseFile, discardFile, trialInput, hasEvent, hasAttachment } from './
 import { captureCase, changeCases, checkInspection, proofDigest, exampleFile, offerCase, resetCases, runCases } from './toolcases.js'
 import type { InstalledTool } from './toolcases.js'
 import { proofBadge, repairExamples, repairComparison, alternateExample, exampleGuide, codeEditor } from './proof.js'
-import type { Actions, Plan } from '../types.js'
+import { installedRun } from '../chat/local.js'
+import type { Actions, Message, Plan } from '../types.js'
 import type { FormState } from './forms.js'
 import { required, errorMessage } from '../dom.js'
 import { scriptSource } from './schedule-edit.js'
 import { tr } from '../i18n.js'
 
+function inspectionRequest(tool: InstalledTool, input: string) {
+  return { id: tool.name, script: tool.script, input, view: 'inspector', receipt: tool.receipt }
+}
+
 export function inspection(
-  options: Parameters<typeof openReport>[0],
+  options: Parameters<typeof openReport>[0] & { messages: () => Message[] },
   { active, wait }: FormState,
   review: (plan: Plan) => void,
 ) {
@@ -60,7 +65,7 @@ export function inspection(
           receipt: calendar.receipt, unitMinutes: String(calendar.unitMinutes),
         })
         : tool
-        ? await api(preview ? 'previewTool' : 'verifyTool', { id: tool.name, script: tool.script, input: preview ? input : '' })
+        ? await api(preview ? 'previewTool' : 'verifyTool', inspectionRequest(tool, preview ? input : ''))
         : await api(preview ? 'previewScript' : 'verifyScript', { id: f.dataset.job, script })
       if (!active(f) || scriptSource(f) !== script) return
       if (tool && preview && trialInput(f) !== input) return
@@ -89,7 +94,7 @@ export function inspection(
             schedule.onclick = e => {
               e.stopPropagation()
               if (!active(f) || hasAttachment(f) || input !== trialInput(f) || tool.proof !== result.proof) return
-              openReport(options, { id: tool.name, proof: result.proof, sourceKind: 'input', input })
+              openReport(options, { id: tool.name, proof: result.proof, sourceKind: 'input', input, receipt: tool.receipt })
             }
           }
         }
@@ -151,24 +156,27 @@ export function inspection(
       review({ script, proof, title: tr('Task'), cron: '0 9 * * 1-5', prompt: '' })
     },
     inspectTool: async (name, b) => {
-      const profile = await api('toolSource', { id: name, view: 'inspector' })
-      const script = typeof profile === 'string' ? profile : profile?.script
-      const calendar = typeof profile === 'string' ? undefined : profile?.calendar
+      const saved = b.closest<HTMLElement>('.saved-run')
+      const run = saved && installedRun(options.messages(), Number(saved.dataset.step))
+      const changed = () => Error(tr('The executable changed. Reopen this tool.'))
+      if (saved && (!run || run.id !== name || run.proof !== required('.proof-info code', saved).textContent)) {
+        throw changed()
+      }
+      const profile = await api('toolSource', { id: name, view: 'inspector', ...(run && { receipt: run.receipt }) })
       if (!b.isConnected || modal.open) return
-      if (!script || typeof script !== 'string' || (calendar !== undefined &&
+      if (!profile || typeof profile === 'string') throw changed()
+      const { script, receipt, calendar } = profile
+      if (!script || typeof script !== 'string' || !proofDigest(receipt) || (calendar !== undefined &&
           (!calendar || ![1, 60, 1440, 10080].includes(calendar.unitMinutes) ||
-            !proofDigest(calendar.proof) || !proofDigest(calendar.receipt)))) {
+            !proofDigest(calendar.proof) || calendar.receipt !== receipt))) {
         throw Error(tr('Ratchet server unavailable'))
       }
-      const tool: InstalledTool = { name, script, calendar, proof: calendar?.proof }
-      // A receipt may refer to a removed program whose name was reused.
-      // Compare executable identities before accepting any new input.
-      const saved = b.closest('.saved-run')
-      if (saved) {
-        const proof = required('.proof-info code', saved).textContent
-        if (!proof || (calendar && proof !== calendar.proof)) throw Error(tr('The executable changed. Reopen this tool.'))
-        tool.proof = proof
-        const current = await api('verifyTool', { id: name, script, input: '' })
+      const tool: InstalledTool = { name, script, receipt, calendar, proof: calendar?.proof }
+      // A replacement may have the very same executable. Check both identities.
+      if (run) {
+        if (receipt !== run.receipt || (calendar && run.proof !== calendar.proof)) throw changed()
+        tool.proof = run.proof
+        const current = await api('verifyTool', inspectionRequest(tool, ''))
         if (!b.isConnected || modal.open) return
         checkInspection(current, false, tool)
       }
@@ -218,7 +226,7 @@ export function inspection(
       resetCases(f)
       await wait(f, b, tr('Executing'), async () => {
         const done = await runCases(f, tool,
-          input => api('previewTool', { id: tool.name, script: tool.script, input }),
+          input => api('previewTool', inspectionRequest(tool, input)),
           () => active(f))
         if (done) summary.innerHTML = proofBadge(tool.proof, 'preview')
       })

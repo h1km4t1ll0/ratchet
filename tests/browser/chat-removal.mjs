@@ -39,6 +39,7 @@ export async function checkChatRemoval(page) {
     await page.reload()
     const remove = page.locator('.saved-run [data-act=deleteSavedTool]')
     await remove.waitFor()
+    assert.equal(await page.locator('.saved-run [data-act=inspectTool]').count(), 1)
     assert.equal(await remove.count(), 1)
     const schedule = page.locator('.saved-run [data-act=scheduleAnswer]')
     assert.equal(await schedule.count(), 1)

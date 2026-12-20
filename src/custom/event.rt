@@ -18,14 +18,18 @@ fn scale(id: &str, tool: &Installed) -> Option<u32> {
 }
 
 #[unconfined]
-pub fn profile(id: &str) -> Res<String> {
+pub fn profile(id: &str, request: &Value) -> Res<String> {
     let (tool, marker) = for_chat(id)?;
+    // Reject a replaced chat result before returning the new source.
+    if request.get("receipt").is_ok() && request.field("receipt")? != marker {
+        return Err(CHANGED.to_string());
+    }
     let calendar = match scale(id, &tool) {
         Some(unit) => format!(",\"calendar\":{{\"unitMinutes\":{unit},\"proof\":{},\"receipt\":{}}}",
             q(tool.proof.as_deref().ok_or(CHANGED)?), q(&marker)),
         None => String::new(),
     };
-    Ok(format!("{{\"script\":{}{calendar}}}", q(&tool.script)))
+    Ok(format!("{{\"script\":{},\"receipt\":{}{calendar}}}", q(&tool.script), q(&marker)))
 }
 
 #[unconfined]

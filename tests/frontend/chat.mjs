@@ -103,7 +103,10 @@ test('a pinned local execution needs a server-marked request and a settled obser
   const success = { role: 'observation', content: 'true' }
   const label = /Ran the saved tool without a model/
   assert.match(render([user, action, success]), label)
-  const link = (custom, admin) => feed({ ...state, custom }, [user, action, success], false, admin, "chat")
+  const current = { ...action, content: JSON.stringify({ ...JSON.parse(action.content), receipt: 'ab'.repeat(32) }) }
+  const link = (custom, admin, row = current) => feed({ ...state, custom }, [user, row, success], false, admin, "chat")
+  assert.doesNotMatch(link(["exact_words_2"], true, action), /data-act="inspectTool"/)
+  assert.match(link(["exact_words_2"], true, action), /Verified by Rattle/)
   assert.match(link(["exact_words_2"], true), /data-act="inspectTool"/)
   assert.doesNotMatch(link([], true), /data-act="inspectTool"/)
   assert.doesNotMatch(link(["exact_words_2"], false), /data-act="inspectTool"/)

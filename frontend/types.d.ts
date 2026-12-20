@@ -175,7 +175,7 @@ export interface Results {
   compareRepair: 'body' | 'blocked' | 'unchanged' | 'unconstrained'
   verifyScript: Inspection
   tryTool: string
-  toolSource: string | { script: string; calendar?: EventProfile }
+  toolSource: string | { script: string; receipt: string; calendar?: EventProfile }
   previewEventMinutes: Inspection & { operand: string }
   reviewRunRemoval: Results['reviewToolRemoval']
   reviewToolRemoval: { id: string; generation: string; reports: string }
@@ -184,6 +184,7 @@ export interface Results {
   inspectReportSkill: SkillReport | null
   previewLocalReport: ReportPreview
   previewRunReport: ReportPreview
+  previewInspectorReport: ReportPreview
   enableLocalReport: string
   suggestRule: Proposal
 }

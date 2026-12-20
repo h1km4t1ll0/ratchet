@@ -8,7 +8,7 @@ import { proofDigest } from './toolcases.js'
 
 type Binding = { id: string; proof: string; input: string } & (
   { sourceKind: 'file' | 'question'; receipt: string } |
-  { sourceKind: 'input' } | { sourceKind: 'skill'; skillVersion: string }
+  { sourceKind: 'input'; receipt: string } | { sourceKind: 'skill'; skillVersion: string }
 )
 type Options = Context & { render: () => Promise<void>; state: () => State }
 
@@ -122,7 +122,8 @@ export function openReport({ api, modal, dialog, notice, state, render }: Option
     try {
       // A file selection still belongs to the installation that produced
       // the chat result. Do not retry a refused review as a library preview.
-      const op = 'receipt' in binding ? 'previewRunReport' : 'previewLocalReport'
+      const op = binding.sourceKind === 'input' ? 'previewInspectorReport'
+        : 'receipt' in binding ? 'previewRunReport' : 'previewLocalReport'
       const result = await api(op, request)
       if (!current() || JSON.stringify(request) !== JSON.stringify(value())) return discard(result?.token)
       if (result?.tool !== request.id || result.proof !== request.proof ||

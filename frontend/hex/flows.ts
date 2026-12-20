@@ -3,7 +3,7 @@ import { startEdit, saveEdit, scriptSource } from './schedule-edit.js'
 import { inspection } from './inspection.js'
 import { codeEditor } from './proof.js'
 import { required } from '../dom.js'
-import type { State, Plan, Feedback, Proposal, Context, Actions } from '../types.js'
+import type { State, Message, Plan, Feedback, Proposal, Context, Actions } from '../types.js'
 import { tr } from '../i18n.js'
 import { h, button } from '../controls.js'
 import { offset, zone, runDate, frequency } from './calendar.js'
@@ -11,6 +11,7 @@ import { scheduleTime } from './schedule-time.js'
 import { examples, heading, requestForm, planCard } from './plans.js'
 
 interface FlowOptions extends Context {
+  messages: () => Message[]
   state: () => State
   render: () => Promise<void>
   clearChat: (original: string) => void

@@ -16,6 +16,10 @@ A report started from a chat belongs to the installation that produced the answe
 
 On [5be1760](https://github.com/h1km4t1ll0/ratchet/tree/5be1760a7376f5ce7ca8e191b0c3c47d29a5076e), a 320-pixel chat showed a three-hour file as 180 minutes. Another session removed and reinstalled the same program while the report dialog stayed open. The file changed to four hours. The old dialog returned 240 and allowed activation on the replacement. The [browser regression](../tests/integration/report-origin.mjs) requires rejection before preview and checks that a current receipt still works.
 
+The same check applies to **Try your own input**. On [41972c1](https://github.com/h1km4t1ll0/ratchet/tree/41972c18df489e7b65a80b78820f61744d57b7c1), a second administrator reinstalled the same program while the inspector was open. The old editor converted eight hours to 480 and still offered a schedule. The [inspector test](../tests/integration/inspector-origin.mjs) now requires that stale input remain editable, with no result, no batch completion and no schedule. Open the current installation from the library or run it again in chat.
+
+For an interactive review, request `toolSource` with `view` set to `inspector`. From chat, include the original run’s `receipt` and compare the executable digest as well. Keep the returned `receipt` in the open form's private state. Send it with the same view and script for every `verifyTool` and `previewTool`, including each example. From this editor use `previewInspectorReport` with the same receipt and source kind `input` or `file`. Discard stale forms without resubmitting their contents. Independently initiated administrator requests using only a name and script still address the current installation.
+
 ## What runs
 
 * Only an administrator can preview and approve a binding. The supported programs are canonical chat rules for packing, whole duration conversions and text limits. A custom program with a similar name is ineligible.

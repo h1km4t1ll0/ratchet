@@ -11,7 +11,7 @@ const UNSUPPORTED: &str = "Only saved local chat calculations can run on an inte
 #[derive(Drop)]
 pub enum Origin {
     Direct,
-    Chat(String),
+    Receipt(String),
     Bound(String),
 }
 
@@ -36,7 +36,7 @@ pub fn calculate(id: &str, proof: &str, kind: &str, input: &str, origin: Origin,
     let admin = scope::admin();
     let timer = scope::scheduler();
     let bound = matches!(&origin, Origin::Bound(_));
-    let chat = matches!(&origin, Origin::Chat(_));
+    let linked = matches!(&origin, Origin::Receipt(_));
     if !admin && !(timer && bound) { return Err("Insufficient permissions".to_string()); }
     super::name(id)?;
     hex::stored_digest(proof)?;
@@ -54,9 +54,9 @@ pub fn calculate(id: &str, proof: &str, kind: &str, input: &str, origin: Origin,
     let same = match &origin {
         Origin::Direct => true,
         Origin::Bound(expected) => version == expected,
-        Origin::Chat(expected) => hex::stored_digest(record.field("receipt")?)? == expected,
+        Origin::Receipt(expected) => hex::stored_digest(record.field("receipt")?)? == expected,
     };
-    let authorized = gate::reports::report_origin(admin, timer, chat, bound, same);
+    let authorized = gate::reports::report_origin(admin, timer, linked, bound, same);
     if !authorized { return Err(CHANGED.to_string()); }
     let tool = super::installed::decode(record.field("record")?)?;
     let rule = Rule::recognize(&tool.script).ok_or(UNSUPPORTED)?;

@@ -22,7 +22,7 @@ fn ticket(request: &Value) -> Res<&str> {
 }
 
 #[unconfined]
-pub fn preview(id: &str, request: &Value, from_run: bool) -> Res<String> {
+pub fn preview(id: &str, request: &Value, op: &str) -> Res<String> {
     if !scope::admin() { return Err("Insufficient permissions".to_string()); }
     let input = request.field("input")?;
     let kind = request.field("sourceKind")?;
@@ -30,14 +30,16 @@ pub fn preview(id: &str, request: &Value, from_run: bool) -> Res<String> {
     interval(minutes)?;
     let proof = request.field("proof")?;
     let skill = if kind == "skill" { Some(request.field("skillVersion")?) } else { None };
-    let origin = if from_run {
-        if !matches!(kind, "file" | "question") { return Err(INVALID.to_string()); }
-        let receipt = crate::hex::stored_digest(request.field("receipt")?)?;
-        reports::Origin::Chat(receipt.to_string())
-    } else {
-        if request.get("receipt").is_ok() { return Err(INVALID.to_string()); }
-        reports::Origin::Direct
+    let linked = match op {
+        "previewRunReport" if matches!(kind, "file" | "question") => true,
+        "previewInspectorReport" if matches!(kind, "file" | "input") => true,
+        "previewLocalReport" if request.get("receipt").is_err() => false,
+        _ => return Err(INVALID.to_string()),
     };
+    let origin = if linked {
+        let receipt = crate::hex::stored_digest(request.field("receipt")?)?;
+        reports::Origin::Receipt(receipt.to_string())
+    } else { reports::Origin::Direct };
     let checked = reports::calculate(id, proof, kind, input, origin, skill)?;
     let fields = format!("\"tool\":{},\"proof\":{},\"minutes\":{},\"sourceKind\":{},\"result\":{}",
         q(id), q(proof), q(minutes), q(kind), q(&checked.result));

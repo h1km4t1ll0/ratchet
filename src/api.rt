@@ -326,17 +326,16 @@ pub fn dispatch_to(v: &Value, out: &mut http::Live) -> Res<String> {
         "plan" => return crate::hex::generate(input,v.field("offset")?),
         "compareRepair" => return Ok(q(crate::repair::compare(v.field("base")?, v.field("script")?)?)),
         "verifyScript" | "previewScript" | "testScript" => return jobs::inspect(id, v.field("script")?, op),
-        "toolSource" if v.field("view").ok()==Some("inspector") => return crate::custom::event::profile(id),
+        "toolSource" if v.field("view").ok()==Some("inspector") => return crate::custom::event::profile(id,v),
         "previewEventMinutes" => return crate::custom::event::preview(id,v),
         "toolSource" => return Ok(q(&crate::custom::source(id)?)),
         "verifyTool" | "previewTool" => {
-            return crate::custom::inspect(id, v.field("script")?, input, op=="previewTool");
+            return crate::custom::inspect(id, v, input, op=="previewTool");
         }
         "tryTool" => return Ok(q(&crate::plans::try_tool(id,v.field("token")?,input)?)),
         "decidePlan" => crate::plans::decide(id,v)?,
         "inspectReportSkill" => return crate::custom::skill::inspect(id),
-        "previewLocalReport" => return jobs::local::preview(id,v,false),
-        "previewRunReport" => return jobs::local::preview(id,v,true),
+        "previewLocalReport" | "previewRunReport" | "previewInspectorReport" => return jobs::local::preview(id,v,op),
         "enableLocalReport" => return Ok(q(&jobs::local::enable(v)?)),
         "discardLocalReport" => jobs::local::discard(v)?,
         "createJob" => jobs::create(id,v,None)?,

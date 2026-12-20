@@ -265,6 +265,8 @@ if (process.env.RATCHET_TEST_UI === '1') {
   await testQuantityUI(url, credentials, root, cfg)
   const { testReportOrigin } = await import('./integration/report-origin.mjs')
   await testReportOrigin(url, credentials, root, other, operator, cfg)
+  const { testInspectorOrigin } = await import('./integration/inspector-origin.mjs')
+  await testInspectorOrigin(url, credentials, root, other, operator, cfg)
   const { testSkillReports } = await import('./integration/skill-reports.mjs')
   await testSkillReports(url, credentials, root, other, operator, cfg)
   const { testToolRemoval } = await import('./integration/revoke-tool.mjs')

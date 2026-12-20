@@ -152,8 +152,15 @@ pub fn source(id: &str) -> Res<String> {
 }
 
 #[unconfined]
-pub fn inspect(id: &str, expected: &str, input: &str, preview: bool) -> Res<String> {
-    let tool = installed::load(id)?;
+pub fn inspect(id: &str, request: &crate::json::Value, input: &str, preview: bool) -> Res<String> {
+    let expected = request.field("script")?;
+    let tool = if request.get("view").is_ok() || request.get("receipt").is_ok() {
+        let (current, marker) = installed::for_chat(id)?;
+        if request.field("view")? != "inspector" || request.field("receipt")? != marker {
+            return Err("The executable changed. Reopen this tool.".to_string());
+        }
+        current
+    } else { installed::load(id)? };
     if tool.script != expected { return Err("Tool changed. Open it again.".to_string()); }
     let (output, proof) = hex::inspect_tool(&tool.script, input, preview, tool.reference, tool.proof.as_deref())?;
     let kind = match reports::input_kind(id, &tool) {

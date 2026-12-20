@@ -28,7 +28,7 @@ export async function checkLocalReports(page) {
     }
     if (req.op === 'messages' && req.id === chat) return ok(messages)
     if (req.op === 'previewTool') return ok({ proof, output: '2100', localKind: 'decimal' })
-    if (req.op === 'previewLocalReport' || req.op === 'previewRunReport') {
+    if (req.op === 'previewLocalReport' || req.op === 'previewRunReport' || req.op === 'previewInspectorReport') {
       previews.push(req)
       const token = String(previews.length).padStart(32, '0')
       if (late) await new Promise(resolve => { reply = resolve; late() })
@@ -153,8 +153,8 @@ export async function checkLocalReports(page) {
     await closed
     assert.equal(previews.at(-1).input, '35')
     assert.equal(previews.at(-1).sourceKind, 'input')
-    assert.equal(previews.at(-1).op, 'previewLocalReport')
-    assert.equal('receipt' in previews.at(-1), false)
+    assert.equal(previews.at(-1).op, 'previewInspectorReport')
+    assert.equal(previews.at(-1).receipt, receipt)
     assert.equal(approvals.length, 2)
     assert.equal(await page.locator('.local-report').count(), 0)
     console.log('PASS  report review from chat and library, edit, stale approval, changed proof, late close and revocation')

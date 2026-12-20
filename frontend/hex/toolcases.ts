@@ -9,6 +9,7 @@ type Sample = { input: string; expected: string }
 const pending = new WeakMap<HTMLFormElement, Sample>()
 
 export interface InstalledTool {
+  receipt: string
   name: string
   script: string
   proof?: string

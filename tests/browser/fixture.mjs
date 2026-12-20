@@ -148,7 +148,10 @@ function respond(req) {
       usage: { count: 1, tokens: 10, failed: 0, latency: 1100 }, top: [{ tool: 'read', n: 1 }] }
     case 'patches': return [{ module: 'jobs', id: '1', status: 'ready' }]
     case 'patch': return { module: 'jobs', id: '1', old: 'old', input: 'changed', test: 'Run tests' }
-    case 'toolSource': return 'fn transform(input: &str) -> String { input.to_string() }'
+    case 'toolSource': {
+      const script = 'fn transform(input: &str) -> String { input.to_string() }'
+      return req.view === 'inspector' ? { script, receipt: '7'.repeat(64) } : script
+    }
     case 'verifyTool': return { proof, output: '' }
     case 'previewTool': return { proof: req.input === 'changed-binary' ? 'a'.repeat(64) : proof, output: req.input }
     case 'skill': return Object.hasOwn(savedQueries, req.id) ? savedQueries[req.id] : 'Example instruction'

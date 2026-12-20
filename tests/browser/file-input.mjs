@@ -90,7 +90,7 @@ export async function checkReplacedTool(page, click, messages, requests) {
   messages.length = 0
   messages.push(
     { role: 'user', local: true, content: 'Is this at least 3 words: one two' },
-    { role: 'action', content: JSON.stringify({ tool: 'run_tool', path: 'word_count', proof: 'a'.repeat(64) }) },
+    { role: 'action', content: JSON.stringify({ tool: 'run_tool', path: 'word_count', proof: 'a'.repeat(64), receipt: '7'.repeat(64) }) },
     { role: 'observation', content: 'false' },
     { role: 'assistant', content: 'No' },
   )

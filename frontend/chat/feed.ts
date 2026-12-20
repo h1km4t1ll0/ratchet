@@ -101,12 +101,13 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
           if (tool === 'preview_tool' && messages[n + 2]?.role === 'plan') return ''
           const badge = proofBadge(action.proof)
           if (tool === 'run_tool' && badge) {
-            const inspect = admin && typeof action.path === 'string' && s.custom?.includes(action.path)
+            const run = admin && !waiting && installedRun(messages, n)
+            const inspect = run && s.custom?.includes(run.id)
               ? button('inspectTool', 'shield', tr('Try your own input'), action.path, 'quiet') : ''
-            const review = inspect && !waiting && installedRun(messages, n)
+            const review = inspect
               ? button('scheduleAnswer', 'clock', tr('Schedule report'), n, 'quiet') +
                 button('deleteSavedTool', 'trash', tr('Delete'), n, 'quiet', tr('Delete') + ' · ' + action.path) : ''
-            return `<div class="msg saved-run"><strong>${tr('Ran the saved tool without a model')}</strong>
+            return `<div class="msg saved-run" data-step="${n}"><strong>${tr('Ran the saved tool without a model')}</strong>
               <code>${h(action.path)}</code>${packingBreakdown(action.packing, observation)}${badge}${inspect}${review}</div>`
           }
         }

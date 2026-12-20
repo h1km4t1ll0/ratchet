@@ -54,6 +54,7 @@ const workspace: Workspace = {
 }
 const settings = modelSettings(workspace)
 const hex = flows({
+  messages: () => messages,
   state: () => s,
   api,
   dialog,
