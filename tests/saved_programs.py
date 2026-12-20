@@ -42,6 +42,10 @@ class Records(BaseHTTPRequestHandler):
         elif op == "put":
             records[key] = value
         elif op == "append":
+            if getattr(self.server, "refuse", None) == key:
+                self.send_error(503)
+                self.server.refusals += 1
+                return
             records[key] = records.get(key, "") + value
         elif op == "delete":
             records.pop(key, None)
@@ -84,6 +88,7 @@ class SavedPrograms(unittest.TestCase):
         self.db.records = {}
         self.db.settings = ""
         self.db.requests = []
+        self.db.refuse = None
         self.env = dict(self.env, RATCHET_URL=f"http://127.0.0.1:{self.db.server_port}/v1/chat/completions")
         self.peer.requests = []
         self.peer.replies = []
@@ -346,6 +351,45 @@ class SavedPrograms(unittest.TestCase):
             self.db.records["jobs/daily"] = record
             self.call("resumeJob", SCHEDULE, error="executable" if not isinstance(digest, str) else "Invalid stored")
             self.assertEqual(self.db.records["jobs/daily"], record)
+
+    def test_interrupted_report_does_not_repeat_a_reserved_occurrence(self):
+        def serve_until(observed):
+            process = subprocess.Popen(["/engine", "serve"], env=self.env, stdout=subprocess.DEVNULL)
+            try:
+                deadline = time.monotonic() + 40
+                while not observed() and time.monotonic() < deadline:
+                    self.assertIsNone(process.poll())
+                    time.sleep(0.2)
+                self.assertTrue(observed())
+            finally:
+                process.terminate()
+                process.wait(timeout=10)
+
+        # Keep the real next occurrence well outside the restart window.
+        schedule = dict(SCHEDULE, cron=f"0 {(time.gmtime().tm_hour + 6) % 24} * * *")
+        self.call("createJob", schedule, [report()])
+        job = json.loads(self.db.records["jobs/daily"])
+        self.db.records["jobs/daily"] = json.dumps(dict(job, next=1))
+        self.peer.requests = []
+        self.peer.replies = [report(OLD, "first occurrence")]
+        self.db.refuse = "sessions/job-daily"
+        self.db.refusals = 0
+        serve_until(lambda: self.db.refusals > 0)
+        self.pins(OLD)
+        next_run = json.loads(self.db.records["jobs/daily"])["next"]
+        self.assertGreater(next_run, 1)
+        # Another due job witnesses a complete scheduler pass after restart.
+        self.db.refuse = None
+        self.db.records["jobs/second"] = json.dumps(dict(job, id="second", next=1))
+        self.peer.replies = [report(OLD, "second occurrence")]
+        serve_until(lambda: "second occurrence" in self.db.records.get("jobs", ""))
+        self.pins(OLD, OLD)
+        self.assertEqual(json.loads(self.db.records["jobs/daily"])["next"], next_run)
+        events = [json.loads(row) for row in self.db.records["jobs"].splitlines()]
+        self.assertTrue(any(event["id"] == "second" and event["ok"] for event in events))
+        # A missing record is a separate recovery problem. Do not require
+        # its absence or count a database failure as a successful delivery.
+        self.assertNotIn("second occurrence", self.db.records.get("sessions/job-daily", ""))
 
     def test_due_run_keeps_approval_when_advancing_the_clock(self):
         self.call("createJob", SCHEDULE, [report()])

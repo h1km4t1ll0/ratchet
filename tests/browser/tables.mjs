@@ -1,3 +1,4 @@
+import { openEmptyChat } from '../composer.mjs'
 import assert from 'node:assert/strict'
 import { base, messages, exportName, requests } from './fixture.mjs'
 
@@ -53,7 +54,7 @@ export async function checkExportApproval(page, click) {
     await page.unroute(base + '/api', handler)
     await page.setViewportSize({ width: 1280, height: 800 })
     messages.length = 0
-    await click('#rail [data-act=new]')
+    await openEmptyChat(page, click)
     await page.locator('.suggestions').waitFor()
   }
   console.log('PASS  desktop and phone export review shows the exact filter and awaits a single explicit decision')
@@ -122,7 +123,7 @@ export async function checkReceipt(page, click) {
   assert.equal(requests.slice(count).includes('chat'), false)
   await page.setViewportSize({ width: 1280, height: 800 })
   messages.length = 0
-  await click('#rail [data-act=new]')
+  await openEmptyChat(page, click)
   // The new chat fetches state and history before replacing the composer.
   // Do not send the next scenario through the previous chat's textarea.
   await receipt.waitFor({ state: 'detached' })

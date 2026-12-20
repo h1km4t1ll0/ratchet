@@ -1,3 +1,4 @@
+import { openEmptyChat } from '../composer.mjs'
 import { checkFileInput, checkReplacedTool } from './file-input.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -188,5 +189,6 @@ export async function checkTools(page, click) {
 
   await checkReplacedTool(page, click, messages, requests)
   messages.length = 0
-  await click('#rail [data-act=new]')
+  await openEmptyChat(page, click)
+  await page.locator('#feed .suggestions').waitFor()
 }

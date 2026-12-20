@@ -241,6 +241,8 @@ Send `/cron Every weekday at 9, report changes in my workspace`. Hex proposes a 
 
 **Run** executes a saved task once without changing its schedule. Hex confirms the outcome of that specific run. If a scheduled agent runs out of steps and requests another tool instead of returning a report, the run is marked as failed. If it cannot confirm the result, check **Reports** before trying again.
 
+For a scheduled run, Hex reserves the next occurrence before starting. If the database stops accepting reports after execution, the result can be missing from both the chat and **Reports**. The next occurrence stays reserved across a restart. A missing report alone cannot tell you whether the previous action took place. A manual run would be a separate execution.
+
 If the task changed in another tab, Hex shows a comparison and keeps both versions. For example, your new title can be combined with a schedule updated elsewhere. If the same field changed in both tabs, choose **Draft** or **Saved** for that field. **Back** returns to your original draft. **Apply to draft** lets you review the result and test the script. Only **Save** updates the task. Pausing the task or reaching its next run does not cause a conflict. In a chat, **Run** uses the saved program and leaves the inline editor open. The draft stays in this conversation while it is open. Navigating away or reloading the page can discard it.
 
 Changing only the time preserves the program check against the saved preview. If you edit the code, review it again and use **Test run** to inspect the new behavior before enabling the schedule.

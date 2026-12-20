@@ -38,3 +38,27 @@ The compiler derives the factor from the relative durations in seconds. Rattle p
 ## Reproduce the offline checks
 
 Run `RATCHET_TEST_UI=1 scripts/test` in an isolated development installation with the documented database, runner and Chromium prerequisites. The chat tests include role checks, approval, cancellation, changed input, deletion and a keyboard-driven repeat on narrow and wide layouts. The restart test checks that its disposable engine matches the current loopback endpoint, restarts that container, reconnects and requires both answers to change. It checks the observed tool name, executable digest, actual output and provider usage counter. Only the engine restarts. The database and proof runner stay up.
+
+## Observations
+
+The [frozen protocol](https://github.com/h1km4t1ll0/ratchet/commit/e8c9febe7ff9695c5f6b8a1b822bb5a97d008346) preceded both runs. [Recorded trials](chat-limit-runs.json) include revisions, engine hashes, local model requests, workspace snapshots and responses. The initial and reference runs shared one local Qwen3.5-0.8B process. The revised run used a fresh server with the same model hash and settings. The model endpoint remained available during the revised run.
+
+| Run | Time | Model requests | Workspace | Observed action | Exact answer |
+| --- | ---: | ---: | --- | --- | --- |
+| Initial engine | 111.71 s | 4 | Unchanged | One unsuccessful read | Failed |
+| Reference | 1,800 s limit | 1 | Unchanged at cutoff | No final trace | Ungraded |
+| Revised engine | 32.08 s | 0 | Unchanged | One successful tool preview | Yes |
+
+The initial response was nonempty, so the generic answer indicator passed. The text ended mid-count and failed the requested format. The reference request reached the local server with a 176,095-byte body. The time limit expired without a final response. The partial snapshot cannot establish a successful action or an answer. These single runs shared CPU with other checks, including proof work. They do not establish comparative speed or a ranking.
+
+Separate integration checks use a disconnected provider. The original interface asked for a connection and produced no tool. On the revised engine, the same saved byte check accepted a 12-byte string and rejected its 13-byte variant. The hours-to-minutes converter changed its result from 180 to 480 when the argument changed from three to eight. Both crossed an engine restart in the same conversations, retained their individual executable identities and produced new observations with no increase in recorded provider calls. An earlier test lost its HTTP connection when Docker reassigned the local port. The restart check now resolves the binding again and checks the actual process start time.
+
+Rattle rejected five isolated changes to the admission rule, including ignoring permissions or using an unapproved program. A separate generated-helper check changed the hours multiplier from 60 to 59 while retaining the original equation. Rattle rejected the changed helper. Protocol tests with simulated runner replies exercise incorrect output and identity changes separately from these proof results.
+
+The revision fields identify the tested engine and live driver sources. The browser and integration tests continued to change after the live snapshot. The final source and binary checks covered the engine, approval gate, build scripts, runner and live driver. The final narrow-screen test opened the pinned tool from its receipt, checked a file with a UTF-8 byte-order mark and CRLF, and confirmed that dismissing removal retained the converter while confirming removal revoked it. The first UI run tried to press Enter on the outgoing chat during navigation. The final test waits for the destination and an interactive composer before pressing Enter.
+
+## File regression
+
+The same revised engine preserved all 16 previously scored file turns. The six editing tasks passed on both original and changed inputs (12/12). Both dispatch variants and the two line-count turns also passed. All 43 recorded actions succeeded and each turn produced the expected workspace and a complete response. These file tasks used 57 local model requests. The zero-request result above belongs to the supported chat path.
+
+The file records store call counts and timing differences from the [frozen file results](../tests/live/regress.py). Every other field matched, including the input and final hashes, changed files, traces, receipts and exact reply text. To compare a new run, pipe the output for the full set of 16 turns into `python3 -B tests/live/regress.py`.
