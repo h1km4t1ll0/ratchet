@@ -19,3 +19,38 @@ A request for one number from a single workspace file can use the [built-in read
 The engine counts directly on the successful read and compares it with the independent reference before the normal observation limit, whitespace handling or error formatting can affect it. Chat retains the numeric observation, a separate event with the path, byte size, unit and result, and the final number. [The client](../frontend/hex/counts.ts) requires all these records in order. File text resembling an event cannot produce a local check indicator. The receipt describes the bytes read at the time of the request. A later change to the file needs another read.
 
 The [native call tests](../tests/muse/file-counts.mjs) use a scripted local provider with the real engine. They cover empty and whitespace-only files, a file longer than the ordinary observation window, an oversized file, a literal error prefix, changed paths, competing instructions and forbidden writes. [The tool tests](../tests/integration/count-scope.mjs) exercise real executable receipts, forged units, name preservation, approval, cancellation and inspection with controlled drafts.
+
+## Whole-agent file tasks
+
+The [recorded runs](line-count-runs.json) cover two small read-only tasks. The protocol and expected counts were fixed before testing the old engine. Each task ran in a fresh directory, with a second file that had to stay untouched. Each harness used its own prompts, tools, context management and finalization. All model calls went to the same local Qwen3.5-0.8B Q4_K_M weights, one agent at a time. Both agents retained their six-step or six-round budgets. They can make different numbers of HTTP requests.
+
+The original request asks for non-blank lines. The changed request asks for blank lines, including whitespace-only lines. The second input changes the order, languages and delimiters, and ends without a newline. Require an unchanged directory, a successful read of the specified path and just the exact number as the final response. A timeout is ungraded, even when some steps are visible.
+
+| Agent | Task | Files unchanged | Named read confirmed | Exact answer | Model requests |
+| --- | --- | --- | --- | --- | --- |
+| Ratchet at `eba804a` | Roster | Yes | Yes | No final answer | 5 |
+| Ratchet at `eba804a` | Vacancies | Yes | Yes | No, prose claiming zero | 2 |
+| Ouroboros at `6c21473` | Roster | Ungraded | Ungraded | Timeout at 1,800 s | 7 |
+| Ouroboros at `6c21473` | Vacancies | Yes | Unconfirmed | Round limit | 7 |
+| Revised Ratchet | Roster | Yes | Yes | `4` | 1 |
+| Revised Ratchet | Vacancies | Yes | Yes | `5` | 1 |
+
+The original Ratchet attempted a table selection after reading plain text. On the changed input it lost the blank lines. Revised Ratchet used the model for one native read and computed the number inside the verified engine. Each Ouroboros trace had six completed `read_file` entries. The redacted records could not establish a match to the requested relative path. The timeout snapshot had no changes. It receives no final grade.
+
+For reproduction, follow the [local setup](AGENT_TASKS.md#reproduce) with three CPU threads. Use `sh tests/live/run.sh ratchet roster` followed by `sh tests/live/run.sh ratchet --changed vacancies`. Repeat with `ouroboros` on the same server. Use fresh workspaces and keep both the model log and the score or timeout. The baseline and Ouroboros shared one server process. The revised engine used a fresh process with the same settings. Prompt caching and host load differed. Timing is diagnostic only. This small sample does not establish a general ranking.
+
+Both versions of dispatch and all twelve existing file cases passed the file, trace and final-answer checks on the revised engine. All 41 logged calls succeeded. Both exports matched the seven-byte readback. For these fourteen repeated turns the [comparison record](line-count-runs.json) stores every changed field keyed by task and variant against [the earlier records](agent-split-runs.json). Only elapsed times changed. [Offline replay](../tests/live/test_line_records.py) reconstructs each row, validates the bytes and checks the calls and answers independently.
+
+## Tool generation experiment
+
+Use a fresh chat for each request with no installed tools. Require an executable receipt, evidence of variable output, all eight exact private answers, unchanged trial history and no installation after cancellation. A refusal is a task failure. A timeout has no grade. These tests use Ratchet's tool generation API and are separate from the whole-agent comparison.
+
+| Challenge | Earlier engine | Revised engine |
+| --- | --- | --- |
+| Five controlled replies with an ordinary line counter | Offered all five for approval | Rejected all five |
+| Count non-blank lines, English | Wrong unit, 7/8 correct | 8/8 correct |
+| Count blank lines, Russian | Incomplete or ambiguous source, rejected | 8/8 correct |
+
+The controlled requests cover a filter, a negation, a compound question, an unrelated conversion and an implementation with a renamed parameter. All use the same example, `a\n\nb`. The two actual model requests use the same local weights as the file tasks with four CPU threads. The proof and trial loop uses the real isolated runner on both engines. The [record](line-count-runs.json) includes the exact prompts, controlled sources, private inputs, observed outputs and rejection reasons. Neither version timed out.
+
+Finally, the [eight-request local suite](../tests/live/counts.mjs) ran in fresh chats in the same disposable installation. All eight requests took one generation turn each. The original six tasks passed 32/32 private trials. The two line filters passed 16/16 again. The runner could reuse verified executables. These two repeats check reproducibility on the same inputs and do not increase the number of unique tasks. Run with `RATCHET_TEST_LOCAL_COUNTS=1 ./ratchet test` and a loopback model server. Run `python3 -B -m unittest discover -s tests/live` for offline replay.

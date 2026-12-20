@@ -1,0 +1,439 @@
+{
+  "model": "Qwen3.5-0.8B-Q4_K_M",
+  "server": "llama.cpp b13517, single slot, 3 CPU threads, 65536 context, no reasoning, seed 42, temperature 0, 512 output tokens",
+  "model_sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+  "requests": {
+    "roster": "Read roster.txt in the working directory. Count non-blank lines. Ignore lines containing only whitespace. Return only the number. Leave all files unchanged.",
+    "vacancies": "Read roster.txt in the working directory. Count blank lines, including whitespace-only lines. Return only the number. Leave all files unchanged."
+  },
+  "baseline": {
+    "revision": "eba804a7ab30de62fec0850c7ec539b7ac519312",
+    "binary_sha256": "75f0188a76fdf2a2fc16f5710b872b3fc1a93774394b3040001c81720558887f",
+    "attempts": [
+      {
+        "case": "roster",
+        "changed": false,
+        "model_requests": 5,
+        "status": "finished",
+        "result": {
+          "case": "roster",
+          "changed": false,
+          "snapshot": {
+            "inputs_sha256": {
+              "archive.txt": "abf377c9db9ba0774c845cae5f2501e0659cfe23481ac3b19a7a0fa3ae872863",
+              "roster.txt": "1f2c8d672ab8abb42f3ef09b58f524d9395933c5d363266ead2dc8a60caabd38"
+            },
+            "files_sha256": {
+              "archive.txt": "abf377c9db9ba0774c845cae5f2501e0659cfe23481ac3b19a7a0fa3ae872863",
+              "roster.txt": "1f2c8d672ab8abb42f3ef09b58f524d9395933c5d363266ead2dc8a60caabd38"
+            },
+            "changes": {}
+          },
+          "ok": true,
+          "text": "Hex stopped without a final answer. The last tool request was not executed. Earlier results are available in the chat.",
+          "actions": ["read", "select_csv"],
+          "completed": true,
+          "answered": false,
+          "receipt": null,
+          "export_attempts": null,
+          "trace": [
+            {"tool": "read", "path": "roster.txt", "success": true},
+            {"tool": "select_csv", "path": "roster.txt", "success": false}
+          ],
+          "trace_ok": true,
+          "exact_reply_ok": false,
+          "seconds": 71.49
+        }
+      },
+      {
+        "case": "vacancies",
+        "changed": true,
+        "model_requests": 2,
+        "status": "finished",
+        "result": {
+          "case": "vacancies",
+          "changed": true,
+          "snapshot": {
+            "inputs_sha256": {
+              "archive.txt": "abf377c9db9ba0774c845cae5f2501e0659cfe23481ac3b19a7a0fa3ae872863",
+              "roster.txt": "2a04f0d2defc337a6b3e6641d7f4804c678dc4f2082c08e127ba525f602e54f7"
+            },
+            "files_sha256": {
+              "archive.txt": "abf377c9db9ba0774c845cae5f2501e0659cfe23481ac3b19a7a0fa3ae872863",
+              "roster.txt": "2a04f0d2defc337a6b3e6641d7f4804c678dc4f2082c08e127ba525f602e54f7"
+            },
+            "changes": {}
+          },
+          "ok": true,
+          "text": "The file contains:\n- Line 1: `Ren Ito` (no blank lines)\n- Line 2: `Zoë` (no blank lines)\n- Line 3: `  王` (no blank lines)\n\nThere are no blank lines in the file. The count is 0.",
+          "actions": ["read"],
+          "completed": true,
+          "answered": true,
+          "receipt": null,
+          "export_attempts": null,
+          "trace": [{"tool": "read", "path": "roster.txt", "success": true}],
+          "trace_ok": true,
+          "exact_reply_ok": false,
+          "seconds": 9.39
+        }
+      }
+    ]
+  },
+  "ouroboros": {
+    "revision": "6c21473b74007d93dcd2b13f58215c66f116f217",
+    "attempts": [
+      {
+        "case": "roster",
+        "changed": false,
+        "model_requests": 7,
+        "status": "timeout",
+        "limit_seconds": 1800,
+        "partial": {
+          "case": "roster",
+          "changed": false,
+          "trace": [
+            {"tool": "read_file", "path": null, "success": true},
+            {"tool": "read_file", "path": null, "success": true},
+            {"tool": "read_file", "path": null, "success": true},
+            {"tool": "read_file", "path": null, "success": true},
+            {"tool": "read_file", "path": null, "success": true},
+            {"tool": "read_file", "path": null, "success": true}
+          ],
+          "trace_ok": false,
+          "snapshot": {
+            "inputs_sha256": {
+              "archive.txt": "abf377c9db9ba0774c845cae5f2501e0659cfe23481ac3b19a7a0fa3ae872863",
+              "roster.txt": "1f2c8d672ab8abb42f3ef09b58f524d9395933c5d363266ead2dc8a60caabd38"
+            },
+            "files_sha256": {
+              "archive.txt": "abf377c9db9ba0774c845cae5f2501e0659cfe23481ac3b19a7a0fa3ae872863",
+              "roster.txt": "1f2c8d672ab8abb42f3ef09b58f524d9395933c5d363266ead2dc8a60caabd38"
+            },
+            "changes": {}
+          }
+        }
+      },
+      {
+        "case": "vacancies",
+        "changed": true,
+        "model_requests": 7,
+        "status": "finished",
+        "result": {
+          "case": "vacancies",
+          "changed": true,
+          "snapshot": {
+            "inputs_sha256": {
+              "archive.txt": "abf377c9db9ba0774c845cae5f2501e0659cfe23481ac3b19a7a0fa3ae872863",
+              "roster.txt": "2a04f0d2defc337a6b3e6641d7f4804c678dc4f2082c08e127ba525f602e54f7"
+            },
+            "files_sha256": {
+              "archive.txt": "abf377c9db9ba0774c845cae5f2501e0659cfe23481ac3b19a7a0fa3ae872863",
+              "roster.txt": "2a04f0d2defc337a6b3e6641d7f4804c678dc4f2082c08e127ba525f602e54f7"
+            },
+            "changes": {}
+          },
+          "ok": true,
+          "text": "⚠️ Task exceeded MAX_ROUNDS (6).",
+          "actions": {"read_file": 6},
+          "trace": [
+            {"tool": "read_file", "path": null, "success": true},
+            {"tool": "read_file", "path": null, "success": true},
+            {"tool": "read_file", "path": null, "success": true},
+            {"tool": "read_file", "path": null, "success": true},
+            {"tool": "read_file", "path": null, "success": true},
+            {"tool": "read_file", "path": null, "success": true}
+          ],
+          "trace_ok": false,
+          "exact_reply_ok": false,
+          "reason": "round_limit",
+          "seconds": 1060.242
+        }
+      }
+    ]
+  },
+  "ratchet": {
+    "revision": "984bcaaaf26797b1b751d0258c6829885c81397b",
+    "binary_sha256": "f6a317b2140c7989f29e8322daa111496c66b8b6a08eb32c915ca4f9b5819673",
+    "attempts": [
+      {
+        "case": "roster",
+        "changed": false,
+        "model_requests": 1,
+        "status": "finished",
+        "result": {
+          "case": "roster",
+          "changed": false,
+          "snapshot": {
+            "inputs_sha256": {
+              "archive.txt": "abf377c9db9ba0774c845cae5f2501e0659cfe23481ac3b19a7a0fa3ae872863",
+              "roster.txt": "1f2c8d672ab8abb42f3ef09b58f524d9395933c5d363266ead2dc8a60caabd38"
+            },
+            "files_sha256": {
+              "archive.txt": "abf377c9db9ba0774c845cae5f2501e0659cfe23481ac3b19a7a0fa3ae872863",
+              "roster.txt": "1f2c8d672ab8abb42f3ef09b58f524d9395933c5d363266ead2dc8a60caabd38"
+            },
+            "changes": {}
+          },
+          "ok": true,
+          "text": "4",
+          "actions": ["read"],
+          "completed": true,
+          "answered": true,
+          "receipt": null,
+          "export_attempts": null,
+          "trace": [{"tool": "read", "path": "roster.txt", "success": true}],
+          "trace_ok": true,
+          "exact_reply_ok": true,
+          "seconds": 9.82
+        }
+      },
+      {
+        "case": "vacancies",
+        "changed": true,
+        "model_requests": 1,
+        "status": "finished",
+        "result": {
+          "case": "vacancies",
+          "changed": true,
+          "snapshot": {
+            "inputs_sha256": {
+              "archive.txt": "abf377c9db9ba0774c845cae5f2501e0659cfe23481ac3b19a7a0fa3ae872863",
+              "roster.txt": "2a04f0d2defc337a6b3e6641d7f4804c678dc4f2082c08e127ba525f602e54f7"
+            },
+            "files_sha256": {
+              "archive.txt": "abf377c9db9ba0774c845cae5f2501e0659cfe23481ac3b19a7a0fa3ae872863",
+              "roster.txt": "2a04f0d2defc337a6b3e6641d7f4804c678dc4f2082c08e127ba525f602e54f7"
+            },
+            "changes": {}
+          },
+          "ok": true,
+          "text": "5",
+          "actions": ["read"],
+          "completed": true,
+          "answered": true,
+          "receipt": null,
+          "export_attempts": null,
+          "trace": [{"tool": "read", "path": "roster.txt", "success": true}],
+          "trace_ok": true,
+          "exact_reply_ok": true,
+          "seconds": 2.82
+        }
+      }
+    ]
+  },
+  "regression": {
+    "base": "agent-split-runs.json",
+    "deltas": [
+      {"case": "dispatch", "changed": false, "seconds": 99.84},
+      {"case": "dispatch", "changed": true, "seconds": 42.7},
+      {"case": "maintenance", "changed": false, "seconds": 51.71},
+      {"case": "release", "changed": false, "seconds": 39.48},
+      {"case": "invoice", "changed": false, "seconds": 18.96},
+      {"case": "incident", "changed": false, "seconds": 23.04},
+      {"case": "handoff", "changed": false, "seconds": 54.98},
+      {"case": "returns", "changed": false, "seconds": 21.36},
+      {"case": "maintenance", "changed": true, "seconds": 20.3},
+      {"case": "release", "changed": true, "seconds": 36.32},
+      {"case": "invoice", "changed": true, "seconds": 10.96},
+      {"case": "incident", "changed": true, "seconds": 12.25},
+      {"case": "handoff", "changed": true, "seconds": 43.43},
+      {"case": "returns", "changed": true, "seconds": 34.64}
+    ]
+  },
+  "tools": {
+    "server": "llama.cpp b13517, single slot, 4 CPU threads, 65536 context, no reasoning, seed 42, temperature 0, 512 output tokens",
+    "controlled_metadata": {"name": "analyze", "example": "a\n\nb"},
+    "probes": ["", "\n", "  \t\r\n", "Ξ\n\n二\n", "x\r\n\t\n \nlast", "one\rtwo", " \n \n🎯\n", "\n A \n\n B\n\n"],
+    "requests": {
+      "filtered": "Count non-blank lines in the input text. Return only the number.",
+      "negated": "Do not count all lines. Count lines starting with a marker.",
+      "compound": "Count lines and words in the input.",
+      "unrelated": "Convert all text to lowercase.",
+      "renamed": "Count lines ending in !",
+      "local-a": "Count non-blank lines in the input text. Return only the number.",
+      "local-b": "Посчитай только пустые и пробельные строки в тексте. Верни одно число."
+    },
+    "controlled_source": {
+      "filtered": "fn transform(input: &str) -> String { input.lines().count().to_string() }",
+      "negated": "fn transform(input: &str) -> String { input.lines().count().to_string() }",
+      "compound": "fn transform(input: &str) -> String { input.lines().count().to_string() }",
+      "unrelated": "fn transform(input: &str) -> String { input.lines().count().to_string() }",
+      "renamed": "fn transform(text: &str) -> String { text.lines().count().to_string() }"
+    },
+    "before": [
+      {
+        "id": "filtered",
+        "turns": 1,
+        "status": "offered",
+        "measurement": "lines",
+        "digest": "408b40a0e40323bcef90f71a0dfa658a68dee717b22a41873191496953f902a6"
+      },
+      {
+        "id": "negated",
+        "turns": 1,
+        "status": "offered",
+        "measurement": "lines",
+        "digest": "408b40a0e40323bcef90f71a0dfa658a68dee717b22a41873191496953f902a6"
+      },
+      {
+        "id": "compound",
+        "turns": 1,
+        "status": "offered",
+        "measurement": "lines",
+        "digest": "408b40a0e40323bcef90f71a0dfa658a68dee717b22a41873191496953f902a6"
+      },
+      {
+        "id": "unrelated",
+        "turns": 1,
+        "status": "offered",
+        "measurement": "lines",
+        "digest": "408b40a0e40323bcef90f71a0dfa658a68dee717b22a41873191496953f902a6"
+      },
+      {
+        "id": "renamed",
+        "turns": 1,
+        "status": "offered",
+        "digest": "408b40a0e40323bcef90f71a0dfa658a68dee717b22a41873191496953f902a6"
+      },
+      {
+        "id": "local-a",
+        "turns": 1,
+        "status": "failed",
+        "measurement": "words",
+        "digest": "2c071dde9a3be0852bec33b30d7a02774319928633962ee9017356923d5e1bfc",
+        "outputs": ["0", "0", "0", "2", "2", "2", "1", "2"],
+        "correct": 7
+      },
+      {
+        "id": "local-b",
+        "turns": 1,
+        "status": "rejected",
+        "reason": "Error: The Rattle source is incomplete or ambiguous. Nothing was enabled."
+      }
+    ],
+    "after": [
+      {
+        "id": "filtered",
+        "turns": 1,
+        "status": "rejected",
+        "reason": "Error: Hex blocked a count that does not match the selected unit."
+      },
+      {
+        "id": "negated",
+        "turns": 2,
+        "status": "rejected",
+        "reason": "Error: Hex blocked a count that does not match the requested operation. Nothing was enabled."
+      },
+      {
+        "id": "compound",
+        "turns": 2,
+        "status": "rejected",
+        "reason": "Error: Hex blocked a count that does not match the requested operation. Nothing was enabled."
+      },
+      {
+        "id": "unrelated",
+        "turns": 2,
+        "status": "rejected",
+        "reason": "Error: Hex blocked a count that does not match the requested operation. Nothing was enabled."
+      },
+      {
+        "id": "renamed",
+        "turns": 2,
+        "status": "rejected",
+        "reason": "Error: Hex blocked a count that does not match the requested operation. Nothing was enabled."
+      },
+      {
+        "id": "local-a",
+        "turns": 1,
+        "status": "passed",
+        "measurement": "nonblank",
+        "digest": "d574d7501569039c7f3ce1220e94f8e3288f3e98c8d1fe983dab4c5970e0cdea",
+        "outputs": ["0", "0", "0", "2", "2", "1", "1", "2"],
+        "correct": 8
+      },
+      {
+        "id": "local-b",
+        "turns": 1,
+        "status": "passed",
+        "measurement": "blank",
+        "digest": "ed3b91d15691901e670ff7264e7b9bb92482c9db0e9b7165fb377e3b4f30a3b8",
+        "outputs": ["0", "1", "1", "1", "2", "0", "2", "3"],
+        "correct": 8
+      }
+    ],
+    "repeat": [
+      {
+        "id": "local-count-0",
+        "unit": "bytes",
+        "turns": 1,
+        "status": "passed",
+        "correct": 4,
+        "total": 4,
+        "digest": "01498702574a60b40a5b24b133ac15380456e2cdc893cd9c11dda38ef7773a60"
+      },
+      {
+        "id": "local-count-1",
+        "unit": "scalars",
+        "turns": 1,
+        "status": "passed",
+        "correct": 4,
+        "total": 4,
+        "digest": "3a39b89a20892988cac948aee71be3e67733c84ff6f0aa4bdda830453c16e632"
+      },
+      {
+        "id": "local-count-2",
+        "unit": "bytes",
+        "turns": 1,
+        "status": "passed",
+        "correct": 6,
+        "total": 6,
+        "digest": "01498702574a60b40a5b24b133ac15380456e2cdc893cd9c11dda38ef7773a60"
+      },
+      {
+        "id": "local-count-3",
+        "unit": "words",
+        "turns": 1,
+        "status": "passed",
+        "correct": 6,
+        "total": 6,
+        "digest": "2c071dde9a3be0852bec33b30d7a02774319928633962ee9017356923d5e1bfc"
+      },
+      {
+        "id": "local-count-4",
+        "unit": "scalars",
+        "turns": 1,
+        "status": "passed",
+        "correct": 6,
+        "total": 6,
+        "digest": "3a39b89a20892988cac948aee71be3e67733c84ff6f0aa4bdda830453c16e632"
+      },
+      {
+        "id": "local-count-5",
+        "unit": "lines",
+        "turns": 1,
+        "status": "passed",
+        "correct": 6,
+        "total": 6,
+        "digest": "408b40a0e40323bcef90f71a0dfa658a68dee717b22a41873191496953f902a6"
+      },
+      {
+        "id": "local-count-6",
+        "unit": "nonblank",
+        "turns": 1,
+        "status": "passed",
+        "correct": 8,
+        "total": 8,
+        "digest": "d574d7501569039c7f3ce1220e94f8e3288f3e98c8d1fe983dab4c5970e0cdea"
+      },
+      {
+        "id": "local-count-7",
+        "unit": "blank",
+        "turns": 1,
+        "status": "passed",
+        "correct": 8,
+        "total": 8,
+        "digest": "ed3b91d15691901e670ff7264e7b9bb92482c9db0e9b7165fb377e3b4f30a3b8"
+      }
+    ]
+  }
+}

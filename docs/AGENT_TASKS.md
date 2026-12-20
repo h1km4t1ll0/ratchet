@@ -148,6 +148,10 @@ For contrast, dispatch, restock and sorting explicitly request confirmation. Ins
 
 See [ticket export results and reply failures](PICKUP.md) for the frozen measurements, interruption details and the stronger receipt checks used in future runs.
 
+### Count lines without sending file contents back to the model
+
+The optional `roster` task asks for non-blank lines. Run `--changed vacancies` to change the file and count only blank lines. Score the final workspace, the read of the correct file and the exact numeric answer separately. [Results, timeouts and the local read path](COUNT_SCOPE.md#whole-agent-file-tasks) include the original failed turns and the revised file regression suite.
+
 ## Inspection protocol
 
 Use `sh tests/live/run.sh ratchet inspection` and then the same command with
