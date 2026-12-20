@@ -172,3 +172,8 @@ expect_rejection event_quantity '/^    minutes > 0 /s/minutes > 0 \&\& //' 'a ze
 expect_rejection event_quantity '/^    minutes > 0 /s/== minutes/<= minutes/' 'truncating a partial duration unit'
 expect_rejection event_quantity '/^    minutes > 0 /s/== minutes/>= minutes/' 'rounding a calendar interval up'
 expect_rejection event_quantity '/^    minutes > 0 /s/ \* (unit as u64)//' 'supplying raw minutes to an hours transform'
+expect_rejection report_origin '/^    if chat /s/admin \&\& //' 'a non-administrator scheduling from chat'
+expect_rejection report_origin '/^    if chat /s/!bound \&\& //' 'a saved job borrowing a chat receipt'
+expect_rejection report_origin '/^    if chat /s/ \&\& same / /' 'a stale chat receipt after identical reinstallation'
+expect_rejection report_origin '/^    else if bound /s/ \&\& same / /' 'a bound report running a new installation'
+expect_rejection report_origin '/^    else { admin }/s/admin/admin || timer/' 'a timer creating its own report preview'

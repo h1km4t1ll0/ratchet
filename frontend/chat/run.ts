@@ -1,4 +1,4 @@
-import { numericDraft, operand } from './local.js'
+import { installedRun, numericDraft, operand } from './local.js'
 import { openReport } from '../hex/local-reports.js'
 import { required, errorMessage } from '../dom.js'
 import type { Message } from '../types.js'
@@ -176,14 +176,12 @@ export function conversation(app: Workspace, options: ChatOptions) {
       insertQuestion(prefix, locale === 'ru' ? 'Завтра в 10' : 'Tomorrow at 10')
     },
     scheduleAnswer(k, b) {
-      const row = app.messages[Number(k)]
+      if (app.user.role !== 'admin' || !b?.isConnected || b.dataset.id !== k || app.pending) return
+      const run = installedRun(app.messages, Number(k))
       const source = operand(app.messages, Number(k))
-      if (!source || row?.role !== 'action' || app.user.role !== 'admin') return
-      const action = JSON.parse(row.content)
-      const displayed = b?.closest('.saved-run')?.querySelector('.proof-info code')?.textContent
-      if (action?.tool !== 'run_tool' || displayed !== action.proof || typeof action.path !== 'string') return
-      openReport({ api, dialog, modal, notice, render, state: () => app.state },
-        { id: action.path, proof: action.proof, ...source })
+      const displayed = b.closest('.saved-run')?.querySelector('.proof-info code')?.textContent
+      if (!run || !source || displayed !== run.proof) return
+      openReport({ api, dialog, modal, notice, render, state: () => app.state }, { ...run, ...source })
     },
     reuseLocal(k) {
       const message = app.messages[Number(k)]

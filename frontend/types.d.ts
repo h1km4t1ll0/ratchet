@@ -183,6 +183,7 @@ export interface Results {
   previewTool: Inspection
   inspectReportSkill: SkillReport | null
   previewLocalReport: ReportPreview
+  previewRunReport: ReportPreview
   enableLocalReport: string
   suggestRule: Proposal
 }

@@ -128,6 +128,24 @@ RETURNS text LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog AS $$
 $$;
 REVOKE ALL ON FUNCTION ratchet_private.tool_marker(text) FROM PUBLIC;
 
+-- Both preview and approval recheck the same identities under row locks.
+-- A preview finishing after a removal or edit must leave no usable ticket.
+CREATE OR REPLACE FUNCTION ratchet_private.lock_report_sources(ns text, selected text, plan jsonb)
+RETURNS boolean LANGUAGE plpgsql SET search_path = pg_catalog, ratchet_private AS $$
+BEGIN
+  IF selected IS NULL OR plan->>'tool' IS DISTINCT FROM selected THEN RETURN false; END IF;
+  IF plan->>'sourceKind'='skill' THEN
+    PERFORM 1 FROM objects WHERE space=ns AND key='skills/'||(plan->>'input')
+      AND replace(run_guard::text,'-','')=plan->>'skillVersion' FOR UPDATE;
+    IF NOT FOUND THEN RETURN false; END IF;
+  END IF;
+  PERFORM 1 FROM objects WHERE space=ns AND key='custom/'||selected
+    AND replace(run_guard::text,'-','')=plan->>'generation' FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  RETURN true;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.lock_report_sources(text,text,jsonb) FROM PUBLIC;
+
 -- A preview grants nothing. Approval consumes one expiring review and
 -- commits its private input and public clock together. Reinstalling the
 -- exact executable creates a new generation of the workspace tool.
@@ -142,12 +160,16 @@ DECLARE
   expiry timestamptz := clock_timestamp()-interval '15 minutes';
 BEGIN
   IF op IN ('report-tool','report-skill') THEN
-    SELECT jsonb_build_object('record',value,'generation',replace(run_guard::text,'-',''))::text INTO result
+    -- The public marker, private generation and program must describe one row.
+    SELECT (jsonb_build_object('record',value,'generation',replace(run_guard::text,'-','')) ||
+        CASE WHEN op='report-tool' THEN jsonb_build_object('receipt',
+          ratchet_private.tool_marker(replace(run_guard::text,'-',''))) ELSE '{}'::jsonb END)::text INTO result
       FROM objects WHERE space=ns AND key=(CASE WHEN op='report-skill' THEN 'skills/' ELSE 'custom/' END)||k
         AND run_guard IS NOT NULL;
     RETURN result;
   END IF;
   IF op='report-preview' THEN
+    IF NOT ratchet_private.lock_report_sources(ns,k,v::jsonb) THEN RETURN ''; END IF;
     DELETE FROM objects WHERE space=ns AND starts_with(key,'report-review/') AND updated_at<=expiry;
     IF (SELECT count(*) FROM objects WHERE space=ns AND starts_with(key,'report-review/'))>=16 THEN
       RETURN 'full';
@@ -177,14 +199,7 @@ BEGIN
       OR EXISTS(SELECT FROM objects WHERE space=ns AND key IN ('pending-runs/'||id,'titles/job-'||id)) THEN
     RETURN '';
   END IF;
-  IF plan->>'sourceKind'='skill' THEN
-    PERFORM 1 FROM objects WHERE space=ns AND key='skills/'||(plan->>'input')
-      AND replace(run_guard::text,'-','')=plan->>'skillVersion' FOR UPDATE;
-    IF NOT FOUND THEN RETURN ''; END IF;
-  END IF;
-  PERFORM 1 FROM objects WHERE space=ns AND key='custom/'||selected
-    AND replace(run_guard::text,'-','')=plan->>'generation' FOR UPDATE;
-  IF NOT FOUND THEN RETURN ''; END IF;
+  IF NOT ratchet_private.lock_report_sources(ns,selected,plan) THEN RETURN ''; END IF;
   INSERT INTO objects(space,key,value) VALUES(ns,'report-bound/'||id,(plan-'result')::text);
   INSERT INTO objects(space,key,value,run_guard) VALUES(ns,'jobs/'||id,
     jsonb_build_object('id',id,'title',selected,'localTool',selected,'prompt','','paused',false,

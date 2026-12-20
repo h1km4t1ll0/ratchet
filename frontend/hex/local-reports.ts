@@ -7,7 +7,8 @@ import { proofBadge } from './proof.js'
 import { proofDigest } from './toolcases.js'
 
 type Binding = { id: string; proof: string; input: string } & (
-  { sourceKind: Exclude<ReportSource, 'skill'> } | { sourceKind: 'skill'; skillVersion: string }
+  { sourceKind: 'file' | 'question'; receipt: string } |
+  { sourceKind: 'input' } | { sourceKind: 'skill'; skillVersion: string }
 )
 type Options = Context & { render: () => Promise<void>; state: () => State }
 
@@ -119,7 +120,10 @@ export function openReport({ api, modal, dialog, notice, state, render }: Option
     error.textContent = ''
     sync()
     try {
-      const result = await api('previewLocalReport', request)
+      // A file selection still belongs to the installation that produced
+      // the chat result. Do not retry a refused review as a library preview.
+      const op = 'receipt' in binding ? 'previewRunReport' : 'previewLocalReport'
+      const result = await api(op, request)
       if (!current() || JSON.stringify(request) !== JSON.stringify(value())) return discard(result?.token)
       if (result?.tool !== request.id || result.proof !== request.proof ||
           result.minutes !== request.minutes || result.sourceKind !== request.sourceKind ||

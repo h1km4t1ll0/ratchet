@@ -44,3 +44,17 @@ pub fn tool_removal(admin: bool, confirmed: bool, installed: bool, reports: bool
 {
     admin && confirmed && installed && reports
 }
+
+/// Only an administrator can preview a chat receipt. The timer may only
+/// resume a privately bound job. Both paths require an exact installation.
+#[total]
+pub fn report_origin(admin: bool, timer: bool, chat: bool, bound: bool, same: bool) -> bool
+    ensures { result ≡ ((chat && (admin && (not bound && same))) || (not chat && ((bound && ((admin || timer) && same)) || (not bound && admin)))) }
+    ensures chat_user { result ≡ true → chat ≡ true → (admin && (not bound && same)) ≡ true }
+    ensures automatic { result ≡ true → admin ≡ false → (timer && (bound && same)) ≡ true }
+    ensures stale { (chat || bound) ≡ true → same ≡ false → result ≡ false }
+{
+    if chat { admin && !bound && same }
+    else if bound { (admin || timer) && same }
+    else { admin }
+}

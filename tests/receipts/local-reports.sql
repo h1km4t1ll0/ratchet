@@ -24,6 +24,7 @@ BEGIN
   removal := (public.ratchet('tool-impact',ns,tool,'')->>'value')::jsonb;
   ASSERT removal=jsonb_build_object('id',tool,'generation',generation,'reports','');
   marker := (public.ratchet('chat-tool',ns,tool,'')->>'value')::jsonb->>'receipt';
+  ASSERT (public.ratchet('report-tool',ns,tool,'')->>'value')::jsonb->>'receipt'=marker;
   ASSERT marker=encode(sha256(convert_to(generation,'UTF8')),'hex');
   ASSERT (public.ratchet('chat-tool',ns,tool,'')->>'value')::jsonb=jsonb_build_object('record',source,'receipt',marker);
   ASSERT (public.ratchet('receipt-impact',ns,tool,marker)->>'value')::jsonb=removal;
@@ -94,15 +95,26 @@ BEGIN
   ASSERT public.ratchet('report-enable',ns,ticket,activate::text)->>'value'='';
   ASSERT public.ratchet('report-clock',ns,task,'{"next":600,"paused":false}')->>'value'='changed';
   ticket := public.ratchet('report-preview',ns,tool,plan::text)->>'value';
+  ASSERT ticket='';
   ASSERT public.ratchet('report-enable',ns,ticket,activate::text)->>'value'='';
+  ASSERT public.ratchet('report-preview',peer,tool,plan::text)->>'value'='';
+  ASSERT public.ratchet('report-preview',ns,'missing',plan::text)->>'value'='';
 END $$;
 RESET ROLE;
 DO $$
 DECLARE
   ns text := 'test_' || replace(gen_random_uuid()::text,'-','');
   ticket text;
+  plan jsonb;
 BEGIN
-  ticket := public.ratchet('report-preview',ns,'demo','{}')->>'value';
+  ASSERT public.ratchet('report-preview',ns,'demo','{}')->>'value'='';
+  PERFORM public.ratchet('put',ns,'custom/demo','stored');
+  plan := jsonb_build_object('tool','demo','sourceKind','input','input','1','minutes','60',
+    'proof',repeat('c',64),'result','2',
+    'generation',(public.ratchet('report-tool',ns,'demo','')->>'value')::jsonb->>'generation');
+  ticket := public.ratchet('report-preview',ns,'demo',plan::text)->>'value';
+  ASSERT ticket ~ '^[0-9a-f]{32}$';
+  ASSERT (public.ratchet('report-review',ns,ticket,'')->>'value')::jsonb=plan;
   UPDATE ratchet_private.objects SET updated_at=clock_timestamp()-interval '16 minutes'
     WHERE space=ns AND key='report-review/'||ticket;
   ASSERT public.ratchet('report-review',ns,ticket,'')->>'value'='';

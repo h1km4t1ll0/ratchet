@@ -80,7 +80,7 @@ export async function checkReuseDrafts(page) {
     const req = route.request().postDataJSON()
     if (req.op === 'state') return route.fulfill({ json: { data: model } })
     if (req.op === 'messages' && req.id === chat) return route.fulfill({ json: { data: rows } })
-    if (['localTask', 'chat', 'previewTool', 'decidePlan', 'previewLocalReport'].includes(req.op)) sent.push(req.op)
+    if (['localTask', 'chat', 'previewTool', 'decidePlan', 'previewLocalReport', 'previewRunReport'].includes(req.op)) sent.push(req.op)
     return route.fallback()
   }
   const size = page.viewportSize()

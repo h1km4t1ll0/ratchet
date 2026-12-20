@@ -7,7 +7,8 @@ export async function checkLocalReports(page) {
   const prompt = 'Convert 17 hours to minutes'
   const chat = 'calc-test'
   const model = { ...state, busy: false, sessions: [{ id: chat, title: 'Warehouse' }], custom: [name], jobs: [] }
-  const action = { tool: 'run_tool', path: name, proof }
+  const receipt = '7'.repeat(64)
+  const action = { tool: 'run_tool', path: name, proof, receipt }
   const messages = [
     { role: 'user', local: true, content: prompt },
     { role: 'action', content: JSON.stringify(action) },
@@ -27,7 +28,7 @@ export async function checkLocalReports(page) {
     }
     if (req.op === 'messages' && req.id === chat) return ok(messages)
     if (req.op === 'previewTool') return ok({ proof, output: '2100', localKind: 'decimal' })
-    if (req.op === 'previewLocalReport') {
+    if (req.op === 'previewLocalReport' || req.op === 'previewRunReport') {
       previews.push(req)
       const token = String(previews.length).padStart(32, '0')
       if (late) await new Promise(resolve => { reply = resolve; late() })
@@ -81,6 +82,9 @@ export async function checkLocalReports(page) {
     assert.equal(previews[0].input, prompt)
     assert.equal(previews[0].sourceKind, 'question')
     assert.equal(previews[0].proof, proof)
+    assert.equal(previews[0].op, 'previewRunReport')
+    assert.equal(previews[0].receipt, receipt)
+    assert.ok(!(await form.innerHTML()).includes(receipt))
     await fits()
     await page.keyboard.press('Enter')
     await preview.waitFor()
@@ -103,6 +107,8 @@ export async function checkLocalReports(page) {
     await enable.waitFor()
     await fits()
     assert.equal(previews.at(-1).sourceKind, 'file')
+    assert.equal(previews.at(-1).op, 'previewRunReport')
+    assert.equal(previews.at(-1).receipt, receipt)
     assert.equal(previews.at(-1).minutes, '180')
     fault = 'lost'
     await enable.click()
@@ -147,6 +153,8 @@ export async function checkLocalReports(page) {
     await closed
     assert.equal(previews.at(-1).input, '35')
     assert.equal(previews.at(-1).sourceKind, 'input')
+    assert.equal(previews.at(-1).op, 'previewLocalReport')
+    assert.equal('receipt' in previews.at(-1), false)
     assert.equal(approvals.length, 2)
     assert.equal(await page.locator('.local-report').count(), 0)
     console.log('PASS  report review from chat and library, edit, stale approval, changed proof, late close and revocation')

@@ -25,8 +25,8 @@ export function operand(messages: Message[], step: number) {
 }
 
 // An old executable digest can match a fresh installation. Only a settled
-// local run with its own installation marker can request a removal review.
-export function removableRun(messages: Message[], step: number) {
+// local run with its own installation marker can start a review for that tool.
+export function installedRun(messages: Message[], step: number) {
   const row = messages[step]
   const seen = messages[step + 1]
   if (!operand(messages, step) || row?.role !== 'action' || seen?.role !== 'observation' ||

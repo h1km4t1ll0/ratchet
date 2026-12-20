@@ -112,9 +112,9 @@ class SavedPrograms(Interruptions, ReportChecks, CalendarChecks, unittest.TestCa
         self.peer.requests = []
         self.peer.replies = list(replies)
         # An untrusted request must not be able to choose the persisted pin.
-        # Event trials require a separate explicit equality check against
+        # Event and chat report trials require a separate explicit equality check against
         # the editor's proof. Keep injecting an unrelated runner override.
-        confirmation = args.get("proof") if op == "previewEventMinutes" else NEW
+        confirmation = args.get("proof") if op in ("previewEventMinutes", "previewRunReport") else NEW
         payload = json.dumps(dict(args, op=op, proof=confirmation, reviewed=NEW))
         result = subprocess.run(["/engine", "api", payload], env=self.env, capture_output=True, timeout=15)
         if error is not None:

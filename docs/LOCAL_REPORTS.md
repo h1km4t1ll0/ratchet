@@ -10,6 +10,12 @@ In a chat, run a saved calculation and choose **Schedule report** next to its pr
 
 Choose **Fixed input** or **Workspace file**, set the interval in minutes and select **Test run**. A [quantity from a file](SHIPMENT.md) starts with that file selected. Review the current result. Use **Edit** to change the settings or **Enable** to confirm. Escape closes the preview. In **Schedule**, use **Pause**, **Run**, or the delete button. A revoked task keeps its history but loses the controls for starting it again.
 
+## Starting from an earlier chat result
+
+A report started from a chat belongs to the installation that produced the answer. If another administrator removes and reinstalls that tool, run the calculation again and review the new result. A previous receipt cannot schedule the replacement, even if the program and its SHA-256 are identical. An older message without an installation marker still shows its historical answer and proof. Start a fresh run to schedule from chat.
+
+On [5be1760](https://github.com/h1km4t1ll0/ratchet/tree/5be1760a7376f5ce7ca8e191b0c3c47d29a5076e), a 320-pixel chat showed a three-hour file as 180 minutes. Another session removed and reinstalled the same program while the report dialog stayed open. The file changed to four hours. The old dialog returned 240 and allowed activation on the replacement. The [browser regression](../tests/integration/report-origin.mjs) requires rejection before preview and checks that a current receipt still works.
+
 ## What runs
 
 * Only an administrator can preview and approve a binding. The supported programs are canonical chat rules for packing, whole duration conversions and text limits. A custom program with a similar name is ineligible.
@@ -21,9 +27,13 @@ Choose **Fixed input** or **Workspace file**, set the interval in minutes and se
 ## Review and storage
 
 1. Inspect the saved program with `verifyTool` or `previewTool`. Eligible tools return `localKind` (decimal or text) and the approved executable digest in `proof`.
-2. Call `previewLocalReport` with `id`, `proof`, `sourceKind` (question, input or file), `input` and `minutes` (a canonical string from 1 through 43200). The server executes the calculation and returns a result and a single-use token. No job exists yet.
+2. For a direct administrator request call `previewLocalReport` with `id`, `proof`, `sourceKind` (question, input or file), `input` and `minutes` (a canonical string from 1 through 43200). The server executes the calculation and returns a result and a single-use token. No job exists yet.
 3. Review the input source, frequency, executable and current answer. Send only `token` and `decision` equal to `enable` with `enableLocalReport`, or cancel with `discardLocalReport` and the token. Confirmation runs the program again. A changed answer requires another preview. Different quantities producing the same answer are allowed for a live file.
 4. Approval consumes the review and creates the job and private binding in one PostgreSQL transaction. The public job and receipts expose the rule name, source type, digest, interval and report results, without the private input or file name. The original conversation still contains the original user message. Consider whether the **result** is appropriate for workspace members before enabling a report.
+
+From a chat receipt call `previewRunReport` with the same fields, `sourceKind` equal to `question` or `file`, and the opaque `receipt` from the saved action. Carry that marker even when choosing another file. A missing or malformed marker stops the request. Never fall back to a direct preview on failure. The direct endpoint rejects a supplied marker. The marker is public correlation data and confers no permissions.
+
+The [Rattle gate](../gate/src/reports.rt) checks which callers can start a fresh review or execute a bound job given an identity match. The [engine](../src/custom/reports.rt) compares the marker before reading an operand. The [database](../deploy/postgres/reports.psql) returns the marker, generation and installed program in one snapshot, then rechecks the tool and any skill under locks when recording a preview and again at activation. These storage and browser behaviors are tested separately from the proof.
 
 Reviews expire in 15 minutes. There are up to 16 pending reviews per workspace. Expiration prevents confirmation immediately. Expired entries are removed on the next preview. Fixed inputs and selected file names are stored in the workspace database. File contents are read at execution. The bound record has no preview answer. Existing installations must apply the [database migration](../deploy/postgres/init.sql) before using these operations.
 

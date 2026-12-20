@@ -16,11 +16,10 @@ def installed(handler, key, *, chat):
     server = handler.server
     record = server.records.get("custom/" + key)
     generation = getattr(server, "generation", VERSION)
-    if chat:
-        marker = sha256(generation.encode("ascii")).hexdigest()
-        data = dict(record=record, receipt=getattr(server, "marker", marker))
-    else:
-        data = dict(record=record, generation=generation)
+    marker = sha256(generation.encode("ascii")).hexdigest()
+    data = dict(record=record, receipt=getattr(server, "marker", marker))
+    if not chat:
+        data["generation"] = generation
     handler.respond({"value": json.dumps(data) if record is not None else ""})
 
 
@@ -34,6 +33,7 @@ class ReportChecks:
         self.approve(card, replies)
         name = card["title"]
         installed_record = self.db.records["custom/" + name]
+        self.check_chat_origin(name)
         job = dict(id="daily", prompt="", next=0, minutes="120", sourceKind="input",
                    executable=PIN, localTool=name)
         bound = dict(tool=name, proof=PIN, generation=VERSION, minutes="120", input="9", sourceKind="input")
@@ -64,3 +64,22 @@ class ReportChecks:
         self.db.records.pop("custom/" + name)
         attempt(message="approved tool changed")
         self.assertNotIn("480", self.db.records["sessions/job-daily"])
+
+    def check_chat_origin(self, name):
+        # A stale preview must stop before touching the runner. Even a
+        # plausible replacement with the same executable has a new marker.
+        receipt = sha256(VERSION.encode("ascii")).hexdigest()
+        preview = dict(id=name, proof=PIN, input="Convert 9 hours to minutes",
+                       sourceKind="question", minutes="60", receipt=receipt)
+        for marker, reason in (("", "Invalid stored program identity"), ("b" * 64, "approved tool changed"),
+                               ("xyz", "Invalid stored program identity"), (True, "expected text for receipt")):
+            self.db.marker = marker
+            try:
+                self.call("previewRunReport", preview, error=reason)
+            finally:
+                del self.db.marker
+        self.call("previewRunReport", dict(preview, proof="b" * 64), error="approved tool changed")
+        self.call("previewRunReport", dict(preview, input="Convert 9 hours to seconds"),
+                  error="approved tool changed")
+        self.call("previewRunReport", preview, [answer(541)], error="did not match the requested rule")
+        self.pins(PIN)

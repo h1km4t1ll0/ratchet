@@ -6,6 +6,15 @@ use crate::recipe::{Rule, request::Request};
 const CHANGED: &str = "The approved tool changed. Review the report again.";
 const UNSUPPORTED: &str = "Only saved local chat calculations can run on an interval.";
 
+// Only the internal activation and execution path may supply a generation.
+// A public marker can restrict a new preview, never authorize one.
+#[derive(Drop)]
+pub enum Origin {
+    Direct,
+    Chat(String),
+    Bound(String),
+}
+
 #[derive(Drop)]
 pub struct Calculation {
     pub generation: String,
@@ -23,9 +32,12 @@ pub(super) fn input_kind(id: &str, tool: &super::installed::Installed) -> Option
 }
 
 #[unconfined]
-pub fn calculate(id: &str, proof: &str, kind: &str, input: &str, generation: Option<&str>, skill: Option<&str>) -> Res<Calculation> {
-    let authorized = scope::admin() || (generation.is_some() && scope::scheduler());
-    if !authorized { return Err("Insufficient permissions".to_string()); }
+pub fn calculate(id: &str, proof: &str, kind: &str, input: &str, origin: Origin, skill: Option<&str>) -> Res<Calculation> {
+    let admin = scope::admin();
+    let timer = scope::scheduler();
+    let bound = matches!(&origin, Origin::Bound(_));
+    let chat = matches!(&origin, Origin::Chat(_));
+    if !admin && !(timer && bound) { return Err("Insufficient permissions".to_string()); }
     super::name(id)?;
     hex::stored_digest(proof)?;
     if input.len() > 16384 || input.contains('\0') { return Err("Invalid report input.".to_string()); }
@@ -39,6 +51,13 @@ pub fn calculate(id: &str, proof: &str, kind: &str, input: &str, generation: Opt
     if data.is_empty() || data.len() > 131072 { return Err(CHANGED.to_string()); }
     let record = json::parse(&data)?;
     let version = record.field("generation")?;
+    let same = match &origin {
+        Origin::Direct => true,
+        Origin::Bound(expected) => version == expected,
+        Origin::Chat(expected) => hex::stored_digest(record.field("receipt")?)? == expected,
+    };
+    let authorized = gate::reports::report_origin(admin, timer, chat, bound, same);
+    if !authorized { return Err(CHANGED.to_string()); }
     let tool = super::installed::decode(record.field("record")?)?;
     let rule = Rule::recognize(&tool.script).ok_or(UNSUPPORTED)?;
     let canonical = canonical(id, &tool, &rule);
@@ -49,8 +68,7 @@ pub fn calculate(id: &str, proof: &str, kind: &str, input: &str, generation: Opt
     let file = kind == "file" || matches!(&question, Some(Request::File(_)));
     let readable = file && config::get()?.enabled("read");
     let pinned = tool.proof.as_deref() == Some(proof);
-    let live = version.len() == 32 && version.chars().all(|c| c.is_ascii_hexdigit()) &&
-        generation.unwrap_or(version) == version;
+    let live = version.len() == 32 && version.chars().all(|c| c.is_ascii_hexdigit()) && same;
     if !gate::reports::local_report(authorized, canonical, same_rule, pinned, live, file, readable) {
         if file && !readable { return Err("File reading is disabled.".to_string()); }
         return Err(CHANGED.to_string());

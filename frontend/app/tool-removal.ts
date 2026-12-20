@@ -1,4 +1,4 @@
-import { removableRun } from '../chat/local.js'
+import { installedRun } from '../chat/local.js'
 import { tr } from '../i18n.js'
 import type { Commands, Workspace } from './workspace.js'
 
@@ -48,7 +48,7 @@ export function toolRemoval(app: Workspace): Commands {
       const step = Number(key)
       const chat = app.chatId
       const messages = app.messages
-      const run = removableRun(messages, step)
+      const run = installedRun(messages, step)
       if (!run) return
       const sameView = () => app.page === 'chat' && app.chatId === chat && app.messages === messages &&
         button.dataset.id === key && button.closest('.saved-run')?.querySelector('.proof-info code')?.textContent === run.proof

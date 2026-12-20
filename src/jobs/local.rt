@@ -22,7 +22,7 @@ fn ticket(request: &Value) -> Res<&str> {
 }
 
 #[unconfined]
-pub fn preview(id: &str, request: &Value) -> Res<String> {
+pub fn preview(id: &str, request: &Value, from_run: bool) -> Res<String> {
     if !scope::admin() { return Err("Insufficient permissions".to_string()); }
     let input = request.field("input")?;
     let kind = request.field("sourceKind")?;
@@ -30,7 +30,15 @@ pub fn preview(id: &str, request: &Value) -> Res<String> {
     interval(minutes)?;
     let proof = request.field("proof")?;
     let skill = if kind == "skill" { Some(request.field("skillVersion")?) } else { None };
-    let checked = reports::calculate(id, proof, kind, input, None, skill)?;
+    let origin = if from_run {
+        if !matches!(kind, "file" | "question") { return Err(INVALID.to_string()); }
+        let receipt = crate::hex::stored_digest(request.field("receipt")?)?;
+        reports::Origin::Chat(receipt.to_string())
+    } else {
+        if request.get("receipt").is_ok() { return Err(INVALID.to_string()); }
+        reports::Origin::Direct
+    };
+    let checked = reports::calculate(id, proof, kind, input, origin, skill)?;
     let fields = format!("\"tool\":{},\"proof\":{},\"minutes\":{},\"sourceKind\":{},\"result\":{}",
         q(id), q(proof), q(minutes), q(kind), q(&checked.result));
     let version = skill.map(|v| format!(",\"skillVersion\":{}", q(v))).unwrap_or_default();
@@ -49,7 +57,7 @@ pub fn discard(request: &Value) -> Res<()> {
 #[unconfined]
 fn execute(plan: &Value) -> Res<String> {
     let checked = reports::calculate(plan.field("tool")?, plan.field("proof")?, plan.field("sourceKind")?,
-        plan.field("input")?, Some(plan.field("generation")?), plan.field("skillVersion").ok())?;
+        plan.field("input")?, reports::Origin::Bound(plan.field("generation")?.to_string()), plan.field("skillVersion").ok())?;
     Ok(checked.result)
 }
 

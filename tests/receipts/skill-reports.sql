@@ -58,6 +58,7 @@ BEGIN
   ASSERT public.ratchet('report-clock',ns,job,'{"paused":false,"next":55}')->>'value'='changed';
   -- A delayed preview for the old version cannot activate after a revert.
   ticket := public.ratchet('report-preview',ns,tool,plan::text)->>'value';
+  ASSERT ticket='';
   ASSERT public.ratchet('report-enable',ns,ticket,approval::text)->>'value'='';
   plan := jsonb_set(plan,'{skillVersion}',(public.ratchet('report-skill',ns,skill,'')->>'value')::jsonb->'generation');
   ASSERT plan->>'skillVersion'<>revision;
