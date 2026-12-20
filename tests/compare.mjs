@@ -1,7 +1,7 @@
 // Optional deterministic component comparison. No model or production tenant.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { alternateExample } from '../web/proof.js'
+import { alternateExample } from '../web/hex/proof.js'
 
 export async function comparePreflight(root, checkout) {
   const python = JSON.parse(execFileSync('python3', ['-I', 'tests/compare_preflight.py', checkout], { encoding: 'utf8' }))

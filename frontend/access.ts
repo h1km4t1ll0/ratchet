@@ -1,6 +1,6 @@
 import type { User, Member, Members, Stats, State } from './types.js'
 import { tr, localized, languageButton, locale } from './i18n.js'
-import { h, button, ib, field, submit, item } from './ui.js'
+import { h, button, ib, field, submit, item } from './controls.js'
 import { icon } from './art.js'
 export const roles = localized(() => ({
   admin: tr('Administrator'),

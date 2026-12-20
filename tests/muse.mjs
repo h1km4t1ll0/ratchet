@@ -368,7 +368,7 @@ export async function testMuse(root, drive) {
     try {
       local.push(readRules, readItems, pick(), save(), readSaved, { content: 'Verified.' })
       assert.equal(await exportRun('done'), 'Verified.')
-      const { csvReadback } = await import('../web/ui.js')
+      const { csvReadback } = await import('../web/chat/exports.js')
       const journal = await trace('export-done')
       assert.deepEqual(receipts(journal), confirmed)
       assert.deepEqual(journal.slice(-3).map(m => m.role), ['observation', 'export_receipt', 'assistant'])

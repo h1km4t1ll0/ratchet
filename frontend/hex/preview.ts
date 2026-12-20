@@ -1,0 +1,91 @@
+import { proofDigest } from './toolcases.js'
+import { proofBadge } from './proof.js'
+import type { Message, ToolPlan, Plan } from '../types.js'
+import { tr } from '../i18n.js'
+import { icon as i } from '../art.js'
+import { h, button } from '../controls.js'
+
+// A textarea drops leading LF and normalizes CR. Replay the stored message
+// instead. Only a complete current draft can supply an input and expectation.
+function validToolReview(plan: ToolPlan): plan is ToolPlan & { sample: string } {
+  return typeof plan.token === 'string' && !!plan.token && typeof plan.title === 'string' && !!plan.title.trim() &&
+    proofDigest(plan.proof) && typeof plan.example === 'string' &&
+    typeof plan.sample === 'string' && /\P{White_Space}/u.test(plan.sample) &&
+    typeof plan.script === 'string' && !!plan.script.trim() && !plan.script.includes('\0')
+}
+
+function pendingPlan(messages: Message[], token: string): Plan | ToolPlan | undefined {
+  const current = messages.findLast(m => m.role === 'plan' || m.decision)
+  if (current?.role !== 'plan' || !token) return
+  try {
+    const plan = JSON.parse(current.content)
+    if (plan?.token === token) return plan
+  } catch {
+    return
+  }
+}
+
+export function pendingExample(messages: Message[], token: string) {
+  const plan = pendingPlan(messages, token)
+  if (plan && 'kind' in plan && plan.kind === 'tool' && validToolReview(plan))
+    return { input: plan.example, expected: plan.sample }
+}
+
+export function matchesPendingSource(messages: Message[], token: string, script: unknown) {
+  return typeof script === 'string' && pendingPlan(messages, token)?.script === script
+}
+
+// Keep ordinary examples readable. Expose empty strings, edge spaces and
+// control characters as JSON so the browser cannot silently replace them.
+function sampleText(text: string) {
+  const hidden = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
+  if (text && text === text.trim() && !hidden.test(text)) return h(text)
+  const literal = JSON.stringify(text).replace(hidden, ch =>
+    ch.split('').map(unit => '\\u' + unit.charCodeAt(0).toString(16).padStart(4, '0')).join(''))
+  return `<small>JSON</small> <code>${h(literal)}</code>`
+}
+
+// A count is separate from the Rattle verdict. Show only a recognized
+// server unit alongside a complete, tested decimal result.
+function checkedUnit(plan: ToolPlan) {
+  if (plan.outputCheck !== 'input' || typeof plan.sample !== 'string' || !/^(?:0|[1-9][0-9]*)$/.test(plan.sample)) return
+  switch (plan.measurement) {
+    case 'bytes': return tr('UTF-8 bytes')
+    case 'scalars': return tr('Unicode code points')
+    case 'words': return tr('Whitespace-separated words')
+    case 'lines': return tr('Lines')
+  }
+}
+
+export function toolPlan(plan: ToolPlan, active: boolean) {
+  const title = h(plan.title)
+  const source = `<pre><code>${h(plan.script).replaceAll('\r', '&#13;')}</code></pre>`
+  if (!active) return `<details><summary>${tr('Tool')} · ${title}</summary>${source}</details>`
+  const valid = validToolReview(plan)
+  const unit = valid && checkedUnit(plan)
+  // Pre-fill only an exact, editable copy. One extra LF protects a
+  // leading blank line. The original remains available for a separate run.
+  const initial = valid && !/[\r\0]/.test(plan.example) ? plan.example : ''
+  return `<form id="toolPlan" class="hex-panel in-plan" data-token="${h(plan.token)}"${valid ? '' : ' data-rejected="true"'}>
+    <div class="row"><span class="job-icon">${i('tool', 18)}</span><strong class="grow clip"><small>/use</small> ${title}</strong></div>
+    ${valid ? `${proofBadge(plan.proof, undefined, plan.outputCheck === 'input' ? 'input' : undefined)}
+      <div class="build-preview tool-example">
+        <div><small>${tr('Input')}</small><div class="pre">${sampleText(plan.example)}</div></div>
+        <div><small>${tr('Actual output')}${unit ? ' · ' + h(unit) : ''}</small><div class="pre">→ ${sampleText(plan.sample)}</div></div>
+        ${unit ? `<small class="count-check">${tr('Count checked on empty and multilingual text.')}</small>` : ''}
+        <div class="example-actions">
+          ${button('replayTool', 'refresh', tr('Run original example'), '', 'quiet')}
+          <span role="status"></span>
+        </div>
+      </div>` : ''}
+    <details class="tool-code"><summary>${tr('Code')} · Rattle</summary>${source}</details>
+    ${valid ? `<details class="tool-test"><summary>${tr('Try your own input')}</summary>
+      <textarea rows="3" aria-label="${tr('Try your own input')}" spellcheck="false">\n${h(initial)}</textarea>
+      ${button('tryTool', 'play', tr('Test run'))}
+      <div class="dry-run pre" role="status" hidden></div>
+    </details>` : ''}
+    <small>${tr('Text and calculations only. No file or network access.')}</small>
+    <div class="hex-error" role="alert">${valid ? '' : tr('Incomplete preview. Generate a new tool.')}</div>
+    <div class="hex-bottom">${button('cancelTool', null, tr('Cancel'), '', 'quiet')}<button class="primary"${valid ? '' : ' disabled'}>${tr('Enable')}</button></div>
+  </form>`
+}

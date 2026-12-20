@@ -1,0 +1,160 @@
+import { captureCase, changeCases, checkInspection, exampleFile, offerCase, resetCases, runCases } from './toolcases.js'
+import type { InstalledTool } from './toolcases.js'
+import { proofBadge, repairExamples, repairComparison, alternateExample, exampleGuide, codeEditor } from './proof.js'
+import type { Actions, Context, Plan } from '../types.js'
+import type { FormState } from './forms.js'
+import { required, errorMessage } from '../dom.js'
+import { tr } from '../i18n.js'
+
+export function inspection(
+  { api, dialog, modal }: Context,
+  { active, wait }: FormState,
+  review: (plan: Plan) => void,
+) {
+  // A receipt belongs to one editor and one exact source. It is never a form field.
+  const installed = new WeakMap<HTMLFormElement, InstalledTool>()
+  const verified = new WeakMap<HTMLFormElement, { script: string; proof: string }>()
+
+  function transferExamples(b: HTMLButtonElement, save: boolean) {
+    const f = b.form
+    if (!f || f.ariaBusy === 'true') return
+    const tool = installed.get(f)
+    if (tool) exampleFile(f, tool.name, save, () => active(f) && f.ariaBusy !== 'true')
+  }
+
+  function invalidate(f: HTMLFormElement, script: string) {
+    verified.delete(f)
+    required('.dry-run', f).replaceChildren()
+    const guide = f.querySelector('.example-slot')
+    if (guide) guide.innerHTML = exampleGuide(script)
+    required('#jobSummary', f).replaceChildren()
+    required('.hex-error', f).textContent = ''
+  }
+
+  async function inspect(b: HTMLButtonElement, preview: boolean) {
+    const f = b.form
+    if (!f || f.ariaBusy === 'true') return
+    const source = required<HTMLTextAreaElement>('[name=script]', f)
+    const script = source.value
+    const tool = installed.get(f)
+    const input = f.querySelector<HTMLTextAreaElement>('[name=input]')?.value ?? ''
+    const summary = required('#jobSummary', f)
+    const output = required('.dry-run', f)
+    verified.delete(f)
+    if (tool) resetCases(f)
+    summary.replaceChildren()
+    output.hidden = true
+    output.replaceChildren()
+    await wait(f, b, preview ? tr('Executing') : tr('Verifying…'), async () => {
+      const result = tool
+        ? await api(preview ? 'previewTool' : 'verifyTool', { id: tool.name, script: tool.script, input: preview ? input : '' })
+        : await api(preview ? 'previewScript' : 'verifyScript', { id: f.dataset.job, script })
+      if (!active(f) || source.value !== script) return
+      if (tool && required<HTMLTextAreaElement>('[name=input]', f).value !== input) return
+      checkInspection(result, preview, tool)
+      const badge = proofBadge(result.proof, preview ? 'preview' : 'verify')
+      if (!badge) throw Error(tr('Ratchet server unavailable'))
+      if (!tool && f.classList.contains('code-check')) verified.set(f, { script, proof: result.proof })
+      summary.innerHTML = badge
+      if (preview) {
+        output.textContent = result.output || tr('Done. No data for report.')
+        output.hidden = false
+        if (tool) offerCase(f, input, result.output)
+      }
+      const target = f.querySelector('[data-act=captureToolCase]') ?? (preview ? output : summary)
+      target.scrollIntoView({ block: 'nearest' })
+    })
+  }
+
+  const actions: Actions = {
+    compareFixes: async (_, button) => {
+      const f = button.form
+      if (!f || button.disabled || f.ariaBusy === 'true') return
+      const source = required<HTMLTextAreaElement>('#codeSource', f)
+      const base = source.value
+      const candidates = repairExamples(base)
+      if (!candidates) return
+      const result = required('.repair-comparison', f)
+      const current = () => active(f) && result.isConnected && source.value === base
+      if (result.childElementCount) {
+        result.hidden = !result.hidden
+        button.setAttribute('aria-expanded', String(!result.hidden))
+        return
+      }
+      button.disabled = true
+      result.hidden = false
+      button.setAttribute('aria-expanded', 'true')
+      result.textContent = tr('Comparing…')
+      try {
+        const cards = []
+        for (const candidate of candidates) {
+          const status = await api('compareRepair', candidate)
+          if (!current()) return
+          cards.push(repairComparison(base, candidate.script, status))
+        }
+        result.innerHTML = cards.join('') + `<small>${tr('The second edit would accept any result. Neither version ran.')}</small>`
+        result.scrollIntoView({ block: 'nearest' })
+      } catch (error) {
+        if (current()) result.textContent = errorMessage(error)
+      } finally {
+        if (current()) button.disabled = false
+      }
+    },
+    toggleExample: (_, button) => {
+      const f = button.form
+      if (!f || f.ariaBusy === 'true') return
+      const source = required<HTMLTextAreaElement>('#codeSource', f)
+      const next = alternateExample(source.value)
+      if (!next) return
+      source.value = next
+      source.dispatchEvent(new Event('input', { bubbles: true }))
+      required('[data-act=verifyJob]', f).focus()
+    },
+    scheduleCode: (_, button) => {
+      if (!button.form) return
+      const script = required<HTMLTextAreaElement>('[name=script]', button.form).value
+      const receipt = verified.get(button.form)
+      const proof = receipt?.script === script ? receipt.proof : undefined
+      review({ script, proof, title: tr('Task'), cron: '0 9 * * 1-5', prompt: '' })
+    },
+    inspectTool: async (name, b) => {
+      const script = await api('toolSource', { id: name })
+      if (!b.isConnected || modal.open) return
+      const tool = { name, script }
+      dialog(tr('Verify Rattle code'), codeEditor(tool))
+      const form = required<HTMLFormElement>('.code-check', modal)
+      installed.set(form, tool)
+      resetCases(form)
+      form.oninput = () => {
+        resetCases(form)
+        required('#jobSummary', form).replaceChildren()
+        required('.hex-error', form).replaceChildren()
+        required('.dry-run', form).hidden = true
+      }
+    },
+    openExamples: (_, b) => transferExamples(b, false),
+    downloadExamples: (_, b) => transferExamples(b, true),
+    captureToolCase: (_, b) => captureCase(b),
+    addToolCase: (_, b) => changeCases(b, true),
+    removeToolCase: (_, b) => changeCases(b, false),
+    runToolCases: async (_, b) => {
+      const f = b.form
+      if (!f || f.ariaBusy === 'true') return
+      const tool = installed.get(f)
+      if (!tool) return
+      const summary = required('#jobSummary', f)
+      summary.replaceChildren()
+      required('.dry-run', f).hidden = true
+      resetCases(f)
+      await wait(f, b, tr('Executing'), async () => {
+        const done = await runCases(f, tool,
+          input => api('previewTool', { id: tool.name, script: tool.script, input }),
+          () => active(f))
+        if (done) summary.innerHTML = proofBadge(tool.proof, 'preview')
+      })
+    },
+    verifyJob: (_, b) => inspect(b, false),
+    testJob: (_, b) => inspect(b, true),
+  }
+  return { actions, inspect, invalidate }
+}

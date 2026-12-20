@@ -1,6 +1,6 @@
-import type { Message } from './types.js'
-import { icon } from './art.js'
-import { tr, locale } from './i18n.js'
+import type { Message } from '../types.js'
+import { icon } from '../art.js'
+import { tr, locale } from '../i18n.js'
 
 // Only this tab receives the provider's optional field. Match the timestamp of
 // the stored question even when tool messages arrive between it and the answer.

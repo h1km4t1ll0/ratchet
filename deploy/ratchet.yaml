@@ -122,6 +122,10 @@ spec:
           volumeMounts:
             - {name: conf, mountPath: /etc/nginx/conf.d, readOnly: true}
             - {name: ui, mountPath: /usr/share/nginx/html, readOnly: true}
+            - {name: app, mountPath: /usr/share/nginx/html/app, readOnly: true}
+            - {name: chat, mountPath: /usr/share/nginx/html/chat, readOnly: true}
+            - {name: hex, mountPath: /usr/share/nginx/html/hex, readOnly: true}
+            - {name: styles, mountPath: /usr/share/nginx/html/styles, readOnly: true}
             - {name: locales, mountPath: /usr/share/nginx/html/locales, readOnly: true}
       volumes:
         - name: files
@@ -136,6 +140,14 @@ spec:
           configMap: {name: ratchet-nginx}
         - name: ui
           configMap: {name: ratchet-ui}
+        - name: app
+          configMap: {name: ratchet-app}
+        - name: chat
+          configMap: {name: ratchet-chat}
+        - name: hex
+          configMap: {name: ratchet-hex}
+        - name: styles
+          configMap: {name: ratchet-styles}
         - name: locales
           configMap: {name: ratchet-locales}
         - name: schema

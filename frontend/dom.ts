@@ -8,3 +8,5 @@ export function required<T extends Element = HTMLElement>(selector: string, root
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
+
+export const find = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)

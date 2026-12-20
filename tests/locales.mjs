@@ -1,3 +1,4 @@
+import { modules } from './assets.mjs'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 
@@ -6,7 +7,7 @@ const read = (file) => readFileSync(new URL(file, web), 'utf8')
 const locales = readdirSync(new URL('locales/', web)).filter((file) => file.endsWith('.json'))
 const reference = JSON.parse(read('locales/ru.json'))
 const labels = new Set()
-for (const file of readdirSync(new URL('../frontend/', web)).filter((file) => file.endsWith('.ts'))) {
+for (const file of modules) {
   for (const [, key] of read('../frontend/' + file).matchAll(/\btr\(\s*'([^']+)'/g)) labels.add(key)
 }
 assert.ok(labels.size > 0)

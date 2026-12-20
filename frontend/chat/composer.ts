@@ -1,10 +1,10 @@
-import { required, errorMessage } from './dom.js'
-import type { Api, State, Dialog, User, Notice } from './types.js'
-import { tr, localized } from './i18n.js'
-import { h, button, ib } from './controls.js'
-import { icon } from './art.js'
-import { label } from './models.js'
-import { styleChoices } from './choices.js'
+import { required, errorMessage } from '../dom.js'
+import type { Api, State, Dialog, User, Notice } from '../types.js'
+import { tr, localized } from '../i18n.js'
+import { h, button, ib } from '../controls.js'
+import { icon } from '../art.js'
+import { label } from '../models.js'
+import { styleChoices } from '../choices.js'
 
 const modes = localized(() => [
   ['read', tr('Read only'), tr('Read files and memory without making changes.')],

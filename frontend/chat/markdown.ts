@@ -1,9 +1,9 @@
-import { comparisonList } from './filters.js'
-import type { Approval } from './types.js'
-import { linksMarkdown } from './inside.js'
-import { tr } from './i18n.js'
-import { icon } from './art.js'
-import { h, button, ib } from './controls.js'
+import { comparisonList } from '../filters.js'
+import type { Approval } from '../types.js'
+import { linksMarkdown } from '../inside.js'
+import { tr } from '../i18n.js'
+import { icon } from '../art.js'
+import { h, button, ib } from '../controls.js'
 
 function inline(text: string) {
   return linksMarkdown(h(text).replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>'))

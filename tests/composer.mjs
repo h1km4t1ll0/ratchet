@@ -1,3 +1,4 @@
+import { staticPath } from './assets.mjs'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
@@ -16,10 +17,9 @@ export async function withChat(url, credentials, test, setup) {
     await page.route(base + '/**', (route) => {
       const path = new URL(route.request().url()).pathname
       if (path === '/api') return route.continue()
-      if (!/^\/(?:[\w.-]*|locales\/[a-z]{2}\.json)$/.test(path)) return route.abort()
-      return route.fulfill({
-        path: fileURLToPath(new URL('../web' + (path === '/' ? '/index.html' : path), import.meta.url)),
-      })
+      const file = staticPath(path)
+      if (!file) return route.abort()
+      return route.fulfill({ path: fileURLToPath(new URL('../web' + file, import.meta.url)) })
     })
     if (setup) await setup(page)
     page.setDefaultTimeout(7500)

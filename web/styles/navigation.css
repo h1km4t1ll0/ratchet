@@ -1,0 +1,102 @@
+/* Conversations occupy the scrollable middle of the rail. */
+#rail {
+  padding: 0 12px 10px;
+  width: 264px;
+  max-width: 89vw;
+}
+#rail .brand {
+  height: 64px;
+  font-size: 19px;
+  letter-spacing: -0.7px;
+  gap: 9px;
+}
+#rail .brand img {
+  width: 24px;
+}
+#rail .new {
+  margin-bottom: 4px;
+  border: 0;
+  border-radius: 11px;
+}
+#rail .navtitle {
+  margin-top: 20px;
+  margin-bottom: 8px;
+}
+.recent,
+.agent-nav > div,
+.quick {
+  scrollbar-color: #434549 transparent;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.recent button {
+  font-size: 14px;
+  min-height: 37px;
+  display: flex;
+  border-radius: 10px;
+}
+.recent button.active {
+  background: #2b2c2f;
+}
+#rail .foot {
+  margin-top: 8px;
+  padding-top: 6px;
+}
+.agent-nav {
+  border: 0;
+  padding: 0;
+  background: none;
+  margin: 0;
+  font: inherit;
+  color: #c7c9cd;
+}
+.agent-nav summary {
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+  gap: 12px;
+  border-radius: 9px;
+}
+.agent-nav summary::-webkit-details-marker {
+  display: none;
+}
+.agent-nav summary:hover {
+  background: #ffffff0d;
+  color: white;
+}
+.agent-nav summary svg {
+  color: #999fa6;
+}
+.agent-nav[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.agent-nav > div {
+  max-height: min(248px, 33dvh);
+  overflow: auto;
+  padding-left: 9px;
+}
+.agent-nav button {
+  min-height: 36px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+#rail .account {
+  margin-top: 2px;
+}
+#top .clip {
+  font-size: 15px;
+}
+#feed .suggestions button {
+  border-radius: 20px;
+  padding: 9px 14px;
+}
+#feed .empty h1 {
+  letter-spacing: -0.9px;
+  font-weight: 550;
+}
+#feed .empty p {
+  margin: 8px 0 20px;
+}
+#feed .thread {
+  padding-bottom: 0;
+}

@@ -18,4 +18,4 @@ __pycache__/
 *.safetensors
 *.gguf
 
-/web/*.js
+/web/**/*.js

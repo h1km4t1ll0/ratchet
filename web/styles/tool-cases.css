@@ -1,0 +1,109 @@
+.case-capture:not(:empty) {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+.case-capture button {
+  min-width: 0;
+  max-width: 100%;
+}
+.tool-cases {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin-top: 16px;
+}
+.tool-cases summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-weight: 500;
+  min-height: 34px;
+}
+.tool-cases summary svg:last-child {
+  margin-left: auto;
+}
+.tool-cases[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.tool-case {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  margin-top: 10px;
+}
+.case-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr));
+  gap: 10px;
+}
+.case-pair label {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.case-pair textarea {
+  margin-bottom: 0;
+  resize: vertical;
+  font-family: ui-monospace, Menlo, monospace;
+}
+.tool-case output {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tool-case .matched {
+  color: #63d8b2;
+}
+.tool-case .mismatch {
+  color: #ffb078;
+}
+.mismatch code {
+  display: block;
+  width: 100%;
+  max-height: 10em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: #ededf0;
+}
+.case-total {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.tool-case .case-jump {
+  max-width: 100%;
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.case-change {
+  font: 12px/1.6 ui-monospace, Menlo, monospace;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.case-file {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.case-file button {
+  min-height: 44px;
+  max-width: 100%;
+  color: var(--hot);
+}
+.case-file small {
+  display: block;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

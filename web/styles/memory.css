@@ -1,0 +1,38 @@
+.versions {
+  max-height: 55dvh;
+  overflow: auto;
+  margin-bottom: 12px;
+}
+.versions details {
+  padding: 12px;
+  margin: 0 0 8px;
+}
+.versions summary {
+  cursor: pointer;
+}
+.versions summary small {
+  display: block;
+  margin: 4px 0 0 18px;
+}
+.versions details[open] small {
+  display: none;
+}
+.versions .pre {
+  margin: 12px 0;
+  max-height: 28dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#saveNote output {
+  font-size: 13px;
+  color: #b8c0c3;
+}
+@media (max-width: 430px) {
+  .author {
+    gap: 4px;
+  }
+  .author .feedback span {
+    display: none;
+  }
+}

@@ -5,11 +5,12 @@
     "moduleResolution": "Bundler",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "strict": true,
+    "noUnusedLocals": true,
     "noEmitOnError": true,
     "verbatimModuleSyntax": true,
     "types": [],
     "rootDir": ".",
     "outDir": "../web"
   },
-  "include": ["*.ts"]
+  "include": ["**/*.ts"]
 }

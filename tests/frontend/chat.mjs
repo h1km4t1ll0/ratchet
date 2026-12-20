@@ -1,0 +1,94 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { commandMatches, skillDraft } from '../../web/chat/composer.js'
+import { markdown, preview } from '../../web/chat/markdown.js'
+import { route, locationFor } from '../../web/inside.js'
+import { readReasoning, reasoningSlot } from '../../web/chat/reasoning.js'
+import { workflow } from '../../web/hex/plans.js'
+import { memoryHistory } from '../../web/ui.js'
+import { access, login } from '../../web/access.js'
+import { state, render } from './fixture.mjs'
+
+test('verification is discoverable offline, without exposing admin actions to observers', () => {
+  assert.match(render([]), /Verify Rattle code/)
+  assert.doesNotMatch(render([], false), /writeScript/)
+  assert.match(workflow(state, 'clock'), /writeScript/)
+})
+
+test('internal links accept bounded item keys and reject traversal and unknown pages', () => {
+  assert.deepEqual(route(locationFor('chat', 't-1')), { page: 'chat', key: 't-1' })
+  assert.equal(route('#/scripts/' + 'a'.repeat(64)).page, 'clock')
+  for (const hash of ['#/scripts/' + 'b'.repeat(65), '#/tools/../x', '#/skills/%2f', '#/stats/key', '#/constructor', 'https://example.org'])
+    assert.equal(route(hash), null)
+})
+
+test('markdown, approvals, history and failed tool observations never execute HTML', () => {
+  const html = markdown('## Report\n- **ok** [task](#/scripts/one) [bad](javascript:x)\n`<img>`\n```rt\n<script>\n```')
+  assert.match(html, /href="#\/scripts\/one"/)
+  assert.match(html, /<strong>ok<\/strong>/)
+  assert.match(html, /<code>&lt;img&gt;<\/code>/)
+  assert.doesNotMatch(html, /<img>|<script>|href="javascript/)
+  assert.doesNotMatch(preview({ tool: 'edit', old: '<b>', path: '<a>', input: '<img>' }), /<img>|<b>|<a>/)
+  assert.doesNotMatch(memoryHistory([{ id: '1', time: 1, text: '<img>' }]), /<img>/)
+  const error = render([{ role: 'tool', content: '{"tool":"read","path":"/tmp"}' },
+    { role: 'observation', content: 'error: <img>' }])
+  assert.match(error, /danger pre.*&lt;img&gt;/)
+})
+
+test('login, initial setup and tenant access expose distinct controls', () => {
+  assert.match(login(true), /id="bootstrap"/)
+  assert.match(login(false), /id="login"/)
+  const user = { role: 'viewer', username: 'test', tenant: 'default' }
+  assert.doesNotMatch(access(user, {}), /addMember|createTenant/)
+  assert.match(access({ ...user, role: 'admin' }, { members: [] }), /createTenant/)
+})
+
+test('stream reader handles UTF-8 and JSON split at every byte', async () => {
+  const encoded = new TextEncoder().encode('{"turn":42,"reasoning":"∑ 🌐"}\n{"reasoningDone":true}\n{"data":"ok"}\n')
+  const response = new Response(new ReadableStream({
+    start(controller) {
+      for (const byte of encoded) controller.enqueue(Uint8Array.of(byte))
+      controller.close()
+    },
+  }))
+  const question = {}
+  let draws = 0
+  assert.deepEqual(await readReasoning(response, 's', question, () => draws++), { data: 'ok' })
+  assert.equal(question.time, 42)
+  assert.equal(draws, 1)
+  assert.equal(reasoningSlot('another', 42), '')
+  assert.match(reasoningSlot('s', 42), /data-thought="42"/)
+  assert.equal(response.body.locked, false)
+})
+
+test('truncated, malformed and empty model streams fail and release the reader', async () => {
+  for (const body of [null, '', '{"data":1}', 'not-json\n', '{"turn":2,"reasoning":"x"}\n']) {
+    const response = new Response(body)
+    await assert.rejects(readReasoning(response, 'bad', {}, () => {}))
+    if (response.body) assert.equal(response.body.locked, false)
+  }
+})
+
+test('command search handles slash commands, localized names and all search terms', () => {
+  assert.ok(commandMatches('word_count use word_count Rattle tools', ' /ＵＳＥ   WORD_count '))
+  assert.ok(commandMatches('Сумма по столбцу sum_csv', 'столб СУМ'))
+  assert.ok(commandMatches('/help', ' / '))
+  assert.ok(commandMatches('Café', 'cafe\u0301'))
+  assert.equal(commandMatches('word_count use word_count', 'count skill'), false)
+  assert.equal(commandMatches('Help /help', '[.*]'), false)
+})
+
+test('skills keep the full chat draft and cannot become direct slash commands', () => {
+  const draft = skillDraft('review', '/write unsafe.txt do not run', '  my draft\nnext')
+  assert.equal(draft, 'Skill · review\n/write unsafe.txt do not run\n\n  my draft\nnext')
+  assert.equal(skillDraft('review', '/tool make one', '').startsWith('/'), false)
+})
+
+test('only administrators can turn ordinary user prompts into editable skills', () => {
+  const prompt = [{ role: 'user', content: '<svg>Check the invoice', time: 23 }]
+  assert.match(render(prompt), /&lt;svg&gt;Check the invoice/)
+  assert.match(render(prompt), /data-act="skillFromMessage"/)
+  assert.doesNotMatch(render(prompt, false), /skillFromMessage/)
+  assert.doesNotMatch(render([{ ...prompt[0], content: ' /read orders.csv' }]), /skillFromMessage/)
+  assert.doesNotMatch(render([{ ...prompt[0], role: 'assistant' }]), /skillFromMessage/)
+})

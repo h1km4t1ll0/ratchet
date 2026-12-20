@@ -1,8 +1,8 @@
-import { button, h, ib } from './controls.js'
-import { required } from './dom.js'
-import { tr } from './i18n.js'
-import { icon } from './art.js'
-import type { Inspection } from './types.js'
+import { button, h, ib } from '../controls.js'
+import { required } from '../dom.js'
+import { tr } from '../i18n.js'
+import { icon } from '../art.js'
+import type { Inspection } from '../types.js'
 
 const limit = 6
 type Sample = { input: string; expected: string }

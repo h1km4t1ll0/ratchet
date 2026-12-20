@@ -1,8 +1,8 @@
-import type { Review } from './types.js'
+import type { Review } from '../types.js'
 import { proofDigest, toolCases } from './toolcases.js'
-import { tr } from './i18n.js'
-import { button, h } from './controls.js'
-import { icon } from './art.js'
+import { tr } from '../i18n.js'
+import { button, h } from '../controls.js'
+import { icon } from '../art.js'
 
 // Legacy drafts may include an SDK trace without a verified executable.
 export function proofBadge(digest: unknown, mode?: 'verify' | 'preview', check?: Review['outputCheck']): string {

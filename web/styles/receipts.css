@@ -1,0 +1,286 @@
+.ini-trace summary {
+  overflow-wrap: anywhere;
+}
+.ini-review {
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  background: #191a1c;
+  border-radius: 12px;
+}
+.ini-review dl, .ini-values {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  margin: 0;
+  padding: 12px;
+}
+.ini-values {
+  grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr);
+  align-items: center;
+  border-top: 1px solid var(--line);
+  gap: 6px;
+}
+.ini-review dt, .ini-review small {
+  display: block;
+  font: 12px/1.35 system-ui, sans-serif;
+  color: #b6b8bf;
+}
+.ini-review dd, .ini-review .ini-values code {
+  display: block;
+  font: 14px/1.4 ui-monospace, Menlo, monospace;
+  color: #f0f0f0;
+  margin: 4px 0 0;
+  padding: 0;
+  background: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ini-review .ini-values div:last-child code {
+  color: #75e4c2;
+}
+.ini-values svg {
+  color: #94979c;
+}
+
+#csvQuery .skill-actions {
+  margin-bottom: 0;
+  align-items: stretch;
+}
+#csvQuery .skill-actions > button {
+  flex: 1 1 130px;
+  min-height: 44px;
+  margin: 0;
+  white-space: normal;
+}
+#csvQuery .skill-actions .clip {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.export-receipt {
+  padding: 0;
+  background: #1c2826;
+  border-color: #324b42;
+  color: var(--ink);
+}
+.export-receipt summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 10px;
+  align-items: center;
+  list-style: none;
+  padding: 12px;
+  border-radius: 10px;
+}
+.export-receipt summary::-webkit-details-marker {
+  display: none;
+}
+.export-receipt summary:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+.export-receipt summary > svg {
+  color: #b5c6c1;
+}
+.export-receipt[open] summary > svg {
+  transform: rotate(180deg);
+}
+.receipt-check {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #25493d;
+  color: #8de2bd;
+}
+.export-receipt strong {
+  display: block;
+  color: #a4eace;
+  font-weight: 600;
+}
+.export-receipt bdi {
+  font-family: ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+.export-receipt small {
+  color: #b5c6c1;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.receipt-body {
+  border-top: 1px solid #324b42;
+  padding: 6px 12px 12px;
+  overflow-wrap: anywhere;
+}
+.receipt-body button {
+  min-width: 42px;
+  min-height: 42px;
+}
+.selection-preview {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.selection-preview dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  margin: 0;
+  gap: 6px 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.selection-preview dt,
+.query-conditions span {
+  color: var(--dim);
+}
+.selection-preview dd {
+  margin: 0;
+}
+.selection-preview bdi,
+.query-conditions bdi {
+  font-family: ui-monospace, monospace;
+  white-space: pre-wrap;
+}
+.query-conditions {
+  padding: 0;
+  margin: 10px 0 0;
+  list-style: none;
+  font-size: 13px;
+}
+.query-conditions li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.query-conditions li:last-child {
+  padding-bottom: 0;
+}
+.receipt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.receipt-actions button {
+  max-width: 100%;
+}
+.receipt-actions .clip {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.receipt-body pre {
+  margin: 4px 0 10px;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--bg);
+}
+.receipt-body code {
+  display: block;
+  color: #b5c6c1;
+  white-space: pre-wrap;
+}
+@media (max-width: 440px) {
+  .receipt-actions button {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+  .export-receipt summary {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 3px 9px;
+  }
+  .export-receipt small {
+    grid-row: 2;
+    grid-column: 2;
+  }
+}
+
+.csv-receipt {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.csv-receipt svg {
+  color: var(--hot);
+  flex: none;
+  margin-top: 2px;
+}
+.csv-receipt bdi {
+  display: block;
+  font-family: ui-monospace, monospace;
+}
+
+#csvQuery .filter-controls {
+  margin: -6px 0 14px;
+}
+#csvQuery .filter-toggle,
+#csvQuery .add-condition {
+  min-height: 42px;
+  max-width: 100%;
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 13px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#csvQuery .filter-error {
+  display: block;
+  font-size: 13px;
+  color: #ffad93;
+  overflow-wrap: anywhere;
+}
+#csvQuery .filter-error:not(:empty) {
+  margin: 8px 0;
+}
+.filter-row {
+  display: grid;
+  align-items: end;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.36fr) minmax(0, 1fr) 40px;
+  gap: 8px;
+  margin: 10px 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #0002;
+}
+.filter-row label {
+  margin: 0;
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.filter-row :is(input, select) {
+  min-width: 0;
+  min-height: 44px;
+  font-size: 16px;
+  padding-inline: 8px;
+}
+.filter-row :is(input, select):user-invalid {
+  border-color: #ffad93;
+}
+.filter-row .icon {
+  width: 40px;
+  height: 44px;
+}
+@media (max-width: 480px) {
+  .filter-row {
+    grid-template-columns: minmax(0, 1fr) 44px;
+  }
+  .filter-row label:nth-of-type(n+2) {
+    grid-column: 1 / -1;
+  }
+  .filter-row .icon {
+    grid-column: 2;
+    grid-row: 1;
+    width: 44px;
+  }
+}

@@ -1,0 +1,109 @@
+import { proofError } from '../hex/proof.js'
+import type { State, Message, ToolPlan, Plan } from '../types.js'
+import { tr } from '../i18n.js'
+import { chatPlan } from '../hex/plans.js'
+import { editPreview, markdown, settingPreview } from './markdown.js'
+import { reasoningSlot } from './reasoning.js'
+import { icon as i } from '../art.js'
+import { h, button, ib, date } from '../controls.js'
+import { csvAction, exportCard, csvReadback } from './exports.js'
+import { toolPlan } from '../hex/preview.js'
+
+export function chat() {
+  const trigger = 'type="button" aria-haspopup="dialog" aria-controls="quick" aria-expanded="false"'
+  return `<div class="scroll" id="feed"></div>
+  <form class="composer" id="compose">
+    <div class="box"><div id="intent" hidden></div><textarea name="input" aria-label="${tr('Message')}" placeholder="${tr('Type a message')}" maxlength="16000" rows="2" required></textarea>
+    <div class="tools" role="listbox" aria-label="${tr('Commands')}"></div><div class="bar">
+      <button ${trigger} data-act="quickCommands" aria-keyshortcuts="Control+/ Meta+/" aria-label="${tr('Commands and tools')}">${i('plus', 22)}</button>
+      <button ${trigger} class="mode-btn" data-act="permissions"></button>
+      <div class="grow"></div>
+      <button ${trigger} class="provider" data-act="quickModel"></button>
+      <button class="send" aria-label="${tr('Send')}">${i('arrow', 21)}</button>
+    </div></div>
+  </form><div id="quick" class="quick" role="dialog" hidden></div>`
+}
+function verificationShortcut() {
+  return `<button type="button" class="verify-link" data-act="writeScript" data-id="verify">
+    ${i('shield', 25)}
+    <span><strong>${tr('Verify Rattle code')}</strong>
+      <small>${tr('Catch a bug the sample misses. No model needed.')}</small></span>
+    ${i('right', 17)}
+  </button>`
+}
+
+export function feed(s: State, messages: Message[], waiting: boolean, admin: boolean, session: string, checkingScript = false, tenant = 'default') {
+  if (!messages.length && !waiting)
+    return `<div class="empty">
+   <button type="button" class="hex-play" data-act="hex" title="${tr('Hex · Ferret mechanic')}" aria-label="${tr('Change Hex’s pose')}"><span class="hex" data-pose="ready" aria-hidden="true"></span></button>
+   <h1>${tr('What can Hex do for you?')}</h1>
+   <p>${s.config.provider === 'offline' ? tr('Start with tools or connect a model.') : tr('Ask a question or schedule a recurring task.')}</p>
+   <div class="suggestions">${admin ? verificationShortcut() : ''}${button('chatSchedule', 'clock', tr('Schedule a task'))}${s.config.tools.split(',').includes('list') ? (s.project ? button('run', 'folder', tr('Project root'), '/project') : button('run', 'folder', tr('Show files'), '/list')) : ''}${s.config.provider === 'offline' ? button('picker', 'model', tr('Connect model')) : button('commands', 'terminal', tr('All commands'))}</div></div>`
+  return `<div class="thread">${messages
+    .map((m, n) => {
+      const text = h(m.content)
+      if (m.role === 'plan') {
+        const plan: ToolPlan | (Plan & { kind?: 'schedule' }) = JSON.parse(m.content)
+        const { token } = plan
+        const active = admin && n === messages.findLastIndex((row) => row.role === 'plan' || row.decision)
+        if (plan.kind === 'tool') return toolPlan(plan, active)
+        const job = messages.some((row) => row.decision === token) && s.jobs.find((j) => j.id === token)
+        return chatPlan(
+          m,
+          active,
+          job,
+          admin,
+        )
+      }
+      if (m.role === 'user') {
+        const save = admin && !m.content.trimStart().startsWith('/') ? ib('skillFromMessage', 'skill', tr('Save skill'), n) : ''
+        return `<div class="msg user pre"><span>${text}</span>${save}</div>${reasoningSlot(session, m.time)}`
+      }
+      if (m.role === 'assistant')
+        return `<div class="msg"><div class="author"><img src="/mark.svg" alt="">Ratchet <small>${date(m.time)}</small><div class="grow"></div>${ib('copy', 'copy', tr('Copy'), n)}${admin ? ib('noteDraft', 'memory', tr('Add to memory'), n) : ''}${button('feedback', 'evolve', tr('Improve'), n, 'quiet feedback', tr('How should Hex respond differently?'))}</div><div class="pre">${markdown(m.content, admin)}</div></div>`
+      if (m.role === 'error') return `<div class="msg danger pre">${proofError(tr(m.content))}</div>`
+      if (m.role === 'export_receipt') {
+        const enabled = s.config.tools.split(',')
+        return exportCard(messages, n, tenant, admin && !waiting && enabled.includes('read'), enabled.includes('skill'))
+      }
+      if (m.role === 'observation') return ''
+      const observation = messages[n + 1]?.role === 'observation' ? messages[n + 1].content : ''
+      const csv = csvAction(m)
+      if (csv) {
+        const label = csv.tool === 'sum_csv' ? tr('Sum a column') : tr('Filter rows')
+        const edit = admin && s.config.tools.split(',').includes('read') ? ib('editCsv', 'table', tr('Edit'), n) : ''
+        // Retain the older inline trace for chats without a dedicated event.
+        const path = messages[n + 6]?.role === 'export_receipt' ? undefined : csvReadback(messages, n, tenant)
+        const receipt = path ? `<div class="csv-receipt">${i('check', 17)}<span>${tr('File matched the result on readback')}<bdi>${h(path)}</bdi></span></div>` : ''
+        return `<details class="csv-trace"><summary>${h(label)} · ${h(csv.path)}</summary>
+          <div class="row"><code class="grow">/${csv.tool} ${h(csv.path)} ${h(csv.column)} ${h(csv.filter)}</code>${edit}</div>
+          <pre>${h(observation)}</pre>${receipt}</details>`
+      }
+      let tool = ''
+      let path = ''
+      try {
+        const action = JSON.parse(m.content)
+        tool = action.tool
+        const setting = m.role === 'action' && tool === 'set_ini' && settingPreview(action)
+        if (setting) {
+          const failed = observation.startsWith('error: ')
+          return `<details class="ini-trace"><summary>${h(action.path)} · [${h(action.section)}] ${h(action.key)}</summary>
+            ${setting}<pre${failed ? ' class="danger"' : ''}>${h(observation)}</pre></details>`
+        }
+        if (m.role === 'action' && tool === 'edit' && typeof action.path === 'string' &&
+            typeof action.old === 'string' && typeof action.input === 'string') {
+          const failed = observation.startsWith('error: ')
+          return `<details class="edit-trace"><summary>${tr('Replace file fragment')} · ${h(action.path)}</summary>
+            ${editPreview(action.old, action.input)}<pre${failed ? ' class="danger"' : ''}>${h(observation)}</pre></details>`
+        }
+        path = typeof action.path === 'string' ? action.path : tool === 'list' ? '.' : ''
+      } catch {}
+      const outside = path.startsWith('/') && observation.startsWith('error: ')
+      const label = path === '.' ? 'workspace' : path
+      const warning = outside ? `<div class="msg danger pre">${h(tr(observation.slice(7)))}</div>` : ''
+      return `<details><summary>${tr('Tool')} · ${h(tool)}${label ? ' · ' + h(label) : ''}</summary><pre>${text}</pre><pre>${h(observation)}</pre></details>${warning}`
+    })
+    .join(
+      '',
+    )}${waiting ? `<p class="row" role="status"><span class="hex" data-pose="dive" aria-hidden="true"></span>${checkingScript ? tr('Writing and checking the script') : tr('Working on it…')}</p>` : ''}</div>`
+}

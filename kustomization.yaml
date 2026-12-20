@@ -5,40 +5,54 @@ resources:
 configMapGenerator:
   - name: ratchet-ui
     files:
-      - web/index.html
-      - web/app.js
-      - web/filters.js
-      - web/dom.js
-      - web/proof.js
-      - web/toolcases.js
-      - web/inside.js
-      - web/inside.css
-      - web/i18n.js
-      - web/locale.css
-      - web/choices.css
-      - web/choices.js
-      - web/reasoning.js
-      - web/reasoning.css
-      - web/composer.js
-      - web/learning.js
-      - web/learning.css
-      - web/models.js
-      - web/chat.js
-      - web/controls.css
-      - web/controls.js
-      - web/ui.js
       - web/access.js
+      - web/app.js
       - web/art.js
-      - web/mark.svg
+      - web/choices.js
+      - web/controls.js
+      - web/dom.js
+      - web/filters.js
       - web/hex.webp
+      - web/i18n.js
+      - web/index.html
+      - web/inside.js
+      - web/mark.svg
+      - web/models.js
+      - web/ui.js
       - web/whisk.svg
-      - web/style.css
-      - web/access.css
+  - name: ratchet-app
+    files:
+      - web/app/account.js
+      - web/app/client.js
+      - web/app/events.js
+      - web/app/memory.js
+      - web/app/navigation.js
+      - web/app/polling.js
+      - web/app/settings.js
+      - web/app/view.js
+  - name: ratchet-chat
+    files:
+      - web/chat/composer.js
+      - web/chat/exports.js
+      - web/chat/feed.js
+      - web/chat/markdown.js
+      - web/chat/reasoning.js
+      - web/chat/run.js
+      - web/chat/skills.js
+  - name: ratchet-hex
+    files:
+      - web/hex/flows.js
+      - web/hex/forms.js
+      - web/hex/inspection.js
+      - web/hex/plans.js
+      - web/hex/preview.js
+      - web/hex/proof.js
+      - web/hex/review.js
+      - web/hex/toolcases.js
   - name: ratchet-locales
     files:
       - web/locales/cs.json
       - web/locales/de.json
-      - web/locales/ru.json
       - web/locales/es.json
       - web/locales/fr.json
       - web/locales/hi.json
@@ -47,10 +61,31 @@ configMapGenerator:
       - web/locales/nl.json
       - web/locales/pl.json
       - web/locales/pt.json
+      - web/locales/ru.json
       - web/locales/sv.json
       - web/locales/tr.json
       - web/locales/uk.json
       - web/locales/zh.json
+  - name: ratchet-styles
+    files:
+      - web/styles/access.css
+      - web/styles/base.css
+      - web/styles/choices.css
+      - web/styles/composer.css
+      - web/styles/controls.css
+      - web/styles/conversation.css
+      - web/styles/forms.css
+      - web/styles/inside.css
+      - web/styles/locale.css
+      - web/styles/memory.css
+      - web/styles/navigation.css
+      - web/styles/proof.css
+      - web/styles/reasoning.css
+      - web/styles/receipts.css
+      - web/styles/schedules.css
+      - web/styles/settings.css
+      - web/styles/skills.css
+      - web/styles/tool-cases.css
   - name: ratchet-nginx
     files: [deploy/nginx.conf]
   - name: ratchet-schema

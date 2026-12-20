@@ -10,3 +10,9 @@ export const button = (act: string, icon: string | null, text = '', id: string |
 export const ib = (a: string, ic: string, t: string, id: string | number = '') => button(a, ic, '', id, 'icon', t)
 export const date = (t: number) =>
   new Date(t).toLocaleString(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+export const field = (title: string, key: string, value = '', type = 'text', extra = '') =>
+  `<label>${title}${type === 'area' ? `<textarea rows="4" name="${key}" ${extra}>${h(value)}</textarea>` : `<input type="${type}" name="${key}" value="${h(value)}" ${extra}>`}</label>`
+export const submit = (text: string) => `<button class="primary">${text}</button>`
+export const item = (icon: string, title: string, desc: string | null, actions = '') =>
+  `<div class="item"><div class="symbol">${i(icon)}</div><div class="grow"><h3>${h(title)}</h3>${desc ? `<p>${h(desc)}</p>` : ''}</div>${actions}</div>`

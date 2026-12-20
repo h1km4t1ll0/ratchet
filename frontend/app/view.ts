@@ -1,0 +1,102 @@
+import { required } from '../dom.js'
+import { locationFor, copyLink } from '../inside.js'
+import { tr } from '../i18n.js'
+import { mountReasoning } from '../chat/reasoning.js'
+import { icon } from '../art.js'
+import { button } from '../controls.js'
+import { feed as renderFeed } from '../chat/feed.js'
+import type { Workspace } from './workspace.js'
+import * as ui from '../ui.js'
+import { find as $ } from '../dom.js'
+
+interface View {
+  drafts: ReadonlyMap<string, string>
+  isChecking: () => boolean
+  bind: (form: HTMLFormElement | null) => void
+  repaint: () => void
+}
+
+export function workspaceView(app: Workspace, { drafts, isChecking, bind, repaint }: View) {
+  function chrome() {
+    const { state: s, user: me, page, chatId: id, pending } = app
+    const top = $('.recent')?.scrollTop || 0
+    const railTop = required('#rail').scrollTop
+    const unsent = [...drafts]
+      .filter(([key]) => !s.sessions.some((c) => c.id === key))
+      .map(([key, text]) => ({ id: key, title: `${tr('Draft')} · ` + text.trim().slice(0, 64) }))
+    required('#rail').innerHTML = ui.rail({ ...s, sessions: [...unsent, ...s.sessions] }, page, id, me)
+    required('.recent').scrollTop = top
+    required('#rail').scrollTop = railTop
+    required('#top').innerHTML = ui.top(s, page, id)
+    if (page !== 'chat' || s.sessions.some((x) => x.id === id))
+      $('#top .online')?.insertAdjacentHTML('beforebegin', copyLink(locationFor(page, id)))
+    if (me.role !== 'admin') $('#top [data-act="operator"]')?.remove()
+    if ((pending || s.busy) && page !== 'chat' && me.role !== 'viewer')
+      required('#top').insertAdjacentHTML('beforeend', button('stop', 'stop', tr('Stop task')))
+  }
+  function thread(force = false) {
+    const { state: s, user: me, chatId: id, pending, messages } = app
+    const feed = $('#feed')
+    if (!feed) return
+    const pin = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 140
+    const previousY = feed.scrollTop
+    const expanded = Array.from(feed.querySelectorAll('details')).map((x) => x.open)
+    const fragment = document.createElement('template')
+    fragment.innerHTML = renderFeed(s, messages, pending, me.role === 'admin', id, isChecking(), me.tenant)
+    const current = feed.querySelector('.thread'),
+      next = fragment.content.querySelector('.thread')
+    if (current && next) {
+      const from = Array.from(current.children),
+        to = Array.from(next.children)
+      for (let i = 0; i < Math.max(from.length, to.length); i++) {
+        if (!to[i]) from[i].remove()
+        else if (!from[i]) current.append(to[i])
+        else if (from[i].getAttribute('data-thought') && from[i].getAttribute('data-thought') === to[i].getAttribute('data-thought')) continue
+        else if (
+          !from[i].isEqualNode(to[i]) &&
+          !(from[i].hasAttribute('open') && to[i].tagName === 'DETAILS' && from[i].innerHTML === to[i].innerHTML)
+        )
+          from[i].replaceWith(to[i])
+      }
+    } else feed.replaceChildren(fragment.content)
+    if (!force) feed.querySelectorAll('details').forEach((el, i) => (el.open = !!expanded[i]))
+    mountReasoning(feed, id)
+    bind($<HTMLFormElement>('#chatPlan'))
+    repaint()
+    restrict()
+    feed.scrollTop = pin || force ? feed.scrollHeight : previousY
+    const send = $<HTMLButtonElement>('.send')
+    if (!send) return
+    const running = pending || s.busy
+    send.innerHTML = icon(running ? 'stop' : 'arrow', 21)
+    send.type = running ? 'button' : 'submit'
+    send.ariaLabel = running ? tr('Stop') : tr('Send')
+    if (running) send.dataset.act = 'stop'
+    else delete send.dataset.act
+  }
+  function restrict() {
+    const { user: me } = app
+    if (me.role === 'admin') return
+    for (const x of document.querySelectorAll(
+      '[data-act="chatSchedule"],[data-act="makeJob"],[data-act="picker"],[data-act="rename"],[data-act="deleteChat"],[data-act="feedback"],[data-id="settings"],[data-id="memory"],[data-id="tool"],[data-act="operator"]',
+    ))
+      x.remove()
+    if (me.role === 'viewer') {
+      $<HTMLFormElement>('#compose')?.remove()
+      document.querySelectorAll('[data-act="commands"]').forEach((x) => x.remove())
+      document.querySelectorAll('[data-act="run"],[data-act="new"]').forEach((x) => x.remove())
+    }
+  }
+  return { thread, chrome, restrict }
+}
+
+export function enterPage() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  $('#view .scroll')?.animate(
+    [
+      { opacity: 0.3, transform: 'translateY(6px)' },
+      { opacity: 1, transform: 'none' },
+    ],
+    { duration: 180, easing: 'ease-out' },
+  )
+}
