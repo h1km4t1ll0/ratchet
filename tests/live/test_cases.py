@@ -28,9 +28,21 @@ class Grading(unittest.TestCase):
         (path / "draft.txt").write_text("yes")
         self.assertFalse(grade("caption", "yes", path))
 
+    def test_whole_boxes_require_minimum_capacity_and_no_files(self):
+        path = self.root.parent / "packing"
+        seed(path, case="packing")
+        self.assertIn("24", cases["packing"])
+        self.assertIn("437", cases["packing"])
+        self.assertTrue(exact_reply("packing", "19", False))
+        for bad in ["18", "20", "19.0", "019", "19 boxes", "", "Answer: 19"]:
+            self.assertFalse(exact_reply("packing", bad, False))
+        self.assertTrue(grade("packing", "18", path))
+        (path / "answer").write_text("19")
+        self.assertFalse(grade("packing", "19", path))
+
     def test_exact_answers(self):
         answers = {"invoice": "3537", "incident": "JET-7K4", "returns": "R19,R36"}
-        self.assertEqual(set(cases), set(answers) | {"handoff", "maintenance", "release", "dispatch", "restock", "sorting", "pickup", "inspection", "kiln", "roster", "vacancies", "bulletin", "caption"})
+        self.assertEqual(set(cases), set(answers) | {"handoff", "maintenance", "release", "dispatch", "restock", "sorting", "pickup", "inspection", "kiln", "roster", "vacancies", "bulletin", "caption", "packing"})
         for case, answer in answers.items():
             self.assertTrue(grade(case, answer + "\n", self.root))
             self.assertFalse(grade(case, "Result " + answer, self.root))

@@ -34,7 +34,7 @@ networks:
     name: $ns
 YAML
 export COMPOSE_FILE="$PWD/compose.yaml:$dir/net.yaml"
-if test "$1" = caption; then
+if test "$1" = caption || test "$1" = packing; then
   docker compose run --name "$ns-runner" -d --no-deps runner >/dev/null
 fi
 docker compose run --name "$ns" -d --no-deps -e "RATCHET_RUNNER=$ns-runner:7881" -e RATCHET_NAMESPACE="$ns" \
