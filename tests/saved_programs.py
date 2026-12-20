@@ -173,18 +173,45 @@ class SavedPrograms(unittest.TestCase):
             with self.subTest(op=op):
                 self.call("pauseJob", SCHEDULE)
                 old = self.db.records["jobs/daily"]
-                self.call(op, dict(SCHEDULE, cron="5 7 * * *"), [report(NEW)], CHANGED)
+                self.call(op, dict(SCHEDULE, base=json.loads(old), cron="5 7 * * *"), [report(NEW)], CHANGED)
                 self.pins(OLD)
                 self.assertEqual(self.db.records["jobs/daily"], old)
+
+    def test_stale_edit_never_rolls_back_a_new_program_or_snapshot(self):
+        self.call("createJob", SCHEDULE, [report()])
+        first = json.loads(self.db.records["jobs/daily"])
+        self.call("pauseJob", SCHEDULE)
+        update = dict(SCHEDULE, base=first, script='fn run() { println!("new"); }')
+        self.call("editJob", update, [report(NEW, "new")])
+        latest = json.loads(self.db.records["jobs/daily"])
+        self.assertEqual(latest["next"], 0)
+        self.assertEqual(latest["executable"], NEW)
+        self.db.records["snapshot/daily/0"] = "new scan"
+        before = self.db.records.copy()
+        stale = dict(SCHEDULE, title="Rename only")
+        self.call("editJob", stale, error="Task changed")
+        incomplete = [{k: v for k, v in latest.items() if k != key}
+                      for key in ("id", "prompt", "title", "cron", "offset", "script", "executable")]
+        for value in (None, {}, first, *incomplete, dict(latest, id="other"), dict(latest, executable=None),
+                      dict(latest, executable="broken"), dict(latest, executable=OLD), dict(latest, script=SCRIPT),
+                      dict(latest, title="Old title"), dict(latest, cron="5 7 * * *"),
+                      dict(latest, offset="360"), dict(latest, prompt="Old report")):
+            with self.subTest(value=value):
+                self.call("editJob", dict(stale, base=value), error="Task changed")
+                self.assertEqual(self.db.records, before)
+        self.call("editJob", dict(latest, base=latest, title="Current"), [report(NEW, "new")])
+        self.pins(NEW)
+        self.assertEqual(self.db.records["snapshot/daily/0"], "new scan")
 
     def test_replaced_source_gets_a_new_server_identity(self):
         self.call("createJob", SCHEDULE, [report()])
         self.assertEqual(json.loads(self.db.records["jobs/daily"])["executable"], OLD)
         self.call("pauseJob", SCHEDULE)
-        self.call("editJob", dict(SCHEDULE, cron="0 9 * * *"), [report()])
+        base = json.loads(self.db.records["jobs/daily"])
+        self.call("editJob", dict(SCHEDULE, base=base, cron="0 9 * * *"), [report()])
         self.pins(OLD)
         original = self.db.records["jobs/daily"]
-        revised = dict(SCHEDULE, script='fn run() { println!("updated"); }')
+        revised = dict(SCHEDULE, base=json.loads(original), script='fn run() { println!("updated"); }')
         self.call("editJob", revised, [frame(build="rattle build: rejected")], "rejected")
         self.assertEqual(self.db.records["jobs/daily"], original)
         self.call("editJob", revised, [report(NEW, "updated")])

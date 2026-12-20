@@ -332,6 +332,7 @@
   "General instruction": "Общая инструкция",
   "Task failed with an error": "Задача завершилась с ошибкой",
   "Report ready": "Отчёт готов",
+  "Task changed. Reopen it before saving.": "Задача изменилась. Откройте её заново перед сохранением.",
   "Could not confirm the task result": "Не удалось подтвердить результат задачи",
   "Drafting plan": "Составляю план",
   "Preparing example": "Готовлю пример",
@@ -591,5 +592,11 @@
   "Count in a file": "Подсчёт в файле",
   "What to count": "Что считать",
   "Runs locally on UTF-8 files up to 64 KiB. File contents stay out of chat.": "Локальный подсчёт для файлов UTF-8 до 64 КиБ. Содержимое файла не попадёт в чат.",
-  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "Проверьте путь в рабочей папке. В имени допустимы буквы, цифры, пробелы, точки, дефисы и подчёркивания."
+  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "Проверьте путь в рабочей папке. В имени допустимы буквы, цифры, пробелы, точки, дефисы и подчёркивания.",
+  "Task changed elsewhere": "Задачу уже изменили",
+  "Choose which version to keep for each conflict.": "Выберите версию для каждого спорного поля.",
+  "The changes fit together.": "Правки можно объединить.",
+  "Review the draft before saving.": "Проверьте черновик перед сохранением.",
+  "Apply to draft": "Применить к черновику",
+  "Verified program changed": "Проверенная программа изменилась"
 }

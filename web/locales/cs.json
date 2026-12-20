@@ -332,6 +332,7 @@
   "General instruction": "Obecná instrukce",
   "Task failed with an error": "Úkol skončil chybou",
   "Report ready": "Zpráva je hotová",
+  "Task changed. Reopen it before saving.": "Úloha se změnila. Před uložením ji znovu otevřete.",
   "Could not confirm the task result": "Výsledek úlohy se nepodařilo potvrdit",
   "Drafting plan": "Tvořím plán",
   "Preparing example": "Připravuji příklad",
@@ -591,5 +592,11 @@
   "Count in a file": "Počítání v souboru",
   "What to count": "Co počítat",
   "Runs locally on UTF-8 files up to 64 KiB. File contents stay out of chat.": "Výpočet probíhá místně pro soubory UTF-8 do 64 KiB. Obsah souboru se do chatu neukládá.",
-  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "Zkontrolujte cestu v pracovní složce. Použijte písmena, číslice, mezery, tečky, spojovníky nebo podtržítka."
+  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "Zkontrolujte cestu v pracovní složce. Použijte písmena, číslice, mezery, tečky, spojovníky nebo podtržítka.",
+  "Task changed elsewhere": "Úloha se změnila jinde",
+  "Choose which version to keep for each conflict.": "U každého konfliktu vyberte verzi, kterou chcete zachovat.",
+  "The changes fit together.": "Změny lze sloučit.",
+  "Review the draft before saving.": "Před uložením zkontrolujte koncept.",
+  "Apply to draft": "Použít v konceptu",
+  "Verified program changed": "Ověřený program se změnil"
 }

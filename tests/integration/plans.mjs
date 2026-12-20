@@ -67,9 +67,11 @@ export async function testPlans(root, other, operator, drive, scripts) {
   // Reuse the actual plan and the two distinct verified executables from
   // this suite. No request field may substitute a digest during a save.
   const attached = { ...updated, id: updated.token, executable: verified.proof, proof: verified.proof }
-  assert.equal((await nextJob()).executable, updated.proof)
+  const firstView = await nextJob()
+  assert.equal(firstView.executable, updated.proof)
   await root('pauseJob', attached)
-  await root('editJob', { ...attached, title: 'Later', cron: '0 11 * * *' })
+  await root('editJob', { ...attached, base: firstView, title: 'Later', cron: '0 11 * * *' })
+  await assert.rejects(root('editJob', { ...attached, base: firstView }), /Task changed/)
   assert.equal((await nextJob()).next, 0)
   assert.equal((await nextJob()).executable, updated.proof)
   assert.equal((await root('previewScript', attached)).proof, updated.proof)
@@ -78,7 +80,9 @@ export async function testPlans(root, other, operator, drive, scripts) {
   assert.equal((await nextJob()).next, 0)
   assert.notEqual(verified.proof, updated.proof)
   const edited = { ...attached, script: contract, executable: updated.proof, proof: updated.proof }
-  await root('editJob', edited)
+  const oldView = await nextJob()
+  await root('editJob', { ...edited, base: oldView })
+  await assert.rejects(root('editJob', { ...attached, base: oldView, title: 'Stale' }), /Task changed/)
   await root('resumeJob', edited)
   assert.equal((await nextJob()).executable, verified.proof)
   assert.equal((await root('verifyScript', edited)).proof, verified.proof)
@@ -93,7 +97,8 @@ export async function testPlans(root, other, operator, drive, scripts) {
     assert.equal(draft.sample, '55')
     assert.match(draft.proof, /^[a-f0-9]{64}$/)
     await root('decidePlan', { ...draft, id: 'clock', decision: 'save' })
-    const due = (await nextJob()).next
+    const opened = await nextJob()
+    const due = opened.next
     const report = { id: 'job-' + draft.token }
     let rows = []
     while (!rows.length && Date.now() < due + 30000) {
@@ -103,6 +108,11 @@ export async function testPlans(root, other, operator, drive, scripts) {
     assert.equal(rows.at(-1)?.content, '55')
     assert.ok((await nextJob()).next > due)
     assert.equal((await nextJob()).executable, draft.proof)
+    await root('editJob', { ...opened, base: opened, title: 'After tick' })
+    const renamed = await nextJob()
+    assert.ok(renamed.next > due)
+    assert.equal(renamed.title, 'After tick')
+    assert.equal(renamed.executable, draft.proof)
     await root('unschedule', { id: draft.token })
     console.log('PASS  /cron → chat approval → actual scheduler tick → report 55')
   }

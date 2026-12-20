@@ -1,4 +1,5 @@
 import { formState } from './forms.js'
+import { startEdit, saveEdit, scriptSource } from './schedule-edit.js'
 import { inspection } from './inspection.js'
 import { codeEditor } from './proof.js'
 import { required, errorMessage } from '../dom.js'
@@ -20,7 +21,7 @@ export function flows(options: FlowOptions) {
   const { active, wait } = forms
   const editor = inspection(options, forms, review)
   let feedback: Feedback = {},
-    plan: Plan & { id: string; edit: boolean; offset: string },
+    plan: Plan & { id: string; offset: string },
     proposal: Proposal,
     origin: string | null = null,
     version = 0
@@ -64,13 +65,14 @@ export function flows(options: FlowOptions) {
       ? button('plainMessage', 'chat', tr('Just send to chat'), '', 'quiet bypass')
       : ''
   function review(data: Plan, edit = false) {
-    plan = { ...data, id: data.id || crypto.randomUUID(), offset: data.offset ?? offset(), edit }
+    plan = { ...data, id: data.id || crypto.randomUUID(), offset: data.offset ?? offset() }
     dialog(
       edit ? tr('Edit task') : tr('Hex plan'),
       planCard(plan, edit).replace('</form>', bypass() + '</form>'),
     )
-    const f = modal.querySelector<HTMLFormElement>('#jobPlan')
+    const f = required<HTMLFormElement>('#jobPlan', modal)
     bind(f)
+    return f
   }
   function bind(f: HTMLFormElement | null) {
     if (!f || f.oninput) return
@@ -123,7 +125,7 @@ export function flows(options: FlowOptions) {
     const job = state().jobs.find((x) => x.id === k)
     if (!job) return
     origin = null
-    review(job, true)
+    startEdit(review(job, true), job)
   }
   const actions: Actions = {
     plainMessage: () => plainMessage(origin ?? ''),
@@ -167,6 +169,7 @@ export function flows(options: FlowOptions) {
       block.insertAdjacentHTML('afterend', planCard(job, true, true))
       const form = block.nextElementSibling
       if (!(form instanceof HTMLFormElement)) return
+      startEdit(form, job)
       bind(form)
       form.scrollIntoView({ block: 'nearest' })
     },
@@ -209,6 +212,7 @@ export function flows(options: FlowOptions) {
       }
     }
   async function submit(f: HTMLFormElement, data: Record<string, string>) {
+    if (f.classList.contains('comparing')) return
     const btn = required<HTMLButtonElement>('.primary', f)
     if (f.classList.contains('code-check')) return editor.inspect(btn, false)
     return wait(
@@ -246,17 +250,20 @@ export function flows(options: FlowOptions) {
           )
           return
         }
-        if (f.id === 'chatEdit') {
-          const original = state().jobs.find((j) => j.id === f.dataset.job)
-          if (!original) return
-          await api('editJob', { id: original.id, offset: original.offset, prompt: original.prompt, ...data })
+        if (f.id === 'chatEdit' || (f.id === 'jobPlan' && f.dataset.edit)) {
+          const saved = await saveEdit(f, api, () => active(f), () => {
+            editor.invalidate(f, scriptSource(f))
+            required('.dry-run', f).hidden = true
+            dates(f)
+          })
+          if (!saved || !active(f)) return
           await render()
           notice(tr('Task updated'))
           return
         }
         if (f.id === 'jobPlan') {
           const job = { id: plan.id, prompt: plan.prompt, offset: plan.offset, ...data }
-          await api(plan.edit ? 'editJob' : 'createJob', job)
+          await api('createJob', job)
           if (!active(f)) return
           if (origin) clearChat(origin)
           await render()
@@ -269,9 +276,7 @@ export function flows(options: FlowOptions) {
             )
             return
           }
-          notice(
-            plan.edit ? tr('Task updated') : `${tr('Schedule enabled')} · ` + frequency(data.cron),
-          )
+          notice(`${tr('Schedule enabled')} · ` + frequency(data.cron))
           return
         }
         await api(f.id === 'rulePlan' ? 'addRule' : 'replaceRules', {

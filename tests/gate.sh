@@ -125,3 +125,8 @@ expect_rejection model_report '/^    nonblank /s/nonblank/true/' 'a whitespace-o
 expect_rejection model_report '/^    nonblank /s/bytes > 0/true/' 'a zero-length model report'
 expect_rejection model_report '/^    nonblank /s/bytes <= 65536/true/' 'an oversized model report'
 expect_rejection model_report '/^    nonblank /s/bytes <= 65536/bytes < 65536/' 'rejecting a report at the inclusive size limit'
+expect_rejection schedule_edit '/^    if fields /s/fields \&\& source/source/' 'a stale title or schedule'
+expect_rejection schedule_edit '/^    if fields /s/fields \&\& source/fields/' 'a stale script'
+expect_rejection schedule_edit '/^    if fields /s/source \&\& approval/source/' 'a different reviewed executable'
+expect_rejection schedule_edit '/^    if fields /s/Some(changed)/Some(true)/' 'erasing scan history after a rename'
+expect_rejection schedule_edit '/^    if fields /s/Some(changed)/Some(false)/' 'reusing scan history after replacing code'

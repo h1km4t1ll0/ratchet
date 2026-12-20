@@ -332,6 +332,7 @@
   "General instruction": "सामान्य निर्देश",
   "Task failed with an error": "कार्य त्रुटि के साथ समाप्त हुआ",
   "Report ready": "रिपोर्ट तैयार है",
+  "Task changed. Reopen it before saving.": "कार्य बदल गया है। सहेजने से पहले इसे फिर से खोलें।",
   "Could not confirm the task result": "कार्य के परिणाम की पुष्टि नहीं हो सकी",
   "Drafting plan": "योजना बना रहा हूँ",
   "Preparing example": "उदाहरण तैयार कर रहा हूँ",
@@ -591,5 +592,11 @@
   "Count in a file": "फ़ाइल में गिनें",
   "What to count": "क्या गिनना है",
   "Runs locally on UTF-8 files up to 64 KiB. File contents stay out of chat.": "64 KiB तक की UTF-8 फ़ाइलों में गिनती स्थानीय रूप से होती है। फ़ाइल की सामग्री चैट में नहीं जाती।",
-  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "कार्यक्षेत्र का पथ जाँचें। अक्षर, अंक, स्पेस, बिंदु, हाइफ़न या अंडरस्कोर का उपयोग करें।"
+  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "कार्यक्षेत्र का पथ जाँचें। अक्षर, अंक, स्पेस, बिंदु, हाइफ़न या अंडरस्कोर का उपयोग करें।",
+  "Task changed elsewhere": "कार्य कहीं और बदला गया है",
+  "Choose which version to keep for each conflict.": "हर टकराव के लिए चुनें कि कौन सा संस्करण रखना है।",
+  "The changes fit together.": "बदलावों को मिलाया जा सकता है।",
+  "Review the draft before saving.": "सहेजने से पहले ड्राफ़्ट जाँचें।",
+  "Apply to draft": "ड्राफ़्ट पर लागू करें",
+  "Verified program changed": "सत्यापित प्रोग्राम बदल गया है"
 }

@@ -124,7 +124,13 @@ function respond(req) {
       messages.push({ role: 'assistant', decision: draft.token, content: '[Job](#/scripts/task-1)', time: 5 })
       return true
     case 'pauseJob': state.jobs[0].paused = true; return true
-    case 'editJob': Object.assign(state.jobs[0], req); return true
+    case 'editJob': {
+      const { base, ...changes } = req
+      assert.equal(base.title, state.jobs[0].title)
+      assert.equal(base.script, state.jobs[0].script)
+      Object.assign(state.jobs[0], changes)
+      return true
+    }
     case 'saveNote': state.memory = req.input.replace(/\s+/gu, ' '); return true
     case 'memory':
       versions.push({ id: '1', time: Date.now(), text: state.memory })

@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { testDirectCounts, testCountUI, testCountSkill } from './integration/file-counts.mjs'
 import { testWorkspace } from './integration/workspace.mjs'
 import { testJobs } from './integration/jobs.mjs'
+import { testConcurrentEdit, testEditorRecovery } from './integration/edits.mjs'
 import { testPlans } from './integration/plans.mjs'
 import { testPermissions } from './integration/permissions.mjs'
 import { testPromotion } from './integration/promotion.mjs'
@@ -250,10 +251,14 @@ if (process.env.RATCHET_TEST_UI === '1') {
   await withChat(url, credentials, (page, click) => testSettingUI(page, click, root))
   const { testManualRun } = await import('./integration/manual.mjs')
   await testManualRun(url, credentials, root, cfg)
+  await testEditorRecovery(url, credentials, root)
 }
 const { testFinalTurn } = await import('./integration/reports.mjs')
 await testFinalTurn(root, cfg, drive)
 await testPlans(root, other, operator, drive, scripts)
+const second = client()
+await second('login', credentials)
+await testConcurrentEdit(root, second)
 if (process.env.RATCHET_TEST_COMPUTER === '1') {
   const { testComputer } = await import('./computer.mjs')
   await testComputer(root, other, operator, drive)

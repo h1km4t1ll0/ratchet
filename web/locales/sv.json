@@ -332,6 +332,7 @@
   "General instruction": "Allmän instruktion",
   "Task failed with an error": "Uppgiften avslutades med fel",
   "Report ready": "Rapporten är klar",
+  "Task changed. Reopen it before saving.": "Uppgiften har ändrats. Öppna den igen innan du sparar.",
   "Could not confirm the task result": "Det gick inte att bekräfta uppgiftens resultat",
   "Drafting plan": "Skapar plan",
   "Preparing example": "Förbereder exempel",
@@ -591,5 +592,11 @@
   "Count in a file": "Räkna i en fil",
   "What to count": "Vad vill du räkna?",
   "Runs locally on UTF-8 files up to 64 KiB. File contents stay out of chat.": "Räkningen sker lokalt för UTF-8-filer på högst 64 KiB. Filens innehåll skickas inte till chatten.",
-  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "Kontrollera sökvägen i arbetsytan. Använd bokstäver, siffror, mellanslag, punkter, bindestreck eller understreck."
+  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "Kontrollera sökvägen i arbetsytan. Använd bokstäver, siffror, mellanslag, punkter, bindestreck eller understreck.",
+  "Task changed elsewhere": "Uppgiften ändrades på annat håll",
+  "Choose which version to keep for each conflict.": "Välj vilken version du vill behålla för varje konflikt.",
+  "The changes fit together.": "Ändringarna går att kombinera.",
+  "Review the draft before saving.": "Granska utkastet innan du sparar.",
+  "Apply to draft": "Tillämpa på utkastet",
+  "Verified program changed": "Det verifierade programmet har ändrats"
 }

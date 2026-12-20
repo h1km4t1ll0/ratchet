@@ -414,3 +414,13 @@ pub fn model_report(bytes: usize, nonblank: bool, pending: bool) -> bool
 {
     nonblank && !pending && bytes > 0 && bytes <= 65536
 }
+
+/// Only the exact definition that opened the editor may be replaced.
+/// A successful source change resets scan history. Metadata edits keep it.
+#[total]
+pub fn schedule_edit(fields: bool, source: bool, approval: bool, changed: bool) -> Option<bool>
+    ensures allowed { elim result [ Some it ↦ ((fields && source) && approval) ≡ true | None ↦ ((fields && source) && approval) ≡ false ] }
+    ensures reset { elim result [ Some it ↦ it ≡ changed | None ↦ true ≡ true ] }
+{
+    if fields && source && approval { Some(changed) } else { None }
+}

@@ -332,6 +332,7 @@
   "General instruction": "Genel talimat",
   "Task failed with an error": "Görev hata ile sonlandı",
   "Report ready": "Rapor hazır",
+  "Task changed. Reopen it before saving.": "Görev değişti. Kaydetmeden önce yeniden açın.",
   "Could not confirm the task result": "Görev sonucu doğrulanamadı",
   "Drafting plan": "Plan oluşturuyorum",
   "Preparing example": "Örnek hazırlıyorum",
@@ -591,5 +592,11 @@
   "Count in a file": "Dosyada say",
   "What to count": "Ne sayılsın?",
   "Runs locally on UTF-8 files up to 64 KiB. File contents stay out of chat.": "64 KiB boyutuna kadar olan UTF-8 dosyalarında yerel olarak sayar. Dosya içeriği sohbete gönderilmez.",
-  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "Çalışma alanındaki yolu kontrol edin. Harf, rakam, boşluk, nokta, kısa çizgi veya alt çizgi kullanın."
+  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "Çalışma alanındaki yolu kontrol edin. Harf, rakam, boşluk, nokta, kısa çizgi veya alt çizgi kullanın.",
+  "Task changed elsewhere": "Görev başka bir yerde değiştirildi",
+  "Choose which version to keep for each conflict.": "Her çakışma için hangi sürümün tutulacağını seçin.",
+  "The changes fit together.": "Değişiklikler birleştirilebilir.",
+  "Review the draft before saving.": "Kaydetmeden önce taslağı inceleyin.",
+  "Apply to draft": "Taslağa uygula",
+  "Verified program changed": "Doğrulanan program değişti"
 }

@@ -332,6 +332,7 @@
   "General instruction": "Ogólna instrukcja",
   "Task failed with an error": "Zadanie zakończyło się błędem",
   "Report ready": "Raport gotowy",
+  "Task changed. Reopen it before saving.": "Zadanie uległo zmianie. Otwórz je ponownie przed zapisaniem.",
   "Could not confirm the task result": "Nie udało się potwierdzić wyniku zadania",
   "Drafting plan": "Sporządzam plan",
   "Preparing example": "Przygotowuję przykład",
@@ -591,5 +592,11 @@
   "Count in a file": "Policz w pliku",
   "What to count": "Co policzyć",
   "Runs locally on UTF-8 files up to 64 KiB. File contents stay out of chat.": "Liczenie odbywa się lokalnie dla plików UTF-8 do 64 KiB. Treść pliku nie trafia do czatu.",
-  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "Sprawdź ścieżkę w obszarze roboczym. Użyj liter, cyfr, spacji, kropek, łączników lub podkreśleń."
+  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "Sprawdź ścieżkę w obszarze roboczym. Użyj liter, cyfr, spacji, kropek, łączników lub podkreśleń.",
+  "Task changed elsewhere": "Zadanie zmieniono w innym miejscu",
+  "Choose which version to keep for each conflict.": "Wybierz wersję do zachowania dla każdego konfliktu.",
+  "The changes fit together.": "Zmiany można połączyć.",
+  "Review the draft before saving.": "Przejrzyj szkic przed zapisaniem.",
+  "Apply to draft": "Zastosuj do szkicu",
+  "Verified program changed": "Zweryfikowany program uległ zmianie"
 }

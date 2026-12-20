@@ -47,6 +47,7 @@ export interface Plan extends Review {
   token?: string
 }
 export interface Job extends Plan {
+  executable?: string
   id: string
   offset: string
   next: number

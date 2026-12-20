@@ -50,6 +50,7 @@ configMapGenerator:
       - web/hex/preview.js
       - web/hex/proof.js
       - web/hex/review.js
+      - web/hex/schedule-edit.js
       - web/hex/toolcases.js
   - name: ratchet-locales
     files:
@@ -84,6 +85,7 @@ configMapGenerator:
       - web/styles/proof.css
       - web/styles/reasoning.css
       - web/styles/receipts.css
+      - web/styles/schedule-edit.css
       - web/styles/schedules.css
       - web/styles/settings.css
       - web/styles/skills.css

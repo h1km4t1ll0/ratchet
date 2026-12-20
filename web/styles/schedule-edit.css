@@ -1,0 +1,77 @@
+.hex-panel.comparing > :not(.schedule-review) {
+  display: none !important;
+}
+.schedule-review h3 {
+  scroll-margin-top: 16px;
+  font-size: 17px;
+  margin: 0;
+}
+.schedule-review p {
+  margin: 5px 0 15px;
+  color: #c2c6cb;
+  text-wrap: pretty;
+}
+.schedule-review > div:not(.hex-bottom),
+.schedule-review fieldset {
+  margin: 0 0 15px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.schedule-review legend {
+  margin: 0 0 6px;
+  padding: 0;
+  font-weight: 600;
+}
+.schedule-review label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 6px;
+  padding: 10px 12px;
+  border: 1px solid #44474d;
+  border-radius: 12px;
+  cursor: pointer;
+  font-weight: 400;
+  background: var(--bg);
+}
+.schedule-review label:hover {
+  border-color: var(--dim);
+}
+.schedule-review label:has(:checked) {
+  border-color: var(--hot);
+  background: #352922;
+}
+.schedule-review input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  margin: 1px 0;
+  accent-color: var(--hot);
+}
+.schedule-review span {
+  min-width: 0;
+}
+.schedule-review b,
+.schedule-review small {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 3px;
+  color: #c3c6cd;
+}
+.schedule-review label:has(:checked) b {
+  color: #ffa978;
+}
+.schedule-review code {
+  display: block;
+  white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  max-height: 21vh;
+  font: 13px/1.5 ui-monospace, Menlo, monospace;
+}
+.schedule-review .hex-bottom button {
+  min-height: 44px;
+  white-space: normal;
+}

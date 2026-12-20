@@ -332,6 +332,7 @@
   "General instruction": "共通指示",
   "Task failed with an error": "タスクがエラーで終了しました",
   "Report ready": "レポートが完成しました",
+  "Task changed. Reopen it before saving.": "タスクが変更されました。保存する前に開き直してください。",
   "Could not confirm the task result": "タスクの結果を確認できませんでした",
   "Drafting plan": "計画を作成中",
   "Preparing example": "例を準備中",
@@ -591,5 +592,11 @@
   "Count in a file": "ファイル内を集計",
   "What to count": "集計する項目",
   "Runs locally on UTF-8 files up to 64 KiB. File contents stay out of chat.": "64 KiB までの UTF-8 ファイルをローカルで集計します。ファイルの内容はチャットに送信されません。",
-  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "ワークスペースのパスを確認してください。文字、数字、スペース、ピリオド、ハイフン、アンダースコアが使えます。"
+  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "ワークスペースのパスを確認してください。文字、数字、スペース、ピリオド、ハイフン、アンダースコアが使えます。",
+  "Task changed elsewhere": "他の場所でタスクが変更されました",
+  "Choose which version to keep for each conflict.": "競合ごとに残すバージョンを選んでください。",
+  "The changes fit together.": "変更を統合できます。",
+  "Review the draft before saving.": "保存する前に下書きを確認してください。",
+  "Apply to draft": "下書きに適用",
+  "Verified program changed": "検証済みプログラムが変更されました"
 }

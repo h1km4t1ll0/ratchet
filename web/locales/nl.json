@@ -332,6 +332,7 @@
   "General instruction": "Algemene instructie",
   "Task failed with an error": "Taak afgerond met fout",
   "Report ready": "Rapport klaar",
+  "Task changed. Reopen it before saving.": "De taak is gewijzigd. Open deze opnieuw voordat je opslaat.",
   "Could not confirm the task result": "Het resultaat van de taak kon niet worden bevestigd",
   "Drafting plan": "Plan opstellen",
   "Preparing example": "Voorbeeld voorbereiden",
@@ -591,5 +592,11 @@
   "Count in a file": "Tellen in een bestand",
   "What to count": "Wat wil je tellen?",
   "Runs locally on UTF-8 files up to 64 KiB. File contents stay out of chat.": "Lokale telling voor UTF-8-bestanden tot 64 KiB. De inhoud van het bestand komt niet in de chat.",
-  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "Controleer het pad in de werkruimte. Gebruik letters, cijfers, spaties, punten, koppeltekens of liggende streepjes."
+  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "Controleer het pad in de werkruimte. Gebruik letters, cijfers, spaties, punten, koppeltekens of liggende streepjes.",
+  "Task changed elsewhere": "Taak elders gewijzigd",
+  "Choose which version to keep for each conflict.": "Kies bij elk conflict welke versie je wilt behouden.",
+  "The changes fit together.": "De wijzigingen zijn te combineren.",
+  "Review the draft before saving.": "Controleer het concept voordat je opslaat.",
+  "Apply to draft": "Toepassen op concept",
+  "Verified program changed": "Geverifieerd programma gewijzigd"
 }

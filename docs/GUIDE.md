@@ -217,6 +217,8 @@ Send `/cron Every weekday at 9, report changes in my workspace`. Hex proposes a 
 
 **Run** executes a saved task once without changing its schedule. Hex confirms the outcome of that specific run. If a scheduled agent runs out of steps and requests another tool instead of returning a report, the run is marked as failed. If it cannot confirm the result, check **Reports** before trying again.
 
+If the task changed in another tab, Hex shows a comparison and keeps both versions. For example, your new title can be combined with a schedule updated elsewhere. If the same field changed in both tabs, choose **Draft** or **Saved** for that field. **Back** returns to your original draft. **Apply to draft** lets you review the result and test the script. Only **Save** updates the task. Pausing the task or reaching its next run does not cause a conflict.
+
 Changing only the time preserves the program check against the saved preview. If you edit the code, review it again and use **Test run** to inspect the new behavior before enabling the schedule.
 
 For a deterministic report, open the schedule editor, choose Rattle and try this script with `0 9 * * 1-5`.

@@ -78,10 +78,21 @@ pub fn create(id:&str,v:&Value,reviewed:Option<&str>) -> Res<()> {
     persist(id,v,false,true,reviewed)
 }
 
+// The caller holds the workspace lock. Compare the editable definition,
+// not the clock: a tick or a pause may happen while the form is open.
+fn edit_kind(current: &Value, request: &Value) -> Res<Option<bool>> {
+    let base = request.get("base")?;
+    let fields = ["id", "title", "prompt", "cron", "offset"].iter()
+        .all(|key| current.field(key).is_ok_and(|saved| base.field(key).ok() == Some(saved)));
+    let script = current.field("script")?;
+    let approval = identity(current)? == identity(base)?;
+    Ok(gate::schedule_edit(fields, script == base.field("script")?, approval, script != request.field("script")?))
+}
+
 #[unconfined]
 pub fn edit(id:&str,v:&Value)->Res<()> {
     let old=json::parse(&db::load(&path(id)?,32768)?)?;
-    let changed=old.field("script")?!=v.field("script")?;
+    let changed = edit_kind(&old, v).ok().flatten().ok_or("Task changed. Reopen it before saving.")?;
     let reviewed = if changed { None } else { identity(&old)? };
     persist(id,v,old.get("next")?.number()?==0,true,reviewed)?;
     if changed {

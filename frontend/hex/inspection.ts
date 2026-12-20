@@ -4,6 +4,7 @@ import { proofBadge, repairExamples, repairComparison, alternateExample, example
 import type { Actions, Context, Plan } from '../types.js'
 import type { FormState } from './forms.js'
 import { required, errorMessage } from '../dom.js'
+import { scriptSource } from './schedule-edit.js'
 import { tr } from '../i18n.js'
 
 export function inspection(
@@ -34,8 +35,7 @@ export function inspection(
   async function inspect(b: HTMLButtonElement, preview: boolean) {
     const f = b.form
     if (!f || f.ariaBusy === 'true') return
-    const source = required<HTMLTextAreaElement>('[name=script]', f)
-    const script = source.value
+    const script = scriptSource(f)
     const tool = installed.get(f)
     const input = f.querySelector<HTMLTextAreaElement>('[name=input]')?.value ?? ''
     const summary = required('#jobSummary', f)
@@ -49,7 +49,7 @@ export function inspection(
       const result = tool
         ? await api(preview ? 'previewTool' : 'verifyTool', { id: tool.name, script: tool.script, input: preview ? input : '' })
         : await api(preview ? 'previewScript' : 'verifyScript', { id: f.dataset.job, script })
-      if (!active(f) || source.value !== script) return
+      if (!active(f) || scriptSource(f) !== script) return
       if (tool && required<HTMLTextAreaElement>('[name=input]', f).value !== input) return
       checkInspection(result, preview, tool)
       const badge = proofBadge(result.proof, preview ? 'preview' : 'verify')
