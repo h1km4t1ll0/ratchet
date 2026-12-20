@@ -436,6 +436,7 @@ dialog:has(.hex-panel, .hex-request) {
   margin-top: 0;
 }
 .week-picks:not([hidden]) {
+  container-type: inline-size;
   display: flex;
   gap: 5px;
   flex-wrap: wrap;
@@ -447,6 +448,12 @@ dialog:has(.hex-panel, .hex-request) {
   padding: 6px 2px;
   background: #292c30;
   border: 1px solid #44474d;
+}
+/* Seven 44px targets and six 5px gaps need 338px. Keep the weekend together. */
+@container (width < 338px) {
+  .week-picks .quiet {
+    flex-basis: max(44px, calc((100% - 20px) / 5));
+  }
 }
 .week-picks .clip {
   white-space: normal;

@@ -18,6 +18,18 @@ export async function checkCalendar(page, click, form, width) {
   assert.deepEqual(await chosen(), [1, 2, 3, 4, 5])
   assert.equal(await day(0).getAttribute('aria-label'), 'Sunday')
   assert.equal(await picker.locator('button').count(), 7)
+  // Six days and a stretched Sunday used to fit at 375px. Break before
+  // the weekend whenever seven full touch targets cannot fit in one row.
+  for (const w of [320, 375, 1280]) {
+    await page.setViewportSize({ width: w, height: 680 })
+    const targets = await picker.locator('button').evaluateAll(buttons =>
+      buttons.map(b => ({ top: b.offsetTop, width: b.offsetWidth, height: b.offsetHeight })))
+    assert.ok(targets.every(b => b.width >= 44 && b.height >= 44))
+    assert.equal(targets[5].top, targets[6].top)
+    assert.ok(Math.abs(targets[5].width - targets[6].width) <= 1)
+    if (w === 1280) assert.equal(targets[0].top, targets[6].top)
+  }
+  await page.setViewportSize({ width, height: 680 })
   const peers = []
   let resume
   const pause = new Promise(resolve => { resume = resolve })
