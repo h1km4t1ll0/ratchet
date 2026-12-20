@@ -39,6 +39,15 @@ export async function withChat(url, credentials, test, setup) {
   }
 }
 
+// A previous empty chat can show the same suggestions while the new chat
+// is loading. Do not send keyboard events to the inert outgoing view.
+export async function openEmptyChat(page, click) {
+  const previous = new URL(page.url()).hash
+  await click('#rail [data-act=new]')
+  await page.waitForFunction(hash => location.hash !== hash && location.hash.startsWith('#/chats/') &&
+    document.querySelector('#view:not([inert]) #compose textarea') !== null, previous)
+}
+
 export async function testComposer(url, credentials, fixture) {
   await withChat(url, credentials, async (page, click) => {
     const text = page.locator('#compose textarea')

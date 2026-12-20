@@ -1,0 +1,129 @@
+// A small, closed compiler for plain chat requests. Only canonical units,
+// comparisons and bounded decimal constants can enter generated source.
+use crate::{Res, measure};
+pub mod request;
+mod duration;
+use duration::Duration;
+
+#[derive(Drop)]
+pub enum Rule {
+    Limit(Limit),
+    Duration(Duration),
+}
+
+impl Rule {
+    pub fn name(&self) -> String {
+        match self { Rule::Limit(limit) => limit.name(), Rule::Duration(span) => span.name() }
+    }
+
+    pub fn source(&self) -> String {
+        match self { Rule::Limit(limit) => limit.source(), Rule::Duration(span) => span.source() }
+    }
+
+    pub fn recognize(source: &str) -> Option<Rule> {
+        if let Some(limit) = Limit::recognize(source) { return Some(Rule::Limit(limit)); }
+        Duration::recognize(source).map(Rule::Duration)
+    }
+
+    pub fn validate(&self, input: &str) -> Res<()> {
+        if matches!(self, Rule::Duration(_)) { duration::number(input)?; }
+        Ok(())
+    }
+
+    pub fn check(&self, input: &str, output: &str) -> Res<()> {
+        match self {
+            Rule::Limit(limit) => { limit.check(input, output)?; Ok(()) }
+            Rule::Duration(span) => span.check(input, output),
+        }
+    }
+
+    pub fn probes(&self) -> Vec<String> {
+        match self {
+            Rule::Limit(limit) => limit.probes(),
+            Rule::Duration(_) => vec!["0".to_string(), "1".to_string(), "23".to_string(),
+                "4294967294".to_string(), "4294967295".to_string()],
+        }
+    }
+}
+
+#[derive(Drop)]
+pub struct Limit {
+    pub unit: &'static str,
+    pub comparison: &'static str,
+    pub bound: usize,
+}
+
+pub const WRONG: &str = "The result did not match the requested rule. Nothing was enabled.";
+
+impl Limit {
+    fn new(unit: &'static str, comparison: &'static str, digits: &str) -> Option<Limit> {
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) { return None; }
+        let bound = digits.parse::<usize>().ok()?;
+        // The largest scalar probe and both its neighbours must fit the input cap.
+        if bound > 4096 || (comparison == "min" && bound == 0) { return None; }
+        Some(Limit { unit, comparison, bound })
+    }
+
+    pub fn name(&self) -> String {
+        format!("{}_{}_{}", self.comparison, self.unit, self.bound)
+    }
+
+    pub fn source(&self) -> String {
+        let n = self.bound;
+        let (term, body) = match self.comparison {
+            "min" => (format!("(not (ltb n {n}))"), format!("n >= {n}")),
+            "exact" => (format!("eqb n {n}"), format!("n == {n}")),
+            _ => (format!("(not (ltb {n} n))"), format!("n <= {n}")),
+        };
+        let count = match self.unit {
+            "words" => "input.split_whitespace().count()",
+            "lines" => "input.lines().count()",
+            "scalars" => "input.chars().count()",
+            _ => "input.len()",
+        };
+        let name = self.name();
+        format!("#[total]\nfn {name}(n: usize) -> bool\n    ensures {{ result ≡ {term} }}\n{{ {body} }}\nfn transform(input: &str) -> String {{ {name}({count}).to_string() }}")
+    }
+
+    // Only the entire compiler output, byte for byte, selects the reference
+    // implementation for trials, approved tools and library executions.
+    pub fn recognize(source: &str) -> Option<Limit> {
+        let key = source.strip_prefix("#[total]\nfn ")?.split_once('(')?.0;
+        let (comparison, rest) = key.split_once('_')?;
+        let (unit, digits) = rest.split_once('_')?;
+        let comparison = match comparison {
+            "min" => "min", "exact" => "exact", "max" => "max", _ => return None,
+        };
+        let unit = match unit {
+            "bytes" => "bytes", "words" => "words", "lines" => "lines", "scalars" => "scalars", _ => return None,
+        };
+        let rule = Limit::new(unit, comparison, digits)?;
+        if rule.source() == source { Some(rule) } else { None }
+    }
+
+    pub fn check(&self, input: &str, output: &str) -> Res<usize> {
+        let count = measure::reference(measure::source(self.unit)?, input).ok_or(WRONG)?;
+        let expected = match self.comparison {
+            "min" => count >= self.bound,
+            "exact" => count == self.bound,
+            _ => count <= self.bound,
+        };
+        if output != expected.to_string() { return Err(WRONG.to_string()); }
+        Ok(count)
+    }
+
+    pub fn probes(&self) -> Vec<String> {
+        let mut probes = vec![String::new(), "é 雪\r\n\t🪁 é".to_string()];
+        let part = match self.unit {
+            "words" => "x\t",
+            "lines" => "x\n",
+            "scalars" => "雪",
+            _ => "x",
+        };
+        for size in [self.bound.saturating_sub(1), self.bound, self.bound + 1] {
+            let text = part.repeat(size);
+            if !probes.contains(&text) { probes.push(text); }
+        }
+        probes
+    }
+}

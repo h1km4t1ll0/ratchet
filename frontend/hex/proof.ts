@@ -96,7 +96,13 @@ export function codeEditor(tool?: { name: string; script: string }) {
       <textarea id="codeSource" name="script" rows="${tool ? 5 : 9}" spellcheck="false" autocapitalize="off" ${tool ? 'readonly' : 'required'}>\n${h(tool?.script ?? example)}</textarea>
       ${tool ? '' : `<div class="example-slot" aria-live="polite">${exampleGuide(example)}</div>`}
     </div>
-    ${tool ? `<label>${tr('Try your own input')}<textarea name="input" rows="3" spellcheck="false"></textarea></label>` : ''}
+    ${tool ? `<label class="manual-input">${tr('Try your own input')}<textarea name="input" rows="3" spellcheck="false"></textarea></label>
+    ${button('openToolFile', 'folder', tr('Choose text file'), '', 'quiet')}
+    <div class="file-input" hidden>
+      <div class="row"><strong class="file-size grow"></strong>${button('discardToolFile', null, tr('Detach file'), '', 'quiet')}</div>
+      <div class="file-content pre" tabindex="0"></div>
+      <small>${tr('Only Test run sends this text to the Ratchet server.')}</small>
+    </div>` : ''}
     <div class="code-actions">
       ${button('verifyJob', 'shield', tr('Verify without running'), '', 'primary')}
       ${button('testJob', 'play', tr('Test run'))}

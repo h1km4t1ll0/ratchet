@@ -173,3 +173,20 @@
 #saveSkill .skill-actions {
   justify-content: flex-end;
 }
+.msg.user [data-act=reuseLocal] {
+  flex: none;
+  color: #bdbfc5;
+  margin-block: -4px;
+}
+.msg.user [data-act=reuseLocal]:is(:hover, :focus-visible) {
+  color: var(--hot);
+}
+.msg.user:has([data-act=reuseLocal]) > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.saved-run code {
+  overflow-wrap: anywhere;
+  display: block;
+  margin-block: 6px;
+}

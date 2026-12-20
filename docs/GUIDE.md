@@ -163,6 +163,26 @@ With both reading and skills enabled, an administrator can choose **Save skill**
 
 For a natural-language request, try `Count nonblank lines in notes.txt. Return only the number.` With native model tools and reading enabled, recognized requests offer a single read of that relative path. The model sees the request, including the path. On this path the read contents stay out of chat and model feedback. Other requests, such as a custom filter or an explanation, may use ordinary file reading and send observations to the configured model.
 
+## Check a message before sending it
+
+Type a question and put the text after a colon. With administrator access in a writable chat, try **Check a text limit** on the welcome screen. It inserts an editable example. You can also paste your own question.
+
+* `Does this fit in 120 UTF-8 bytes: The train leaves at 09:15 🚆`
+* `Is this at least 3 words: Meeting moved online`
+* `Is this exactly 2 code points: é`
+
+Hex also understands Russian questions. The first regular space or line break after the colon is the separator. Any further spaces, line breaks and punctuation are part of the text. A word is a run of non-whitespace characters. A final newline ends the last line. Code points count combining marks separately and can differ from the number of visible characters.
+
+The first answer comes with a verified tool proposal. Open **Code** to see the generated comparison and **Verified by Rattle** to see the executable digest. Choose **Enable** once to keep it. Cancelling leaves the answer in the chat and installs nothing. Use **Reuse query** next to the question to start again with just the rule. A new question with the same comparison, limit and unit uses the saved executable on the new text. A changed rule requires its own approval. Remove a saved tool in **Tools** to stop automatic reuse.
+
+The supported checks work with the provider disconnected. This is a closed set of English and Russian question forms with whole-number limits through 4,096. A minimum starts at 1. Hex accepts at most 16 KiB for the entire message. It does not interpret additional filters such as excluding punctuation. Other questions use ordinary chat behavior and may go to your selected provider. The local check and its result stay in chat history on the server. They are omitted from later model context. The saved program contains the rule, never the message.
+
+## Convert a duration offline
+
+Ask `How many minutes in 3 hours?` or `Convert 12 days to seconds` in a writable administrator chat. Hex answers in the requested unit and offers the verified converter. Choose **Enable** to keep it. The next time you need that conversion, ask again with a different value. **Reuse query** clears the previous number and places the cursor where the new one goes. In the tool library, use the number alone as input.
+
+Hex recognizes English and Russian questions about fixed weeks, days, hours, minutes and seconds, going from a larger unit to a smaller one. A day means 24 hours. Use one to ten decimal digits from 0 through 4,294,967,295. Calendar months, partial units, rounding and extra instructions fall outside this local path. With a model connected, these other questions can go to the provider. The same chat history, approval and removal rules apply as for text limits.
+
 ## Build a tool in chat
 
 As an administrator, connect a model and ask Hex to build a reusable tool. For example, “Make a tool called word_count that counts words separated by whitespace.” To request a draft directly, use **+ → Create tool** or send `/tool` followed by your description.
@@ -191,7 +211,11 @@ Try `/use word_count one two three` in another chat. The direct command runs wit
 
 A link such as `#/tools/word_count` opens the installed source for review. Following the link never runs it. To inspect an installed tool, open **Tools → Rattle tools** and click its shield. Review the stored source, then choose **Verify without running** or enter text and choose **Test run**. If the stored code changed while the panel was open, reopen the tool and review it again. A test does not send the input to a model or append it to the conversation.
 
-After a **Test run**, choose **Add to test cases** to copy the input and result into an editable example. Check the expected output before running the tests. The tool may have made a mistake. This action stays in the panel, preserves unfinished rows and sends no request. The button appears for a new input when a slot is available and the output can be represented exactly in the text box.
+After a saved tool runs in chat, choose **Try your own input** on its receipt. Hex checks the current executable against the original digest before opening the inspector. If another program has taken that name, review it separately in **Tools**.
+
+To check text from your device, select **Choose text file** in the inspector. Pick one UTF-8 file up to 16 KiB without null bytes. The browser shows the byte count and text, including a byte-order mark and original line endings when present. Review the content before sending it. **Verify without running** sends no file text. **Test run** sends the text to the Ratchet server without the file name. The program has no access to the rest of the device. **Detach file** restores your previous typed input. File trials are excluded from downloadable examples.
+
+After a **Test run** with typed input, choose **Add to test cases** to copy the input and result into an editable example. Check the expected output before running the tests. The tool may have made a mistake. This action stays in the panel, preserves unfinished rows and sends no request. The button appears for a new input when a slot is available and the output can be represented exactly in the text box.
 
 For a set of examples, expand **Test cases**. Enter the input and the exact expected output. Choose **Add** for another row, up to six, then **Run tests**. For a word counter, try `one two` → `2` and `one two three` → `3`. Whitespace matters. A mismatch shows the actual output as a quoted string so trailing spaces and line breaks are visible. Choose **First difference** to jump to the first changed character in the expected output. The position counts lines and Unicode code points from one. The two character codes show differences even when they look identical. When one value ends early, the editor marks the end of the shorter text. Enter at least one non-space character in the expected result. Closing the panel clears its examples.
 

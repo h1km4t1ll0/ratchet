@@ -131,7 +131,10 @@ fn fixed_parts(code: &str) -> Option<(Vec<String>, bool)> {
     // A caller annotation is never sufficient evidence for a helper.
     if entry_clause && helpers.is_empty() { return None; }
     parts.push(code[start..].to_string());
-    Some((parts, crate::output::connected(&helpers, entry).unwrap_or(false)))
+    // Only the exact duration compiler output can use the decimal adapter.
+    // The usual full caller and parameter checks still apply.
+    let decimal = matches!(crate::recipe::Rule::recognize(code), Some(crate::recipe::Rule::Duration(_)));
+    Some((parts, crate::output::connected(&helpers, entry, decimal).unwrap_or(false)))
 }
 
 // The first contract-bearing draft stays pinned across malformed responses.

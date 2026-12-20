@@ -30,7 +30,7 @@ export interface Config {
   tools: string
   canPropose: boolean
 }
-export interface Message { role: string; content: string; time: number; decision?: string; job?: string }
+export interface Message { local?: boolean; role: string; content: string; time: number; decision?: string; job?: string }
 export interface Review {
   checked?: string
   sample?: string
@@ -56,6 +56,7 @@ export interface Job extends Plan {
 }
 export interface ToolPlan extends Review {
   kind: 'tool'
+  local?: boolean
   measurement?: 'bytes' | 'scalars' | 'words' | 'lines' | 'blank' | 'nonblank'
   title: string
   token: string
@@ -111,6 +112,7 @@ export interface Results {
   state: State
   messages: Message[]
   chat: string
+  localTask: boolean
   patches: Patch[]
   patch: Change
   memoryHistory: Version[]

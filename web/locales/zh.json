@@ -601,5 +601,19 @@
   "Verified program changed": "已验证的程序发生了变化",
   "Days of the week": "每周运行日",
   "Choose a run time.": "请选择运行时间。",
-  "Could not confirm upcoming runs": "无法确认接下来的运行时间"
+  "Could not confirm upcoming runs": "无法确认接下来的运行时间",
+  "Check a text limit": "检查文本长度限制",
+  "Enable to reuse this rule in chat without a model.": "启用后，即可在聊天中重复使用此规则，无需模型。",
+  "Ran the saved tool without a model": "已在不调用模型的情况下运行保存的工具",
+  "Hex checked the boundary and nearby inputs.": "Hex 已检查边界值及其相邻值。",
+  "Choose text file": "选择文本文件",
+  "Detach file": "移除附件",
+  "Only Test run sends this text to the Ratchet server.": "仅试运行时会将此文本发送到 Ratchet 服务器。",
+  "Choose a UTF-8 text file up to 16 KiB without null bytes.": "请选择不包含空字节且不超过 16 KiB 的 UTF-8 文本文件。",
+  "Loading…": "加载中…",
+  "Enter a whole number from 0 to 4294967295.": "请输入 0 到 4294967295 之间的整数。",
+  "This request cannot run locally.": "无法在本地执行此请求。",
+  "Another tool already uses this name. No program was run.": "其他工具已使用此名称。未运行任何程序。",
+  "The result did not match the requested rule. Nothing was enabled.": "结果不符合指定规则。未启用任何工具。",
+  "Insufficient permissions": "权限不足"
 }

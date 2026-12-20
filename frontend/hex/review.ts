@@ -12,8 +12,9 @@ export function reviewPlans(app: Workspace, wait: Wait, refresh: () => Promise<v
   const changedProgram = 'The verified program changed since preview. Generate a new draft before approving.'
   const changedSample = 'Sample output changed. Generate a new tool.'
   const wrongCount = 'Hex blocked a count that does not match the selected unit.'
+  const wrongLimit = 'The result did not match the requested rule. Nothing was enabled.'
   const blockedSource = new Set([
-    wrongCount,
+    wrongCount, wrongLimit,
     'Hex could not link the declared helper to the output. Nothing was enabled.',
     'Hex blocked a generated helper without an independent result equation. Nothing was enabled.',
     'Hex could not confirm a different answer on a second input. Nothing was enabled.',
@@ -75,7 +76,7 @@ export function reviewPlans(app: Workspace, wait: Wait, refresh: () => Promise<v
       result.scrollIntoView({ block: 'nearest' })
     }).finally(async () => {
       showRejectedPlan()
-      // Hex closes a disproved count on the server. Refresh only the
+      // Hex closes a disproved sample on the server. Refresh only the
       // affected chat, leaving the trial input out of the conversation.
       if (f.isConnected && app.page === 'chat' && reviewKey(app.chatId, token) === key && rejectedPlans.get(key) === wrongCount)
         await render()

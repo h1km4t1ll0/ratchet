@@ -250,6 +250,74 @@ class SavedPrograms(unittest.TestCase):
         self.call("runJob", SCHEDULE, [report()])
         self.pins(OLD)
 
+    def test_duration_checks_the_largest_probe_and_each_saved_result(self):
+        request = dict(id="span", input="Convert 17 weeks to seconds", localOnly=True)
+        wrong = "did not match the requested rule"
+        # First input, zero, a stable repeat, one, interior, last two u32s.
+        values = (17, 0, 0, 1, 23, 2**32 - 2, 2**32 - 1)
+        replies = [report(line=str(n * 7 * 24 * 60 * 60)) for n in values]
+        self.call("chat", request, [report(line="0010281600")], wrong)
+        self.call("chat", request, replies[:-1] + [report(line="0")], wrong)
+        self.pins(None, *[OLD] * 6)
+        rows = [json.loads(row) for row in self.db.records["sessions/span"].splitlines()]
+        self.assertNotIn("plan", [row["role"] for row in rows])
+        self.assertFalse(any(key.startswith("custom/") for key in self.db.records))
+        self.call("chat", request, replies)
+        rows = [json.loads(row) for row in self.db.records["sessions/span"].splitlines()]
+        card = json.loads(next(row["content"] for row in rows if row["role"] == "plan"))
+        self.approve(card, replies)
+        trial = dict(id=card["title"], script=card["script"])
+        for bad in ("", "1.5", "+3", "-0", "4294967296", "11\n", "１２"):
+            self.call("previewTool", dict(trial, input=bad), error="whole number")
+        # A previous correct result, even with its real pin, is wrong for new input.
+        changed = dict(request, input="How many seconds are in 1 week?")
+        self.call("chat", changed, [replies[0]], wrong)
+        self.pins(OLD)
+        self.call("chat", changed, [report(NEW, "604800")], CHANGED)
+        self.pins(OLD)
+        self.assertEqual(json.loads(self.call("chat", changed, [replies[3]])), "604800 seconds")
+        self.pins(OLD)
+        self.assertFalse(self.db.requests)
+
+    def test_limit_checker_rejects_bad_first_answers_and_boundary_failures(self):
+        args = dict(id="size", input="Does this fit in 3 bytes: abc")
+        wrong = "did not match the requested rule"
+        self.call("chat", args, [report(line="false")], wrong)
+        self.pins(None)
+        # Example, empty, mixed Unicode, repeat, below, on, above.
+        replies = [report(line=word) for word in ("true", "true", "false", "false", "true", "true")]
+        self.call("chat", args, replies + [report(line="true")], wrong)
+        self.pins(None, *[OLD] * 6)
+        self.call("chat", args, replies + [report(NEW, "false")], CHANGED)
+        history = self.db.records["sessions/size"].splitlines()
+        self.assertNotIn("plan", [json.loads(row)["role"] for row in history])
+        self.assertFalse(any(key.startswith("custom/") for key in self.db.records))
+        self.assertFalse(self.db.requests)
+
+    def test_limit_reuse_requires_the_same_rule_pin_and_checked_answer(self):
+        request = dict(id="size", input="Does this fit in 3 bytes: abc")
+        replies = [report(line=word) for word in ("true", "true", "false", "false", "true", "true", "false")]
+        self.call("chat", request, replies)
+        messages = [json.loads(row) for row in self.db.records["sessions/size"].splitlines()]
+        card = json.loads(next(row["content"] for row in messages if row["role"] == "plan"))
+        self.approve(card, replies)
+        key = "custom/" + card["title"]
+        installed = self.db.records[key]
+        self.assertNotIn("abc", installed)
+        # One CLI engine process per call. No in-memory lookup or prior result.
+        changed = dict(request, input="Does this fit in 3 bytes: 🥭")
+        self.call("chat", changed, [report(NEW, "false")], CHANGED)
+        self.pins(OLD)
+        self.call("chat", changed, [report(line="true")], "did not match the requested rule")
+        self.pins(OLD)
+        self.assertTrue(json.loads(self.call("chat", changed, [report(line="false")])).startswith("No."))
+        self.pins(OLD)
+        for record in (TOOL, card["script"], installed.replace(card["script"], TOOL)):
+            self.db.records[key] = record
+            self.call("chat", changed, error="Another tool")
+            self.assertEqual(self.db.records[key], record)
+        self.assertFalse(self.db.requests)
+
     def test_saved_count_keeps_its_unit_and_proof(self):
         source = "fn transform(s: &str) -> String { s.len().to_string() }"
         card = dict(kind="tool", title="length", token="size", script=source, example="abc",

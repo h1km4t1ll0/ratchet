@@ -38,7 +38,7 @@ export function matchesPendingSource(messages: Message[], token: string, script:
 
 // Keep ordinary examples readable. Expose empty strings, edge spaces and
 // control characters as JSON so the browser cannot silently replace them.
-function sampleText(text: string) {
+export function sampleText(text: string) {
   const hidden = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
   if (text && text === text.trim() && !hidden.test(text)) return h(text)
   const literal = JSON.stringify(text).replace(hidden, ch =>
@@ -80,6 +80,7 @@ export function toolPlan(plan: ToolPlan, active: boolean) {
       ${button('tryTool', 'play', tr('Test run'))}
       <div class="dry-run pre" role="status" hidden></div>
     </details>` : ''}
+    ${valid && plan.local === true ? `<p>${tr('Hex checked the boundary and nearby inputs.')} ${tr('Enable to reuse this rule in chat without a model.')}</p>` : ''}
     <small>${tr('Text and calculations only. No file or network access.')}</small>
     <div class="hex-error" role="alert">${valid ? '' : tr('Incomplete preview. Generate a new tool.')}</div>
     <div class="hex-bottom">${button('cancelTool', null, tr('Cancel'), '', 'quiet')}<button class="primary"${valid ? '' : ' disabled'}>${tr('Enable')}</button></div>

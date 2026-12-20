@@ -1,6 +1,6 @@
 import { required, errorMessage } from '../dom.js'
 import type { Message } from '../types.js'
-import { tr } from '../i18n.js'
+import { locale, tr } from '../i18n.js'
 import { h, button, date, field, submit } from '../controls.js'
 import type { Workspace, Commands } from '../app/workspace.js'
 import { find as $ } from '../dom.js'
@@ -21,6 +21,7 @@ interface ChatOptions {
 export function conversation(app: Workspace, options: ChatOptions) {
   const { api, dialog, modal, notice, render } = app
   const { quick, modes, hex, updateMessages, setDraft, thread, redraw } = options
+  let resolving = false
   let pending = false
   let checkingScript = false
 
@@ -67,7 +68,7 @@ export function conversation(app: Workspace, options: ChatOptions) {
     }
   }
   async function send(input: string, ordinary = false) {
-    if (!input.trim() || pending) return
+    if (!input.trim() || pending || resolving) return
     if (app.state.busy) {
       app.state.busy = (await api('state')).busy
       if (app.state.busy) return notice(tr('Finish the current task first'))
@@ -75,7 +76,26 @@ export function conversation(app: Workspace, options: ChatOptions) {
     if (app.page !== 'chat') await render('chat')
     const admin = app.user.role === 'admin'
     let intent: string | undefined
-    if (admin && !ordinary && !modes.current()) {
+    // Resolve the header only. A payload such as "every day" is data,
+    // even when a provider or the schedule shortcut is available.
+    let local = false
+    const cut = input.indexOf(':')
+    const duration = /^(?:convert|how\s+many|сколько|переведи)\s/iu.test(input.trimStart()) && /[0-9]/.test(input)
+    if (admin && (cut > 0 || duration) && !input.startsWith('/') && !modes.current()) {
+      const field = required<HTMLTextAreaElement>('#compose textarea')
+      const session = app.chatId
+      const value = field.value
+      resolving = true
+      try {
+        local = (await api('localTask', { input: cut > 0 ? input.slice(0, cut + 1) : input })) === true
+      } finally {
+        resolving = false
+      }
+      if (!field.isConnected || app.page !== 'chat' || app.chatId !== session || value !== field.value ||
+        pending || modes.current() || app.state.busy) return
+      if (local && quick.readOnly()) return notice(tr('Read only'))
+    }
+    if (!local && admin && !ordinary && !modes.current()) {
       if (
         /^(?:хекс[,\s]+)?(?:дай|пришли|покажи|скинь|открой|где|найди|ссылк|show|give|link).{0,30}(?:ссылк|баз[ауые] знаний|список навыков|мои скрипты|(?:internal )?link|knowledge base)/i.test(
           input,
@@ -100,7 +120,7 @@ export function conversation(app: Workspace, options: ChatOptions) {
     }
     if (quick.readOnly() && (modes.current() || intent === 'schedule')) return notice(tr('Read only'))
     if (modes.current()?.device && input.trim().startsWith('/')) return notice(tr('Type a message'))
-    if (app.state.config.provider === 'offline' && !input.startsWith('/') && intent !== 'links') {
+    if (!local && app.state.config.provider === 'offline' && !input.startsWith('/') && intent !== 'links') {
       setDraft(input)
       if (app.user.role !== 'admin') return notice(tr('No model connected yet. Type / for commands.'))
       dialog(
@@ -126,14 +146,46 @@ export function conversation(app: Workspace, options: ChatOptions) {
         ...options,
         ...context,
         intent: context.intent || intent,
+        localOnly: local || undefined,
         offset: String(-new Date().getTimezoneOffset()),
         stream: 'reasoning',
       }, question),
-      (context.intent || intent) === 'schedule' || input.startsWith('/cron ') || input.startsWith('/tool '),
+      local || (context.intent || intent) === 'schedule' || input.startsWith('/cron ') || input.startsWith('/tool '),
     )
   }
 
+  // Copy only the rule. The previous payload might contain private text.
+  function insertQuestion(prefix: string, example: string, suffix = '') {
+    const field = required<HTMLTextAreaElement>('#compose textarea')
+    if (field.value || pending || resolving || modes.current()) {
+      notice(tr('Send a message or clear the field first'))
+      return field.focus()
+    }
+    field.value = prefix + example + suffix
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    field.focus()
+    field.setSelectionRange(prefix.length, prefix.length + example.length)
+  }
+
   const actions: Commands = {
+    limitExample() {
+      const prefix = locale === 'ru' ? 'Поместится ли в 24 байта: ' : 'Does this fit in 24 UTF-8 bytes: '
+      insertQuestion(prefix, locale === 'ru' ? 'Завтра в 10' : 'Tomorrow at 10')
+    },
+    reuseLocal(k) {
+      const message = app.messages[Number(k)]
+      if (!message?.local || message.role !== 'user') return
+      const end = message.content.indexOf(':')
+      if (message.content.trimStart().startsWith('/')) return
+      if (end > 0) insertQuestion(message.content.slice(0, end + 1) + ' ', '')
+      else {
+        const number = /[0-9]+/.exec(message.content)
+        if (!number) return
+        const prefix = message.content.slice(0, number.index)
+        const suffix = message.content.slice(number.index + number[0].length)
+        insertQuestion(prefix, '', suffix)
+      }
+    },
     run(k) {
       modal.close()
       const original = $<HTMLTextAreaElement>('#compose textarea')?.value

@@ -601,5 +601,19 @@
   "Verified program changed": "検証済みプログラムが変更されました",
   "Days of the week": "曜日",
   "Choose a run time.": "実行時刻を選択してください。",
-  "Could not confirm upcoming runs": "次の実行日時を確認できませんでした"
+  "Could not confirm upcoming runs": "次の実行日時を確認できませんでした",
+  "Check a text limit": "テキストの上限を確認",
+  "Enable to reuse this rule in chat without a model.": "有効にすると、チャットでモデルを使わずにこのルールを再利用できます。",
+  "Ran the saved tool without a model": "モデルを使わずに保存済みのツールを実行しました",
+  "Hex checked the boundary and nearby inputs.": "Hex が境界値とその前後の値を確認しました。",
+  "Choose text file": "テキストファイルを選択",
+  "Detach file": "添付を解除",
+  "Only Test run sends this text to the Ratchet server.": "テスト実行時のみ、このテキストが Ratchet サーバーに送信されます。",
+  "Choose a UTF-8 text file up to 16 KiB without null bytes.": "ヌルバイトを含まない 16 KiB 以下の UTF-8 テキストファイルを選択してください。",
+  "Loading…": "読み込み中…",
+  "Enter a whole number from 0 to 4294967295.": "0 から 4294967295 までの整数を入力してください。",
+  "This request cannot run locally.": "このリクエストはローカルで実行できません。",
+  "Another tool already uses this name. No program was run.": "この名前は別のツールが使用中です。プログラムは実行されませんでした。",
+  "The result did not match the requested rule. Nothing was enabled.": "結果が指定のルールと一致しません。ツールは有効化されませんでした。",
+  "Insufficient permissions": "権限が不足しています"
 }

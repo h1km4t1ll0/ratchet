@@ -48,8 +48,8 @@ pub fn try_tool(chat: &str, token: &str, input: &str) -> Res<String> {
     // The browser supplies only test data. Use the same stored source as install.
     let result = hex::reviewed_transform(&plan, input);
     if let Err(error) = &result {
-        if error == crate::measure::WRONG {
-            // A disproved count cannot be approved from another tab or
+        if error == crate::measure::WRONG || error == crate::recipe::WRONG {
+            // A disproved result cannot be approved from another tab or
             // after reload. Never log the trial data or the actual result.
             db::append(&format!("sessions/{chat}"), &format!("{{\"role\":\"error\",\"time\":{},\"content\":{},\"decision\":{}}}",now_ms(),q(error),q(token)))?;
         }

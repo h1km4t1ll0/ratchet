@@ -53,6 +53,7 @@ configMapGenerator:
       - web/hex/review.js
       - web/hex/schedule-edit.js
       - web/hex/schedule-time.js
+      - web/hex/tool-input.js
       - web/hex/toolcases.js
   - name: ratchet-locales
     files:

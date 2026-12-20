@@ -601,5 +601,19 @@
   "Verified program changed": "Doğrulanan program değişti",
   "Days of the week": "Haftanın günleri",
   "Choose a run time.": "Çalıştırma saatini seçin.",
-  "Could not confirm upcoming runs": "Sonraki çalıştırma zamanları doğrulanamadı"
+  "Could not confirm upcoming runs": "Sonraki çalıştırma zamanları doğrulanamadı",
+  "Check a text limit": "Metin sınırını kontrol et",
+  "Enable to reuse this rule in chat without a model.": "Bu kuralı sohbette model olmadan yeniden kullanmak için aracı etkinleştirin.",
+  "Ran the saved tool without a model": "Kayıtlı araç model olmadan çalıştırıldı",
+  "Hex checked the boundary and nearby inputs.": "Hex sınırı ve komşu değerleri kontrol etti.",
+  "Choose text file": "Metin dosyası seç",
+  "Detach file": "Eki kaldır",
+  "Only Test run sends this text to the Ratchet server.": "Bu metin yalnızca deneme çalıştırmasında Ratchet sunucusuna gönderilir.",
+  "Choose a UTF-8 text file up to 16 KiB without null bytes.": "Boş bayt içermeyen, en fazla 16 KiB boyutunda bir UTF-8 metin dosyası seçin.",
+  "Loading…": "Yükleniyor…",
+  "Enter a whole number from 0 to 4294967295.": "0 ile 4294967295 arasında bir tam sayı girin.",
+  "This request cannot run locally.": "Bu istek yerel olarak çalıştırılamaz.",
+  "Another tool already uses this name. No program was run.": "Bu adı başka bir araç kullanıyor. Hiçbir program çalıştırılmadı.",
+  "The result did not match the requested rule. Nothing was enabled.": "Sonuç istenen kurala uymadı. Hiçbir araç etkinleştirilmedi.",
+  "Insufficient permissions": "Yetersiz izin"
 }

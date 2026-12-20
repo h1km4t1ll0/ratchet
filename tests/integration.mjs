@@ -12,7 +12,7 @@ import { testPlans } from './integration/plans.mjs'
 import { testPermissions } from './integration/permissions.mjs'
 import { testPromotion } from './integration/promotion.mjs'
 
-const url = process.env.TEST_API
+let url = process.env.TEST_API
 if (!url || !url.startsWith('http://127.0.0.1:')) throw Error('Run scripts/test')
 const password = randomBytes(22).toString('hex')
 const suffix = randomBytes(4).toString('hex')
@@ -231,6 +231,12 @@ async function drive(op, args, reply, allow = false, tool = 'write') {
 await testLoop(root, drive, cfg)
 await testCustom(root, other, operator, drive)
 await testToolRepair(root, drive)
+const { testChatLimits } = await import('./integration/limits.mjs')
+await testChatLimits(root, other, operator, cfg, drive)
+const { testDurations } = await import('./integration/durations.mjs')
+await testDurations(root, cfg)
+const { testRuleBoundaries } = await import('./integration/rule-boundaries.mjs')
+await testRuleBoundaries(root, cfg)
 const { testMeasures } = await import('./measure.mjs')
 await testMeasures(root, drive)
 const { testCountScope, testLineCounts, testNamedCounts } = await import('./integration/count-scope.mjs')
@@ -245,6 +251,8 @@ const { testIncompleteDrafts } = await import('./drafts.mjs')
 await testIncompleteDrafts(root, drive, scripts.contract)
 if (process.env.RATCHET_TEST_UI === '1') {
   const { withChat } = await import('./composer.mjs')
+  const { testLimitUI } = await import('./integration/limit-ui.mjs')
+  await testLimitUI(url, credentials, root, cfg)
   await withChat(url, credentials, (page, click) => testCustomUI(page, click, root))
   await withChat(url, credentials, (page, click) => testSkillEditors(page, click, root))
   await withChat(url, credentials, (page, click) => testQuerySkill(page, click, root))
@@ -299,6 +307,8 @@ if (process.env.RATCHET_TEST_MUSE === '1') {
     await withChat(url, credentials, page => testReceiptUI(page, root))
   }
 }
+const { testToolRestart } = await import('./integration/tool-restart.mjs')
+await testToolRestart(root, cfg, url, endpoint => { url = endpoint })
 await root('password', { current: password, password: password + suffix })
 await assert.rejects(root('state'), /AUTH/)
 await root('login', { username: 'root', password: password + suffix })

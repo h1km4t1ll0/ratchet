@@ -1,0 +1,85 @@
+// Fixed-duration conversions to smaller units. No dates, calendars,
+// ambiguous abbreviations or rounding. The argument travels through stdin.
+use crate::Res;
+
+const INVALID: &str = "Enter a whole number from 0 to 4294967295.";
+const UNITS: [&str; 5] = ["weeks", "days", "hours", "minutes", "seconds"];
+const SECONDS: [u64; 5] = [604800, 86400, 3600, 60, 1];
+
+#[derive(Drop)]
+pub struct Duration {
+    from: usize,
+    to: usize,
+}
+
+fn index(name: &str) -> Option<usize> {
+    match name {
+        "week" | "weeks" | "неделю" | "неделя" | "недели" | "недель" | "неделе" | "неделях" => Some(0),
+        "day" | "days" | "дни" | "день" | "дня" | "дней" | "дне" | "днях" | "сутки" | "суток" | "сутках" => Some(1),
+        "hour" | "hours" | "час" | "часа" | "часов" | "часе" | "часах" | "часы" => Some(2),
+        "minute" | "minutes" | "минута" | "минуту" | "минуты" | "минут" | "минуте" | "минутах" => Some(3),
+        "second" | "seconds" | "секунда" | "секунду" | "секунды" | "секунд" => Some(4),
+        _ => None,
+    }
+}
+
+pub fn number(input: &str) -> Res<u32> {
+    if input.is_empty() || input.len() > 10 || !input.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(INVALID.to_string());
+    }
+    input.parse::<u32>().map_err(|_| INVALID.to_string())
+}
+
+impl Duration {
+    fn new(from: &str, to: &str) -> Option<Duration> {
+        let from = index(from)?;
+        let to = index(to)?;
+        if from < to { Some(Duration { from, to }) } else { None }
+    }
+
+    pub fn parse(prompt: &str) -> Option<(Duration, String, bool)> {
+        let question = prompt.trim().trim_end_matches(['?', '.']).to_lowercase();
+        let words: Vec<&str> = question.split_whitespace().collect();
+        let (input, from, to, russian) = match words.as_slice() {
+            ["convert", n, a, "to" | "into", b] => (*n, *a, *b, false),
+            ["how", "many", b, "in", n, a] | ["how", "many", b, "are", "in", n, a] => (*n, *a, *b, false),
+            ["переведи", n, a, "в", b] => (*n, *a, *b, true),
+            ["сколько", b, "в", n, a] => (*n, *a, *b, true),
+            _ => return None,
+        };
+        number(input).ok()?;
+        Some((Self::new(from, to)?, input.to_string(), russian))
+    }
+
+    pub fn name(&self) -> String {
+        format!("{}_to_{}", UNITS[self.from], UNITS[self.to])
+    }
+
+    pub fn source(&self) -> String {
+        let name = self.name();
+        let factor = SECONDS[self.from] / SECONDS[self.to];
+        format!("#[total]\nfn {name}(n: u32) -> u64\n    ensures {{ result ≡ (n * {factor}) }}\n{{ (n as u64) * {factor} }}\nfn transform(input: &str) -> String {{ {name}(input.parse::<u32>().unwrap_or(0)).to_string() }}")
+    }
+
+    pub fn recognize(source: &str) -> Option<Duration> {
+        let key = source.strip_prefix("#[total]\nfn ")?.split_once('(')?.0;
+        let (from, to) = key.split_once("_to_")?;
+        let duration = Self::new(from, to)?;
+        if duration.source() == source { Some(duration) } else { None }
+    }
+
+    pub fn check(&self, input: &str, output: &str) -> Res<()> {
+        // Check adjacent units independently of the compiler's seconds ratio.
+        let mut expected = number(input)? as u64;
+        for i in self.from..self.to {
+            expected *= [7u64, 24, 60, 60][i];
+        }
+        if output != expected.to_string() { return Err(super::WRONG.to_string()); }
+        Ok(())
+    }
+
+    pub fn answer(&self, output: &str, russian: bool) -> String {
+        let units = if russian { ["нед.", "дн.", "ч", "мин", "с"] } else { UNITS };
+        format!("{output} {}", units[self.to])
+    }
+}

@@ -12,6 +12,14 @@ for (const file of modules) {
 }
 assert.ok(labels.size > 0)
 for (const key of labels) assert.ok(reference[key], 'Missing label: ' + key)
+// The client translates these engine responses by value at runtime.
+for (const key of [
+  'Enter a whole number from 0 to 4294967295.',
+  'This request cannot run locally.',
+  'Another tool already uses this name. No program was run.',
+  'The result did not match the requested rule. Nothing was enabled.',
+  'Insufficient permissions',
+]) assert.ok(reference[key], 'Missing server message: ' + key)
 const codes = Array.from(read('../frontend/i18n.ts').matchAll(/^  ([a-z]{2}): \[/gm), (match) => match[1])
 assert.deepEqual(codes.sort(), ['en', ...locales.map((file) => file.slice(0, -5))].sort())
 for (const file of locales) {
@@ -20,6 +28,7 @@ for (const file of locales) {
   for (const [key, value] of Object.entries(values)) {
     assert.equal(typeof value, 'string', file + ' ' + key)
     assert.ok(value.trim() && !/[<>"\n]/.test(value), file + ' ' + key)
+    if (key.includes('4294967295')) assert.ok(value.includes('4294967295'), file + ' ' + key)
     for (const token of [
       'Ratchet',
       'MLX',

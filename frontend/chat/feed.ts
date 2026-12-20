@@ -1,4 +1,4 @@
-import { proofError } from '../hex/proof.js'
+import { proofBadge, proofError } from '../hex/proof.js'
 import type { State, Message, ToolPlan, Plan } from '../types.js'
 import { tr } from '../i18n.js'
 import { chatPlan } from '../hex/plans.js'
@@ -39,7 +39,7 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
    <button type="button" class="hex-play" data-act="hex" title="${tr('Hex · Ferret mechanic')}" aria-label="${tr('Change Hex’s pose')}"><span class="hex" data-pose="ready" aria-hidden="true"></span></button>
    <h1>${tr('What can Hex do for you?')}</h1>
    <p>${s.config.provider === 'offline' ? tr('Start with tools or connect a model.') : tr('Ask a question or schedule a recurring task.')}</p>
-   <div class="suggestions">${admin ? verificationShortcut() : ''}${button('chatSchedule', 'clock', tr('Schedule a task'))}${s.config.tools.split(',').includes('list') ? (s.project ? button('run', 'folder', tr('Project root'), '/project') : button('run', 'folder', tr('Show files'), '/list')) : ''}${s.config.provider === 'offline' ? button('picker', 'model', tr('Connect model')) : button('commands', 'terminal', tr('All commands'))}</div></div>`
+   <div class="suggestions">${admin ? verificationShortcut() + button('limitExample', 'tool', tr('Check a text limit')) : ''}${button('chatSchedule', 'clock', tr('Schedule a task'))}${s.config.tools.split(',').includes('list') ? (s.project ? button('run', 'folder', tr('Project root'), '/project') : button('run', 'folder', tr('Show files'), '/list')) : ''}${s.config.provider === 'offline' ? button('picker', 'model', tr('Connect model')) : button('commands', 'terminal', tr('All commands'))}</div></div>`
   return `<div class="thread">${messages
     .map((m, n) => {
       const text = h(m.content)
@@ -57,8 +57,10 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
         )
       }
       if (m.role === 'user') {
+        const reuse = m.local === true && admin
+          ? ib('reuseLocal', 'refresh', tr('Reuse query'), n) : ''
         const save = admin && !m.content.trimStart().startsWith('/') ? ib('skillFromMessage', 'skill', tr('Save skill'), n) : ''
-        return `<div class="msg user pre"><span>${text}</span>${save}</div>${reasoningSlot(session, m.time)}`
+        return `<div class="msg user pre"><span>${text}</span>${reuse}${save}</div>${reasoningSlot(session, m.time)}`
       }
       if (m.role === 'assistant')
         return `<div class="msg"><div class="author"><img src="/mark.svg" alt="">Ratchet <small>${date(m.time)}</small><div class="grow"></div>${ib('copy', 'copy', tr('Copy'), n)}${admin ? ib('noteDraft', 'memory', tr('Add to memory'), n) : ''}${button('feedback', 'evolve', tr('Improve'), n, 'quiet feedback', tr('How should Hex respond differently?'))}</div><div class="pre">${markdown(m.content, admin)}</div></div>`
@@ -89,6 +91,17 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
       try {
         const action = JSON.parse(m.content)
         tool = action.tool
+        if (m.role === 'action' && messages[n - 1]?.local === true && messages[n - 1]?.role === 'user' &&
+          (observation === 'true' || observation === 'false' || /^(?:0|[1-9]\d{0,15})$/.test(observation))) {
+          if (tool === 'preview_tool' && messages[n + 2]?.role === 'plan') return ''
+          const badge = proofBadge(action.proof)
+          if (tool === 'run_tool' && badge) {
+            const inspect = admin && typeof action.path === 'string' && s.custom?.includes(action.path)
+              ? button('inspectTool', 'shield', tr('Try your own input'), action.path, 'quiet') : ''
+            return `<div class="msg saved-run"><strong>${tr('Ran the saved tool without a model')}</strong>
+              <code>${h(action.path)}</code>${badge}${inspect}</div>`
+          }
+        }
         const setting = m.role === 'action' && tool === 'set_ini' && settingPreview(action)
         if (setting) {
           const failed = observation.startsWith('error: ')

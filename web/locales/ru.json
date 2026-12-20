@@ -601,5 +601,19 @@
   "Verified program changed": "Проверенная программа изменилась",
   "Days of the week": "Дни недели",
   "Choose a run time.": "Выберите время запуска.",
-  "Could not confirm upcoming runs": "Не удалось подтвердить даты следующих запусков"
+  "Could not confirm upcoming runs": "Не удалось подтвердить даты следующих запусков",
+  "Check a text limit": "Проверить длину текста",
+  "Enable to reuse this rule in chat without a model.": "Включите инструмент, чтобы применять это правило в чате без модели.",
+  "Ran the saved tool without a model": "Сохранённый инструмент сработал без модели",
+  "Hex checked the boundary and nearby inputs.": "Hex проверил границу и соседние значения.",
+  "Choose text file": "Выбрать текстовый файл",
+  "Detach file": "Убрать файл",
+  "Only Test run sends this text to the Ratchet server.": "Текст уйдёт на сервер Ratchet только при нажатии «Пробный запуск».",
+  "Choose a UTF-8 text file up to 16 KiB without null bytes.": "Выберите текстовый файл UTF-8 до 16 КиБ без нулевых байтов.",
+  "Loading…": "Загрузка…",
+  "Enter a whole number from 0 to 4294967295.": "Введите целое число от 0 до 4294967295.",
+  "This request cannot run locally.": "Не удалось выполнить этот запрос локально.",
+  "Another tool already uses this name. No program was run.": "Это имя уже занято другим инструментом. Запуска не было.",
+  "The result did not match the requested rule. Nothing was enabled.": "Результат не соответствует запрошенному правилу. Инструмент не включён.",
+  "Insufficient permissions": "Недостаточно прав"
 }

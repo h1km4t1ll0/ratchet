@@ -1,3 +1,4 @@
+import { chooseFile, discardFile, trialInput, hasAttachment } from './tool-input.js'
 import { captureCase, changeCases, checkInspection, exampleFile, offerCase, resetCases, runCases } from './toolcases.js'
 import type { InstalledTool } from './toolcases.js'
 import { proofBadge, repairExamples, repairComparison, alternateExample, exampleGuide, codeEditor } from './proof.js'
@@ -37,7 +38,7 @@ export function inspection(
     if (!f || f.ariaBusy === 'true') return
     const script = scriptSource(f)
     const tool = installed.get(f)
-    const input = f.querySelector<HTMLTextAreaElement>('[name=input]')?.value ?? ''
+    const input = tool && preview ? trialInput(f) : ''
     const summary = required('#jobSummary', f)
     const output = required('.dry-run', f)
     verified.delete(f)
@@ -50,7 +51,7 @@ export function inspection(
         ? await api(preview ? 'previewTool' : 'verifyTool', { id: tool.name, script: tool.script, input: preview ? input : '' })
         : await api(preview ? 'previewScript' : 'verifyScript', { id: f.dataset.job, script })
       if (!active(f) || scriptSource(f) !== script) return
-      if (tool && required<HTMLTextAreaElement>('[name=input]', f).value !== input) return
+      if (tool && preview && trialInput(f) !== input) return
       checkInspection(result, preview, tool)
       const badge = proofBadge(result.proof, preview ? 'preview' : 'verify')
       if (!badge) throw Error(tr('Ratchet server unavailable'))
@@ -59,7 +60,7 @@ export function inspection(
       if (preview) {
         output.textContent = result.output || tr('Done. No data for report.')
         output.hidden = false
-        if (tool) offerCase(f, input, result.output)
+        if (tool && !hasAttachment(f)) offerCase(f, input, result.output)
       }
       const target = f.querySelector('[data-act=captureToolCase]') ?? (preview ? output : summary)
       target.scrollIntoView({ block: 'nearest' })
@@ -120,17 +121,43 @@ export function inspection(
     inspectTool: async (name, b) => {
       const script = await api('toolSource', { id: name })
       if (!b.isConnected || modal.open) return
-      const tool = { name, script }
+      const tool: InstalledTool = { name, script }
+      // A receipt may refer to a removed program whose name was reused.
+      // Compare executable identities before accepting any new input.
+      const saved = b.closest('.saved-run')
+      if (saved) {
+        const proof = required('.proof-info code', saved).textContent
+        if (!proof) throw Error(tr('The executable changed. Reopen this tool.'))
+        tool.proof = proof
+        const current = await api('verifyTool', { id: name, script, input: '' })
+        if (!b.isConnected || modal.open) return
+        checkInspection(current, false, tool)
+      }
       dialog(tr('Verify Rattle code'), codeEditor(tool))
       const form = required<HTMLFormElement>('.code-check', modal)
       installed.set(form, tool)
+      // Closing a native dialog leaves its DOM mounted. Drop this form and
+      // its private trial data, even when another dialog replaces it.
+      modal.addEventListener('close', function clearInspection() {
+        if (modal.open && form.isConnected) return
+        modal.removeEventListener('close', clearInspection)
+        installed.delete(form)
+        form.remove()
+      })
       resetCases(form)
       form.oninput = () => {
         resetCases(form)
         required('#jobSummary', form).replaceChildren()
         required('.hex-error', form).replaceChildren()
         required('.dry-run', form).hidden = true
+        required('.dry-run', form).replaceChildren()
       }
+    },
+    openToolFile: (_, b) => {
+      if (b.form && installed.has(b.form)) chooseFile(b, wait, active)
+    },
+    discardToolFile: (_, b) => {
+      if (b.form && installed.has(b.form) && b.form.ariaBusy !== 'true') discardFile(b.form)
     },
     openExamples: (_, b) => transferExamples(b, false),
     downloadExamples: (_, b) => transferExamples(b, true),

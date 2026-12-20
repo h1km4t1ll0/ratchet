@@ -601,5 +601,19 @@
   "Verified program changed": "Geverifieerd programma gewijzigd",
   "Days of the week": "Dagen van de week",
   "Choose a run time.": "Kies een starttijd.",
-  "Could not confirm upcoming runs": "De volgende uitvoeringen konden niet worden bevestigd"
+  "Could not confirm upcoming runs": "De volgende uitvoeringen konden niet worden bevestigd",
+  "Check a text limit": "Tekstlimiet controleren",
+  "Enable to reuse this rule in chat without a model.": "Schakel dit hulpmiddel in om deze regel in de chat zonder model te gebruiken.",
+  "Ran the saved tool without a model": "Opgeslagen hulpmiddel uitgevoerd zonder model",
+  "Hex checked the boundary and nearby inputs.": "Hex heeft de grens en de aangrenzende waarden gecontroleerd.",
+  "Choose text file": "Tekstbestand kiezen",
+  "Detach file": "Bestand loskoppelen",
+  "Only Test run sends this text to the Ratchet server.": "Alleen een test stuurt deze tekst naar de Ratchet-server.",
+  "Choose a UTF-8 text file up to 16 KiB without null bytes.": "Kies een UTF-8-tekstbestand tot 16 KiB zonder nulbytes.",
+  "Loading…": "Laden…",
+  "Enter a whole number from 0 to 4294967295.": "Voer een geheel getal van 0 tot en met 4294967295 in.",
+  "This request cannot run locally.": "Dit verzoek kan niet lokaal worden uitgevoerd.",
+  "Another tool already uses this name. No program was run.": "Een andere tool gebruikt deze naam al. Er is geen programma uitgevoerd.",
+  "The result did not match the requested rule. Nothing was enabled.": "Het resultaat voldoet niet aan de gevraagde regel. Er is niets ingeschakeld.",
+  "Insufficient permissions": "Onvoldoende rechten"
 }

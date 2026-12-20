@@ -424,3 +424,14 @@ pub fn schedule_edit(fields: bool, source: bool, approval: bool, changed: bool) 
 {
     if fields && source && approval { Some(changed) } else { None }
 }
+
+/// Only an approved, identical program may answer a fresh chat request.
+/// A vacant name can only yield a proposal. A collision stops the turn.
+#[total]
+pub fn chat_tool(admin: bool, writable: bool, installed: bool, identical: bool, pinned: bool) -> Option<bool>
+    ensures allowed { elim result [ Some it ↦ ((admin && writable) && (not installed || (identical && pinned))) ≡ true | None ↦ ((admin && writable) && (not installed || (identical && pinned))) ≡ false ] }
+    ensures reuse { elim result [ Some it ↦ it ≡ installed | None ↦ true ≡ true ] }
+    ensures approved { elim result [ Some it ↦ it ≡ true → (identical && pinned) ≡ true | None ↦ true ≡ true ] }
+{
+    if admin && writable && (!installed || (identical && pinned)) { Some(installed) } else { None }
+}

@@ -1,0 +1,84 @@
+// Treat everything after the separator as data. Never search the payload
+// for instructions, units, numbers or tool names.
+use super::{Limit, Duration, Rule};
+
+#[derive(Drop)]
+pub struct Task {
+    pub rule: Rule,
+    pub input: String,
+    short: bool,
+    russian: bool,
+}
+
+fn head(text: &str) -> Option<(&'static str, &str, bool)> {
+    let groups = [
+        ("max", false, "does this fit in |will this fit in |does this message fit in |will this message fit in |does this text fit in |will this text fit in |is this at most |is this message at most |is this text at most "),
+        ("min", false, "is this at least |is this message at least |is this text at least "),
+        ("exact", false, "is this exactly |is this message exactly |is this text exactly "),
+        ("max", true, "поместится ли в |поместится ли текст в |поместится ли сообщение в |влезет ли в |влезет ли текст в |влезет ли сообщение в |уложится ли текст в |уложится ли сообщение в |в тексте не больше |в сообщении не больше "),
+        ("min", true, "в тексте хотя бы |в сообщении хотя бы |в тексте не меньше |в сообщении не меньше "),
+        ("exact", true, "в тексте ровно |в сообщении ровно |здесь ровно "),
+    ];
+    for (comparison, russian, prefixes) in groups {
+        for prefix in prefixes.split('|') {
+            if let Some(tail) = text.strip_prefix(prefix) { return Some((comparison, tail, russian)); }
+        }
+    }
+    None
+}
+
+fn unit(text: &str) -> Option<&'static str> {
+    match text {
+        "byte" | "bytes" | "utf-8 bytes" | "utf-8 byte" | "байт" | "байта" | "байтов" |
+        "байт utf-8" | "байта utf-8" | "байтов utf-8" => Some("bytes"),
+        "word" | "words" | "слов" | "слово" | "слова" => Some("words"),
+        "line" | "lines" | "строк" | "строка" | "строки" | "строку" => Some("lines"),
+        "code point" | "code points" | "unicode code points" | "кодовых точек" |
+        "кодовые точки" | "кодовая точка" => Some("scalars"),
+        _ => None,
+    }
+}
+
+pub fn parse(prompt: &str) -> Option<Task> {
+    if prompt.len() > 16384 || prompt.contains('\0') { return None; }
+    if !prompt.contains(':') {
+        let (duration, input, russian) = Duration::parse(prompt)?;
+        return Some(Task { rule: Rule::Duration(duration), input, short: false, russian });
+    }
+    let (question, text) = prompt.split_once(':')?;
+    let question = question.split_whitespace().collect::<Vec<&str>>().join(" ").to_lowercase();
+    let question = question.strip_suffix('?').unwrap_or(&question);
+    let concise = question.strip_prefix("answer yes or no. ")
+        .or_else(|| question.strip_prefix("ответь да или нет. "));
+    let (comparison, rest, russian) = head(concise.unwrap_or(question))?;
+    let (digits, suffix) = rest.split_once(' ')?;
+    let rule = Limit::new(unit(suffix)?, comparison, digits)?;
+    let input = text.strip_prefix(' ').or_else(|| text.strip_prefix("\r\n"))
+        .or_else(|| text.strip_prefix('\n')).unwrap_or(text);
+    Some(Task { rule: Rule::Limit(rule), input: input.to_string(), short: concise.is_some(), russian })
+}
+
+impl Task {
+    pub fn answer(&self, output: &str) -> crate::Res<String> {
+        let rule = match &self.rule {
+            Rule::Duration(span) => {
+                span.check(&self.input, output)?;
+                return Ok(span.answer(output, self.russian));
+            }
+            Rule::Limit(rule) => rule,
+        };
+        let count = rule.check(&self.input, output)?;
+        let answer = match (self.russian, output == "true") {
+            (true, true) => "Да", (true, false) => "Нет", (false, true) => "Yes", (false, false) => "No",
+        };
+        if self.short { return Ok(answer.to_string()); }
+        let label = match (self.russian, rule.unit) {
+            (true, "words") => "Слов", (true, "lines") => "Строк", (true, "scalars") => "Кодовых точек",
+            (true, _) => "Байт UTF-8",
+            (_, "words") => "Words", (_, "lines") => "Lines", (_, "scalars") => "Code points",
+            _ => "UTF-8 bytes",
+        };
+        let sign = match rule.comparison { "min" => "≥", "exact" => "=", _ => "≤" };
+        Ok(format!("{answer}. {label} · {count} · {sign} {}", rule.bound))
+    }
+}

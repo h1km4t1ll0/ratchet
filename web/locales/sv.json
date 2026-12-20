@@ -601,5 +601,19 @@
   "Verified program changed": "Det verifierade programmet har ändrats",
   "Days of the week": "Veckodagar",
   "Choose a run time.": "Välj en starttid.",
-  "Could not confirm upcoming runs": "Det gick inte att bekräfta kommande körningar"
+  "Could not confirm upcoming runs": "Det gick inte att bekräfta kommande körningar",
+  "Check a text limit": "Kontrollera textgräns",
+  "Enable to reuse this rule in chat without a model.": "Aktivera verktyget för att återanvända regeln i chatten utan en modell.",
+  "Ran the saved tool without a model": "Körde det sparade verktyget utan modell",
+  "Hex checked the boundary and nearby inputs.": "Hex kontrollerade gränsen och närliggande värden.",
+  "Choose text file": "Välj textfil",
+  "Detach file": "Ta bort bilaga",
+  "Only Test run sends this text to the Ratchet server.": "Texten skickas till Ratchet-servern endast vid testkörning.",
+  "Choose a UTF-8 text file up to 16 KiB without null bytes.": "Välj en UTF-8-textfil på högst 16 KiB utan nollbyte.",
+  "Loading…": "Läser in…",
+  "Enter a whole number from 0 to 4294967295.": "Ange ett heltal från 0 till 4294967295.",
+  "This request cannot run locally.": "Den här begäran kan inte köras lokalt.",
+  "Another tool already uses this name. No program was run.": "Ett annat verktyg använder redan namnet. Inget program kördes.",
+  "The result did not match the requested rule. Nothing was enabled.": "Resultatet följer inte den begärda regeln. Inget aktiverades.",
+  "Insufficient permissions": "Otillräcklig behörighet"
 }

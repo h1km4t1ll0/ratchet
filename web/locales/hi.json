@@ -601,5 +601,19 @@
   "Verified program changed": "सत्यापित प्रोग्राम बदल गया है",
   "Days of the week": "सप्ताह के दिन",
   "Choose a run time.": "चलाने का समय चुनें।",
-  "Could not confirm upcoming runs": "अगली बार चलने के समय की पुष्टि नहीं हो सकी"
+  "Could not confirm upcoming runs": "अगली बार चलने के समय की पुष्टि नहीं हो सकी",
+  "Check a text limit": "टेक्स्ट की सीमा जाँचें",
+  "Enable to reuse this rule in chat without a model.": "चैट में इस नियम का दोबारा इस्तेमाल बिना मॉडल के करने के लिए टूल चालू करें।",
+  "Ran the saved tool without a model": "सहेजा गया टूल बिना मॉडल के चला",
+  "Hex checked the boundary and nearby inputs.": "Hex ने सीमा और आसपास के मानों की जाँच की।",
+  "Choose text file": "टेक्स्ट फ़ाइल चुनें",
+  "Detach file": "फ़ाइल हटाएँ",
+  "Only Test run sends this text to the Ratchet server.": "यह टेक्स्ट सिर्फ़ टेस्ट चलाने पर Ratchet सर्वर को भेजा जाएगा।",
+  "Choose a UTF-8 text file up to 16 KiB without null bytes.": "16 KiB तक की UTF-8 टेक्स्ट फ़ाइल चुनें जिसमें शून्य बाइट न हों।",
+  "Loading…": "लोड हो रहा है…",
+  "Enter a whole number from 0 to 4294967295.": "0 से 4294967295 तक की पूर्ण संख्या दर्ज करें।",
+  "This request cannot run locally.": "यह अनुरोध स्थानीय रूप से नहीं चल सकता।",
+  "Another tool already uses this name. No program was run.": "यह नाम किसी दूसरे टूल का है। कोई प्रोग्राम नहीं चला।",
+  "The result did not match the requested rule. Nothing was enabled.": "नतीजा दिए गए नियम से मेल नहीं खाता। कोई टूल चालू नहीं किया गया।",
+  "Insufficient permissions": "पर्याप्त अनुमतियाँ नहीं हैं"
 }

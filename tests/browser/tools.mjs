@@ -1,3 +1,4 @@
+import { checkFileInput, checkReplacedTool } from './file-input.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { base, proof, messages, requests } from './fixture.mjs'
@@ -15,6 +16,7 @@ export async function checkTools(page, click) {
   await page.waitForSelector('#codeSource')
   assert.equal(await page.locator('#codeSource').isEditable(), false)
   assert.equal(await page.locator('#jobSummary .build-ok').count(), 0)
+  await checkFileInput(page)
   await click('[data-act=verifyJob]')
   await page.waitForSelector('#jobSummary .build-ok')
   assert.match(await page.innerText('#jobSummary'), /Not executed/)
@@ -184,6 +186,7 @@ export async function checkTools(page, click) {
   await page.getByText('Run tests', { exact: true }).waitFor()
   await page.keyboard.press('Escape')
 
+  await checkReplacedTool(page, click, messages, requests)
   messages.length = 0
   await click('#rail [data-act=new]')
 }

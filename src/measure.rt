@@ -48,7 +48,7 @@ pub fn stored(plan: &json::Value) -> Res<Option<&str>> {
 
 // Use the exact reviewed source, never a field from a client or a model.
 // Compute each reference independently of the generated expression.
-fn reference(script: &str, input: &str) -> Option<usize> {
+pub fn reference(script: &str, input: &str) -> Option<usize> {
     let mut count = 0;
     if script == BYTES {
         for ch in input.chars() { count += ch.len_utf8(); }

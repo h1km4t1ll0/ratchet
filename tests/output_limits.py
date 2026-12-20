@@ -19,6 +19,19 @@ def tool(body):
 
 
 def cases():
+    # Only the complete compiler-generated adapter may parse a decimal input.
+    conversion = """#[total]
+fn hours_to_minutes(n: u32) -> u64
+    ensures { result ≡ (n * 60) }
+{ (n as u64) * 60 }
+fn transform(input: &str) -> String { hours_to_minutes(input.parse::<u32>().unwrap_or(0)).to_string() }"""
+    yield conversion, True
+    for original, changed in [
+        ("unwrap_or(0)", "unwrap_or(1)"), ("input.parse", "input.trim().parse"),
+        ("<u32>", "<u64>"), ("hours_to_minutes", "new_name"),
+        ("* 60 }", "* 61 }"), ("input.parse", '"1".parse'),
+    ]:
+        yield conversion.replace(original, changed), False
     # Keep the helper count fixed when breaking a single link, so that
     # every bit position, including the high bit, must actually propagate.
     for count in range(1, 19):
@@ -64,9 +77,9 @@ def main():
             if actual != expected:
                 raise AssertionError((expected, actual, source))
             outcomes[accepted] += 1
-    if outcomes != {True: 83, False: 1146}:
+    if outcomes != {True: 84, False: 1152}:
         raise AssertionError(outcomes)
-    print("PASS  1229 offline helper chains, binding limits and parameter positions")
+    print("PASS  1236 offline helper chains, decimal adapters, binding limits and parameter positions")
 
 
 if __name__ == "__main__":

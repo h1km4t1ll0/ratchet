@@ -7,11 +7,13 @@ import { readReasoning, reasoningSlot } from '../../web/chat/reasoning.js'
 import { workflow } from '../../web/hex/plans.js'
 import { memoryHistory } from '../../web/ui.js'
 import { access, login } from '../../web/access.js'
+import { feed } from '../../web/chat/feed.js'
 import { state, render } from './fixture.mjs'
 
 test('verification is discoverable offline, without exposing admin actions to observers', () => {
   assert.match(render([]), /Verify Rattle code/)
-  assert.doesNotMatch(render([], false), /writeScript/)
+  assert.match(render([]), /limitExample/)
+  assert.doesNotMatch(render([], false), /writeScript|limitExample/)
   assert.match(workflow(state, 'clock'), /writeScript/)
 })
 
@@ -91,4 +93,23 @@ test('only administrators can turn ordinary user prompts into editable skills', 
   assert.doesNotMatch(render(prompt, false), /skillFromMessage/)
   assert.doesNotMatch(render([{ ...prompt[0], content: ' /read orders.csv' }]), /skillFromMessage/)
   assert.doesNotMatch(render([{ ...prompt[0], role: 'assistant' }]), /skillFromMessage/)
+})
+
+test('a pinned local execution needs a server-marked request and a settled observation', () => {
+  const proof = 'a4'.repeat(32)
+  const user = { role: 'user', local: true, content: 'Is this exactly 2 words: one two' }
+  const action = { role: 'action', content: JSON.stringify({ tool: 'run_tool', path: 'exact_words_2', proof }) }
+  const success = { role: 'observation', content: 'true' }
+  const label = /Ran the saved tool without a model/
+  assert.match(render([user, action, success]), label)
+  const link = (custom, admin) => feed({ ...state, custom }, [user, action, success], false, admin, "chat")
+  assert.match(link(["exact_words_2"], true), /data-act="inspectTool"/)
+  assert.doesNotMatch(link([], true), /data-act="inspectTool"/)
+  assert.doesNotMatch(link(["exact_words_2"], false), /data-act="inspectTool"/)
+  assert.match(render([user, action, success]), /Verified by Rattle/)
+  for (const events of [
+    [{ ...user, local: false }, action, success], [user, action], [user, action, { ...success, content: 'error: false' }],
+    [user, { ...action, content: action.content.replace(proof, 'invalid') }, success],
+    [user, action, { role: 'assistant', content: 'true' }],
+  ]) assert.doesNotMatch(render(events), label)
 })

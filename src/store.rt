@@ -126,6 +126,15 @@ pub fn log_at(session: &str, kind: &str, text: &str, time: u64) -> Res<()> {
     crate::db::append(&file, &format!("{{\"time\":{},\"role\":{},\"content\":{}}}", time, json::quote(kind), json::quote(text)))
 }
 
+// Keep the full input available to the chat owner without sending it to
+// a provider if the next message in this thread needs a model.
+#[unconfined]
+pub fn local_question(session: &str, text: &str) -> Res<()> {
+    let file = format!("sessions/{}", name(session)?);
+    let row = format!("{{\"time\":{},\"role\":\"user\",\"content\":{},\"local\":true}}", crate::now_ms(), json::quote(text));
+    crate::db::append(&file, &row)
+}
+
 #[derive(Drop)]
 struct Turn {
     question: String,
@@ -155,17 +164,18 @@ pub fn history(session: &str) -> Res<String> {
             continue;
         }
         if role == "user" {
-            pending = content.to_string();
+            pending = if item.get("local").is_ok() { String::new() } else { content.to_string() };
             continue;
         }
-        if role == "plan" && !pending.is_empty() {
-            let card = json::parse(content)?;
+        if role == "plan" {
             for turn in turns.iter_mut() {
                 if !turn.plan.is_empty() {
                     turn.answer.push_str(" Replaced by a newer draft.");
                     turn.plan.clear();
                 }
             }
+            if pending.is_empty() { continue; }
+            let card = json::parse(content)?;
             let answer = format!("Proposed {} ({}).", card.field("title")?, card.field("cron").unwrap_or("Rattle tool"));
             turns.push(Turn { question: pending, answer, plan: card.field("token")?.to_string() });
         } else if let Ok(title) = item.field("job") {

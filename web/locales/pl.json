@@ -601,5 +601,19 @@
   "Verified program changed": "Zweryfikowany program uległ zmianie",
   "Days of the week": "Dni tygodnia",
   "Choose a run time.": "Wybierz godzinę uruchomienia.",
-  "Could not confirm upcoming runs": "Nie udało się potwierdzić terminów kolejnych uruchomień"
+  "Could not confirm upcoming runs": "Nie udało się potwierdzić terminów kolejnych uruchomień",
+  "Check a text limit": "Sprawdź limit tekstu",
+  "Enable to reuse this rule in chat without a model.": "Włącz narzędzie, aby ponownie użyć tej reguły na czacie bez modelu.",
+  "Ran the saved tool without a model": "Uruchomiono zapisane narzędzie bez modelu",
+  "Hex checked the boundary and nearby inputs.": "Hex sprawdził granicę i sąsiednie wartości.",
+  "Choose text file": "Wybierz plik tekstowy",
+  "Detach file": "Odłącz plik",
+  "Only Test run sends this text to the Ratchet server.": "Tylko uruchomienie testu wysyła ten tekst na serwer Ratchet.",
+  "Choose a UTF-8 text file up to 16 KiB without null bytes.": "Wybierz plik tekstowy UTF-8 do 16 KiB bez bajtów zerowych.",
+  "Loading…": "Wczytywanie…",
+  "Enter a whole number from 0 to 4294967295.": "Wpisz liczbę całkowitą od 0 do 4294967295.",
+  "This request cannot run locally.": "Nie można wykonać tego żądania lokalnie.",
+  "Another tool already uses this name. No program was run.": "Inne narzędzie używa już tej nazwy. Nie uruchomiono programu.",
+  "The result did not match the requested rule. Nothing was enabled.": "Wynik nie spełnia podanej reguły. Niczego nie włączono.",
+  "Insufficient permissions": "Brak wystarczających uprawnień"
 }
