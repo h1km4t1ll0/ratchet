@@ -1,7 +1,8 @@
 """Run in the isolated test runner's network namespace after startup.
 
 Use two actual verifier-produced executables. No receipts or SDK replies
-come from this client. Each rejected request must stop after the verdict.
+come from this client. Mismatched pins stop after the verdict. An ambiguous
+request must close before any receipt, even on a cache hit.
 """
 
 import json
@@ -33,6 +34,18 @@ def request(source, mode, reviewed=None):
             return receipt["sha256"], [json.loads(line) for line in stream]
 
 
+def reject_ambiguous(source, reviewed):
+    # Both programs are already cached. There is no reason to start a proof
+    # or emit even the first frame for an invalid request.
+    fields = json.dumps({"source": source, "mode": "run", "reviewed": reviewed})[:-1]
+    for extra in ['"reviewed":null', '"reviewed":""', '"Mode":"verify"', '"source":"other"', '"extra":false']:
+        with socket.create_connection(("127.0.0.1", 7881), timeout=10) as conn:
+            conn.sendall((fields + "," + extra + "}\n").encode())
+            if conn.recv(1):
+                raise AssertionError("runner accepted ambiguous fields")
+    print("PASS  five ambiguous requests refused before a cached verdict")
+
+
 def main():
     prefix = '#![targets("x86_64-linux")]\n#![dialect(Rust)]\nmod hex;\n#[unconfined]\n'
     first = prefix + 'fn main() { println!("first"); }\n'
@@ -46,6 +59,7 @@ def main():
     for other in (original, "", new[:63]):
         if request(second, "run", other) != (new, []):
             raise AssertionError("a cache hit ignored the reviewed digest")
+    reject_ambiguous(second, original)
     for source, digest, line in ((first, original, "first"), (second, new, "second")):
         if request(source, "run", digest) != (digest, [{"line": line}, {"done": True}]):
             raise AssertionError("the matching executable must run normally")

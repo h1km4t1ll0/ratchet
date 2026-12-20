@@ -189,13 +189,11 @@ func (b *builder) serve(c net.Conn) {
 	}
 	in := bufio.NewReaderSize(c, 512<<10)
 	data, err := in.ReadSlice('\n')
-	var request struct {
-		Source   string
-		Mode     string
-		Reviewed *string
+	if err != nil {
+		return
 	}
-	if err != nil || json.Unmarshal(data, &request) != nil || len(request.Source) > 20000 ||
-		(request.Mode != "verify" && request.Mode != "run") {
+	request, ok := decodeRequest(data)
+	if !ok {
 		return
 	}
 	if err := c.SetDeadline(time.Now().Add(proofTimeout + 5*time.Second)); err != nil {

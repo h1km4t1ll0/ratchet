@@ -69,6 +69,11 @@ for (const [rule, edit] of [
   assert.equal(result.status, 1, edit)
   assert.match(result.stderr, /exactly one changed body line/)
 }
+// The parser has no platform dependencies. The full runner needs Linux.
+if (spawnSync('go', ['version']).error?.code === 'ENOENT')
+  console.log('SKIP  runner request unit tests require Go')
+else
+  execFileSync('go', ['test', 'runtime/runner/request.go', 'runtime/runner/request_test.go'], { stdio: 'inherit' })
 execFileSync('python3', ['-B', '-m', 'unittest', 'discover', '-s', 'tests/live'], { stdio: 'inherit' })
 execFileSync(process.execPath, ['--check', 'tests/live/model.mjs'])
 execFileSync(process.execPath, ['--test', 'tests/frontend.mjs'], { stdio: 'inherit' })
