@@ -647,5 +647,7 @@
   "The saved skill changed. Open it again.": "技能已更改，请重新打开。",
   "Skill access is disabled.": "已禁用技能访问。",
   "Check status": "检查状态",
-  "Activation unconfirmed. Check status before creating another report.": "尚未确认启用成功。请先检查状态，再创建其他报告。"
+  "Activation unconfirmed. Check status before creating another report.": "尚未确认启用成功。请先检查状态，再创建其他报告。",
+  "Reports that will stop if you change or delete this skill": "更改或删除此技能将停止的报告数量",
+  "Linked reports changed. Reopen the skill before saving or deleting it.": "关联的报告已更改。请重新打开技能后再保存或删除。"
 }

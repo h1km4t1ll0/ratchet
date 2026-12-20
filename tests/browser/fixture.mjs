@@ -42,6 +42,7 @@ function respond(req) {
     case 'messages': return messages
     case 'models': return ['local', ...Array.from({ length: 10 }, (_, n) => 'm' + n)]
     case 'localTask': return false
+    case 'skillReports': return ''
     case 'inspectReportSkill': return null
     case 'approval': return null
     case 'devices': return [{ device: 'browser', label: 'Chromium' }]

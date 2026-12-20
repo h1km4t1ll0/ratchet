@@ -93,6 +93,8 @@ An administrator can save instructions under **Skills** or click **Save skill** 
 
 Search by name in **Skills**. Choose **Edit** to see the saved instruction and the UTF-8 byte count. **Save a copy** opens a new draft containing your edits. Give the copy a new name before saving. Saving over an existing name requires the original text to still match. If someone edited the instruction in another tab, you can still save your draft as a copy. Deletion shows the current instruction for review and checks it again when you confirm.
 
+If scheduled reports use this skill, **Edit** and **Delete** show how many will stop, including paused reports. Saving identical text leaves the reports in place. To keep them running while you try a different instruction, use **Save a copy**. If someone changes the linked reports while the editor is open, Hex keeps your draft and refuses to stop the new reports. Reopen the original to review the current count.
+
 ## Connect a model
 
 Click the model below the composer or use **Settings → Model**. With no saved configuration, Ratchet tries MLX and then the local API. Choose a discovered model, or enter a model ID manually for a custom server. The connection check sends a short request and may incur charges.

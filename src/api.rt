@@ -241,7 +241,7 @@ fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Val
 // bodies are never empty, so an absent base can only create a new record.
 #[unconfined]
 fn change_skill(v: &Value, key: &str, input: &str, delete: bool) -> Res<()> {
-    v.field("id")?;
+    let id = v.field("id")?;
     let base = if v.get("base").is_ok() { v.field("base")? } else { "" };
     let saved = db::optional(key, 8192)?;
     let admin = crate::scope::admin();
@@ -250,6 +250,14 @@ fn change_skill(v: &Value, key: &str, input: &str, delete: bool) -> Res<()> {
         if !admin { return Err("Insufficient permissions".to_string()); }
         if !current || delete { return Err("Instruction has already changed. Refresh the page.".to_string()); }
         return Err("Enter a nonempty instruction up to 8 KB.".to_string());
+    }
+    // A report may have been enabled since the user opened the editor.
+    // The tenant lock here also serializes report activation and removal.
+    let unchanged = input == saved;
+    let reviewed = if v.get("reports").is_ok() { v.field("reports")? } else { "" };
+    let current_reports = db::rpc("skill-reports", id, "")?;
+    if !gate::skill_impact(delete, unchanged, reviewed == current_reports) {
+        return Err("Linked reports changed. Reopen the skill before saving or deleting it.".to_string());
     }
     if delete { db::delete(key) } else { db::save(key, input) }
 }
@@ -286,6 +294,7 @@ pub fn dispatch_to(v: &Value, out: &mut http::Live) -> Res<String> {
         "messages" => return records(&session, 256),
         "recall" => return Ok(q(&crate::memory::recall(input)?)),
         "skill" => return Ok(q(&db::load(&skill, 8192)?)),
+        "skillReports" if crate::scope::admin() => return Ok(q(&db::rpc("skill-reports", id, "")?)),
         "request" => {
             let raw = store::optional(&crate::scope::temp("request"), 2097152)?;
             return Ok(if raw.is_empty() || fs::exists(crate::scope::temp("answer")).map_err(ioerr)? { "null".to_string() } else { raw });

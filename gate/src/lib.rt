@@ -485,3 +485,13 @@ pub fn skill_source(admin: bool, timer: bool, current: bool, recognized: bool) -
 {
     (admin || timer) && current && recognized
 }
+
+/// Only a non-destructive save may omit review of the affected reports.
+#[total]
+pub fn skill_impact(delete: bool, unchanged: bool, reviewed: bool) -> bool
+    ensures { result ≡ (reviewed || (not delete && unchanged)) }
+    ensures removal { result ≡ true → delete ≡ true → reviewed ≡ true }
+    ensures edit { result ≡ true → unchanged ≡ false → reviewed ≡ true }
+{
+    reviewed || (!delete && unchanged)
+}

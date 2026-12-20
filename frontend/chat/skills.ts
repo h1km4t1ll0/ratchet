@@ -17,7 +17,7 @@ export function skillEditor(app: Workspace, wait: Wait, commandAllowed: (key: st
   const { api, dialog, modal, notice, render } = app
   // Bind the original instruction to this editor, separate from editable form
   // controls. Two tabs cannot silently save over each other's changes.
-  const skillSources = new WeakMap<HTMLFormElement, { id: string; base: string }>()
+  const skillSources = new WeakMap<HTMLFormElement, { id: string; base: string; reports: string }>()
 
   function skillSize(text: string) {
     const size = new TextEncoder().encode(text).length
@@ -69,19 +69,37 @@ export function skillEditor(app: Workspace, wait: Wait, commandAllowed: (key: st
     }
   }
 
-  function skillForm(name = '', text = '', removing = false) {
+  function skillForm(name = '', text = '', removing = false, reports = '') {
+    // Keep the reviewed job identities out of editable controls and markup.
+    const impact = reports ? `<p class="danger" id="skillImpact" role="note">
+      ${tr('Reports that will stop if you change or delete this skill')} · ${reports.split(',').length}
+    </p>` : ''
+    const description = reports ? ' aria-describedby="skillImpact"' : ''
+    function bind(form: HTMLFormElement) {
+      skillSources.set(form, { id: name, base: name ? text : '', reports })
+      // A closed native dialog keeps its children, including the deleted
+      // instruction. An older close event can arrive after Save a copy.
+      modal.addEventListener('close', function cleanup() {
+        if (modal.open && form.isConnected) return
+        modal.removeEventListener('close', cleanup)
+        skillSources.delete(form)
+        form.remove()
+      })
+    }
     if (removing) {
-      dialog(tr('Delete selected entry?'), `<form id="deleteSkill">
+      dialog(tr('Delete selected entry?'), `<form id="deleteSkill"${description}>
+        ${impact}
         <h3>${h(name)}</h3><pre class="removed">${h(text)}</pre>
         <div class="hex-error" role="alert"></div>
         <div class="skill-actions">${button('close', 'close', tr('Cancel'))}${submit(tr('Delete'))}</div>
       </form>`)
-      skillSources.set(required('#deleteSkill', modal), { id: name, base: text })
+      bind(required('#deleteSkill', modal))
       return
     }
     dialog(
       name ? tr('Edit skill') : tr('New skill'),
-      `<form id="saveSkill">
+      `<form id="saveSkill"${description}>
+        ${impact}
         ${field(tr('Name in Latin characters'), 'id', name, 'text', name ? 'readonly' : 'required pattern="[a-zA-Z0-9_\\-]{1,64}"')}
         ${field(tr('Instruction'), 'input', '', 'area', 'required aria-describedby="skillBytes"')}
         <div id="skillBytes"></div>
@@ -94,14 +112,20 @@ export function skillEditor(app: Workspace, wait: Wait, commandAllowed: (key: st
     editor.value = text
     editor.oninput = () => skillSize(editor.value)
     skillSize(editor.value)
-    skillSources.set(form, { id: name, base: name ? text : '' })
+    bind(form)
     if (!name) required<HTMLInputElement>('[name=id]', form).focus()
   }
 
   async function open(key: string, remove: boolean) {
-    const text = key ? await api('skill', { id: key }) : ''
+    const [text, reports] = await Promise.all([
+      key ? api('skill', { id: key }) : '',
+      key && app.user.role === 'admin' ? api('skillReports', { id: key }) : '',
+    ])
     if (app.page !== 'skill' || modal.open) return
-    skillForm(key, text, remove)
+    if (typeof reports !== 'string' || (reports && !/^local-[0-9a-f]{32}(,local-[0-9a-f]{32}){0,63}$/.test(reports))) {
+      return notice(tr('Ratchet server unavailable'))
+    }
+    skillForm(key, text, remove, reports)
     if (!key || remove || !commandAllowed('skill') || app.user.role !== 'admin' || !app.state.custom?.length) return
     const form = required<HTMLFormElement>('#saveSkill', modal)
     const editor = required<HTMLTextAreaElement>('textarea', form)
@@ -126,6 +150,7 @@ export function skillEditor(app: Workspace, wait: Wait, commandAllowed: (key: st
     if (!original) return
     if (original.id) data.id = original.id
     data.base = original.base
+    data.reports = original.reports
     if (op === 'saveSkill') {
       const name = required<HTMLInputElement>('[name=id]', f)
       if (!name.readOnly && app.state.skills.includes(name.value)) {

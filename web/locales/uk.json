@@ -647,5 +647,7 @@
   "The saved skill changed. Open it again.": "Навичка змінилася. Відкрийте її знову.",
   "Skill access is disabled.": "Доступ до навичок вимкнено.",
   "Check status": "Перевірити стан",
-  "Activation unconfirmed. Check status before creating another report.": "Увімкнення не підтверджено. Перевірте стан, перш ніж створювати ще один звіт."
+  "Activation unconfirmed. Check status before creating another report.": "Увімкнення не підтверджено. Перевірте стан, перш ніж створювати ще один звіт.",
+  "Reports that will stop if you change or delete this skill": "Зміна або видалення навички зупинить звіти",
+  "Linked reports changed. Reopen the skill before saving or deleting it.": "Пов’язані звіти змінилися. Знову відкрийте навичку, перш ніж зберігати або видаляти її."
 }

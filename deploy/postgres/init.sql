@@ -344,6 +344,12 @@ BEGIN
     result := ratchet_private.job_run(op,ns,k,CASE WHEN op='run-pending' THEN '{}'::jsonb ELSE v::jsonb END);
   WHEN 'report-tool','report-skill','report-preview','report-review','report-enable','report-clock' THEN
     result := ratchet_private.local_report(op,ns,k,v);
+  WHEN 'skill-reports' THEN
+    -- Stable identities survive timer claims and pauses. A replacement at
+    -- the same interval gets a different id even if the count is unchanged.
+    SELECT string_agg(substr(key,14),',' ORDER BY key COLLATE "C") INTO result
+      FROM objects WHERE space=ns AND CASE WHEN starts_with(key,'report-bound/')
+        THEN value::jsonb->>'sourceKind'='skill' AND value::jsonb->>'input'=k ELSE false END;
   WHEN 'run-guards' THEN
     SELECT coalesce(jsonb_object_agg(substr(key,6),replace(run_guard::text,'-','')),'{}'::jsonb)::text INTO result
       FROM objects WHERE space=ns AND starts_with(key,'jobs/') AND run_guard IS NOT NULL;

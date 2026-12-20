@@ -647,5 +647,7 @@
   "The saved skill changed. Open it again.": "De vaardigheid is gewijzigd. Open deze opnieuw.",
   "Skill access is disabled.": "Toegang tot vaardigheden is uitgeschakeld.",
   "Check status": "Status bekijken",
-  "Activation unconfirmed. Check status before creating another report.": "Activering niet bevestigd. Controleer de status voordat je een nieuw rapport maakt."
+  "Activation unconfirmed. Check status before creating another report.": "Activering niet bevestigd. Controleer de status voordat je een nieuw rapport maakt.",
+  "Reports that will stop if you change or delete this skill": "Rapporten die stoppen als je deze vaardigheid wijzigt of verwijdert",
+  "Linked reports changed. Reopen the skill before saving or deleting it.": "De gekoppelde rapporten zijn gewijzigd. Open de vaardigheid opnieuw voordat je deze opslaat of verwijdert."
 }

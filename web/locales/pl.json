@@ -647,5 +647,7 @@
   "The saved skill changed. Open it again.": "Umiejętność się zmieniła. Otwórz ją ponownie.",
   "Skill access is disabled.": "Wyłączono dostęp do umiejętności.",
   "Check status": "Sprawdź stan",
-  "Activation unconfirmed. Check status before creating another report.": "Nie potwierdzono aktywacji. Sprawdź stan przed utworzeniem kolejnego raportu."
+  "Activation unconfirmed. Check status before creating another report.": "Nie potwierdzono aktywacji. Sprawdź stan przed utworzeniem kolejnego raportu.",
+  "Reports that will stop if you change or delete this skill": "Raporty, które zostaną zatrzymane po zmianie lub usunięciu tej umiejętności",
+  "Linked reports changed. Reopen the skill before saving or deleting it.": "Powiązane raporty zmieniły się. Przed zapisaniem lub usunięciem ponownie otwórz umiejętność."
 }

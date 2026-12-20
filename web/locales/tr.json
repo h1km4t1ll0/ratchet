@@ -647,5 +647,7 @@
   "The saved skill changed. Open it again.": "Beceri değişti. Yeniden açın.",
   "Skill access is disabled.": "Beceri erişimi devre dışı.",
   "Check status": "Durumu kontrol et",
-  "Activation unconfirmed. Check status before creating another report.": "Etkinleştirme onaylanmadı. Başka bir rapor oluşturmadan önce durumu kontrol edin."
+  "Activation unconfirmed. Check status before creating another report.": "Etkinleştirme onaylanmadı. Başka bir rapor oluşturmadan önce durumu kontrol edin.",
+  "Reports that will stop if you change or delete this skill": "Bu beceriyi değiştirirseniz veya silerseniz duracak raporlar",
+  "Linked reports changed. Reopen the skill before saving or deleting it.": "Bağlı raporlar değişti. Kaydetmeden veya silmeden önce beceriyi yeniden açın."
 }

@@ -29,8 +29,12 @@ BEGIN
   approval := jsonb_build_object('review',plan,'next',500);
   ticket := public.ratchet('report-preview',ns,tool,plan::text)->>'value';
   review := public.ratchet('report-preview',ns,tool,plan::text)->>'value';
+  ASSERT public.ratchet('skill-reports',ns,skill,'')->>'value'='';
   job := public.ratchet('report-enable',ns,ticket,approval::text)->>'value';
   ASSERT job='local-'||ticket;
+  ASSERT public.ratchet('skill-reports',ns,skill,'')->>'value'=job;
+  ASSERT public.ratchet('skill-reports',peer,skill,'')->>'value'='';
+  ASSERT public.ratchet('skill-reports',ns,'other','')->>'value'='';
   ASSERT (public.ratchet('get',ns,'report-bound/'||job,'')->>'value')::jsonb=plan-'result';
   PERFORM public.ratchet('put',peer,'skills/'||skill,'edited elsewhere');
   PERFORM public.ratchet('put',ns,'skills/'||skill,body);
@@ -47,6 +51,7 @@ BEGIN
   PERFORM public.ratchet('put',ns,'skills/'||skill,'another instruction');
   PERFORM public.ratchet('put',ns,'skills/'||skill,body);
   state := (public.ratchet('get',ns,'jobs/'||job,'')->>'value')::jsonb;
+  ASSERT public.ratchet('skill-reports',ns,skill,'')->>'value'='';
   ASSERT state->>'revoked'='true' AND state->>'paused'='true' AND state->>'next'='0';
   ASSERT public.ratchet('get',ns,'report-bound/'||job,'')->>'value'='';
   ASSERT public.ratchet('report-review',ns,review,'')->>'value'='';
@@ -58,11 +63,16 @@ BEGIN
   ASSERT plan->>'skillVersion'<>revision;
   approval := jsonb_build_object('review',plan,'next',500);
   ticket := public.ratchet('report-preview',ns,tool,plan::text)->>'value';
+  ASSERT public.ratchet('skill-reports',ns,skill,'')->>'value'='';
   job := public.ratchet('report-enable',ns,ticket,approval::text)->>'value';
   ASSERT job='local-'||ticket;
+  ASSERT public.ratchet('skill-reports',ns,skill,'')->>'value'=job;
+  ASSERT public.ratchet('skill-reports',peer,skill,'')->>'value'='';
+  ASSERT public.ratchet('skill-reports',ns,'other','')->>'value'='';
   PERFORM public.ratchet('delete',ns,'skills/'||skill,'');
   ASSERT public.ratchet('get',ns,'report-bound/'||job,'')->>'value'='';
   ASSERT (public.ratchet('get',ns,'jobs/'||job,'')->>'value')::jsonb->>'revoked'='true';
+  ASSERT public.ratchet('skill-reports',ns,skill,'')->>'value'='';
   ASSERT public.ratchet('get',peer,'skills/'||skill,'')->>'value'='edited elsewhere';
 END $$;
 ROLLBACK;

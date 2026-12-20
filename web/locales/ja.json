@@ -647,5 +647,7 @@
   "The saved skill changed. Open it again.": "スキルが変更されました。もう一度開いてください。",
   "Skill access is disabled.": "スキルへのアクセスは無効です。",
   "Check status": "状態を確認",
-  "Activation unconfirmed. Check status before creating another report.": "有効化を確認できませんでした。別のレポートを作成する前に状態を確認してください。"
+  "Activation unconfirmed. Check status before creating another report.": "有効化を確認できませんでした。別のレポートを作成する前に状態を確認してください。",
+  "Reports that will stop if you change or delete this skill": "このスキルを変更または削除すると停止するレポート数",
+  "Linked reports changed. Reopen the skill before saving or deleting it.": "関連するレポートが変わりました。保存または削除する前にスキルを開き直してください。"
 }

@@ -159,6 +159,7 @@ export interface Results {
   models: string[]
   probe: number
   skill: string
+  skillReports: string
   generate: Change | string
   recall: string
   devices: Intent[]

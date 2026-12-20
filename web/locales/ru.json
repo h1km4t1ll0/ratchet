@@ -647,5 +647,7 @@
   "The saved skill changed. Open it again.": "Навык изменился. Откройте его заново.",
   "Skill access is disabled.": "Доступ к навыкам отключён.",
   "Check status": "Проверить статус",
-  "Activation unconfirmed. Check status before creating another report.": "Включение не подтверждено. Проверьте статус, прежде чем создавать ещё один отчёт."
+  "Activation unconfirmed. Check status before creating another report.": "Включение не подтверждено. Проверьте статус, прежде чем создавать ещё один отчёт.",
+  "Reports that will stop if you change or delete this skill": "При изменении или удалении навыка отключатся отчёты",
+  "Linked reports changed. Reopen the skill before saving or deleting it.": "Связанные отчёты изменились. Откройте навык заново перед сохранением или удалением."
 }

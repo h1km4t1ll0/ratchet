@@ -647,5 +647,7 @@
   "The saved skill changed. Open it again.": "Dovednost se změnila. Otevřete ji znovu.",
   "Skill access is disabled.": "Přístup k dovednostem je vypnutý.",
   "Check status": "Zkontrolovat stav",
-  "Activation unconfirmed. Check status before creating another report.": "Aktivace nebyla potvrzena. Před vytvořením další zprávy zkontrolujte stav."
+  "Activation unconfirmed. Check status before creating another report.": "Aktivace nebyla potvrzena. Před vytvořením další zprávy zkontrolujte stav.",
+  "Reports that will stop if you change or delete this skill": "Přehledy, které se zastaví při změně nebo odstranění této dovednosti",
+  "Linked reports changed. Reopen the skill before saving or deleting it.": "Propojené přehledy se změnily. Před uložením nebo odstraněním dovednost znovu otevřete."
 }

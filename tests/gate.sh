@@ -156,3 +156,6 @@ expect_rejection skill_source '/^    (admin /s/(admin || timer) \&\& //' 'a skil
 expect_rejection skill_source '/^    (admin /s/current \&\& //' 'a scheduled skill from an earlier revision'
 expect_rejection skill_source '/^    (admin /s/ \&\& recognized$//' 'an open-ended instruction as a local rule'
 expect_rejection skill_source '/^    (admin /s/admin || timer/admin/' 'a matching scheduled skill denied to the scheduler'
+expect_rejection skill_impact 's/reviewed || (!delete \&\& unchanged)/reviewed || unchanged/' 'deleting a skill without reviewing linked reports'
+expect_rejection skill_impact 's/reviewed || (!delete \&\& unchanged)/reviewed || !delete/' 'editing a skill after its linked reports changed'
+expect_rejection skill_impact 's/reviewed || (!delete \&\& unchanged)/reviewed/' 'blocking a harmless identical skill save'

@@ -7,7 +7,7 @@ export async function skillTimer({ api, sql, ns, waitFor, cfg, restartEngine, pa
   const skill = 'morning-shipment'
   const text = 'How many boxes of 13 do I need for the items in units.txt? Return only the number.'
   const settings = { ...cfg, tools: 'read,list,skill' }
-  const save = (input, base = '') => api('saveSkill', { id: skill, input, base })
+  const save = (input, base = '', reports) => api('saveSkill', { id: skill, input, base, reports })
   const inspect = () => api('inspectReportSkill', { id: skill })
   const enable = token => api('enableLocalReport', { token, decision: 'enable' })
   await api('config', settings)
@@ -55,7 +55,25 @@ export async function skillTimer({ api, sql, ns, waitFor, cfg, restartEngine, pa
   }
   await api('config', settings)
   const pending = await preview()
-  await save('Convert 7 hours to minutes', text)
+  const impact = () => api('skillReports', { id: skill })
+  const replacement = 'Convert 7 hours to minutes'
+  assert.equal(await impact(), id)
+  await save(text, text)
+  assert.equal((await inspect()).version, saved.version)
+  await assert.rejects(save(replacement, text), /Linked reports changed/)
+  await assert.rejects(api('deleteSkill', { id: skill, base: text, input: text }), /Linked reports changed/)
+  // A stale editor must not cancel an unreviewed report even if the
+  // number, tool, skill, interval and instruction all still match.
+  const second = await enable((await preview()).token)
+  assert.equal(await impact(), [id, second].sort().join(','))
+  await assert.rejects(save(replacement, text, id), /Linked reports changed/)
+  await api('unschedule', { id: second })
+  assert.equal(await impact(), id)
+  await assert.rejects(save(replacement, text, second), /Linked reports changed/)
+  assert.equal((await inspect()).version, saved.version)
+  assert.ok(!(await current()).revoked)
+  await save(replacement, text, await impact())
+  assert.equal(await impact(), '')
   assert.equal((await current()).next, 0)
   assert.equal((await current()).revoked, true)
   await save(text, 'Convert 7 hours to minutes')

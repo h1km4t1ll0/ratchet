@@ -82,7 +82,61 @@ export async function testSkillReports(url, credentials, root, other, operator, 
       job = (await root('state')).jobs.find(j => j.localTool === name)
       assert.equal(job.executable, proof)
       assert.equal(job.sourceKind, 'skill')
-      await root('deleteSkill', { id: skill, base: question })
+      const impact = (client = root) => client('skillReports', { id: skill })
+      assert.equal(await impact(), job.id)
+      // A second tenant's admin can query that tenant only. Even an
+      // identical skill in both spaces must not reveal the first job.
+      assert.equal((await other('me')).role, 'admin')
+      await other('saveSkill', { id: skill, input: question })
+      try {
+        assert.equal(await impact(other), '')
+        assert.equal(await impact(), job.id)
+      } finally {
+        await other('deleteSkill', { id: skill, base: question })
+      }
+      await assert.rejects(impact(operator))
+      await assert.rejects(root('deleteSkill', { id: skill, base: question }), /Linked reports changed/)
+      await library()
+      await edit(skill)
+      const editor = page.locator('#saveSkill')
+      await editor.locator('#skillImpact').waitFor()
+      // The editor inspects the installed program under the tenant lock.
+      // Let that inspection finish before the other session starts a trial.
+      await editor.locator('[data-act=scheduleSkill]').waitFor()
+      assert.match(await editor.locator('#skillImpact').innerText(), /will stop.*· 1/)
+      assert.equal(await editor.getAttribute('aria-describedby'), 'skillImpact')
+      assert.ok(!(await editor.innerHTML()).includes(job.id))
+      // Simulate another tab enabling a second interval while this edit is open.
+      const review = await root('previewLocalReport', {
+        id: name, proof, input: skill, sourceKind: 'skill', skillVersion: inspected.version, minutes: '90',
+      })
+      const extra = await root('enableLocalReport', { token: review.token, decision: 'enable' })
+      try {
+        const draft = 'Convert 4 hours to minutes'
+        await editor.locator('textarea').fill(draft)
+        await editor.locator('.primary').press('Enter')
+        await editor.getByText('Linked reports changed.', { exact: false }).waitFor()
+        assert.equal(await editor.locator('textarea').inputValue(), draft)
+        assert.equal(await root('skill', { id: skill }), question)
+        assert.equal(await impact(), [job.id, extra].sort().join(','))
+        await editor.locator('[data-act=copySkill]').press('Enter')
+        await page.waitForFunction(() => document.querySelector('#saveSkill [name=id]')?.value === '')
+        assert.equal(await page.inputValue('#saveSkill textarea'), draft)
+        assert.equal(await page.locator('#skillImpact').count(), 0)
+        await page.keyboard.press('Escape')
+      } finally {
+        await root('unschedule', { id: extra })
+      }
+      await click(`[data-act=deleteSkill][data-id="${skill}"]`)
+      const removal = page.locator('#deleteSkill')
+      await removal.locator('#skillImpact').waitFor()
+      assert.match(await removal.locator('#skillImpact').innerText(), /will stop.*· 1/)
+      assert.ok(await removal.evaluate(f => f.scrollWidth <= f.clientWidth + 1))
+      await removal.locator('.primary').press('Enter')
+      await removal.waitFor({ state: 'detached' })
+      assert.equal(await impact(), '')
+      assert.ok(!(await root('state')).skills.includes(skill))
+      console.log('PASS  stale edit keeps both reports, private warning, copy draft, reviewed keyboard deletion')
       await root('saveSkill', { id: skill, input: question })
       await assert.rejects(root('runJob', { id: job.id, receipt: 'status' }), /revoked/)
       await page.evaluate(() => { location.hash = '#/scripts' })

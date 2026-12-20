@@ -647,5 +647,7 @@
   "The saved skill changed. Open it again.": "Färdigheten har ändrats. Öppna den igen.",
   "Skill access is disabled.": "Åtkomst till färdigheter är avstängd.",
   "Check status": "Kontrollera status",
-  "Activation unconfirmed. Check status before creating another report.": "Aktiveringen är obekräftad. Kontrollera status innan du skapar en ny rapport."
+  "Activation unconfirmed. Check status before creating another report.": "Aktiveringen är obekräftad. Kontrollera status innan du skapar en ny rapport.",
+  "Reports that will stop if you change or delete this skill": "Rapporter som stoppas om du ändrar eller tar bort färdigheten",
+  "Linked reports changed. Reopen the skill before saving or deleting it.": "De kopplade rapporterna har ändrats. Öppna färdigheten igen innan du sparar eller tar bort den."
 }
