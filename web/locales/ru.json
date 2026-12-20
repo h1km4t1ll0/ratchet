@@ -586,5 +586,9 @@
   "Blank lines (including whitespace)": "Пустые строки и строки из одних пробельных символов",
   "Lines with non-whitespace characters": "Строки с непробельными символами",
   "Hex blocked a count that does not match the requested operation. Nothing was enabled.": "Hex заблокировал подсчёт, который не соответствует запросу. Инструмент не включён.",
-  "Count checked locally": "Подсчёт проверен локально"
+  "Count checked locally": "Подсчёт проверен локально",
+  "Count in a file": "Подсчёт в файле",
+  "What to count": "Что считать",
+  "Runs locally on UTF-8 files up to 64 KiB. File contents stay out of chat.": "Локальный подсчёт для файлов UTF-8 до 64 КиБ. Содержимое файла не попадёт в чат.",
+  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "Проверьте путь в рабочей папке. В имени допустимы буквы, цифры, пробелы, точки, дефисы и подчёркивания."
 }

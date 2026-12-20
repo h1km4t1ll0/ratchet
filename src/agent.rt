@@ -24,6 +24,23 @@ impl Run {
     }
 
     #[unconfined]
+    pub fn finish_count(&self, plan: &crate::measure::file::Request, execution: Res<String>) -> Res<String> {
+        // A complete read is needed locally. Never send
+        // the file to the provider or keep it in chat.
+        let (count_receipt, answer) = match execution.and_then(|data| plan.evaluate(&data)) {
+            Ok(result) => result,
+            Err(e) => {
+                self.trace("observation", &format!("error: {e}"))?;
+                return Err(e);
+            }
+        };
+        self.trace("observation", &answer)?;
+        self.trace("count_receipt", &count_receipt)?;
+        self.trace("assistant", &answer)?;
+        Ok(answer)
+    }
+
+    #[unconfined]
     pub fn solve(&mut self, prompt: &str, sub: bool) -> Res<String> {
         self.session_run(prompt,sub,"","0",&mut http::silent())
     }
@@ -169,19 +186,7 @@ impl Run {
                             })
                         };
                         if let Some(plan) = &file_count {
-                            // A complete read is needed locally. Never send
-                            // the file to the provider or keep it in chat.
-                            let (count_receipt, answer) = match execution.and_then(|data| plan.evaluate(&data)) {
-                                Ok(result) => result,
-                                Err(e) => {
-                                    self.trace("observation", &format!("error: {e}"))?;
-                                    return Err(e);
-                                }
-                            };
-                            self.trace("observation", &answer)?;
-                            self.trace("count_receipt", &count_receipt)?;
-                            self.trace("assistant", &answer)?;
-                            return Ok(answer);
+                            return self.finish_count(plan, execution);
                         }
                         if tool == "read" {
                             if let Some(scope) = &mut target {

@@ -33,6 +33,7 @@ configMapGenerator:
   - name: ratchet-chat
     files:
       - web/chat/composer.js
+      - web/chat/count.js
       - web/chat/exports.js
       - web/chat/feed.js
       - web/chat/markdown.js

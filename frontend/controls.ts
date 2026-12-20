@@ -8,8 +8,11 @@ export const h = (s: unknown) =>
 export const button = (act: string, icon: string | null, text = '', id: string | number = '', cls = 'secondary', title = text) =>
   `<button type="button" class="${cls}" data-act="${act}" data-id="${h(id)}" aria-label="${h(title)}" title="${h(title)}">${icon ? i(icon) : ''}${text ? `<span class="clip">${h(text)}</span>` : ''}</button>`
 export const ib = (a: string, ic: string, t: string, id: string | number = '') => button(a, ic, '', id, 'icon', t)
-export const date = (t: number) =>
-  new Date(t).toLocaleString(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+export function date(t: number) {
+  const value = new Date(t)
+  if (!Number.isFinite(t) || !Number.isFinite(value.getTime())) return ''
+  return value.toLocaleString(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
 
 export const field = (title: string, key: string, value = '', type = 'text', extra = '') =>
   `<label>${title}${type === 'area' ? `<textarea rows="4" name="${key}" ${extra}>${h(value)}</textarea>` : `<input type="${type}" name="${key}" value="${h(value)}" ${extra}>`}</label>`

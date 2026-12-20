@@ -72,6 +72,7 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+#countQuery output,
 #csvQuery output {
   display: block;
   background: #0002;

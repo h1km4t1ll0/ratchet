@@ -3,6 +3,7 @@ import { h } from './controls.js'
 import { tr } from './i18n.js'
 
 const symbols: Record<string, Record<string, string>> = {
+  unit: { lines: 'stats', blank: 'stats', nonblank: 'stats', words: 'stats', scalars: 'stats', bytes: 'stats' },
   provider: {
     mlx: 'chip',
     local: 'server',

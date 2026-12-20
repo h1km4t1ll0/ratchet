@@ -72,6 +72,9 @@ fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Val
         if !writable {return Err("Insufficient permissions".to_string());}
         crate::computer::target(device)?;
     }
+    if (prompt == "/count" || prompt.starts_with("/count ")) && options.get("intent").is_ok() {
+        return Err(crate::measure::file::USAGE.to_string());
+    }
     if let Some(request) = prompt.strip_prefix("/tool ") {
         if !writable { return Err("Insufficient permissions".to_string()); }
         store::log(id, "user", prompt)?;
@@ -113,7 +116,14 @@ fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Val
     }
     if let Some(command) = prompt.strip_prefix('/') {
         let (tool, arg) = command.split_once(' ').unwrap_or((command, ""));
+        let mut count = None;
         let action = match tool {
+            "count" => {
+                let plan = crate::measure::file::command(arg)?;
+                let action = format!("{{\"tool\":\"read\",\"path\":{}}}", q(&plan.path));
+                count = Some(plan);
+                action
+            }
             "use" if writable => {
                 let (name, input) = arg.split_once(' ').unwrap_or((arg, ""));
                 format!("{{\"tool\":\"run_tool\",\"path\":{},\"input\":{}}}", q(name), q(input))
@@ -163,7 +173,11 @@ fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Val
                         _ => continue,
                     });
                 }
-                if cfg.enabled("read") { commands.push("/sum_csv file column [key=value]"); commands.push("/select_csv file column [key=value]"); }
+                if cfg.enabled("read") {
+                    commands.push(crate::measure::file::USAGE);
+                    commands.push("/sum_csv file column [key=value]");
+                    commands.push("/select_csv file column [key=value]");
+                }
                 if admin {
                     if cfg.provider != "offline" { commands.push("/tool description"); }
                     commands.push("/use name input");
@@ -182,7 +196,13 @@ fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Val
         };
         store::log(id, "user", prompt)?;
         store::log(id, "action", &action)?;
-        match run.tool(&json::parse(&action)?, false) {
+        let execution = run.tool(&json::parse(&action)?, false);
+        if let Some(plan) = &count {
+            let result = run.finish_count(plan, execution);
+            if let Err(e) = &result { store::log(id, "error", e)?; }
+            return result;
+        }
+        match execution {
             Ok(raw) => {
                 let result = if raw.is_empty() { "No results".to_string() } else { raw };
                 store::log(id, "observation", &result)?;

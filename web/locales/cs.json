@@ -586,5 +586,9 @@
   "Blank lines (including whitespace)": "Prázdné řádky včetně řádků s pouhými bílými znaky",
   "Lines with non-whitespace characters": "Řádky s neprázdnými znaky",
   "Hex blocked a count that does not match the requested operation. Nothing was enabled.": "Hex zablokoval počítání, které neodpovídá požadavku. Nic se neaktivovalo.",
-  "Count checked locally": "Počet ověřen místně"
+  "Count checked locally": "Počet ověřen místně",
+  "Count in a file": "Počítání v souboru",
+  "What to count": "Co počítat",
+  "Runs locally on UTF-8 files up to 64 KiB. File contents stay out of chat.": "Výpočet probíhá místně pro soubory UTF-8 do 64 KiB. Obsah souboru se do chatu neukládá.",
+  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "Zkontrolujte cestu v pracovní složce. Použijte písmena, číslice, mezery, tečky, spojovníky nebo podtržítka."
 }

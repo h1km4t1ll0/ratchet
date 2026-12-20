@@ -69,7 +69,7 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
       }
       if (m.role === 'observation' || m.role === 'count_receipt') return ''
       if (m.role === 'action' && messages[n + 2]?.role === 'count_receipt') {
-        const receipt = fileCount(messages, n)
+        const receipt = fileCount(messages, n, !waiting && s.config.tools.split(',').includes('read'))
         if (receipt) return receipt
       }
       const observation = messages[n + 1]?.role === 'observation' ? messages[n + 1].content : ''

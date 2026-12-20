@@ -586,5 +586,9 @@
   "Blank lines (including whitespace)": "Boş veya yalnızca boşluk karakterleri içeren satırlar",
   "Lines with non-whitespace characters": "Boşluk dışında karakter içeren satırlar",
   "Hex blocked a count that does not match the requested operation. Nothing was enabled.": "Hex, istekle eşleşmeyen bir sayımı engelledi. Hiçbir şey etkinleştirilmedi.",
-  "Count checked locally": "Sayı yerel olarak doğrulandı"
+  "Count checked locally": "Sayı yerel olarak doğrulandı",
+  "Count in a file": "Dosyada say",
+  "What to count": "Ne sayılsın?",
+  "Runs locally on UTF-8 files up to 64 KiB. File contents stay out of chat.": "64 KiB boyutuna kadar olan UTF-8 dosyalarında yerel olarak sayar. Dosya içeriği sohbete gönderilmez.",
+  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "Çalışma alanındaki yolu kontrol edin. Harf, rakam, boşluk, nokta, kısa çizgi veya alt çizgi kullanın."
 }

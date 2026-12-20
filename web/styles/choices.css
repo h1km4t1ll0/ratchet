@@ -39,6 +39,16 @@ select.choice-source {
   text-overflow: ellipsis;
   overflow: hidden;
 }
+/* The complete predicate distinguishes blank from nonblank lines. */
+#countQuery .choice-field {
+  min-height: 44px;
+  height: auto;
+  padding-block: 9px;
+}
+#countQuery .choice-field > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .choice-field svg,
 .choice-row svg {
   color: #b1b5be;

@@ -586,5 +586,9 @@
   "Blank lines (including whitespace)": "空行（空白文字のみの行を含む）",
   "Lines with non-whitespace characters": "空白文字以外の文字を含む行",
   "Hex blocked a count that does not match the requested operation. Nothing was enabled.": "Hex は依頼内容と異なるカウントをブロックしました。何も有効になっていません。",
-  "Count checked locally": "ローカルで件数を確認済み"
+  "Count checked locally": "ローカルで件数を確認済み",
+  "Count in a file": "ファイル内を集計",
+  "What to count": "集計する項目",
+  "Runs locally on UTF-8 files up to 64 KiB. File contents stay out of chat.": "64 KiB までの UTF-8 ファイルをローカルで集計します。ファイルの内容はチャットに送信されません。",
+  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "ワークスペースのパスを確認してください。文字、数字、スペース、ピリオド、ハイフン、アンダースコアが使えます。"
 }

@@ -38,6 +38,11 @@ export async function testFileCounts({ root, local, requests, trace, qwen, invok
       assert.doesNotMatch(JSON.stringify(history), /PRIVATE-WORKSPACE-ROW|NOT-AN-ERROR/)
       assert.equal(readFileSync(file, 'utf8'), data)
     }
+    const before = requests.length
+    writeFileSync(file, body)
+    assert.equal(await change('file-count-direct', '/count blank ' + path, 'read'), '3')
+    assert.equal(requests.length, before, 'a direct command must never contact the configured provider')
+    assert.doesNotMatch(JSON.stringify(await trace('file-count-direct')), /PRIVATE-WORKSPACE-ROW/)
     for (const [label, attempt] of [
       ['wrong-path', invoke('read', { path: 'text.txt' })],
       ['case', invoke('read', { path: path.toLowerCase() })],

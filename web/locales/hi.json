@@ -586,5 +586,9 @@
   "Blank lines (including whitespace)": "खाली या केवल व्हाइटस्पेस वाली पंक्तियाँ",
   "Lines with non-whitespace characters": "व्हाइटस्पेस के अलावा अन्य वर्णों वाली पंक्तियाँ",
   "Hex blocked a count that does not match the requested operation. Nothing was enabled.": "Hex ने अनुरोध से मेल न खाने वाली गिनती रोक दी। कुछ भी चालू नहीं किया गया।",
-  "Count checked locally": "गिनती की स्थानीय जाँच हुई"
+  "Count checked locally": "गिनती की स्थानीय जाँच हुई",
+  "Count in a file": "फ़ाइल में गिनें",
+  "What to count": "क्या गिनना है",
+  "Runs locally on UTF-8 files up to 64 KiB. File contents stay out of chat.": "64 KiB तक की UTF-8 फ़ाइलों में गिनती स्थानीय रूप से होती है। फ़ाइल की सामग्री चैट में नहीं जाती।",
+  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "कार्यक्षेत्र का पथ जाँचें। अक्षर, अंक, स्पेस, बिंदु, हाइफ़न या अंडरस्कोर का उपयोग करें।"
 }

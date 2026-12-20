@@ -586,5 +586,9 @@
   "Blank lines (including whitespace)": "Righe vuote o con soli spazi bianchi",
   "Lines with non-whitespace characters": "Righe con caratteri diversi dagli spazi bianchi",
   "Hex blocked a count that does not match the requested operation. Nothing was enabled.": "Hex ha bloccato un conteggio che non corrisponde alla richiesta. Non è stato attivato nulla.",
-  "Count checked locally": "Conteggio verificato in locale"
+  "Count checked locally": "Conteggio verificato in locale",
+  "Count in a file": "Conta in un file",
+  "What to count": "Cosa contare",
+  "Runs locally on UTF-8 files up to 64 KiB. File contents stay out of chat.": "Conteggio locale per file UTF-8 fino a 64 KiB. Il contenuto del file resta fuori dalla chat.",
+  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "Verifica il percorso nell’area di lavoro. Usa lettere, numeri, spazi, punti, trattini o trattini bassi."
 }

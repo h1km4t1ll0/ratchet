@@ -586,5 +586,9 @@
   "Blank lines (including whitespace)": "Tomma rader (även rader med enbart blanktecken)",
   "Lines with non-whitespace characters": "Rader med andra tecken än blanktecken",
   "Hex blocked a count that does not match the requested operation. Nothing was enabled.": "Hex blockerade en räkning som inte motsvarar begäran. Inget aktiverades.",
-  "Count checked locally": "Antal kontrollerat lokalt"
+  "Count checked locally": "Antal kontrollerat lokalt",
+  "Count in a file": "Räkna i en fil",
+  "What to count": "Vad vill du räkna?",
+  "Runs locally on UTF-8 files up to 64 KiB. File contents stay out of chat.": "Räkningen sker lokalt för UTF-8-filer på högst 64 KiB. Filens innehåll skickas inte till chatten.",
+  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "Kontrollera sökvägen i arbetsytan. Använd bokstäver, siffror, mellanslag, punkter, bindestreck eller understreck."
 }

@@ -586,5 +586,9 @@
   "Blank lines (including whitespace)": "Puste wiersze lub wiersze z samymi białymi znakami",
   "Lines with non-whitespace characters": "Wiersze ze znakami innymi niż białe znaki",
   "Hex blocked a count that does not match the requested operation. Nothing was enabled.": "Hex zablokował zliczanie niezgodne z żądaniem. Niczego nie włączono.",
-  "Count checked locally": "Liczba sprawdzona lokalnie"
+  "Count checked locally": "Liczba sprawdzona lokalnie",
+  "Count in a file": "Policz w pliku",
+  "What to count": "Co policzyć",
+  "Runs locally on UTF-8 files up to 64 KiB. File contents stay out of chat.": "Liczenie odbywa się lokalnie dla plików UTF-8 do 64 KiB. Treść pliku nie trafia do czatu.",
+  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "Sprawdź ścieżkę w obszarze roboczym. Użyj liter, cyfr, spacji, kropek, łączników lub podkreśleń."
 }

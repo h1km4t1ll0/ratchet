@@ -30,6 +30,8 @@ fn run() {
 }
 ```
 
+For a local file, try `/count nonblank notes.txt` or choose **+ → Count in a file**. Hex reads the file without a model and checks the result a second way. [See the six units and reuse a previous count](docs/GUIDE.md#count-a-workspace-file).
+
 Hex can also build a tool you can call from any chat in the same workspace. Try `/tool Count words in text. Call it word_count.` Review the Rattle code and sample result, click **Enable**, then send `/use word_count one two three`. The answer is `3`. [How custom tools work](docs/GUIDE.md#build-a-tool-in-chat)
 
 ## Try a proof without a model

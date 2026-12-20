@@ -72,7 +72,12 @@ function bindCommandSearch(dialog: HTMLElement) {
     dialog.scrollTop = 0
     const saved = dialog.querySelector('.saved-commands > div:last-child')
     if (saved) saved.scrollTop = 0
-    if (matches.length && normalizeCommand(search.value)) select(0)
+    const term = normalizeCommand(search.value)
+    if (matches.length && term) {
+      // A saved name containing the command must not take its Enter key.
+      const exact = matches.findIndex(button => button.dataset.id === term && button.dataset.act !== 'applySkill')
+      select(exact < 0 ? 0 : exact)
+    }
   }
   search.oninput = filter
   search.onkeydown = event => {
@@ -257,6 +262,7 @@ export function composer({ state, user, api, notice, tools, allowed, picker }: C
       .filter(([key]) => allowed(key))
       .map(([k, [ic, t]]) => button('insert', ic, k === 'list' && state().project ? t + ' · workspace' : t, k, 'quick-link'))
     if (allowed('read')) links.push(
+      button('countFile', 'stats', tr('Count in a file'), 'count', 'quick-link'),
       button('csvQuery', 'table', 'CSV · ' + tr('Sum a column'), 'sum_csv', 'quick-link'),
       button('csvQuery', 'table', 'CSV · ' + tr('Filter rows'), 'select_csv', 'quick-link'),
     )

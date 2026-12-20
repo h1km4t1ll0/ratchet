@@ -140,9 +140,26 @@ This editor handles existing single-line `key=value` entries. Use simple letters
 
 ## Count a workspace file
 
-For a single number, try `Count nonblank lines in notes.txt. Return only the number.` With native model tools and file reading enabled, recognized requests offer a single read of the named relative path. Hex checks the complete UTF-8 file locally, up to 64 KiB. **Count checked locally** shows the file, byte size and exact unit. You can copy the numeric answer separately.
+Choose **+ → Count in a file** or press **Ctrl+/** (**⌘+/** on macOS) and search for `/count`. Pick a unit and a workspace file, then choose **Use in chat**. The command stays in the composer until you send it. This works offline with read access. An operator can use it without write permission.
 
-The model sees the request, including the path. On this path the read contents stay out of chat and model feedback. Other requests, such as a custom filter or an explanation, may use ordinary file reading and send observations to the configured model. Use a local model for sensitive files.
+```text
+/count lines notes.txt
+/count blank reports/Shift 03.txt
+/count nonblank reports/Shift 03.txt
+/count words notes.txt
+/count bytes notes.txt
+/count scalars notes.txt
+```
+
+The first argument selects the unit. Everything after the next space is one relative path. Use plain names with letters, digits, spaces, dots, hyphens or underscores. The limit is 512 UTF-8 bytes for the path and 64 KiB for the file. Hidden entries, links and paths outside the workspace are refused.
+
+* `lines` counts lines separated by LF or CRLF. A final newline ends the last line. An empty file has zero lines.
+* `blank` counts empty lines and lines containing only whitespace. `nonblank` counts the rest.
+* `words` counts runs of non-whitespace characters. `bytes` measures UTF-8 length. `scalars` counts Unicode code points, so a combining mark counts separately.
+
+**Count checked locally** shows the file, byte size and unit. **Reuse query** lets you change the path or unit. Sending it checks permission again and reads the current file. Earlier results stay in the conversation. The direct command uses no model. Its path, number and receipt appear in chat, and the file text stays out of the conversation.
+
+For a natural-language request, try `Count nonblank lines in notes.txt. Return only the number.` With native model tools and reading enabled, recognized requests offer a single read of that relative path. The model sees the request, including the path. On this path the read contents stay out of chat and model feedback. Other requests, such as a custom filter or an explanation, may use ordinary file reading and send observations to the configured model.
 
 ## Build a tool in chat
 

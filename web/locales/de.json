@@ -586,5 +586,9 @@
   "Blank lines (including whitespace)": "Leerzeilen (auch nur mit Leerraum)",
   "Lines with non-whitespace characters": "Zeilen mit Zeichen außer Leerraum",
   "Hex blocked a count that does not match the requested operation. Nothing was enabled.": "Hex hat eine Zählung blockiert, die nicht zur Anfrage passt. Es wurde nichts aktiviert.",
-  "Count checked locally": "Anzahl lokal geprüft"
+  "Count checked locally": "Anzahl lokal geprüft",
+  "Count in a file": "In einer Datei zählen",
+  "What to count": "Was soll gezählt werden?",
+  "Runs locally on UTF-8 files up to 64 KiB. File contents stay out of chat.": "Lokale Zählung für UTF-8-Dateien bis 64 KiB. Der Dateiinhalt bleibt außerhalb des Chats.",
+  "Check the workspace path. Use letters, numbers, spaces, dots, hyphens or underscores.": "Prüfe den Pfad im Arbeitsbereich. Verwende Buchstaben, Ziffern, Leerzeichen, Punkte, Binde- oder Unterstriche."
 }

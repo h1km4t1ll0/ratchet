@@ -4,6 +4,7 @@ import { testMemory, testLoop, testShortRecall, testSkillEditors, testQuerySkill
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
+import { testDirectCounts, testCountUI } from './integration/file-counts.mjs'
 import { testWorkspace } from './integration/workspace.mjs'
 import { testJobs } from './integration/jobs.mjs'
 import { testPlans } from './integration/plans.mjs'
@@ -94,6 +95,11 @@ assert.equal(preserved.canPropose, false)
 assert.equal(preserved.tools, 'read,search')
 assert.equal(preserved.steps, '17')
 console.log('PASS  model discovery, explicit offline mode and independent settings')
+await testDirectCounts(root, operator, other, reader)
+if (process.env.RATCHET_TEST_UI === '1') {
+  const { withChat } = await import('./composer.mjs')
+  await withChat(url, { username: 'operator', password }, testCountUI)
+}
 await assert.rejects(other('createTenant', { tenant: 'third', ...credentials }))
 await assert.rejects(operator('changeRole', { username: 'viewer', role: 'admin' }))
 await assert.rejects(root('changeRole', { username: 'root', role: 'viewer' }))
