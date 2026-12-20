@@ -1,4 +1,5 @@
 import { openEmptyChat } from '../composer.mjs'
+import { checkEventInput } from './event-input.mjs'
 import { checkFileInput, checkReplacedTool } from './file-input.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -18,6 +19,7 @@ export async function checkTools(page, click) {
   assert.equal(await page.locator('#codeSource').isEditable(), false)
   assert.equal(await page.locator('#jobSummary .build-ok').count(), 0)
   await checkFileInput(page)
+  await checkEventInput(page)
   await click('[data-act=verifyJob]')
   await page.waitForSelector('#jobSummary .build-ok')
   assert.match(await page.innerText('#jobSummary'), /Not executed/)

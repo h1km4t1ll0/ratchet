@@ -44,6 +44,7 @@ configMapGenerator:
     files:
       - web/hex/calendar.js
       - web/hex/counts.js
+      - web/hex/event-duration.js
       - web/hex/flows.js
       - web/hex/forms.js
       - web/hex/inspection.js

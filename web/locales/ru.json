@@ -629,5 +629,8 @@
   "Minimum packs": "Минимум упаковок",
   "Items to pack": "Предметов",
   "One fewer pack": "На упаковку меньше",
-  "Total capacity": "Общая вместимость"
+  "Total capacity": "Общая вместимость",
+  "Minutes from calendar (.ics)": "Минуты из календаря (.ics)",
+  "Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.": "Выберите одно неповторяющееся событие .ics с началом и концом в UTC и длительностью в целых минутах.",
+  "Only Test run sends the minutes. The calendar stays on this device.": "Только «Пробный запуск» отправит число минут. Календарь останется на устройстве."
 }

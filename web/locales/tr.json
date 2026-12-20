@@ -629,5 +629,8 @@
   "Minimum packs": "En az paket sayısı",
   "Items to pack": "Paketlenecek ürünler",
   "One fewer pack": "Bir paket daha az",
-  "Total capacity": "Toplam kapasite"
+  "Total capacity": "Toplam kapasite",
+  "Minutes from calendar (.ics)": "Takvimden dakika al (.ics)",
+  "Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.": "Başlangıç ve bitişi UTC olarak belirtilen, süresi tam dakika olan, yinelenmeyen tek bir .ics etkinliği seçin.",
+  "Only Test run sends the minutes. The calendar stays on this device.": "Yalnızca deneme çalıştırması dakika sayısını gönderir. Takvim bu cihazda kalır."
 }

@@ -629,5 +629,8 @@
   "Minimum packs": "Minimaal aantal pakken",
   "Items to pack": "In te pakken artikelen",
   "One fewer pack": "Eén pak minder",
-  "Total capacity": "Totale capaciteit"
+  "Total capacity": "Totale capaciteit",
+  "Minutes from calendar (.ics)": "Minuten uit agenda (.ics)",
+  "Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.": "Kies één eenmalige .ics-afspraak met begin en einde in UTC en een duur in hele minuten.",
+  "Only Test run sends the minutes. The calendar stays on this device.": "Alleen de test stuurt het aantal minuten. De agenda blijft op dit apparaat."
 }

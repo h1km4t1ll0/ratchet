@@ -261,6 +261,8 @@ if (process.env.RATCHET_TEST_UI === '1') {
   await testManualRun(url, credentials, root, cfg)
   const { testPackingUI } = await import('./integration/packing-ui.mjs')
   await testPackingUI(url, credentials, root, cfg)
+  const { testEventInput } = await import('./integration/event-input.mjs')
+  await testEventInput(url, credentials, root, cfg)
   await testEditorRecovery(url, credentials, root)
   const { testWeeklyEditor, testLeapPreview } = await import('./integration/calendar.mjs')
   await testWeeklyEditor(url, credentials, root)

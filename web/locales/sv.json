@@ -629,5 +629,8 @@
   "Minimum packs": "Minsta antal paket",
   "Items to pack": "Saker att packa",
   "One fewer pack": "Ett paket mindre",
-  "Total capacity": "Total kapacitet"
+  "Total capacity": "Total kapacitet",
+  "Minutes from calendar (.ics)": "Minuter från kalendern (.ics)",
+  "Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.": "Välj en enstaka .ics-händelse med start och slut i UTC och längd i hela minuter.",
+  "Only Test run sends the minutes. The calendar stays on this device.": "Bara testkörningen skickar antalet minuter. Kalendern finns kvar på enheten."
 }

@@ -629,5 +629,8 @@
   "Minimum packs": "最小梱包数",
   "Items to pack": "梱包する品数",
   "One fewer pack": "1箱少ない場合",
-  "Total capacity": "合計容量"
+  "Total capacity": "合計容量",
+  "Minutes from calendar (.ics)": "カレンダーから分数を取得 (.ics)",
+  "Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.": "開始と終了が UTC で、長さが分単位の繰り返しのない予定を 1 件だけ含む .ics ファイルを選択してください。",
+  "Only Test run sends the minutes. The calendar stays on this device.": "テスト実行時のみ分数が送信されます。カレンダーはこの端末に残ります。"
 }

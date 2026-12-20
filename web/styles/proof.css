@@ -341,6 +341,20 @@
     display: none;
   }
 }
+.file-choices:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block: 8px;
+}
+.file-choices button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.event-range {
+  font-variant-numeric: tabular-nums;
+}
 .file-input {
   margin-block: 10px;
   min-width: 0;

@@ -629,5 +629,8 @@
   "Minimum packs": "न्यूनतम पैक",
   "Items to pack": "पैक करने की वस्तुएँ",
   "One fewer pack": "एक पैक कम",
-  "Total capacity": "कुल क्षमता"
+  "Total capacity": "कुल क्षमता",
+  "Minutes from calendar (.ics)": "कैलेंडर से मिनट (.ics)",
+  "Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.": "एक बार होने वाला ऐसा .ics इवेंट चुनें जिसका आरंभ और अंत UTC में हो और अवधि पूरे मिनटों में हो।",
+  "Only Test run sends the minutes. The calendar stays on this device.": "सिर्फ़ टेस्ट रन से मिनटों की संख्या भेजी जाती है। कैलेंडर इसी डिवाइस पर रहता है।"
 }

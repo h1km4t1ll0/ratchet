@@ -154,7 +154,10 @@ export function inspection(
       }
     },
     openToolFile: (_, b) => {
-      if (b.form && installed.has(b.form)) chooseFile(b, wait, active)
+      if (b.form && installed.has(b.form)) chooseFile(b, wait, active, 'text')
+    },
+    openEventFile: (_, b) => {
+      if (b.form && installed.has(b.form)) chooseFile(b, wait, active, 'event')
     },
     discardToolFile: (_, b) => {
       if (b.form && installed.has(b.form) && b.form.ariaBusy !== 'true') discardFile(b.form)

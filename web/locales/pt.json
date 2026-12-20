@@ -629,5 +629,8 @@
   "Minimum packs": "Mínimo de pacotes",
   "Items to pack": "Itens para embalar",
   "One fewer pack": "Um pacote a menos",
-  "Total capacity": "Capacidade total"
+  "Total capacity": "Capacidade total",
+  "Minutes from calendar (.ics)": "Minutos do calendário (.ics)",
+  "Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.": "Escolha um evento .ics sem repetição com início e fim em UTC e duração em minutos inteiros.",
+  "Only Test run sends the minutes. The calendar stays on this device.": "Só a execução de teste envia os minutos. O calendário permanece neste dispositivo."
 }

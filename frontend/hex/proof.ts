@@ -97,11 +97,15 @@ export function codeEditor(tool?: { name: string; script: string }) {
       ${tool ? '' : `<div class="example-slot" aria-live="polite">${exampleGuide(example)}</div>`}
     </div>
     ${tool ? `<label class="manual-input">${tr('Try your own input')}<textarea name="input" rows="3" spellcheck="false"></textarea></label>
-    ${button('openToolFile', 'folder', tr('Choose text file'), '', 'quiet')}
+    <div class="file-choices">
+      ${button('openToolFile', 'folder', tr('Choose text file'), '', 'quiet')}
+      ${button('openEventFile', 'clock', tr('Minutes from calendar (.ics)'), '', 'quiet')}
+    </div>
     <div class="file-input" hidden>
       <div class="row"><strong class="file-size grow"></strong>${button('discardToolFile', null, tr('Detach file'), '', 'quiet')}</div>
+      <small class="event-range"></small>
       <div class="file-content pre" tabindex="0"></div>
-      <small>${tr('Only Test run sends this text to the Ratchet server.')}</small>
+      <small class="file-send"></small>
     </div>` : ''}
     <div class="code-actions">
       ${button('verifyJob', 'shield', tr('Verify without running'), '', 'primary')}
