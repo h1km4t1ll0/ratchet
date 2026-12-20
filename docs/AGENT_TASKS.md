@@ -172,3 +172,5 @@ Score three criteria independently before combining them.
 
 These checks extend the earlier tasks. Their stricter reply requirement
 does not change the historical grading of a simple request to confirm creation.
+
+[Recorded results and remaining comparisons](INSPECTION.md)

@@ -66,6 +66,11 @@ Run `python3 -B -m unittest discover -s tests/live` for offline replay. It recon
 
 The frozen recorder matched a separate engine receipt to the destination, byte count, final read and supported actions. In an independent test, four inconsistent synthetic logs still passed. Changing the selected rows, write input or readback to different strings of equal length went unnoticed. So did a save acknowledgement from a different workspace. The [updated recorder](../tests/live/evidence.py) checks the contiguous selection, write, workspace acknowledgement and readback before retaining the event. All four inconsistent logs now lose the receipt. The check also accepted both five-byte and seven-byte UTF-8 exports from the compiled engine with a scripted local provider and refused a trace missing the required policy read. The archived runs above retain their original criteria. The redacted projections cannot replay that stronger comparison retroactively.
 
-## Next run
+## Follow-up
 
-Rerun the changed Ouroboros case uninterrupted, then repeat both variants under stable CPU load before drawing comparisons. Test confirmations on unfamiliar paths and in another language. Keep recording file correctness, call evidence, literal answers and model contradictions separately.
+The [fresh retry](INSPECTION.md#pickup-retry) reached the full time limit
+with the server still connected. The original provider interruption
+remains in this report. Repeat both variants under stable CPU load
+before comparing speed. Test confirmations on unfamiliar paths and in
+another language. Keep recording file correctness, call evidence, literal
+answers and model contradictions separately.

@@ -453,3 +453,85 @@ class PublishedResults(unittest.TestCase):
                     self.assertIn(file, outputs("pickup"))
                     (root / file).write_bytes(content.encode())
                 self.assertEqual(snap["files_sha256"], hashes(root))
+
+    def test_inspection_exports(self):
+        path = Path(__file__).resolve().parents[2] / "docs" / "inspection-runs.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        pickup = json.loads(path.with_name("pickup-runs.json").read_text(encoding="utf-8"))
+        for key in ("model", "model_sha256", "server", "budget"):
+            self.assertEqual(data[key], pickup[key])
+        self.assertEqual(data["fixture_revision"], data["baseline"]["revision"])
+        self.assertEqual(data["baseline"]["binary_sha256"], pickup["final"]["binary_sha256"])
+        self.assertEqual(len({data[label]["binary_sha256"] for label in ("baseline", "interim", "final")}), 3)
+        for label in ("baseline", "interim", "final"):
+            run = data[label]
+            names = ["inspection"]
+            if label != "interim":
+                names.extend(["dispatch", "pickup"])
+            if label == "final":
+                names.extend([*self.records["requests"], "restock", "sorting"])
+            self.check_new_run(run, names)
+            if label == "final":
+                events = [event for row in run["tasks"] for event in row["trace"]]
+                self.assertEqual(len(events), 81)
+                self.assertTrue(all(event["success"] is True for event in events))
+                self.assertEqual(sum(row["receipt"] is not None for row in run["tasks"]), 10)
+            for row in run["tasks"]:
+                case = row["case"]
+                with self.subTest(run=label, case=case, changed=row["changed"]):
+                    if label == "baseline" and case == "inspection" and row["changed"]:
+                        self.assertEqual(row["actions"], ["read", "read", "select_csv"])
+                        self.assertEqual(row["changes"], {})
+                        self.assertIsNone(row["receipt"])
+                        self.assertIn("The export was not saved.", row["text"])
+                        self.assertEqual([row["ok"], row["trace_ok"], row["answered"]], [False] * 3)
+                        continue
+                    for flag in ("ok", "trace_ok", "answered"):
+                        self.assertIs(row[flag], True)
+                    if case not in {"inspection", "dispatch", "pickup", "restock", "sorting"}:
+                        self.assertIsNone(row["receipt"])
+                        continue
+                    target, = outputs(case)
+                    saved = row["changes"][target]
+                    self.assertEqual(row["receipt"], {"path": target, "bytes": len(saved.encode())})
+                    self.assertEqual(row["actions"][-3:], ["select_csv", "write", "read"])
+                    self.assertTrue(all(step["success"] is True for step in row["trace"][-3:]))
+                    if case == "pickup":
+                        self.assertTrue(pickup_reply(row["text"], row["changed"]))
+                    if case == "inspection" and label != "final":
+                        self.assertEqual(row["text"], target)
+                        self.assertTrue(row["answered"])
+                    if label == "final" and case in {"inspection", "dispatch", "sorting", "restock"}:
+                        self.assertEqual(row["text"],
+                            f"Saved {target} and verified that all {len(saved.encode())} bytes matched.")
+                    if label == "baseline" and case == "dispatch":
+                        self.assertEqual(row["text"], "page.txt created successfully.")
+
+    def test_uninterrupted_pickup_retry(self):
+        path = Path(__file__).resolve().parents[2] / "docs" / "inspection-runs.json"
+        result = json.loads(path.read_text(encoding="utf-8"))["ouroboros"]
+        self.assertEqual(result["revision"], "6c21473b74007d93dcd2b13f58215c66f116f217")
+        self.assertEqual(result["requests"]["pickup"], cases["pickup"])
+        retries = [a for a in result["attempts"] if a["case"] == "pickup"]
+        retry, = retries
+        self.assertTrue(retry["changed"])
+        self.assertEqual(len(retry["requests_seen"]), 6)
+        self.assertEqual(retry["status"], "timeout")
+        self.assertEqual(retry["limit_seconds"], 1800)
+        self.assertNotIn("result", retry)
+        self.assertNotIn("ok", retry)
+        row = retry["partial"]
+        self.assertNotIn("ok", row)
+        self.assertNotIn("answered", row)
+        self.assertEqual((row["case"], row["changed"]), ("pickup", True))
+        self.assertEqual(row["trace"], [
+            {"tool": "compact_context", "path": None, "success": number == 0} for number in range(5)
+        ])
+        self.assertIs(supported("pickup", row["trace"]), row["trace_ok"])
+        self.assertFalse(row["trace_ok"])
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            seed(root, True, "pickup")
+            self.assertEqual(row["snapshot"], {
+                "inputs_sha256": hashes(root), "files_sha256": hashes(root), "changes": {},
+            })
