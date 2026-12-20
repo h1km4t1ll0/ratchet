@@ -1,3 +1,4 @@
+import { removeTool } from './remove-tool.mjs'
 // Challenge model-supplied source, not just the structured measure field.
 // The test inputs stay outside both the model conversation and chat history.
 import assert from 'node:assert/strict'
@@ -99,7 +100,7 @@ export async function testLineCounts(root, drive) {
     const inspected = await root('previewTool', stored)
     assert.equal(inspected.proof, plan.proof)
     assert.equal(inspected.output, String(results.at(-1)))
-    await root('deleteTool', { id: metadata.name })
+    await removeTool(root, metadata.name)
   }
   assert.deepEqual((await root('state')).custom, before.custom)
   for (const [unit, request, sample] of [
@@ -136,7 +137,7 @@ export async function testNamedCounts(root, drive) {
     const pending = { id, token: plan.token, title: 'other_name' }
     await root('decidePlan', { ...pending, decision: 'save' })
     assert.equal(await root('chat', { id, input: '/use ' + name + ' one two three' }), '3')
-    await root('deleteTool', { id: name })
+    await removeTool(root, name)
   }
   await assert.rejects(drive('chat', { id: 'named-reserved', input: '/tool Count words. Name it read.' },
     () => assert.fail('Reserved user names must fail before model contact')), /unique tool name/)

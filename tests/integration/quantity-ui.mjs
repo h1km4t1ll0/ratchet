@@ -1,3 +1,4 @@
+import { removeTool } from './remove-tool.mjs'
 import assert from 'node:assert/strict'
 import { writeFile, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -93,7 +94,7 @@ export async function testQuantityUI(url, credentials, root, cfg) {
     })
   } finally {
     if (job) await root('unschedule', { id: job.id })
-    if ((await root('state')).custom.includes(name)) await root('deleteTool', { id: name })
+    if ((await root('state')).custom.includes(name)) await removeTool(root, name)
     await unlink(path)
     await root('config', cfg)
   }

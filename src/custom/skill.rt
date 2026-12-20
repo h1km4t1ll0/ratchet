@@ -26,7 +26,7 @@ fn read(name: &str) -> Res<(String, String)> {
 pub(super) fn resolve(name: &str, version: &str) -> Res<Request> {
     let (text, current) = read(name)?;
     let request = recipe::request::classify(&text);
-    if !gate::skill_source(scope::admin(), scope::scheduler(), version == current, request.is_some()) {
+    if !gate::reports::skill_source(scope::admin(), scope::scheduler(), version == current, request.is_some()) {
         return Err(CHANGED.to_string());
     }
     request.ok_or(CHANGED.to_string())

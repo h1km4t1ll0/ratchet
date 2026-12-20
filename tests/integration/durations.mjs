@@ -1,3 +1,4 @@
+import { removeTool } from './remove-tool.mjs'
 import assert from 'node:assert/strict'
 
 export async function testDurations(root, cfg) {
@@ -31,7 +32,7 @@ export async function testDurations(root, cfg) {
       await assert.rejects(root('previewTool', { id: plan.title, script: plan.script, input: invalid }), /whole number/)
     }
     assert.equal(await ask('/use ' + plan.title + ' 11'), '660')
-    await root('deleteTool', { id: plan.title })
+    await removeTool(root, plan.title)
     console.log('PASS  whole durations in chat, full numeric range, explicit approval and offline conversion')
   } finally {
     await root('config', cfg)

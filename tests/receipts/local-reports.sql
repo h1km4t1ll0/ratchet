@@ -9,6 +9,7 @@ DECLARE
   tool text := 'local_math';
   source text := 'private code';
   generation text;
+  removal jsonb;
   plan jsonb;
   activate jsonb;
   ticket text;
@@ -19,6 +20,10 @@ BEGIN
   PERFORM public.ratchet('put',peer,'custom/'||tool,source);
   generation := (public.ratchet('report-tool',ns,tool,'')->>'value')::jsonb->>'generation';
   ASSERT generation ~ '^[0-9a-f]{32}$';
+  removal := (public.ratchet('tool-impact',ns,tool,'')->>'value')::jsonb;
+  ASSERT removal=jsonb_build_object('id',tool,'generation',generation,'reports','');
+  ASSERT public.ratchet('remove-tool',peer,tool,removal::text)->>'value'='changed';
+  ASSERT public.ratchet('remove-tool',ns,'missing',removal::text)->>'value'='changed';
   ASSERT (public.ratchet('report-tool',peer,tool,'')->>'value')::jsonb->>'generation'<>generation;
   plan := jsonb_build_object('generation',generation,'tool',tool,'proof',repeat('c',64),'sourceKind','file',
     'minutes','20','input','private.txt','result','7');
@@ -48,7 +53,27 @@ BEGIN
   ASSERT public.ratchet('report-clock',ns,task,'{"next":0,"paused":false}')->>'value'='changed';
   ASSERT public.ratchet('report-clock',ns,task,'{"next":0,"paused":true}')->>'value'='updated';
   ticket := public.ratchet('report-preview',ns,tool,plan::text)->>'value';
-  PERFORM public.ratchet('delete',ns,'custom/'||tool,'');
+  -- A preview does not grant execution. The paused report still does.
+  ASSERT public.ratchet('remove-tool',ns,tool,removal::text)->>'value'='changed';
+  BEGIN
+    PERFORM public.ratchet('delete',ns,'custom/'||tool,'');
+    ASSERT false, 'unreviewed delete accepted';
+  EXCEPTION WHEN raise_exception THEN
+    ASSERT SQLERRM='A reviewed removal is required';
+  END;
+  removal := (public.ratchet('tool-impact',ns,tool,'')->>'value')::jsonb;
+  ASSERT removal=jsonb_build_object('id',tool,'generation',generation,'reports',task);
+  BEGIN
+    ASSERT public.ratchet('remove-tool',ns,tool,removal::text)->>'value'='removed';
+    ASSERT public.ratchet('get',ns,'custom/'||tool,'')->>'value'='';
+    RAISE EXCEPTION 'rollback' USING ERRCODE='P0098';
+  EXCEPTION WHEN SQLSTATE 'P0098' THEN NULL;
+  END;
+  ASSERT public.ratchet('get',ns,'custom/'||tool,'')->>'value'=source;
+  ASSERT (public.ratchet('get',ns,'report-bound/'||task,'')->>'value')::jsonb=plan-'result';
+  ASSERT (public.ratchet('report-review',ns,ticket,'')->>'value')::jsonb=plan;
+  ASSERT public.ratchet('remove-tool',ns,tool,removal::text)->>'value'='removed';
+  ASSERT public.ratchet('remove-tool',ns,tool,removal::text)->>'value'='changed';
   ASSERT public.ratchet('report-review',ns,ticket,'')->>'value'='';
   ASSERT public.ratchet('get',ns,'report-bound/'||task,'')->>'value'='';
   job := (public.ratchet('get',ns,'jobs/'||task,'')->>'value')::jsonb;

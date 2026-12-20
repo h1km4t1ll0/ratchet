@@ -1,3 +1,4 @@
+import { removeTool } from './remove-tool.mjs'
 import assert from 'node:assert/strict'
 import { writeFile, unlink, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -92,7 +93,7 @@ export async function testQuantityFiles(root, other, operator, cfg, url, reconne
     assert.equal((await root('stats')).usage.count, baseline)
     console.log('PASS  named quantities, two proved rules, offline restart, different files and revoked read', packs, time)
   } finally {
-    for (const tool of saved) await root('deleteTool', { id: tool })
+    for (const tool of saved) await removeTool(root, tool)
     for (const file of created) await unlink(path(file))
     await root('config', cfg)
   }

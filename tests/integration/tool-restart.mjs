@@ -1,3 +1,4 @@
+import { removeTool } from './remove-tool.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -65,7 +66,7 @@ export async function testToolRestart(root, cfg, url, reconnect) {
     }
     assert.equal((await root('stats')).usage.count, usage)
   } finally {
-    for (const { title } of approved.values()) await root('deleteTool', { id: title })
+    for (const { title } of approved.values()) await removeTool(root, title)
     await root('config', cfg)
   }
 }

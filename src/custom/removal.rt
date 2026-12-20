@@ -1,0 +1,62 @@
+// Confirm a single installed tool and the complete set of affected reports.
+// Never copy a script, argument, skill name or sample to the confirmation.
+use crate::{Res, db, json, scope, store};
+use crate::json::{Value, quote as q};
+
+const CHANGED: &str = "The tool or its reports changed. Review the removal again.";
+
+fn token(text: &str) -> bool {
+    text.len() == 32 && text.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+#[unconfined]
+fn current(id: &str) -> Res<(String, String)> {
+    if !scope::admin() { return Err("Insufficient permissions".to_string()); }
+    let raw = db::rpc("tool-impact", store::name(id)?, "")?;
+    if raw.is_empty() || raw.len() > 4096 { return Err(CHANGED.to_string()); }
+    let review = json::parse(&raw)?;
+    let generation = review.field("generation")?;
+    let reports = review.field("reports")?;
+    if review.field("id")? != id || !token(generation) { return Err(CHANGED.to_string()); }
+    if !reports.is_empty() {
+        let mut previous = "";
+        let mut count = 0;
+        for job in reports.split(',') {
+            count += 1;
+            if count > 64 || job <= previous || !token(job.strip_prefix("local-").unwrap_or("")) {
+                return Err(CHANGED.to_string());
+            }
+            previous = job;
+        }
+    }
+    Ok((generation.to_string(), reports.to_string()))
+}
+
+fn fields(id: &str, generation: &str, reports: &str) -> String {
+    format!("{{\"id\":{},\"generation\":{},\"reports\":{}}}", q(id), q(generation), q(reports))
+}
+
+#[unconfined]
+pub fn review(id: &str) -> Res<String> {
+    let (generation, reports) = current(id)?;
+    Ok(fields(id, &generation, &reports))
+}
+
+#[unconfined]
+pub fn remove(request: &Value) -> Res<()> {
+    let id = request.field("id")?;
+    let (generation, reports) = current(id)?;
+    let confirmed = request.field("decision")? == "delete";
+    let installed = request.field("generation")? == generation;
+    let linked = request.field("reports")? == reports;
+    if !gate::reports::tool_removal(scope::admin(), confirmed, installed, linked) {
+        return Err(CHANGED.to_string());
+    }
+    // A concurrent activation may commit between the check and this RPC.
+    // PostgreSQL locks the same installation, then compares the facts again.
+    let reviewed = fields(id, &generation, &reports);
+    if db::rpc("remove-tool", id, &reviewed)? != "removed" {
+        return Err(CHANGED.to_string());
+    }
+    Ok(())
+}

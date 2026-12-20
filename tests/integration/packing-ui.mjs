@@ -1,3 +1,4 @@
+import { removeTool } from './remove-tool.mjs'
 import assert from 'node:assert/strict'
 import { openEmptyChat, withChat } from '../composer.mjs'
 import { proofTimeout } from '../custom.mjs'
@@ -76,7 +77,7 @@ export async function testPackingUI(url, credentials, root, cfg) {
       console.log('PASS  phone preview, explicit save, desktop reuse and keyboard inspection of both capacity checks')
     })
   } finally {
-    if ((await root('state')).custom.includes('packs_of_7')) await root('deleteTool', { id: 'packs_of_7' })
+    if ((await root('state')).custom.includes('packs_of_7')) await removeTool(root, 'packs_of_7')
     await root('config', cfg)
   }
 }

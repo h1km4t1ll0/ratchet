@@ -1,3 +1,4 @@
+import { removeTool } from './remove-tool.mjs'
 import assert from 'node:assert/strict'
 import { restart } from './tool-restart.mjs'
 
@@ -85,7 +86,7 @@ export async function testLocalReports(root, other, operator, cfg, url, reconnec
     assert.deepEqual(await root('runJob', { id: old, receipt: 'status' }), { id: old, ok: false })
     assert.equal((await root('state')).history.at(-1).executable, '')
     const stale = await root('previewLocalReport', request)
-    await root('deleteTool', { id: name })
+    await removeTool(root, name)
     assert.equal((await current()).next, 0)
     assert.equal((await current()).revoked, true)
     assert.equal(await install(), proof)
@@ -97,7 +98,7 @@ export async function testLocalReports(root, other, operator, cfg, url, reconnec
     console.log('PASS  local interval with explicit review, role and tenant checks, restart, duplicate, revoke and identical reinstall')
   } finally {
     for (const id of jobs) await root('unschedule', { id })
-    if ((await root('state')).custom.includes(name)) await root('deleteTool', { id: name })
+    if ((await root('state')).custom.includes(name)) await removeTool(root, name)
     await root('config', cfg)
   }
 }

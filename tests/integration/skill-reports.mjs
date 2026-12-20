@@ -1,3 +1,4 @@
+import { removeTool } from './remove-tool.mjs'
 import assert from 'node:assert/strict'
 import { withChat } from '../composer.mjs'
 import { proofTimeout } from '../custom.mjs'
@@ -146,7 +147,7 @@ export async function testSkillReports(url, credentials, root, other, operator, 
     })
   } finally {
     if (job) await root('unschedule', { id: job.id })
-    if ((await root('state')).custom.includes(name)) await root('deleteTool', { id: name })
+    if ((await root('state')).custom.includes(name)) await removeTool(root, name)
     for (const id of [skill, command]) {
       if ((await root('state')).skills.includes(id)) {
         await root('deleteSkill', { id, base: await root('skill', { id }) })

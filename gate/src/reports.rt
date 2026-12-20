@@ -1,0 +1,46 @@
+/// A scheduled transform may only consume its own approved source and
+/// installation. File input also needs live workspace read permission.
+#[total]
+pub fn local_report(authorized: bool, canonical: bool, same_rule: bool, pinned: bool, current: bool, file: bool, readable: bool) -> bool
+    ensures { result ≡ (((((authorized && canonical) && same_rule) && pinned) && current) && (not file || readable)) }
+    ensures identity { result ≡ true → (same_rule && (pinned && current)) ≡ true }
+    ensures permission { result ≡ true → file ≡ true → readable ≡ true }
+    ensures revoked { current ≡ false → result ≡ false }
+{
+    authorized && canonical && same_rule && pinned && current && (!file || readable)
+}
+
+/// Only the administrator or the internal scheduler can bind a recognized
+/// instruction that still matches the reviewed skill generation.
+#[total]
+pub fn skill_source(admin: bool, timer: bool, current: bool, recognized: bool) -> bool
+    ensures { result ≡ ((admin || timer) && (current && recognized)) }
+    ensures role { result ≡ true → (admin || timer) ≡ true }
+    ensures stale { current ≡ false → result ≡ false }
+    ensures closed { recognized ≡ false → result ≡ false }
+{
+    (admin || timer) && current && recognized
+}
+
+/// Only a non-destructive save may omit review of the affected reports.
+#[total]
+pub fn skill_impact(delete: bool, unchanged: bool, reviewed: bool) -> bool
+    ensures { result ≡ (reviewed || (not delete && unchanged)) }
+    ensures removal { result ≡ true → delete ≡ true → reviewed ≡ true }
+    ensures edit { result ≡ true → unchanged ≡ false → reviewed ≡ true }
+{
+    reviewed || (!delete && unchanged)
+}
+
+/// A deletion authorizes exactly the reviewed installation and the set of
+/// active or paused reports that will lose their authority when it is removed.
+#[total]
+pub fn tool_removal(admin: bool, confirmed: bool, installed: bool, reports: bool) -> bool
+    ensures { result ≡ ((admin && confirmed) && (installed && reports)) }
+    ensures actor { result ≡ true → admin ≡ true }
+    ensures approved { result ≡ true → confirmed ≡ true }
+    ensures pinned { result ≡ true → installed ≡ true }
+    ensures linked { result ≡ true → reports ≡ true }
+{
+    admin && confirmed && installed && reports
+}

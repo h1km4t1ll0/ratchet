@@ -51,7 +51,7 @@ pub fn calculate(id: &str, proof: &str, kind: &str, input: &str, generation: Opt
     let pinned = tool.proof.as_deref() == Some(proof);
     let live = version.len() == 32 && version.chars().all(|c| c.is_ascii_hexdigit()) &&
         generation.unwrap_or(version) == version;
-    if !gate::local_report(authorized, canonical, same_rule, pinned, live, file, readable) {
+    if !gate::reports::local_report(authorized, canonical, same_rule, pinned, live, file, readable) {
         if file && !readable { return Err("File reading is disabled.".to_string()); }
         return Err(CHANGED.to_string());
     }

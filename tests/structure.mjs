@@ -22,7 +22,7 @@ export function checkSize(file, source) {
 }
 
 export function checkSources(files) {
-  const code = files.filter(file => /\.(rt|ts|mjs|js|css|py|go|sql|sh|swift|antt)$/.test(file)
+  const code = files.filter(file => /\.(rt|ts|mjs|js|css|py|go|sql|psql|sh|swift|antt)$/.test(file)
     || file.startsWith('scripts/') || file === 'ratchet')
   for (const file of code) checkSize(file, read(file))
   console.log('PASS', code.length, 'source files within the 500-line limit')

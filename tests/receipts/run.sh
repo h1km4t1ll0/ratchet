@@ -13,8 +13,8 @@ cd "$dir"
 mkdir -p scripts deploy/postgres workspace tenants build
 cp "$repo/compose.yaml" .
 cp "$repo/scripts/db" scripts/
-cp "$repo/deploy/postgres/init.sql" deploy/postgres/
-chmod 644 deploy/postgres/init.sql
+cp "$repo/deploy/postgres/init.sql" "$repo/deploy/postgres/reports.psql" deploy/postgres/
+chmod 644 deploy/postgres/init.sql deploy/postgres/reports.psql
 ln -s "$repo/build/runtime" build/runtime
 ln -s "$repo/build/proofkit" build/proofkit
 ln -s "$repo/src" src

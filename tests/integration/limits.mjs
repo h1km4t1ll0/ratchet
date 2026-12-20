@@ -1,3 +1,4 @@
+import { removeTool } from './remove-tool.mjs'
 import assert from 'node:assert/strict'
 
 // Use the same public request for discovery, proof, the first answer and reuse.
@@ -92,7 +93,7 @@ export async function testChatLimits(root, other, operator, cfg, drive) {
     assert.notEqual(words.title, card.title)
     assert.equal(await root('tryTool', { id, token: words.token, input: ' x\r\n'.repeat(13) }), 'false')
     await decide(words.token, 'cancel')
-    await root('deleteTool', { id: card.title })
+    await removeTool(root, card.title)
     assert.deepEqual(await tools(), before)
     assert.match(await ask(changed), /^No\./)
     await decide((await draft()).token, 'cancel')

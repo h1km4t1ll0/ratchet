@@ -29,6 +29,7 @@ configMapGenerator:
       - web/app/navigation.js
       - web/app/polling.js
       - web/app/settings.js
+      - web/app/tool-removal.js
       - web/app/view.js
   - name: ratchet-chat
     files:
@@ -100,4 +101,4 @@ configMapGenerator:
   - name: ratchet-nginx
     files: [deploy/nginx.conf]
   - name: ratchet-schema
-    files: [deploy/postgres/init.sql]
+    files: [deploy/postgres/init.sql, deploy/postgres/reports.psql]

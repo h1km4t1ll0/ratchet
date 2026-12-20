@@ -1,3 +1,4 @@
+import { removeTool } from './remove-tool.mjs'
 import assert from 'node:assert/strict'
 import { openEmptyChat, withChat } from '../composer.mjs'
 import { proofTimeout } from '../custom.mjs'
@@ -46,7 +47,7 @@ export async function testEventInput(url, credentials, root, cfg) {
       console.log('PASS  exported event, pinned offline calculation of seconds, no chat or provider activity')
     })
   } finally {
-    if ((await root('state')).custom.includes(name)) await root('deleteTool', { id: name })
+    if ((await root('state')).custom.includes(name)) await removeTool(root, name)
     await root('config', cfg)
   }
 }

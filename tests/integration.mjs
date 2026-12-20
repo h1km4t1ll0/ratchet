@@ -265,6 +265,8 @@ if (process.env.RATCHET_TEST_UI === '1') {
   await testQuantityUI(url, credentials, root, cfg)
   const { testSkillReports } = await import('./integration/skill-reports.mjs')
   await testSkillReports(url, credentials, root, other, operator, cfg)
+  const { testToolRemoval } = await import('./integration/revoke-tool.mjs')
+  await testToolRemoval(url, credentials, root, other, operator, cfg)
   const { testEventInput } = await import('./integration/event-input.mjs')
   await testEventInput(url, credentials, root, cfg)
   await testEditorRecovery(url, credentials, root)

@@ -171,6 +171,7 @@ export interface Results {
   verifyScript: Inspection
   tryTool: string
   toolSource: string
+  reviewToolRemoval: { id: string; generation: string; reports: string }
   verifyTool: Inspection
   previewTool: Inspection
   inspectReportSkill: SkillReport | null

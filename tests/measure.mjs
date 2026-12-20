@@ -1,3 +1,4 @@
+import { removeTool } from './integration/remove-tool.mjs'
 // Inputs and reference outputs stay outside the generator's conversation.
 import assert from 'node:assert/strict'
 
@@ -89,7 +90,7 @@ export async function testMeasures(root, drive) {
     await root('decidePlan', { id, token: plan.token, decision: unit === 'scalars' ? 'save' : 'cancel', measurement: 'forged' })
     if (unit === 'scalars') {
       assert.equal(await root('chat', { id, input: '/use units 你好🌻' }), '3')
-      await root('deleteTool', { id: draft.name })
+      await removeTool(root, draft.name)
     }
     assert.deepEqual((await root('state')).custom, [])
   }
@@ -138,7 +139,7 @@ export async function testMeasures(root, drive) {
     assert.equal(await root('chat', { id, input: '/use units ' + 'q'.repeat(255) }), '255')
     await assert.rejects(root('chat', { id, input: '/use units ' + 'q'.repeat(256) }), wrong)
   } finally {
-    await root('deleteTool', { id: draft.name })
+    await removeTool(root, draft.name)
   }
   console.log('PASS  installed custom counts retain their reference in chat and the tool inspector')
 

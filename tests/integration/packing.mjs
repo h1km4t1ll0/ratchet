@@ -1,3 +1,4 @@
+import { removeTool } from './remove-tool.mjs'
 import assert from 'node:assert/strict'
 import { restart } from './tool-restart.mjs'
 
@@ -79,7 +80,7 @@ export async function testPacking(root, other, operator, cfg, url, reconnect) {
       assert.notEqual(boundary.proof, plan.proof)
       await root('decidePlan', { id, token: boundary.token, decision: 'cancel' })
     }
-    await root('deleteTool', { id: name })
+    await removeTool(root, name)
     assert.deepEqual((await root('state')).custom, before)
     assert.equal(await ask('How many bags of 24 for 48 units?'), '2 (24 each)')
     assert.equal((await history()).at(-2).role, 'plan')

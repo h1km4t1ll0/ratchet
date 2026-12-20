@@ -58,3 +58,11 @@ On `83a8ece`, dropping the HTTP reply after PostgreSQL had committed an activati
 The browser now reads the schedule list after a missing or invalid acknowledgement. It checks the ID derived from the review, the tool, executable, source type, interval and active clock. **Check status** only reads the list. An unavailable server, paused job or different executable cannot confirm activation. Closing an unresolved dialog does not undo a committed report. Check **Schedule** before starting another review. The browser does not persist the private request for retries.
 
 The [integration test](../tests/integration/quantity-ui.mjs) counts activation requests and matching jobs after actual response loss. The [browser fixture](../tests/browser/local-reports.mjs) also presents a mismatched executable before returning the original record.
+
+## Removing a tool
+
+Choose **Delete** in the tool library. The confirmation shows the name and how many reports will stop, including paused reports. Cancel to leave the tool and its reports alone. If the tool was replaced or the set of linked reports changed, Hex keeps the current installation and asks for a fresh review. A confirmed removal revokes linked reports and discards outstanding previews. Reinstalling the same program leaves revoked reports stopped.
+
+For API clients, an administrator requests `reviewToolRemoval` with `id`. Keep the returned `generation` and `reports` with that review. The latter is a sorted comma-separated list of public job IDs or the empty string. After explicit confirmation, send the three returned fields and `decision` set to `delete` with `deleteTool`. Sending only a name is rejected. Never automatically obtain a fresh review to retry a refused removal.
+
+The [Rattle gate](../gate/src/reports.rt) proves the authorization, decision, identity and report-set conditions of the removal predicate. The [engine](../src/custom/removal.rt) validates the fields. [PostgreSQL](../deploy/postgres/reports.psql) locks the installation, recomputes the impact and checks the identities it actually revoked in the same transaction. The database, HTTP protocol and rendering are tested separately. The proof assumes accurate observations of these inputs.

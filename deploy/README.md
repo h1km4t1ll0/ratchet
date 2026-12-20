@@ -52,4 +52,4 @@ Keep port forwarding private. Open the [admin console](http://127.0.0.1:7341) an
 
 ## Operations
 
-An init container runs [the migration](postgres/init.sql) at startup. PostgREST listens on loopback. Back up PostgreSQL, the workspace PVC and the encryption key. Keep a single replica with Recreate deployment strategy. Locks and approvals are process-local. Check database connectivity with a POST to `/api` using header `X-Ratchet: 1` and body `{"op":"me"}` in addition to the service probes.
+An init container runs [the migration](postgres/init.sql) at startup. Keep [reports.psql](postgres/reports.psql) beside it and use `psql -f` so the relative include resolves. Both files are supplied by the schema ConfigMap. PostgREST listens on loopback. Back up PostgreSQL, the workspace PVC and the encryption key. Keep a single replica with Recreate deployment strategy. Locks and approvals are process-local. Check database connectivity with a POST to `/api` using header `X-Ratchet: 1` and body `{"op":"me"}` in addition to the service probes.

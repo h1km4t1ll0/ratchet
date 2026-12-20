@@ -649,5 +649,8 @@
   "Check status": "Zkontrolovat stav",
   "Activation unconfirmed. Check status before creating another report.": "Aktivace nebyla potvrzena. Před vytvořením další zprávy zkontrolujte stav.",
   "Reports that will stop if you change or delete this skill": "Přehledy, které se zastaví při změně nebo odstranění této dovednosti",
-  "Linked reports changed. Reopen the skill before saving or deleting it.": "Propojené přehledy se změnily. Před uložením nebo odstraněním dovednost znovu otevřete."
+  "Linked reports changed. Reopen the skill before saving or deleting it.": "Propojené přehledy se změnily. Před uložením nebo odstraněním dovednost znovu otevřete.",
+  "Delete tool?": "Odstranit nástroj?",
+  "Reports that will stop": "Počet přehledů, které se zastaví",
+  "The tool or its reports changed. Review the removal again.": "Nástroj nebo jeho přehledy se změnily. Znovu zkontrolujte odstranění."
 }

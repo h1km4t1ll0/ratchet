@@ -649,5 +649,8 @@
   "Check status": "Verifica stato",
   "Activation unconfirmed. Check status before creating another report.": "Attivazione non confermata. Verifica lo stato prima di creare un altro rapporto.",
   "Reports that will stop if you change or delete this skill": "Rapporti che si fermeranno se modifichi o elimini questa abilità",
-  "Linked reports changed. Reopen the skill before saving or deleting it.": "I rapporti collegati sono cambiati. Riapri l’abilità prima di salvarla o eliminarla."
+  "Linked reports changed. Reopen the skill before saving or deleting it.": "I rapporti collegati sono cambiati. Riapri l’abilità prima di salvarla o eliminarla.",
+  "Delete tool?": "Eliminare lo strumento?",
+  "Reports that will stop": "Rapporti che verranno interrotti",
+  "The tool or its reports changed. Review the removal again.": "Lo strumento o i suoi rapporti sono cambiati. Ricontrolla l’eliminazione."
 }

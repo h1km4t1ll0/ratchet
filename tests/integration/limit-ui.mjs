@@ -1,3 +1,4 @@
+import { removeTool } from './remove-tool.mjs'
 import { testToolFile, testLibraryRevoke } from './tool-file.mjs'
 import assert from 'node:assert/strict'
 import { openEmptyChat, withChat } from '../composer.mjs'
@@ -96,7 +97,7 @@ export async function testLimitUI(url, credentials, root, cfg) {
     await root('config', cfg)
     const installed = (await root('state')).custom
     for (const id of ['max_bytes_12', 'hours_to_minutes']) {
-      if (!prior.custom.includes(id) && installed.includes(id)) await root('deleteTool', { id })
+      if (!prior.custom.includes(id) && installed.includes(id)) await removeTool(root, id)
     }
   }
   console.log('PASS  offline phone draft, keyboard submit, approval, reload, pinned rerun, retained draft and duration cursor')

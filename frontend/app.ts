@@ -15,6 +15,7 @@ import { skillEditor } from './chat/skills.js'
 import { client } from './app/client.js'
 import { modelSettings } from './app/settings.js'
 import { accountActions } from './app/account.js'
+import { toolRemoval } from './app/tool-removal.js'
 import { memoryActions } from './app/memory.js'
 import { workspaceView, enterPage } from './app/view.js'
 import { listen } from './app/events.js'
@@ -112,6 +113,7 @@ const commands: Commands = {
   ...settings.actions,
   ...accountActions(workspace).actions,
   ...memoryActions(workspace).actions,
+  deleteTool: toolRemoval(workspace),
 }
 
 function notice(text: string) {
@@ -288,7 +290,7 @@ async function action(a: string, k = '', btn?: HTMLButtonElement) {
     if (innerWidth > 800) return $<HTMLTextAreaElement>('#compose textarea')?.focus({ preventScroll: true })
     return
   }
-  if (['unschedule', 'deleteTool', 'deleteChat', 'rollback'].includes(a)) {
+  if (['unschedule', 'deleteChat', 'rollback'].includes(a)) {
     if (
       !confirm(a === 'rollback' ? tr('Return to previous instruction?') : tr('Delete selected entry?'))
     )

@@ -10,12 +10,17 @@ expect_rejection() {
     rule=$1
     change=$2
     description=$3
-    sh tests/gate-mutation.sh "$rule" "$change" > "$tmp/src/lib.rt"
+    original=$(sh tests/gate-mutation.sh "$rule" --source)
+    target="$tmp/${original#gate/}"
+    sh tests/gate-mutation.sh "$rule" "$change" > "$target"
     if scripts/prove "$tmp" >"$tmp/log" 2>&1; then
         echo "Expected Rattle to reject $description." >&2
         exit 1
     fi
-    grep -Fq "error: \`$rule\` has goals" "$tmp/log" || { cat "$tmp/log" >&2; exit 1; }
+    goal=$rule
+    if [ "$original" != gate/src/lib.rt ]; then goal="$(basename "$original" .rt)-$rule"; fi
+    grep -Fq "error: \`$goal\` has goals" "$tmp/log" || { cat "$tmp/log" >&2; exit 1; }
+    cp "$original" "$target"
     echo "PASS  Rattle rejected $description"
 }
 expect_rejection permit 's/ \&\& confirmed$//' 'the missing consent check'
@@ -159,3 +164,7 @@ expect_rejection skill_source '/^    (admin /s/admin || timer/admin/' 'a matchin
 expect_rejection skill_impact 's/reviewed || (!delete \&\& unchanged)/reviewed || unchanged/' 'deleting a skill without reviewing linked reports'
 expect_rejection skill_impact 's/reviewed || (!delete \&\& unchanged)/reviewed || !delete/' 'editing a skill after its linked reports changed'
 expect_rejection skill_impact 's/reviewed || (!delete \&\& unchanged)/reviewed/' 'blocking a harmless identical skill save'
+expect_rejection tool_removal '/^    admin /s/admin \&\& //' 'tool removal without an administrator'
+expect_rejection tool_removal '/^    admin /s/confirmed \&\& //' 'tool removal without a decision'
+expect_rejection tool_removal '/^    admin /s/installed \&\& //' 'tool removal after replacement with the same executable'
+expect_rejection tool_removal '/^    admin /s/ \&\& reports$//' 'tool removal after new reports were linked'

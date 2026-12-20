@@ -60,10 +60,12 @@ The job returned `ok: false`. History reported “Task failed. Select a provider
 
 The [job dispatcher](../src/jobs.rt) sends a plain interval prompt to the [scheduled agent](../src/agent.rt). The [local chat parser](../src/recipe/request.rt) runs on a separate path. A [separately approved local report](LOCAL_REPORTS.md) now supports this calculation. The legacy prompt still has no implicit program binding.
 
-### A separate race in tool removal
+### A stale tool removal confirmation
 
 On an isolated engine with its provider disabled, an administrator approved the tool for “Convert 2 hours to minutes”. A second session had a reviewed 360-minute report for “Convert 17 hours to minutes”, with the result “1020 minutes”. There was no active report when the first session opened the library's mobile deletion confirmation. The second session enabled the report before the first accepted the still-open confirmation.
 
 The first session saw “Delete selected entry?” and accepted it. The tool disappeared and the newer report was marked revoked, paused and due at zero. No model was contacted. The report correctly lost its authority to run when the tool disappeared. The stale confirmation should have been rejected before removing the tool.
 
-The skill guard covers edits and removals of skills. The separate tool removal action still uses the name. The next check should bind confirmation to both the reviewed installation and its affected report identities. Replacing a tool with the same executable must invalidate an old dialog. A rejected stale confirmation must leave both the installation and its reports unchanged.
+The result was reproduced at `9540ef9`. The library now names the tool and shows how many live or paused reports would stop. When a report is added while the confirmation is open, the engine refuses the stale removal and keeps the installation and report. The user can open a fresh confirmation. The same test also replaces one report with another and reinstalls the same executable under the same name. Neither the old list with the same count nor the previous generation is valid.
+
+The [two-session test](../tests/integration/revoke-tool.mjs) exercises the installed engine in Chromium, including cancellation, keyboard approval and a successful reviewed removal. The [database regression](../tests/receipts/local-reports.sql) checks that the original grants and previews survive rollback. The [browser fixture](../tests/browser/tool-removal.mjs) covers late and malformed reviews without a live backend.

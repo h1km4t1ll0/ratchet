@@ -1,3 +1,4 @@
+import { removeTool } from './integration/remove-tool.mjs'
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -105,7 +106,7 @@ fn transform(input: &str) -> String { empty(input.len()).to_string() }`
     const input = '/use thirteen ' + 'q'.repeat(n)
     assert.equal(await root('chat', { id: lengthTask.id, input }), String(n === 13))
   }
-  await root('deleteTool', { id: proposal.name })
+  await removeTool(root, proposal.name)
   assert.deepEqual((await root('state')).custom, [])
   console.log('PASS  Hex probes a threshold automatically and preserves approval before tool use')
   // Each replacement is independently valid. A fresh verdict for the weaker
@@ -240,7 +241,7 @@ export async function testCustom(root, other, operator, drive) {
   })
   await assert.rejects(root('decidePlan', { ...accept, token: discarded.token }))
   await assert.rejects(operator('deleteTool', { id: spec.name }))
-  await root('deleteTool', { id: spec.name })
+  await removeTool(root, spec.name)
   await assert.rejects(root('chat', command))
   assert.deepEqual((await root('state')).custom, [])
   console.log('PASS  generated Rattle tool, preview, approval, cross-chat use, isolation, removal and replay protection')

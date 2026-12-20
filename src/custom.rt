@@ -7,6 +7,7 @@ mod installed;
 mod operand;
 pub mod local;
 pub mod reports;
+pub mod removal;
 pub mod skill;
 mod prompt;
 mod request;
