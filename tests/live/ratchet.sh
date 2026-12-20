@@ -34,14 +34,15 @@ networks:
     name: $ns
 YAML
 export COMPOSE_FILE="$PWD/compose.yaml:$dir/net.yaml"
-if test "$1" = booking || test "$1" = parcel || test "$1" = caption || test "$1" = packing; then
+if test "$1" = shares || test "$1" = booking || test "$1" = parcel || test "$1" = caption || test "$1" = packing; then
   docker compose run --name "$ns-runner" -d --no-deps runner >/dev/null
 fi
 docker compose run --name "$ns" -d --no-deps -e "RATCHET_RUNNER=$ns-runner:7881" -e RATCHET_NAMESPACE="$ns" \
   -e "RATCHET_URL=http://$ns-proxy:19874/v1/chat/completions" \
   engine serve >/dev/null
 sleep 1
-if [ "$1" = booking ] && [ "${2:-}" = --paired ]; then
+if [ "${2:-}" = --paired ]; then
+  case "$1" in booking|shares) test "$PAIR_CASE" = "$1" ;; *) exit 2 ;; esac
   mkdir -m 700 "$dir/control"
   sh tests/live/pair-run.sh ratchet "$ns" "$dir"
   exit 0

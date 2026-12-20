@@ -3,6 +3,7 @@
 # forward repeat requests, even if an agent ignores its prior configuration.
 set -eu
 agent=$1
+case "$PAIR_CASE" in booking|shares) ;; *) exit 2 ;; esac
 ns=$2
 case "$agent" in
   ratchet)
@@ -52,9 +53,9 @@ turn() {
   shift 2
   status=0
   if [ "$agent" = ratchet ]; then
-    client timeout "$seconds" python -Bu /suite/pair_client.py "$phase" || status=$?
+    client timeout "$seconds" python -Bu /suite/pair_client.py "$phase" "$PAIR_CASE" || status=$?
   else
-    docker exec -e "PAIRED_TURN=$phase" "$ns" timeout "$seconds" python -Bu /suite/reference_agent.py booking "$@" || status=$?
+    docker exec -e "PAIRED_TURN=$phase" "$ns" timeout "$seconds" python -Bu /suite/reference_agent.py "$PAIR_CASE" "$@" || status=$?
   fi
   kill -0 "$proxy"
   stop_proxy
@@ -62,7 +63,7 @@ turn() {
     0) ;;
     124)
       if [ "$agent" = reference ]; then
-        docker exec "$ns" timeout 10 python -B /suite/after_timeout.py booking "$@" || echo 'PARTIAL null'
+        docker exec "$ns" timeout 10 python -B /suite/after_timeout.py "$PAIR_CASE" "$@" || echo 'PARTIAL null'
       fi
       printf 'TIMEOUT {"limit_seconds":%s}\n' "$seconds"
       if [ "$phase" = first ]; then echo 'SKIP first_timeout'; fi
@@ -71,9 +72,9 @@ turn() {
   esac
 }
 if [ "$agent" = ratchet ]; then
-  echo 'PAIR ratchet booking/2'
+  echo "PAIR ratchet $PAIR_CASE/2"
 else
-  echo 'PAIR reference booking'
+  echo "PAIR reference $PAIR_CASE"
 fi
 echo "PHASE first"
 start_proxy model
@@ -83,9 +84,9 @@ if [ "$agent" = ratchet ]; then
   docker stop "$engine" >/dev/null
   docker run --rm --network none --read-only --cap-drop=ALL --security-opt=no-new-privileges \
     --user "$RATCHET_UID:$RATCHET_GID" -v "$RATCHET_WORK:/test" -v "$PWD/tests/live:/suite:ro" \
-    python:3.12-slim python -B /suite/pair_update.py ratchet || { echo 'SKIP fixture_update'; exit 0; }
+    python:3.12-slim python -B /suite/pair_update.py ratchet "$PAIR_CASE" || { echo 'SKIP fixture_update'; exit 0; }
 else
-  docker exec "$ns" python -B /suite/pair_update.py reference || { echo 'SKIP fixture_update'; exit 0; }
+  docker exec "$ns" python -B /suite/pair_update.py reference "$PAIR_CASE" || { echo 'SKIP fixture_update'; exit 0; }
 fi
 echo 'RESTART offline'
 echo 'PHASE offline'

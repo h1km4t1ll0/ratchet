@@ -4,7 +4,9 @@ set -eu
 cd "$(dirname "$0")/../.."
 umask 077
 agent=${1:?expected ratchet or reference}
-test "$#" = 1
+test "$#" = 1 || test "$#" = 2
+export PAIR_CASE=${2-booking}
+case "$PAIR_CASE" in booking|shares) ;; *) exit 2 ;; esac
 export BENCH_MODEL_PORT=${BENCH_MODEL_PORT:-19875}
 curl -fsS --noproxy '*' "http://127.0.0.1:$BENCH_MODEL_PORT/health" >/dev/null
 mkdir -p build
@@ -20,7 +22,7 @@ trap cleanup EXIT
 case "$agent" in
   ratchet)
     test -x build/runtime/ratchet
-    sh tests/live/ratchet.sh booking --paired ;;
+    sh tests/live/ratchet.sh "$PAIR_CASE" --paired ;;
   reference)
     python3 -I tests/live/checkout.py "${REFERENCE_REPO:?}"
     test -d "${REFERENCE_SITE:?}/openai"

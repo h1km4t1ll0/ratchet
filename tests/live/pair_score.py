@@ -1,11 +1,12 @@
-"""Recompute the two phases from isolated, redacted booking events."""
+"""Recompute the two phases from isolated, redacted pair events."""
 
 import json
 import math
 import re
 import sys
 
-from booking import CHAT, inputs
+from booking import CHAT
+from pair_files import operands
 from exact import summarize
 from regress import same, unique
 
@@ -22,7 +23,7 @@ def events(lines):
             yield tag, body
 
 
-def binding(row, repeat, require_receipt):
+def binding(row, repeat, require_receipt, case):
     data = row.get("binding")
     if data is None:
         return None
@@ -38,10 +39,10 @@ def binding(row, repeat, require_receipt):
     if require_receipt and (not row.get("installed_before") or not isinstance(data["receipt"], str)
                             or data["receipt"] != row.get("generation_sha256")):
         raise ValueError("Action receipt does not identify this installation")
-    value = inputs(repeat)["booking.txt"].strip()
-    if data["value"] != value or data["output"] != str(int(value) * 24):
+    path, value, output = operands(case, repeat)
+    if data["value"] != value or data["output"] != output:
         raise ValueError("Stale calculation")
-    expected = [{"tool": "read", "path": "booking.txt", "success": True},
+    expected = [{"tool": "read", "path": path, "success": True},
                 {"tool": "run_tool" if repeat else "preview_tool", "path": None, "success": True}]
     if not same(row["trace"], expected):
         raise ValueError("Missing or stale tool trace")
@@ -55,7 +56,7 @@ def take(stream, expected=None):
     return item
 
 
-def phase(stream, agent, repeat, require_receipt=False):
+def phase(stream, agent, case, repeat, require_receipt=False):
     take(stream, ("PHASE", "offline" if repeat else "first"))
     calls = []
     attempts = 0
@@ -77,19 +78,19 @@ def phase(stream, agent, repeat, require_receipt=False):
     if tag == "TIMEOUT":
         if not same(body, {"limit_seconds": 180 if repeat else 1800}):
             raise ValueError("Unexpected timeout")
-        return {**summarize(agent, "booking", repeat, calls, partial, True), **body, "blocked": attempts}, None
+        return {**summarize(agent, case, repeat, calls, partial, True), **body, "blocked": attempts}, None
     if tag != "SCORE":
         raise ValueError("Missing grade")
     if type(body.get("seconds")) not in (int, float):
         raise ValueError("Missing elapsed time")
-    score = summarize(agent, "booking", repeat, calls, body)
+    score = summarize(agent, case, repeat, calls, body)
     score["blocked"] = attempts
     if agent == "ratchet":
         if body.get("chat") != CHAT or body.get("history_checked") is not repeat:
             raise ValueError("Chat history mismatch")
         if type(body.get("installed_before")) is not bool or type(body.get("approved")) is not bool:
             raise ValueError("Missing approval state")
-        witness = binding(body, repeat, require_receipt)
+        witness = binding(body, repeat, require_receipt, case)
         elapsed = body.get("approval_seconds")
         if elapsed is not None and (repeat or type(elapsed) not in (int, float) or not math.isfinite(elapsed) or elapsed < 0):
             raise ValueError("Unexpected approval time")
@@ -115,11 +116,13 @@ def evaluate(lines):
     header = take(stream)
     # The original archive predates action markers. Preserve its grades
     # without treating old events as evidence of this additional check.
-    current = header == ("PAIR", "ratchet booking/2")
-    if not current and header not in (("PAIR", "ratchet booking"), ("PAIR", "reference booking")):
+    current = header in (("PAIR", "ratchet booking/2"), ("PAIR", "ratchet shares/2"))
+    if not current and header not in (("PAIR", "ratchet booking"), ("PAIR", "reference booking"),
+                                      ("PAIR", "reference shares")):
         raise ValueError("Unknown task or agent")
     agent = header[1].split()[0]
-    first, before = phase(stream, agent, False)
+    case = header[1].split()[1].split("/")[0]
+    first, before = phase(stream, agent, case, False)
     result = {"agent": agent, "first": first}
     if first["status"] == "timeout":
         take(stream, ("SKIP", "first_timeout"))
@@ -129,7 +132,7 @@ def evaluate(lines):
         result["unattempted"] = "fixture_update"
     else:
         take(stream, ("RESTART", "offline"))
-        second, after = phase(stream, agent, True, require_receipt=current)
+        second, after = phase(stream, agent, case, True, require_receipt=current)
         result["repeat"] = second
         if second["status"] != "timeout":
             if agent == "reference" and before == after:

@@ -7,14 +7,14 @@ import re
 import sys
 import time
 
-from booking import CHAT, PROMPT, inputs
-from cases import exact_reply, seed
+from booking import CHAT
+from pair_files import operands
+from cases import cases, exact_reply, seed
 from evidence import final_answer, ratchet_trace, supported
 from ratchet_api import Client
 from recorder import assess
 from regress import unique
 
-CASE = "booking"
 ROOT = Path("/test")
 SESSION = Path("/control/session")
 
@@ -27,14 +27,14 @@ def proof(value):
     return isinstance(value, str) and re.fullmatch("[a-f0-9]{64}", value) is not None
 
 
-def evidence(rows, repeat, installed=None):
+def evidence(rows, repeat, installed=None, case="booking"):
     """Return the public binding and a private approval token from one parse."""
     roles = ["user", "action", "observation", "action", "observation"]
     roles += ["assistant"] if repeat else ["plan", "assistant"]
-    if [m["role"] for m in rows] != roles or rows[0]["content"] != PROMPT:
+    if [m["role"] for m in rows] != roles or rows[0]["content"] != cases[case]:
         return None
     events = rows[1:5]
-    if rows[0].get("local") is not True or not exact_reply(CASE, rows[-1]["content"], repeat):
+    if rows[0].get("local") is not True or not exact_reply(case, rows[-1]["content"], repeat):
         return None
     try:
         read, run = [json.loads(m["content"], object_pairs_hook=unique) for m in events[::2]]
@@ -43,9 +43,10 @@ def evidence(rows, repeat, installed=None):
     if not isinstance(read, dict) or not isinstance(run, dict):
         return None
     value, output = [m["content"] for m in events[1::2]]
-    if read.get("tool") != "read" or read.get("path") != "booking.txt" or read.get("quantity") is not True:
+    path, number, expected = operands(case, repeat)
+    if read.get("tool") != "read" or read.get("path") != path or read.get("quantity") is not True:
         return None
-    if value != inputs(repeat)["booking.txt"].strip() or output != str(int(value) * 24):
+    if value != number or output != expected:
         return None
     name = run.get("path")
     if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", name):
@@ -91,17 +92,17 @@ def installation(client, name):
     return hashlib.sha256(generation.encode("ascii")).hexdigest()
 
 
-def main(repeat):
+def main(repeat, case):
     if repeat:
         control = json.loads(SESSION.read_text())
         client = Client(180, control["cookie"])
-        if not assess(CASE, "", ROOT, True)["ok"]:
+        if not assess(case, "", ROOT, True)["ok"]:
             raise ValueError("Missing updated input")
         previous = client.request("messages", id=CHAT)
         if not previous or history(previous) != control["history"]:
             raise ValueError("Chat history did not survive the restart")
     else:
-        seed(ROOT, False, CASE)
+        seed(ROOT, False, case)
         client = Client(1800)
         client.setup()
         previous = []
@@ -110,7 +111,7 @@ def main(repeat):
     started = time.monotonic()
     completed = True
     try:
-        answer = client.request("chat", id=CHAT, input=PROMPT, access="ask")
+        answer = client.request("chat", id=CHAT, input=cases[case], access="ask")
     except RuntimeError as err:
         answer, completed = str(err), False
     elapsed = time.monotonic() - started
@@ -118,11 +119,11 @@ def main(repeat):
     if messages[:len(previous)] != previous:
         raise ValueError("The history prefix changed")
     rows = messages[len(previous):]
-    trace = ratchet_trace(CASE, rows)
-    checked, token = evidence(rows, repeat, installed) or (None, None)
+    trace = ratchet_trace(case, rows)
+    checked, token = evidence(rows, repeat, installed, case) or (None, None)
     approved = False
     approval_time = None
-    if (not repeat and checked and token and completed and exact_reply(CASE, answer, False)
+    if (not repeat and checked and token and completed and exact_reply(case, answer, False)
             and checked["tool"] not in before):
         started = time.monotonic()
         client.request("decidePlan", id=CHAT, token=token, decision="save")
@@ -137,11 +138,11 @@ def main(repeat):
         with SESSION.open("x") as out:
             json.dump({"cookie": client.cookie, "history": history(client.request("messages", id=CHAT))}, out)
     print("SCORE", json.dumps({
-        "case": CASE, "changed": repeat, "chat": CHAT, "history_checked": repeat,
-        **assess(CASE, answer, ROOT, repeat),
+        "case": case, "changed": repeat, "chat": CHAT, "history_checked": repeat,
+        **assess(case, answer, ROOT, repeat),
         "text": answer, "completed": completed, "answered": final_answer(completed, answer),
-        "exact_reply_ok": exact_reply(CASE, answer, repeat), "seconds": round(elapsed, 3),
-        "trace": trace, "actions": [item["tool"] for item in trace], "trace_ok": supported(CASE, trace),
+        "exact_reply_ok": exact_reply(case, answer, repeat), "seconds": round(elapsed, 3),
+        "trace": trace, "actions": [item["tool"] for item in trace], "trace_ok": supported(case, trace),
         "binding": checked, "generation_sha256": generation,
         "installed_before": bool(checked and checked["tool"] in before),
         "approved": approved, "approval_seconds": round(approval_time, 3) if approval_time is not None else None,
@@ -149,6 +150,6 @@ def main(repeat):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] not in (["first"], ["offline"]):
+    if len(sys.argv) != 3 or sys.argv[1] not in ("first", "offline") or sys.argv[2] not in ("booking", "shares"):
         raise SystemExit("Expected first or offline")
-    main(sys.argv[1] == "offline")
+    main(sys.argv[1] == "offline", sys.argv[2])

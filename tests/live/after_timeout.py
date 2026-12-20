@@ -9,7 +9,7 @@ from recorder import snapshot
 
 
 def partial(case, changed, data):
-    task = "bench2" if case == "booking" and changed else "bench1"
+    task = "bench2" if case in ("booking", "shares") and changed else "bench1"
     log = data / "logs" / "tools.jsonl"
     trace = None
     try:
