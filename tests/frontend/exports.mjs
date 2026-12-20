@@ -224,3 +224,23 @@ test('CSV integer thresholds use the exact unsigned engine range', () => {
   for (const value of ['', '+', '++1', '-0', '1e2', '.5', '1.0', 'a', '2 3', '18446744073709551616', '2'.repeat(500)])
     assert.equal(unsigned(value), false, value)
 })
+
+test('incomplete or multiline source queries cannot produce export evidence or reusable actions', () => {
+  const action = fields => ({ role: 'action', content: JSON.stringify(fields) })
+  const observation = content => ({ role: 'observation', content })
+  const query = { tool: 'select_csv', path: 'input.csv', column: 'unit', filter: '' }
+  const trace = [
+    action(query), observation('A'),
+    action({ tool: 'write', path: 'out.txt', input: 'A' }), observation('saved 1 bytes to workspace/out.txt'),
+    action({ tool: 'read', path: 'out.txt' }), observation('A'),
+    { role: 'export_receipt', content: JSON.stringify({ path: 'out.txt', bytes: 1 }) },
+  ]
+  assert.equal(exportRecord(trace, 6, 'default').command, '/select_csv input.csv unit')
+  for (const change of [{ path: '' }, { column: '  ' }, { path: '\u0000' }, { filter: 'type=book\u2028next' }]) {
+    const broken = trace.with(0, action({ ...query, ...change }))
+    assert.equal(csvAction(broken[0]), undefined)
+    assert.equal(csvReadback(broken, 0), undefined)
+    assert.equal(exportRecord(broken, 6, 'default'), undefined)
+    assert.doesNotMatch(render(broken), /class="export-receipt"|data-act="receiptSkill"/)
+  }
+})

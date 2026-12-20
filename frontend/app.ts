@@ -302,8 +302,9 @@ async function action(a: string, k = '', btn?: HTMLButtonElement) {
         draft = ''
       }
     }
-    await render()
+    return render()
   }
+  return
 }
 
 async function form(f: HTMLFormElement) {

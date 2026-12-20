@@ -19,7 +19,7 @@ function pendingPlan(messages: Message[], token: string): Plan | ToolPlan | unde
   if (current?.role !== 'plan' || !token) return
   try {
     const plan = JSON.parse(current.content)
-    if (plan?.token === token) return plan
+    return plan?.token === token ? plan : undefined
   } catch {
     return
   }
@@ -27,8 +27,8 @@ function pendingPlan(messages: Message[], token: string): Plan | ToolPlan | unde
 
 export function pendingExample(messages: Message[], token: string) {
   const plan = pendingPlan(messages, token)
-  if (plan && 'kind' in plan && plan.kind === 'tool' && validToolReview(plan))
-    return { input: plan.example, expected: plan.sample }
+  if (!plan || !('kind' in plan) || plan.kind !== 'tool' || !validToolReview(plan)) return
+  return { input: plan.example, expected: plan.sample }
 }
 
 export function matchesPendingSource(messages: Message[], token: string, script: unknown) {
@@ -54,6 +54,7 @@ function checkedUnit(plan: ToolPlan) {
     case 'scalars': return tr('Unicode code points')
     case 'words': return tr('Whitespace-separated words')
     case 'lines': return tr('Lines')
+    default: return
   }
 }
 

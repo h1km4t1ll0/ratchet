@@ -7,7 +7,7 @@ import { find as $ } from '../dom.js'
 export function navigation(app: Workspace, action: Action, editJob: (id: string) => void) {
   const { render, modal, notice } = app
   let routing = false
-  async function follow() {
+  async function follow(): Promise<void> {
     if (!app.user?.authenticated) return
     if (app.pending) {
       history.replaceState(null, '', locationFor(app.page, app.chatId))
@@ -33,16 +33,19 @@ export function navigation(app: Workspace, action: Action, editJob: (id: string)
       if (!row) return notice(tr('Item not found'))
       row.classList.add('target')
       row.scrollIntoView({ block: 'center' })
-      if (target === 'skill') return await action('skillForm', key)
+      if (target === 'skill') {
+        await action('skillForm', key)
+        return
+      }
       const inspector = row.querySelector<HTMLButtonElement>('[data-act=inspectTool]')
-      if (target === 'tool' && inspector) return await action('inspectTool', key, inspector)
+      if (target === 'tool' && inspector) await action('inspectTool', key, inspector)
       if (target === 'clock' && app.state.jobs.find((j) => j.id === key)?.script) {
         editJob(key)
         const area = modal.querySelector('[name=script]')
         if (area) area.closest('details')!.open = true
       }
     } catch (err) {
-      // A hash change updates the URL before the requested app.messages arrive.
+      // A hash change updates the URL before the requested messages arrive.
       // Restore the visible chat on failure without replacing a newer route.
       if (target === 'chat' && key && key !== app.chatId && route(location.hash)?.key === key && $('#compose'))
         history.replaceState(null, '', locationFor(app.page, app.chatId))

@@ -170,7 +170,7 @@ export function flows(options: FlowOptions) {
       bind(form)
       form.scrollIntoView({ block: 'nearest' })
     },
-    cancelEdit: (k, b) => b.form?.remove(),
+    cancelEdit: (_, b) => b.form?.remove(),
     editJob,
     cronPreset: (k, b) => {
       const f = b.form

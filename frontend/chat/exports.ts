@@ -18,19 +18,29 @@ export function csvSkill(text: string): CsvQuery | undefined {
   const match = /^\/(sum_csv|select_csv) (\S+) (\S+)(?: (\S.*))?$/.exec(text)
   if (!match) return
   const [, tool, path, column, filter = ''] = match
-  if (path && column && (tool === 'sum_csv' || tool === 'select_csv'))
-    return { tool, path, column, filter }
+  if (!path || !column || (tool !== 'sum_csv' && tool !== 'select_csv')) return
+  return { tool, path, column, filter }
+}
+
+// Historical actions are untrusted JSON. A valid readback cannot restore
+// a missing source field or make a multiline query safe to reuse.
+function queryPart(value: unknown): value is string {
+  return typeof value === 'string' && !/[\u0000\r\n\u2028\u2029]/.test(value)
 }
 
 export function csvAction(message?: Message): CsvQuery | undefined {
   if (message?.role !== 'action') return
   try {
-    const query = JSON.parse(message.content)
-    if (query.tool !== 'sum_csv' && query.tool !== 'select_csv') return
-    if ([query.path, query.column, query.filter].every(value => typeof value === 'string' && !/[\r\n]/.test(value)))
-      return query
+    const query: unknown = JSON.parse(message.content)
+    if (!query || typeof query !== 'object' || !('tool' in query) ||
+        !('path' in query) || !('column' in query) || !('filter' in query)) return
+    const { tool, path, column, filter } = query
+    if (tool !== 'sum_csv' && tool !== 'select_csv') return
+    if (!queryPart(path) || !path.trim() || !queryPart(column) || !column.trim() || !queryPart(filter)) return
+    return { tool, path, column, filter }
   } catch {
     // Older traces may have plain text instead of structured arguments.
+    return
   }
 }
 
@@ -56,9 +66,11 @@ export function csvReadback(messages: Message[], index: number, tenant = 'defaul
     // The engine logs a path relative to the runtime; tool calls themselves
     // use paths relative to the active tenant's workspace.
     const root = tenant === 'default' ? 'workspace' : 'tenants/' + tenant
-    if (bytes <= 8192 && receipt.content === `saved ${bytes} bytes to ${root}/${saved.path}`) return saved.path as string
+    if (bytes > 8192 || receipt.content !== `saved ${bytes} bytes to ${root}/${saved.path}`) return
+    return saved.path as string
   } catch {
     // Older traces may not carry structured call records.
+    return
   }
 }
 
@@ -90,8 +102,8 @@ function queryInstruction(query: CsvQuery) {
   const command = '/select_csv ' + query.path + ' ' + query.column + (query.filter ? ' ' + query.filter : '')
   if (new TextEncoder().encode(command).length > 8192) return
   const parsed = csvSkill(command)
-  if (parsed && parsed.path === query.path && parsed.column === query.column && parsed.filter === query.filter)
-    return command
+  if (!parsed || parsed.path !== query.path || parsed.column !== query.column || parsed.filter !== query.filter) return
+  return command
 }
 
 export function exportCard(messages: Message[], index: number, tenant: string, canReuse: boolean, canSave: boolean) {

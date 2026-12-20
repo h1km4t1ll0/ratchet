@@ -72,7 +72,7 @@ export function repairComparison(base: string, candidate: string, status: unknow
 
 export function alternateExample(script: string): string | undefined {
   if (script === example) return broken
-  if (script === broken) return example
+  return script === broken ? example : undefined
 }
 
 export function exampleGuide(script: string): string {
