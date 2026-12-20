@@ -1,0 +1,101 @@
+// The private review holds the input and installation identity. A public
+// job card carries no file contents, trial inputs or authority to run code.
+use crate::{Res, custom::reports, db, json, now_ms, relay, scope};
+use crate::json::{Value, quote as q};
+
+const INVALID: &str = "Report preview expired or changed. Preview it again.";
+const REVOKED: &str = "The scheduled tool was revoked. Create a new report.";
+
+fn interval(text: &str) -> Res<u64> {
+    let n = text.parse::<u64>().unwrap_or(0);
+    if n == 0 || n > 43200 || n.to_string() != text {
+        return Err("Enter an interval from 1 to 43200 minutes.".to_string());
+    }
+    Ok(n)
+}
+
+fn ticket(request: &Value) -> Res<&str> {
+    let token = request.field("token")?;
+    if token == "full" { return Err("Too many pending previews. Close one or try again in 15 minutes.".to_string()); }
+    if token.len() != 32 || !token.chars().all(|c| c.is_ascii_hexdigit()) { return Err(INVALID.to_string()); }
+    Ok(token)
+}
+
+#[unconfined]
+pub fn preview(id: &str, request: &Value) -> Res<String> {
+    if !scope::admin() { return Err("Insufficient permissions".to_string()); }
+    let input = request.field("input")?;
+    let kind = request.field("sourceKind")?;
+    let minutes = request.field("minutes")?;
+    interval(minutes)?;
+    let proof = request.field("proof")?;
+    let checked = reports::calculate(id, proof, kind, input, None)?;
+    let fields = format!("\"tool\":{},\"proof\":{},\"minutes\":{},\"sourceKind\":{},\"result\":{}",
+        q(id), q(proof), q(minutes), q(kind), q(&checked.result));
+    let payload = format!("{{{fields},\"input\":{},\"generation\":{}}}", q(input), q(&checked.generation));
+    let token = db::rpc("report-preview", id, &payload)?;
+    if token.len() != 32 || !token.chars().all(|c| c.is_ascii_hexdigit()) { return Err(INVALID.to_string()); }
+    Ok(format!("{{{fields},\"token\":{}}}", q(&token)))
+}
+
+#[unconfined]
+pub fn discard(request: &Value) -> Res<()> {
+    if !scope::admin() { return Err("Insufficient permissions".to_string()); }
+    db::delete(&format!("report-review/{}", ticket(request)?))
+}
+
+#[unconfined]
+fn execute(plan: &Value) -> Res<String> {
+    let checked = reports::calculate(plan.field("tool")?, plan.field("proof")?, plan.field("sourceKind")?,
+        plan.field("input")?, Some(plan.field("generation")?))?;
+    Ok(checked.result)
+}
+
+#[unconfined]
+pub fn enable(request: &Value) -> Res<String> {
+    if !scope::admin() || request.field("decision").ok() != Some("enable") ||
+        !matches!(request, Value::Object(entries) if entries.len() == 3) {
+        return Err("Explicit report approval required.".to_string());
+    }
+    let token = ticket(request)?;
+    let raw = db::rpc("report-review", token, "")?;
+    if raw.is_empty() { return Err(INVALID.to_string()); }
+    let plan = json::parse(&raw)?;
+    let minutes = interval(plan.field("minutes")?)?;
+    if execute(&plan)? != plan.field("result")? { return Err(INVALID.to_string()); }
+    let id = format!("local-{token}");
+    let next = now_ms() + minutes * 60000;
+    let body = format!("{{\"review\":{raw},\"next\":{next}}}");
+    relay::cancelled()?;
+    if db::rpc("report-enable", token, &body)? != id { return Err(INVALID.to_string()); }
+    Ok(id)
+}
+
+#[unconfined]
+fn binding(id: &str, job: &Value) -> Res<Value> {
+    if job.get("revoked").is_ok() { return Err(REVOKED.to_string()); }
+    let plan = json::parse(&db::load(&format!("report-bound/{id}"), 131072)?)?;
+    if job.field("id")? != id || job.get("script").is_ok() || job.field("prompt")? != "" ||
+        job.field("localTool")? != plan.field("tool")? || job.field("executable")? != plan.field("proof")? ||
+        job.field("minutes")? != plan.field("minutes")? || job.field("sourceKind")? != plan.field("sourceKind")? {
+        return Err(INVALID.to_string());
+    }
+    Ok(plan)
+}
+
+#[unconfined]
+pub fn run(id: &str, job: &Value) -> Res<String> {
+    execute(&binding(id, job)?)
+}
+
+#[unconfined]
+pub fn pause(id: &str, job: &Value, paused: bool) -> Res<()> {
+    let plan = binding(id, job)?;
+    let next = if paused { 0 } else {
+        execute(&plan)?;
+        now_ms() + interval(plan.field("minutes")?)? * 60000
+    };
+    let guard = format!("{{\"paused\":{paused},\"next\":{next}}}");
+    if db::rpc("report-clock", id, &guard)? != "updated" { return Err(INVALID.to_string()); }
+    Ok(())
+}

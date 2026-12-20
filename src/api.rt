@@ -323,6 +323,9 @@ pub fn dispatch_to(v: &Value, out: &mut http::Live) -> Res<String> {
         }
         "tryTool" => return Ok(q(&crate::plans::try_tool(id,v.field("token")?,input)?)),
         "decidePlan" => crate::plans::decide(id,v)?,
+        "previewLocalReport" => return jobs::local::preview(id,v),
+        "enableLocalReport" => return Ok(q(&jobs::local::enable(v)?)),
+        "discardLocalReport" => jobs::local::discard(v)?,
         "createJob" => jobs::create(id,v,None)?,
         "editJob" => jobs::edit(id,v)?,
         "runJob" => {

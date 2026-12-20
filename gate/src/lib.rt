@@ -461,3 +461,15 @@ pub fn pack_count(items: u32, capacity: u32, packs: u32) -> bool
     let needed = items as u64;
     size > 0 && count * size >= needed && (count == 0 || (count - 1) * size < needed)
 }
+
+/// A scheduled transform may only consume its own approved source and
+/// installation. File input also needs live workspace read permission.
+#[total]
+pub fn local_report(authorized: bool, canonical: bool, same_rule: bool, pinned: bool, current: bool, file: bool, readable: bool) -> bool
+    ensures { result ≡ (((((authorized && canonical) && same_rule) && pinned) && current) && (not file || readable)) }
+    ensures identity { result ≡ true → (same_rule && (pinned && current)) ≡ true }
+    ensures permission { result ≡ true → file ≡ true → readable ≡ true }
+    ensures revoked { current ≡ false → result ≡ false }
+{
+    authorized && canonical && same_rule && pinned && current && (!file || readable)
+}

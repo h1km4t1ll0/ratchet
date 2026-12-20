@@ -229,10 +229,9 @@ pub fn check_variation(script: &str, example: &str, sample: &str, proof: &str, m
 }
 
 #[unconfined]
-pub fn inspect_tool(script: &str, input: &str, preview: bool, reference: Option<&str>, reviewed: Option<&str>) -> Res<String> {
-    let (output, proof) = if preview { run_transform(script, input, reviewed, reference)? }
-        else { (String::new(), dispatch(script, "", Mode::Verify, Some(""), reviewed)?.proof) };
-    Ok(format!("{{\"proof\":{},\"output\":{}}}",q(&proof),q(&output)))
+pub fn inspect_tool(script: &str, input: &str, preview: bool, reference: Option<&str>, reviewed: Option<&str>) -> Res<(String, String)> {
+    if preview { return run_transform(script, input, reviewed, reference); }
+    Ok((String::new(), dispatch(script, "", Mode::Verify, Some(""), reviewed)?.proof))
 }
 
 // An invalid stored identity must never turn into an unpinned request.

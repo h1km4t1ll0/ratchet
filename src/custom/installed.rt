@@ -26,6 +26,10 @@ pub(super) fn load(id: &str) -> Res<Installed> {
     if !scope::admin() { return Err("Insufficient permissions".to_string()); }
     // Use store::name so a later built-in command cannot hide an older tool.
     let record = db::load(&format!("custom/{}", store::name(id)?), MAX + 128)?;
+    decode(&record)
+}
+
+pub(super) fn decode(record: &str) -> Res<Installed> {
     let (script, proof, unit) = if let Some(data) = record.strip_prefix(TOOL) {
         let (header, source) = data.split_once('\n').ok_or(INVALID)?;
         let (digest, selected) = header.split_once(':').ok_or(INVALID)?;
@@ -41,7 +45,7 @@ pub(super) fn load(id: &str) -> Res<Installed> {
         (source, None, Some(selected))
     } else {
         if record.starts_with("ratchet:") { return Err(INVALID.to_string()); }
-        (record.as_str(), None, None)
+        (record, None, None)
     };
     if script.is_empty() || script.len() > MAX { return Err(INVALID.to_string()); }
     let reference = match unit {

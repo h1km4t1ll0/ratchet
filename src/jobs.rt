@@ -3,6 +3,7 @@ use crate::json::{Value,quote as q};
 use std::fs;
 
 mod receipt;
+pub mod local;
 
 fn path(id:&str) -> Res<String> {
     if id.len()>58 {return Err("Task name is too long.".to_string());}
@@ -18,6 +19,9 @@ pub fn save(id: &str, prompt: &str, minutes: u64) -> Res<()> {
     let existing=db::optional(&file,32768)?;
     if existing.is_empty() && !db::rpc("run-pending", id, "")?.is_empty() {
         return Err("This task already exists.".to_string());
+    }
+    if !existing.is_empty() && json::parse(&existing)?.get("localTool").is_ok() {
+        return Err("A local report already uses this name.".to_string());
     }
     if !existing.is_empty() && json::parse(&existing)?.get("script").is_ok() {
         return Err("A cron task already uses this name.".to_string());
@@ -110,6 +114,7 @@ pub fn edit(id:&str,v:&Value)->Res<()> {
 #[unconfined]
 pub fn pause(id:&str,paused:bool)->Res<()> {
     let job=json::parse(&db::load(&path(id)?,32768)?)?;
+    if job.get("localTool").is_ok() { return local::pause(id,&job,paused); }
     persist(id,&job,paused,!paused,identity(&job)?)
 }
 
@@ -118,6 +123,7 @@ pub fn run(id:&str,scheduled:bool,guard:Option<&str>)->Res<bool> {
     let source=db::load(&path(id)?,32768)?;
     let job=json::parse(&source)?;
     let prompt=job.field("prompt")?;
+    if job.get("revoked").is_ok() { return Err("The scheduled tool was revoked. Create a new report.".to_string()); }
     let session=format!("job-{id}");
     let start=now_ms();
     if scheduled {
@@ -128,7 +134,9 @@ pub fn run(id:&str,scheduled:bool,guard:Option<&str>)->Res<bool> {
     }
     let token=receipt::reserve(id,&source,&job,scheduled,start,guard)?;
     let _=fs::remove_file(&crate::scope::temp("stop"));
-    let result=if let Ok(script)=job.field("script"){
+    let result=if job.get("localTool").is_ok() {
+        local::run(id,&job)
+    }else if let Ok(script)=job.field("script"){
         hex::execute(script,id,true,identity(&job)?)
     }else if prompt=="/evolve" {
         evolve::evaluate("evolve","").map(|v|format!("Instructions updated: {v}"))

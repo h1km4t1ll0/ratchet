@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { proofTimeout } from '../custom.mjs'
 import { restart } from '../integration/tool-restart.mjs'
+import { localTimer } from './local-timer.mjs'
 
 let url = process.env.TEST_API
 const ns = process.env.RATCHET_TEST_ENGINE
@@ -155,3 +156,5 @@ assert.equal((await history()).length, 5)
 assert.notEqual((await history()).at(-1).runId, fourth.runId)
 assert.equal((await api('stats')).usage.count, 0)
 console.log('PASS  same manual request after restart cannot repeat a snapshot, a fresh explicit action can')
+
+await localTimer({ api, sql, ns, waitFor, cfg, restartEngine: () => restart(api, url, address => { url = address }) })

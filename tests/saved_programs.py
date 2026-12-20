@@ -15,6 +15,7 @@ from threading import Thread
 
 from runner_frames import InvalidReply, frame
 from receipts import peer
+from receipts.report_checks import ReportChecks, installed
 from receipts.interruptions import Interruptions
 
 
@@ -39,6 +40,8 @@ class Records(BaseHTTPRequestHandler):
         records = self.server.records
         op, key, value = data["op"], data["k"], data["v"]
         result = ""
+        if op == "report-tool":
+            return installed(self, key)
         if op.startswith("run-"):
             return peer.handle(self, op, key, value)
         if op == "get":
@@ -76,7 +79,7 @@ def report(digest=OLD, line="sample"):
     return frame(verdict="passed", sha256=digest) + frame(line=line) + frame(done=True)
 
 
-class SavedPrograms(Interruptions, unittest.TestCase):
+class SavedPrograms(Interruptions, ReportChecks, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db = HTTPServer(("127.0.0.1", 0), Records)

@@ -58,4 +58,4 @@ On [944a511](https://github.com/h1km4t1ll0/ratchet/commit/944a5113246a1c104d37ba
 
 The job returned `ok: false`. History reported “Task failed. Select a provider in settings or use commands via /”. The job chat contained a user event and an error. It recorded no tool action. The usage counter did not advance in either path. The report recorded a failed attempt. No conversion took place in the interval job.
 
-The [job dispatcher](../src/jobs.rt) sends a plain interval prompt to the [scheduled agent](../src/agent.rt). The [local chat parser](../src/recipe/request.rt) runs on a separate path. A future offline job binding must preserve explicit approval, check the exact executable again and refuse a revoked or replaced tool. Matching a name or copying the old answer would not establish a fresh calculation.
+The [job dispatcher](../src/jobs.rt) sends a plain interval prompt to the [scheduled agent](../src/agent.rt). The [local chat parser](../src/recipe/request.rt) runs on a separate path. A [separately approved local report](LOCAL_REPORTS.md) now supports this calculation. The legacy prompt still has no implicit program binding.

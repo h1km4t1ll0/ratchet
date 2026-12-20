@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS ratchet_private.objects (
 -- revision outside the user definition and rotate it even on a manual claim.
 ALTER TABLE ratchet_private.objects ADD COLUMN IF NOT EXISTS run_guard uuid;
 UPDATE ratchet_private.objects SET run_guard=gen_random_uuid()
-  WHERE run_guard IS NULL AND starts_with(key,'jobs/');
+  WHERE run_guard IS NULL AND (starts_with(key,'jobs/') OR starts_with(key,'custom/'));
 
 CREATE TABLE IF NOT EXISTS ratchet_private.events (
     space text NOT NULL, key text NOT NULL,
@@ -171,6 +171,10 @@ BEGIN
       RETURN 'changed';
     END IF;
     job := source::jsonb;
+    IF (job ? 'localTool') IS DISTINCT FROM EXISTS(
+        SELECT FROM objects WHERE space=ns AND key='report-bound/'||k) OR job ? 'revoked' THEN
+      RAISE EXCEPTION 'Local report binding changed';
+    END IF;
     due := (data->>'scheduledFor')::bigint;
     started := (data->>'time')::bigint;
     advance := (data->>'next')::bigint;
@@ -183,7 +187,7 @@ BEGIN
     receipt := jsonb_build_object('id',k,'runId',replace(gen_random_uuid()::text,'-',''),
       'time',started,'scheduledFor',due,'next',advance,'phase','reserved',
       'executable',coalesce(job->>'executable',''),'title',coalesce(job->>'title',k),
-      'chat',job ? 'script' OR job->>'prompt'='/evolve');
+      'chat',job ? 'script' OR job ? 'localTool' OR job->>'prompt'='/evolve');
     -- A conflicting slot rolls back the entire claim, including the clock.
     INSERT INTO objects(space,key,value) VALUES(ns,slot,receipt::text);
     UPDATE objects SET
@@ -244,6 +248,67 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION ratchet_private.job_run(text,text,text,jsonb) FROM PUBLIC;
 
+-- A preview grants nothing. Approval consumes one expiring review and
+-- commits its private input and public clock together. Reinstalling the
+-- exact executable creates a new generation of the workspace tool.
+CREATE OR REPLACE FUNCTION ratchet_private.local_report(op text, ns text, k text, v text)
+RETURNS text LANGUAGE plpgsql SET search_path = pg_catalog, ratchet_private AS $$
+DECLARE
+  plan jsonb;
+  update_data jsonb;
+  result text;
+  id text := 'local-'||k;
+  selected text;
+  expiry timestamptz := clock_timestamp()-interval '15 minutes';
+BEGIN
+  IF op='report-tool' THEN
+    SELECT jsonb_build_object('record',value,'generation',replace(run_guard::text,'-',''))::text INTO result
+      FROM objects WHERE space=ns AND key='custom/'||k AND run_guard IS NOT NULL;
+    RETURN result;
+  END IF;
+  IF op='report-preview' THEN
+    DELETE FROM objects WHERE space=ns AND starts_with(key,'report-review/') AND updated_at<=expiry;
+    IF (SELECT count(*) FROM objects WHERE space=ns AND starts_with(key,'report-review/'))>=16 THEN
+      RETURN 'full';
+    END IF;
+    result := replace(gen_random_uuid()::text,'-','');
+    INSERT INTO objects(space,key,value) VALUES(ns,'report-review/'||result,v);
+    RETURN result;
+  END IF;
+  IF op='report-clock' THEN
+    update_data := v::jsonb;
+    UPDATE objects SET run_guard=gen_random_uuid(),updated_at=clock_timestamp(),
+      value=(value::jsonb||jsonb_build_object('paused',update_data->'paused','next',update_data->'next'))::text
+      WHERE space=ns AND key='jobs/'||k AND value::jsonb ? 'localTool' AND NOT value::jsonb ? 'revoked'
+        AND (update_data->>'next')::bigint>=0
+        AND ((update_data->>'next')::bigint=0)=(update_data->>'paused')::boolean;
+    RETURN CASE WHEN FOUND THEN 'updated' ELSE 'changed' END;
+  END IF;
+  SELECT value::jsonb INTO plan FROM objects WHERE space=ns AND key='report-review/'||k
+    AND updated_at>expiry FOR UPDATE;
+  IF NOT FOUND THEN RETURN ''; END IF;
+  IF op='report-review' THEN RETURN plan::text; END IF;
+  IF op<>'report-enable' THEN RAISE EXCEPTION 'Invalid report operation'; END IF;
+  update_data := v::jsonb;
+  selected := plan->>'tool';
+  IF plan IS DISTINCT FROM update_data->'review' OR (update_data->>'next')::bigint<=0
+      OR (SELECT count(*) FROM objects WHERE space=ns AND starts_with(key,'jobs/'))>=64
+      OR EXISTS(SELECT FROM objects WHERE space=ns AND key IN ('pending-runs/'||id,'titles/job-'||id)) THEN
+    RETURN '';
+  END IF;
+  PERFORM 1 FROM objects WHERE space=ns AND key='custom/'||selected
+    AND replace(run_guard::text,'-','')=plan->>'generation' FOR UPDATE;
+  IF NOT FOUND THEN RETURN ''; END IF;
+  INSERT INTO objects(space,key,value) VALUES(ns,'report-bound/'||id,(plan-'result')::text);
+  INSERT INTO objects(space,key,value,run_guard) VALUES(ns,'jobs/'||id,
+    jsonb_build_object('id',id,'title',selected,'localTool',selected,'prompt','','paused',false,
+      'sourceKind',plan->'sourceKind','executable',plan->'proof','minutes',plan->'minutes',
+      'next',update_data->'next')::text,gen_random_uuid());
+  DELETE FROM objects WHERE space=ns AND key='report-review/'||k;
+  RETURN id;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.local_report(text,text,text,text) FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION public.ratchet(op text, ns text, k text, v text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, ratchet_private AS $$
 DECLARE result text; previous_note objects%ROWTYPE; next_text text;
@@ -255,6 +320,8 @@ BEGIN
   WHEN 'auth' THEN result := ratchet_private.auth(ns,k,v::jsonb);
   WHEN 'run-reserve', 'run-record', 'run-publish', 'run-pending' THEN
     result := ratchet_private.job_run(op,ns,k,CASE WHEN op='run-pending' THEN '{}'::jsonb ELSE v::jsonb END);
+  WHEN 'report-tool','report-preview','report-review','report-enable','report-clock' THEN
+    result := ratchet_private.local_report(op,ns,k,v);
   WHEN 'run-guards' THEN
     SELECT coalesce(jsonb_object_agg(substr(key,6),replace(run_guard::text,'-','')),'{}'::jsonb)::text INTO result
       FROM objects WHERE space=ns AND starts_with(key,'jobs/') AND run_guard IS NOT NULL;
@@ -330,7 +397,7 @@ BEGIN
       RETURN jsonb_build_object('value','');
     END IF;
     INSERT INTO objects(space,key,value,run_guard)
-      VALUES(ns,k,v,CASE WHEN starts_with(k,'jobs/') THEN gen_random_uuid() END)
+      VALUES(ns,k,v,CASE WHEN starts_with(k,'jobs/') OR starts_with(k,'custom/') THEN gen_random_uuid() END)
       ON CONFLICT(space,key) DO UPDATE SET value=excluded.value,
         updated_at=clock_timestamp(),run_guard=excluded.run_guard;
     DELETE FROM events WHERE space=ns AND key=k;
@@ -356,6 +423,17 @@ BEGIN
     DELETE FROM objects WHERE space=ns AND key IN ('sessions/'||k, 'titles/'||k);
     DELETE FROM events WHERE space=ns AND key='sessions/'||k;
   WHEN 'delete' THEN
+    IF starts_with(k,'jobs/') THEN
+      DELETE FROM objects WHERE space=ns AND key='report-bound/'||substr(k,6);
+    ELSIF starts_with(k,'custom/') THEN
+      -- A revoked grant cannot resume, even after an identical reinstall.
+      UPDATE objects SET run_guard=gen_random_uuid(),updated_at=clock_timestamp(),
+        value=(value::jsonb||'{"revoked":true,"next":0,"paused":true}'::jsonb)::text
+        WHERE space=ns AND CASE WHEN starts_with(key,'jobs/') THEN value::jsonb->>'localTool'=substr(k,8) ELSE false END;
+      DELETE FROM objects WHERE space=ns AND
+        CASE WHEN starts_with(key,'report-review/') OR starts_with(key,'report-bound/')
+          THEN value::jsonb->>'tool'=substr(k,8) ELSE false END;
+    END IF;
     DELETE FROM objects WHERE space=ns AND key=k;
     DELETE FROM events WHERE space=ns AND key=k;
   ELSE RAISE EXCEPTION 'Unknown operation';

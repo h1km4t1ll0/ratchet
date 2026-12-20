@@ -1,0 +1,85 @@
+// A report can only replay an exact approved local rule. The scheduler
+// does not inherit general permission to load or invoke custom tools.
+use crate::{Res, config, db, hex, json, recipe, relay, scope, store};
+use crate::recipe::Rule;
+
+const CHANGED: &str = "The approved tool changed. Review the report again.";
+const UNSUPPORTED: &str = "Only saved local chat calculations can run on an interval.";
+const NO_FILE: &str = "The report could not read its selected workspace file.";
+
+#[derive(Drop)]
+pub struct Calculation {
+    pub generation: String,
+    pub result: String,
+}
+
+#[unconfined]
+fn read_file(path: &str, decimal: bool) -> Res<String> {
+    // Limit this grant to one top-level workspace file. Never include a
+    // file path, OS diagnostic or raw contents in a failed report.
+    if path.contains('/') || path.chars().any(|c| c.is_control()) {
+        return Err(NO_FILE.to_string());
+    }
+    let file = store::path(path, false).map_err(|_| NO_FILE)?;
+    let value = store::load(&file, 16384).map_err(|_| NO_FILE)?;
+    if value.len() > 16384 || value.contains('\0') { return Err(NO_FILE.to_string()); }
+    if decimal {
+        let line = value.strip_suffix("\r\n").or_else(|| value.strip_suffix('\n')).unwrap_or(&value);
+        return Ok(line.to_string());
+    }
+    Ok(value)
+}
+
+fn canonical(id: &str, tool: &super::installed::Installed, rule: &Rule) -> bool {
+    tool.reference.is_none() && rule.name() == id && rule.source() == tool.script
+}
+
+pub(super) fn input_kind(id: &str, tool: &super::installed::Installed) -> Option<&'static str> {
+    let rule = Rule::recognize(&tool.script)?;
+    if tool.proof.is_none() || !canonical(id, tool, &rule) { return None; }
+    Some(if rule.decimal() { "decimal" } else { "text" })
+}
+
+#[unconfined]
+pub fn calculate(id: &str, proof: &str, kind: &str, input: &str, generation: Option<&str>) -> Res<Calculation> {
+    let authorized = scope::admin() || (generation.is_some() && scope::scheduler());
+    if !authorized { return Err("Insufficient permissions".to_string()); }
+    super::name(id)?;
+    hex::stored_digest(proof)?;
+    if input.len() > 16384 || input.contains('\0') { return Err("Invalid report input.".to_string()); }
+    let question = match kind {
+        "question" => Some(recipe::request::parse(input).ok_or("The question does not match this saved tool.")?),
+        "input" | "file" => None,
+        _ => return Err("Invalid report input.".to_string()),
+    };
+    let data = db::rpc("report-tool", id, "")?;
+    if data.is_empty() || data.len() > 131072 { return Err(CHANGED.to_string()); }
+    let record = json::parse(&data)?;
+    let version = record.field("generation")?;
+    let tool = super::installed::decode(record.field("record")?)?;
+    let rule = Rule::recognize(&tool.script).ok_or(UNSUPPORTED)?;
+    let canonical = canonical(id, &tool, &rule);
+    let same_rule = match &question {
+        Some(task) => task.rule.source() == tool.script,
+        None => true,
+    };
+    let file = kind == "file";
+    let readable = file && config::get()?.enabled("read");
+    let pinned = tool.proof.as_deref() == Some(proof);
+    let live = version.len() == 32 && version.chars().all(|c| c.is_ascii_hexdigit()) &&
+        generation.unwrap_or(version) == version;
+    if !gate::local_report(authorized, canonical, same_rule, pinned, live, file, readable) {
+        if file && !readable { return Err("File reading is disabled.".to_string()); }
+        return Err(CHANGED.to_string());
+    }
+    let value = if file { read_file(input, rule.decimal())? }
+        else if let Some(task) = &question { task.input.clone() }
+        else { input.to_string() };
+    relay::cancelled()?;
+    // The pinned transform validates the actual input and independently
+    // checks the result before we format it. Never call a provider here.
+    let output = hex::transform(&tool.script, &value, None, Some(proof))?;
+    let result = if let Some(task) = question { task.answer(&output)? } else { output };
+    relay::cancelled()?;
+    Ok(Calculation { generation: version.to_string(), result })
+}

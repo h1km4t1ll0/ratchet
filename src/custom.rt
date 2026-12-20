@@ -5,6 +5,7 @@ use crate::json::{Value, quote as q};
 
 mod installed;
 pub mod local;
+pub mod reports;
 mod prompt;
 mod request;
 use crate::measure::intent::UNRELATED;
@@ -150,7 +151,12 @@ pub fn source(id: &str) -> Res<String> {
 pub fn inspect(id: &str, expected: &str, input: &str, preview: bool) -> Res<String> {
     let tool = installed::load(id)?;
     if tool.script != expected { return Err("Tool changed. Open it again.".to_string()); }
-    hex::inspect_tool(&tool.script, input, preview, tool.reference, tool.proof.as_deref())
+    let (output, proof) = hex::inspect_tool(&tool.script, input, preview, tool.reference, tool.proof.as_deref())?;
+    let kind = match reports::input_kind(id, &tool) {
+        Some(value) => format!(",\"localKind\":{}", q(value)),
+        None => String::new(),
+    };
+    Ok(format!("{{\"proof\":{},\"output\":{}{kind}}}",q(&proof),q(&output)))
 }
 
 #[unconfined]

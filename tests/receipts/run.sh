@@ -45,7 +45,7 @@ sh scripts/db
 database=$(docker compose ps -q db)
 test "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$database")" = "$ns"
 test "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Type}}{{end}}{{end}}' "$database")" = tmpfs
-for file in transitions guards faults; do
+for file in transitions guards local-reports faults; do
   docker exec -i "$database" psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < "$repo/tests/receipts/$file.sql"
 done
 echo 'PASS  atomic task claims, competing receipts, stale clocks, namespace isolation and chat deletion'

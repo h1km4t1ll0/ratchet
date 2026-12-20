@@ -1,0 +1,30 @@
+# Repeating a checked calculation
+
+A chat can produce a reusable program. Repeating it on a clock needs separate approval. Saving the tool grants no schedule. A plain interval prompt remains an agent task.
+
+An example is a packing report for a warehouse. Ask how many boxes of 13 are needed for 39 items. Check the preview and save the tool. A report can then read the current quantity from a workspace file every three hours, even with no provider configured. If that file contains 53 when the timer fires, the answer is 5.
+
+## What runs
+
+* Only an administrator can preview and approve a binding. The supported programs are canonical chat rules for packing, whole duration conversions and text limits. A custom program with a similar name is ineligible.
+* A report either repeats one matching question, applies a rule to fixed input, or reads one named top-level workspace file on every run. The file option follows a name, not a particular version of the file. Changing the file is intended to change the result.
+* File input requires current read permission, a regular UTF-8 file up to 16 KiB, no NUL, no hidden paths, subfolders or links. For numerical input one final LF or CRLF is removed. Text rules receive exact text, including line endings.
+* The runner receives a value. It has no workspace or network access. The engine checks its actual executable and independently validates the return value. The scheduler has no general right to use an installed tool. A failed calculation becomes a failed report with no model fallback.
+* Pause stops the timer. A separate manual run is still possible while paused. Resume validates the calculation and starts a fresh interval. Removing the tool revokes all its reports and pending reviews. Installing the same bytes again does not restore them. Deleting a report removes its binding.
+
+## Review and storage
+
+1. Inspect the saved program with `verifyTool` or `previewTool`. Eligible tools return `localKind` (decimal or text) and the approved executable digest in `proof`.
+2. Call `previewLocalReport` with `id`, `proof`, `sourceKind` (question, input or file), `input` and `minutes` (a canonical string from 1 through 43200). The server executes the calculation and returns a result and a single-use token. No job exists yet.
+3. Review the input source, frequency, executable and current answer. Send only `token` and `decision` equal to `enable` with `enableLocalReport`, or cancel with `discardLocalReport` and the token. Confirmation runs the program again. A changed answer requires another preview. Different quantities producing the same answer are allowed for a live file.
+4. Approval consumes the review and creates the job and private binding in one PostgreSQL transaction. The public job and receipts expose the rule name, source type, digest, interval and report results, without the private input or file name. The original conversation still contains the original user message. Consider whether the **result** is appropriate for workspace members before enabling a report.
+
+Reviews expire in 15 minutes. There are up to 16 pending reviews per workspace. Expiration prevents confirmation immediately. Expired entries are removed on the next preview. Fixed inputs and selected file names are stored in the workspace database. File contents are read at execution. The bound record has no preview answer. Existing installations must apply the [database migration](../deploy/postgres/init.sql) before using these operations.
+
+## Evidence and limits
+
+The [Rattle gate](../gate/src/lib.rt) decides whether caller, canonical source, rule, pin, installation and read authority permit execution. The generated numerical or predicate contract covers the calculation. The parser, filesystem, database, clock, UI, and their connection to the gate rely on runtime checks and tests. A proof cannot establish that the file's contents reflect actual warehouse stock.
+
+* [Chat and manual run](../tests/integration/local-reports.mjs) checks the original offline failure from [schedule recovery](SCHEDULE_RECOVERY.md), cross-workspace access, cancellation, stale requests, pause, restart and identical reinstall.
+* [Real clock](../tests/receipts/local-timer.mjs) forces a due time in a temporary database and observes a fresh calculation after engine restart. It changes read permission and data between attempts.
+* [Transactions](../tests/receipts/local-reports.sql) check rollback, expiry, generation identity and private binding cleanup. [Protocol tests](../tests/receipts/report_checks.py) use deliberately inconsistent peers to check the engine's response to false answers, other executables and altered bindings. Those tests are separate from runner proofs.
