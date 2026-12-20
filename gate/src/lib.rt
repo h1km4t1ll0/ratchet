@@ -212,16 +212,17 @@ pub fn export_copy(current: bool, target: bool, exact: bool, bytes: usize) -> bo
 
 /// Completion requires a successful save and an exact, nonempty read
 /// from the intended path. The receipt must report the full selection
-/// length within the same bound as the original write.
+/// length within the original write bound, with both inputs still current.
 #[total]
-pub fn export_verified(saved: bool, same_path: bool, exact: bool, selected: usize, bytes: usize) -> bool
-    ensures { result ≡ (((((saved && same_path) && exact) && ltb 0 bytes) && eqb bytes selected) && not (ltb 8192 bytes)) }
+pub fn export_verified(saved: bool, same_path: bool, exact: bool, current: bool, selected: usize, bytes: usize) -> bool
+    ensures { result ≡ ((((((saved && same_path) && exact) && current) && ltb 0 bytes) && eqb bytes selected) && not (ltb 8192 bytes)) }
     ensures count { result ≡ true → eqb bytes selected ≡ true }
     ensures bounded { result ≡ true → (ltb 0 bytes && not (ltb 8192 bytes)) ≡ true }
+    ensures fresh { result ≡ true → current ≡ true }
     ensures saved_first { result ≡ true → saved ≡ true }
     ensures checked { result ≡ true → (same_path && exact) ≡ true }
 {
-    saved && same_path && exact && bytes > 0 && bytes == selected && bytes <= 8192
+    saved && same_path && exact && current && bytes > 0 && bytes == selected && bytes <= 8192
 }
 
 /// Normalize integer endpoints without wrapping an empty open boundary.
@@ -250,6 +251,18 @@ pub fn same_interval(first: usize, last: usize, low: usize, high: usize) -> bool
     ensures endpoints { result ≡ true → (eqb first low && eqb last high) ≡ true }
 {
     first <= last && first == low && last == high
+}
+
+/// The two parsed predicates must target the distinct rule columns.
+/// The text comparison must be exact and the normalized ranges identical.
+#[total]
+pub fn csv_pair(category: usize, metric: usize, label: usize, measure: usize, literal: bool, range: bool) -> bool
+    ensures { result ≡ ((((not (eqb category metric) && eqb category label) && eqb metric measure) && literal) && range) }
+    ensures columns { result ≡ true → (eqb category label && eqb metric measure) ≡ true }
+    ensures distinct { result ≡ true → eqb category metric ≡ false }
+    ensures predicates { result ≡ true → (literal && range) ≡ true }
+{
+    category != metric && category == label && metric == measure && literal && range
 }
 
 /// Never project a different column when the output field has a unique

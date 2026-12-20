@@ -108,6 +108,27 @@ fn condition<'a>(source: &str, headers: &[&str], clause: &'a str) -> Res<(usize,
     Ok((key, Comparison::Exact, value))
 }
 
+fn endpoints(comparison: &Comparison) -> Option<(usize, usize)> {
+    match comparison {
+        Comparison::Closed(a, b) => Some((*a, *b)),
+        Comparison::Strict(bound, true) => Some((0, gate::last_integer(*bound, false)?)),
+        Comparison::Strict(bound, false) => Some((gate::first_integer(*bound, false)?, usize::MAX)),
+        Comparison::Exact => None,
+    }
+}
+
+// Match the predicates themselves. A missing constraint can happen to
+// produce identical rows today and silently change a reused query tomorrow.
+fn paired(interval: &crate::interval::Interval, category: &crate::interval::Category,
+    conditions: &[(usize, Comparison, &str)]) -> bool {
+    let [a, b] = conditions else { return false; };
+    let (label, measure) = if matches!(a.1, Comparison::Exact) { (a, b) } else { (b, a) };
+    if !matches!(label.1, Comparison::Exact) { return false; }
+    let Some((low, high)) = endpoints(&measure.1) else { return false; };
+    gate::csv_pair(category.column, interval.column, label.0, measure.0,
+        category.value == label.2, interval.accepts(low, high))
+}
+
 // Validate the conditions the model actually supplied. Intersect comparisons
 // on the bound column only, before inspecting any result rows. Equivalent
 // integer endpoints are accepted even when the exact syntax differs.
@@ -118,18 +139,7 @@ fn covers(interval: &crate::interval::Interval, conditions: &[(usize, Comparison
     for (key, comparison, _) in conditions {
         if *key != interval.column { continue; }
         found = true;
-        let (first, last) = match comparison {
-            Comparison::Closed(a, b) => (*a, *b),
-            Comparison::Strict(bound, true) => {
-                let Some(last) = gate::last_integer(*bound, false) else { return false; };
-                (0, last)
-            }
-            Comparison::Strict(bound, false) => {
-                let Some(first) = gate::first_integer(*bound, false) else { return false; };
-                (first, usize::MAX)
-            }
-            Comparison::Exact => return false,
-        };
+        let Some((first, last)) = endpoints(comparison) else { return false; };
         low = low.max(first);
         high = high.min(last);
     }
@@ -167,7 +177,11 @@ pub fn query(action: &Value, sum: bool, model: bool, export: Option<&crate::expo
         }
     }
     if let Some(interval) = export.and_then(|plan| plan.interval()) {
-        if !covers(&interval, &conditions) {
+        if let Some(category) = &interval.category {
+            if !paired(&interval, category, &conditions) {
+                return Err("Filter disagrees with the category and numeric limit in the rule.".to_string());
+            }
+        } else if !covers(&interval, &conditions) {
             return Err("Filter disagrees with the numeric interval in the rule. Check both endpoints.".to_string());
         }
     }

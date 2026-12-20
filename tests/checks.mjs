@@ -1,7 +1,7 @@
 // Fast repository checks. Run from the repository root.
 import './locales.mjs'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 
@@ -38,6 +38,36 @@ for (const path of [...files, ...modules]) {
     const shell = read(path).split('\n')[0]
     if (shell === '#!/bin/sh' || shell === '#!/bin/bash') execFileSync(shell.slice(2), ['-n', path])
   }
+}
+// Validate the mutation guard without a compiler. The full gate suite
+// must still prove the original and reject every mutated implementation.
+const gate = read('gate/src/lib.rt')
+const mutate = (rule, edit) => spawnSync('sh', ['tests/gate-mutation.sh', rule, edit], { encoding: 'utf8' })
+const mutations = read('tests/gate.sh').split('\n').filter(line => line.startsWith('expect_rejection '))
+assert.ok(mutations.length > 0)
+for (const line of mutations) {
+  const parsed = /^expect_rejection (\w+) '([^']+)' /.exec(line)
+  assert.ok(parsed, line)
+  const [, rule, edit] = parsed
+  const result = mutate(rule, edit)
+  assert.equal(result.status, 0, line + '\n' + result.stderr)
+}
+console.log('PASS', mutations.length, 'gate mutations preserve specifications and change one line of the intended body')
+const dropConsent = 's/ && confirmed$//'
+const example = mutate('permit', dropConsent)
+assert.equal(example.status, 0, example.stderr)
+assert.equal(example.stdout, gate.replace(/ && confirmed$/m, ''))
+for (const [rule, edit] of [
+  ['permit', 's/nonexistent/true/'],
+  ['permit', '/ensures approved/s/confirmed/admin/'],
+  ['permit', 's/top/other/'],
+  ['permit', '/pub fn permit/s/admin/operator/'],
+  ['hex_read', dropConsent],
+  ['permit', '/ && confirmed$/d'],
+]) {
+  const result = mutate(rule, edit)
+  assert.equal(result.status, 1, edit)
+  assert.match(result.stderr, /exactly one changed body line/)
 }
 execFileSync('python3', ['-B', '-m', 'unittest', 'discover', '-s', 'tests/live'], { stdio: 'inherit' })
 execFileSync(process.execPath, ['--check', 'tests/live/model.mjs'])

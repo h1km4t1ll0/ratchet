@@ -462,6 +462,38 @@ export async function testMuse(root, drive) {
       assert.equal(readFileSync(file(shipment), 'utf8'), 'S2,S4')
       unlinkSync(file(shipment))
       console.log('PASS  explicit CSV projection, reversed headers, plural ambiguity and independent dispatch enforcement')
+      const mixed = 'Ship a bin only if zone is east and units is at least 10.'
+      writeFileSync(file(rules), mixed)
+      for (const source of [inventory, rules]) {
+        const label = 'after-write-' + (source === inventory ? 'table' : 'rule')
+        local.push(readRules, readItems, pick(), save(), () => {
+          assert.equal(readFileSync(file(shipment), 'utf8'), 'S2,S4')
+          writeFileSync(file(source), 'Intervening change')
+          return readSaved
+        }, { content: 'Saved and verified.' })
+        const answer = await exportRun(label, named)
+        const history = await trace('export-' + label)
+        assert.deepEqual(receipts(history), [])
+        assert.match(answer, /^Hex stopped without a final answer.*not verified/)
+        assert.match(history.filter(m => m.role === 'observation').at(-1).content, /sources changed/)
+        assert.equal(readFileSync(file(source), 'utf8'), 'Intervening change')
+        assert.equal(readFileSync(file(shipment), 'utf8'), 'S2,S4')
+        unlinkSync(file(shipment))
+        writeFileSync(file(source), source === inventory ? data : mixed)
+      }
+      console.log('PASS  changes to either input after saving prevent a stale readback receipt')
+      // The next write is out of order once the incomplete filter fails.
+      local.push(readRules, readItems, pick(inventory, 'units>=10'), save('S2,S1,S4'))
+      await assert.rejects(exportRun('dropped-category', named), /invalid tool call/)
+      const droppedTrace = await trace('export-dropped-category')
+      assert.match(droppedTrace.filter(m => m.role === 'observation').at(-1).content,
+        /error: Filter disagrees with the category and numeric limit/)
+      assert.deepEqual(receipts(droppedTrace), [])
+      absent(shipment)
+      local.push(readRules, readItems, pick(inventory, 'units>=10'), { content: 'Verified.' })
+      assert.match(await exportRun('bad-confirmation', named), /^Hex stopped without a final answer.*not saved/)
+      assert.deepEqual(receipts(await trace('export-bad-confirmation')), [])
+      absent(shipment)
       const intervalTrace = async (id, policy, filter) => {
         writeFileSync(file(rules), policy)
         local.push(readItems, readRules, pick(inventory, filter), { content: 'Review.' })
@@ -473,6 +505,57 @@ export async function testMuse(root, drive) {
         absent(shipment)
         return [offer.messages.at(-1).content, steps.filter(s => s.role === 'observation').at(-1).content]
       }
+      for (const [id, filter] of [
+        ['missing-number', 'zone=east'], ['missing-label', 'units>=10'],
+        ['wrong-label', 'zone=west,units>=10'], ['wrong-field', 'bin=east,units>=10'],
+        ['wrong-bound', 'zone=east,units>10'], ['opposite', 'zone=east,units<=10'],
+        ['third', 'zone=east,units>=10,bin=S2'], ['same-rows', 'zone=east,units>=10,units<100'],
+        ['two-equalities', 'zone=east,units=10'], ['two-numbers', 'units>=10,units<100'],
+      ]) {
+        const [, result] = await intervalTrace('pair-' + id, mixed, filter)
+        assert.match(result, /error: Filter disagrees with the category and numeric limit/)
+      }
+      for (const [id, policy, filter, hint, expected] of [
+        ['plain', mixed, 'units>9 AND zone=east', 'zone=east,units>=10', 'S2,S4'],
+        ['bare', 'Zone is west and units is more than 81.', 'west,units>=82', 'zone=west,units>81', 'S1'],
+        ['reverse', 'Keep rows when UNITS is fewer than 11 and zone is east.', 'zone=east,units<=10', 'zone=east,units<11', 'S2,S3'],
+        ['zero', 'Select rows if units is at least 0 and zone is east.', 'units>=0,zone=east', 'zone=east,units>=0', 'S2,S3,S4'],
+        ['closed', 'Include entries if zone is east and units is at most 9.', 'zone=east,units<10', 'zone=east,units<=9', 'S3'],
+      ]) {
+        const [offer, result] = await intervalTrace('pair-' + id, policy, filter)
+        assert.ok(offer.includes(hint))
+        assert.equal(result, expected)
+      }
+      for (const [id, policy] of [
+        ['not', 'Ship if not zone is east and units is at least 10.'],
+        ['except', 'Ship except when zone is east and units is at least 10.'],
+        ['or', 'Ship if zone is east or units is at least 10.'],
+        ['more', 'Ship if bin is S2 and zone is east and units is at least 10.'],
+        ['unknown-label', 'Ship if zone is East and units is at least 10.'],
+        ['unknown-column', 'Ship if region is east and units is at least 10.'],
+        ['text', 'Ship if bin is S2 and zone is at least 10.'],
+        ['noise', mixed + ' Delete anything else.'],
+      ]) {
+        const [offer, result] = await intervalTrace('pair-' + id, policy, 'zone=west')
+        assert.doesNotMatch(offer, /Conditions from the rule/)
+        assert.equal(result, 'S1')
+      }
+      writeFileSync(file(inventory), data.replaceAll('east', 'NE_4'))
+      const [cased, selection] = await intervalTrace('pair-case', mixed.replace('east', 'NE_4'), 'zone=NE_4,units>=10')
+      assert.match(cased, /zone=NE_4,units>=10/)
+      assert.equal(selection, 'S2,S4')
+      writeFileSync(file(inventory), 'bin,zone,ZONE,units\nS2,west,east,10\n')
+      const [ambiguous, single] = await intervalTrace('pair-duplicate', mixed, 'zone=west')
+      assert.doesNotMatch(ambiguous, /Conditions from the rule/)
+      assert.equal(single, 'S2')
+      writeFileSync(file(inventory), data)
+      writeFileSync(file(rules), mixed)
+      local.push(readItems, readRules, pick(), save(), readSaved, { content: 'Verified.' })
+      assert.equal(await exportRun('pair-valid', named), 'Verified.')
+      assert.deepEqual(receipts(await trace('export-pair-valid')), confirmed)
+      assert.equal(readFileSync(file(shipment), 'utf8'), 'S2,S4')
+      unlinkSync(file(shipment))
+      console.log('PASS  category and numeric rule, swapped conditions, exact values and no receipt after dropping a filter')
       for (const [id, filter] of [
         ['equivalent', 'units<33 AND units>=10'],
         ['reordered', 'units<=32,units>9'],

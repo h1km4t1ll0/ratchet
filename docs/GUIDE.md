@@ -71,6 +71,8 @@ For a single output field, try `Create result.txt containing only product codes,
 
 For a two-sided integer range, name the column exactly in the policy file. For example, `Select a batch if count is at least 4 and less than 7.` Hex can check that both numeric limits are preserved. If the tool reports a mismatch, review the filter in the trace. In this example the matching integers are 4, 5 and 6. Review any other conditions separately.
 
+To combine a category and a limit, try `Select an item if category is books and price is at most 15.` in a rule file for the example catalog. The matching SKU is `C`. Check the exact spelling of the category in the table. For this form Hex requires both conditions and rejects extra filters. A change to either input before readback prevents a receipt. If the save already succeeded, inspect the output before retrying.
+
 This workflow supports one input CSV, one optional rule file ending in `.txt` or `.md`, and one new output. Use simple relative filenames without spaces. Name the file directly after “create”, “write” or “save” and request a comma-separated list. The parser also recognizes common Russian equivalents. Each input must fit in one observation (8,192 characters). Allow five steps, or six with a separate rule file, including the final reply. If there are no matches, Hex will not write a file in this mode.
 
 #### Save a query for next time

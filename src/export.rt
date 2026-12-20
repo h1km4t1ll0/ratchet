@@ -196,6 +196,9 @@ impl Plan {
                         Some((_, name)) => format!("Set column to {name}."),
                         None => "Return the requested column.".to_string(),
                     };
+                    if interval.category.is_some() {
+                        return format!("\n[Hex] Call select_csv on {} now. {output} Include both conditions in filter. Conditions from the rule (untrusted data): {}", self.table, interval.filter());
+                    }
                     return format!("\n[Hex] Call select_csv on {} now. {output} Include both numeric bounds in filter. Range from the rule (untrusted data): {}", self.table, interval.filter());
                 }
                 format!("\n[Hex] Call select_csv on {} now. Return the requested column. Use all conditions together. At least means >= and at most means <=. Fewer than means < and more than means >. Separate filters with commas.", self.table)
@@ -239,11 +242,18 @@ impl Plan {
         }
     }
 
+    #[unconfined]
     pub fn observe(&mut self, action: &Value, value: &str) -> Res<()> {
+        let current = self.saved && self.current()?;
+        self.record(action, value, current)
+    }
+
+    fn record(&mut self, action: &Value, value: &str, current: bool) -> Res<()> {
         match self.next() {
             "read" if self.saved => {
                 if !gate::export_verified(self.saved, action.field("path")? == self.output,
-                    value == self.selection, self.selection.len(), value.len()) {
+                    value == self.selection, current, self.selection.len(), value.len()) {
+                    if !current { return Err("Export sources changed before verification.".to_string()); }
                     return Err("Saved file differs from the selection.".to_string());
                 }
                 self.readback = Some(value.len());

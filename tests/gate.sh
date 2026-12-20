@@ -10,7 +10,7 @@ expect_rejection() {
     rule=$1
     change=$2
     description=$3
-    sed "$change" gate/src/lib.rt > "$tmp/src/lib.rt"
+    sh tests/gate-mutation.sh "$rule" "$change" > "$tmp/src/lib.rt"
     if scripts/prove "$tmp" >"$tmp/log" 2>&1; then
         echo "Expected Rattle to reject $description." >&2
         exit 1
@@ -27,7 +27,7 @@ expect_rejection runner_verdict 's/bytes == 64 \&\& hex/bytes == 64/' 'a non-hex
 expect_rejection runner_frame 's/terminated \&\& fields == 1/fields == 1/' 'a truncated runner frame'
 expect_rejection runner_frame 's/fields == 1/fields >= 1/' 'an extra runner field'
 expect_rejection runner_frame 's/(!line \&\& done)/(!line || done)/' 'a missing completion signal'
-expect_rejection hex_call 's/(custom \&\& (input || post))/(custom || (input || post))/' 'an unrestricted custom tool'
+expect_rejection hex_call '/^    (custom /s/(custom \&\& (input || post))/(custom || (input || post))/' 'an unrestricted custom tool'
 expect_rejection hex_read 's/enabled \&\& reads < 8/reads < 8/' 'a read with a disabled tool'
 expect_rejection hex_read 's/reads < 8/reads < 9/' 'a ninth data request'
 expect_rejection model_call 's/offered \&\& (!native || structured)/offered/' 'a printed native call'
@@ -60,11 +60,17 @@ expect_rejection export_copy 's/current \&\& target \&\& exact/current \&\& exac
 expect_rejection export_copy 's/current \&\& target \&\& exact/current \&\& target/' 'exporting a rewritten selection'
 expect_rejection export_copy '/pub fn export_copy/,/^}/s/exact \&\& bytes > 0/exact/' 'an empty export'
 expect_rejection export_copy '/pub fn export_copy/,/^}/s/bytes <= 8192/bytes <= 8193/' 'an oversized export'
-expect_rejection export_verified 's/saved \&\& same_path/same_path/' 'confirming a denied export'
-expect_rejection export_verified 's/saved \&\& same_path/saved/' 'confirming another file'
-expect_rejection export_verified 's/same_path \&\& exact/same_path/' 'confirming different bytes'
-expect_rejection export_verified '/pub fn export_verified/,/^}/s/exact \&\& bytes > 0/exact/' 'an empty readback'
-expect_rejection export_verified 's/bytes == selected \&\& //' 'a receipt with a different byte count'
+expect_rejection export_verified '/^    saved /s/saved \&\& same_path/same_path/' 'confirming a denied export'
+expect_rejection export_verified '/^    saved /s/saved \&\& same_path/saved/' 'confirming another file'
+expect_rejection export_verified '/^    saved /s/same_path \&\& exact/same_path/' 'confirming different bytes'
+expect_rejection export_verified '/pub fn export_verified/,/^}/s/current \&\& bytes > 0/current/' 'an empty readback'
+expect_rejection export_verified '/pub fn export_verified/,/^}/s/ \&\& current \&\& bytes/ \&\& bytes/' 'a readback after an input changed'
+expect_rejection csv_pair '/^    category /s/category != metric \&\& //' 'binding both predicates to one column'
+expect_rejection csv_pair '/^    category /s/category == label \&\& //' 'testing the label on another column'
+expect_rejection csv_pair '/^    category /s/metric == measure \&\& //' 'testing a different numeric column'
+expect_rejection csv_pair '/^    category /s/literal \&\& range/range/' 'accepting another category'
+expect_rejection csv_pair '/^    category /s/literal \&\& range/literal/' 'ignoring the threshold of a mixed rule'
+expect_rejection export_verified '/^    saved /s/bytes == selected \&\& //' 'a receipt with a different byte count'
 expect_rejection export_verified '/pub fn export_verified/,/^}/s/bytes <= 8192/bytes <= 8193/' 'a readback beyond the export limit'
 expect_rejection first_integer 's/bound.checked_add(1)/Some(bound)/' 'including an open lower limit'
 expect_rejection last_integer 's/bound.checked_sub(1)/Some(bound)/' 'including an open upper limit'
