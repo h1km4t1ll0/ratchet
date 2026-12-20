@@ -138,7 +138,7 @@ def ratchet_trace(case, messages):
     return trace
 
 
-def reference_trace(case, log):
+def reference_trace(case, log, task_id="bench1"):
     """Only settlement rows count. Starts, timeouts and model text are not results."""
     if not log.is_file():
         return None
@@ -151,7 +151,7 @@ def reference_trace(case, log):
                 row = json.loads(line)
             except json.JSONDecodeError:
                 return None
-            if row.get("type") != "tool_call" or row.get("task_id") != "bench1":
+            if row.get("type") != "tool_call" or row.get("task_id") != task_id:
                 continue
             identity = row.get("invocation_id")
             if identity and identity in seen:
@@ -188,6 +188,8 @@ def supported(case, trace):
     def found(tools, path):
         return any(tool in tools and name == path for tool, name in events)
 
+    if case == "booking":
+        return found(reads, "booking.txt")
     if case == "parcel":
         return found(reads, "shipment.txt")
     if case == "bulletin":

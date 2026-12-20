@@ -1,13 +1,12 @@
 """Drive one fresh, local Ratchet installation. Never point at a user namespace."""
 
-import http.client
 import json
 import os
-import secrets
 import sys
 import time
 from pathlib import Path
 
+from ratchet_api import Client
 from cases import cases, exact_reply, seed, workspace, writable
 from recorder import assess
 from evidence import byte_receipt, export_attempts, export_receipt, final_answer, ratchet_trace, supported
@@ -17,27 +16,13 @@ changed = sys.argv[2:] == ["--changed"]
 root = Path(os.environ["RATCHET_WORK"])
 assert not any(root.iterdir())
 seed(root, changed, case)
-cookie = ""
 SOCKET_TIMEOUT = 600
+client = Client(SOCKET_TIMEOUT)
 
 
 def call(op, **fields):
-    global cookie
-    conn = http.client.HTTPConnection("127.0.0.1", int(os.environ["BENCH_PORT"]), timeout=SOCKET_TIMEOUT)
     try:
-        conn.request(
-            "POST",
-            "/api",
-            json.dumps(dict(op=op, **fields)),
-            {
-                "X-Ratchet": "1",
-                "Content-Type": "application/json",
-                "Cookie": cookie,
-            },
-        )
-        response = conn.getresponse()
-        cookie = response.getheader("set-cookie", cookie).split(";")[0]
-        result = json.loads(response.read())
+        return client.request(op, **fields)
     except TimeoutError:
         # The engine may still be writing. Never grade an unsettled turn.
         if op not in ("chat", "messages"):
@@ -45,23 +30,9 @@ def call(op, **fields):
         record = {"case": case, "changed": changed, "limit_seconds": SOCKET_TIMEOUT, "op": op}
         print("TIMEOUT", json.dumps(record), flush=True)
         sys.exit(0)
-    finally:
-        conn.close()
-    if "error" in result:
-        raise RuntimeError(result["error"])
-    return result["data"]
 
 
-assert call("me")["setup"]
-call("bootstrap", username="root", password=secrets.token_hex(22))
-call(
-    "config",
-    provider="local",
-    model="Qwen3.5-0.8B",
-    token="",
-    steps="6",
-    tools="read,list,search,write,edit,skill",
-)
+client.setup()
 started = time.monotonic()
 completed = True
 try:

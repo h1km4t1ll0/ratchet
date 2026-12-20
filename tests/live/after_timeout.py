@@ -9,12 +9,13 @@ from recorder import snapshot
 
 
 def partial(case, changed, data):
+    task = "bench2" if case == "booking" and changed else "bench1"
     log = data / "logs" / "tools.jsonl"
     trace = None
     try:
         # The task may have stopped halfway through a log entry.
         if not log.is_symlink() and log.is_file() and log.stat().st_size <= 4194304:
-            trace = reference_trace(case, log)
+            trace = reference_trace(case, log, task)
     except (OSError, ValueError, TypeError, AttributeError):
         pass
     return {
@@ -22,10 +23,14 @@ def partial(case, changed, data):
         "changed": changed,
         "trace": trace,
         "trace_ok": supported(case, trace),
-        "snapshot": snapshot(case, data / "task_drives" / "bench1", changed),
+        "snapshot": snapshot(case, data / "task_drives" / task, changed),
     }
 
 
+def data_directory():
+    return Path.home() / "Ouroboros" / "data"
+
+
 if __name__ == "__main__":
-    data = Path.home() / "Ouroboros" / "data"
+    data = data_directory()
     print("PARTIAL", json.dumps(partial(sys.argv[1], sys.argv[2:] == ["--changed"], data)))
