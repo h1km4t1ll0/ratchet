@@ -654,5 +654,6 @@
   "Reports that will stop": "停止するレポート数",
   "The tool or its reports changed. Review the removal again.": "ツールまたはレポートが変更されました。削除内容を再度確認してください。",
   "Tool removed": "ツールを削除しました",
-  "The event must span a whole number of tool input units.": "予定の長さはツールの入力単位の整数倍である必要があります。"
+  "The event must span a whole number of tool input units.": "予定の長さはツールの入力単位の整数倍である必要があります。",
+  "Copy the selected result manually.": "選択した結果を手動でコピーしてください。"
 }

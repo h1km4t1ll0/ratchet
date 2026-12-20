@@ -1,3 +1,4 @@
+import { eventAnswer, offerEventCopy } from './event-result.js'
 import { button } from '../controls.js'
 import { openReport } from './local-reports.js'
 import { chooseFile, discardFile, trialInput, hasEvent, hasAttachment } from './tool-input.js'
@@ -63,10 +64,9 @@ export function inspection(
         : await api(preview ? 'previewScript' : 'verifyScript', { id: f.dataset.job, script })
       if (!active(f) || scriptSource(f) !== script) return
       if (tool && preview && trialInput(f) !== input) return
-      if (event && calendar && (!result || !('operand' in result) ||
-          result.operand !== String(Number(input) / calendar.unitMinutes) || result.proof !== calendar.proof)) {
-        throw Error(tr('Ratchet server unavailable'))
-      }
+      const answer = event && calendar && result && 'operand' in result
+        ? eventAnswer(tool.name, calendar, input, result) : undefined
+      if (event && !answer) throw Error(tr('Ratchet server unavailable'))
       checkInspection(result, preview, tool)
       const badge = proofBadge(result.proof, preview ? 'preview' : 'verify')
       if (!badge) throw Error(tr('Ratchet server unavailable'))
@@ -75,6 +75,12 @@ export function inspection(
       if (preview) {
         output.textContent = result.output || tr('Done. No data for report.')
         output.hidden = false
+        if (tool && answer) {
+          offerEventCopy(output, answer, () => active(f) && f.ariaBusy !== 'true' &&
+            hasEvent(f) && input === trialInput(f) && tool.proof === result.proof &&
+            summary.querySelector('.proof-info code')?.textContent === result.proof &&
+            !output.hidden, options.notice)
+        }
         if (tool && !hasAttachment(f)) {
           offerCase(f, input, result.output)
           if (result.localKind === 'decimal' || result.localKind === 'text') {

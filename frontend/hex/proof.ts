@@ -103,8 +103,8 @@ export function codeEditor(tool?: { name: string; script: string; calendar?: unk
     </div>
     <div class="file-input" hidden>
       <div class="row"><strong class="file-size grow"></strong>${button('discardToolFile', null, tr('Detach file'), '', 'quiet')}</div>
-      <small class="event-range"></small><code class="event-operand"></code>
       <div class="file-content pre" tabindex="0"></div>
+      <small class="event-range"></small><code class="event-operand"></code>
       <small class="file-send"></small>
     </div>` : ''}
     <div class="code-actions">

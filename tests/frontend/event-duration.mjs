@@ -47,3 +47,40 @@ test('a calendar import never guesses a date, an occurrence or an end time', () 
     extra('dtend:20240301T004500Z'), extra('STATUS:CONFIRMED'), extra('INVALID'),
   ]) assert.equal(eventDuration(text), undefined, text.slice(0, 400))
 })
+
+test('calendar labels reconstruct every canonical conversion from elapsed minutes', async () => {
+  const { eventAnswer } = await import('../../web/hex/event-result.js')
+  const proof = 'f'.repeat(64)
+  const sizes = { weeks: 10080, days: 1440, hours: 60, minutes: 1, seconds: 1 / 60 }
+  for (const [from, size] of Object.entries(sizes)) {
+    if (size < 1) continue
+    for (const [to, target] of Object.entries(sizes)) {
+      if (target >= size) continue
+      const value = String(2 * size / target)
+      const calendar = { proof, receipt: 'b'.repeat(64), unitMinutes: size }
+      const result = { proof, output: value, operand: '2' }
+      const name = from + '_to_' + to
+      const minutes = String(2 * size)
+      assert.equal(eventAnswer(name, calendar, minutes, result), value + ' ' + to)
+      for (const wrong of [{ output: '0' }, { output: '0' + value }, { operand: '1' }, { proof: 'a'.repeat(64) }]) {
+        assert.equal(eventAnswer(name, calendar, minutes, { ...result, ...wrong }), undefined)
+      }
+      assert.equal(eventAnswer(name, { ...calendar, unitMinutes: size + 1 }, minutes, result), undefined)
+    }
+  }
+})
+
+test('calendar labels refuse fractions, malformed units, embedded output and out-of-range values', async () => {
+  const { eventAnswer } = await import('../../web/hex/event-result.js')
+  const proof = 'f'.repeat(64)
+  const calendar = { proof, receipt: 'b'.repeat(64), unitMinutes: 60 }
+  const trial = { proof, output: '7200', operand: '2' }
+  for (const bad of ['hours_to_hours', 'hours_to_week', 'hours_to_seconds_more', 'hours_to_constructor', 'other']) {
+    assert.equal(eventAnswer(bad, calendar, '120', trial), undefined)
+  }
+  for (const bad of ['0', '120.0', '0120', '-1', '80', '120\n', '4294967296']) {
+    assert.equal(eventAnswer('hours_to_seconds', calendar, bad, trial), undefined)
+  }
+  const changed = { ...trial, output: '7200\nMeeting on Tuesday' }
+  assert.equal(eventAnswer('hours_to_seconds', calendar, '120', changed), undefined)
+})

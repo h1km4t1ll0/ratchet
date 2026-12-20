@@ -654,5 +654,6 @@
   "Reports that will stop": "Informes que se detendrán",
   "The tool or its reports changed. Review the removal again.": "La herramienta o sus informes han cambiado. Revisa la eliminación de nuevo.",
   "Tool removed": "Herramienta eliminada",
-  "The event must span a whole number of tool input units.": "La duración del evento debe ser un múltiplo entero de la unidad de entrada de la herramienta."
+  "The event must span a whole number of tool input units.": "La duración del evento debe ser un múltiplo entero de la unidad de entrada de la herramienta.",
+  "Copy the selected result manually.": "Copia el resultado seleccionado manualmente."
 }

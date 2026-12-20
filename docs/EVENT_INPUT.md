@@ -23,3 +23,11 @@ On [3da8abc](https://github.com/h1km4t1ll0/ratchet/tree/3da8abc192460b636f8e5b79
 * The proof covers the stated arithmetic. It assumes correct unit metadata and elapsed minutes. File parsing, browser requests, storage, permissions and the mapping from a recognized source to its unit have independent tests.
 
 Run the real [offline installation tests](../tests/integration/event-input.mjs) through the project integration suite with Chromium. The [protocol tests](../tests/receipts/calendar_checks.py) use deliberately inconsistent peers to check all four unit sizes, boundaries, changed identities and incorrect results. The [browser fixtures](../tests/browser/calendar-tools.mjs) can also substitute a stale proof or wrong operand. The [mutation suite](../tests/gate.sh) requires a failed proof for zero duration, truncation, rounding up and ignoring the unit.
+
+## Taking the result to another app
+
+After a successful calendar test the inspector shows the converted amount and localized unit beside **Copy**. For the two-hour case in English the outgoing text is exactly “7200 seconds”. The browser independently reconstructs the duration from the original minutes and checks the canonical unit pair, operand, digest and complete numeric result. A mismatch clears the previous result. This additional check is ordinary TypeScript outside the Rattle proof.
+
+Use the button or focus it and press Enter. The browser writes just the displayed amount and unit to the system clipboard. This action never reads the clipboard, contacts an external service or selects a recipient. Other applications may have access to clipboard contents. A denied or unavailable clipboard leaves the text selected for manual copying. Dismissing the inspector, detaching the event or starting another trial invalidates the control. These actions cannot retract text already copied.
+
+The [Chromium checks](../tests/browser/calendar-copy.mjs) use a disposable browser context and initialize the test clipboard with synthetic data before reading it. They cover keyboard activation, altered identity, an untrusted click, denied writes, exact text and the absence of network requests during copying.

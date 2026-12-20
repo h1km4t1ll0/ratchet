@@ -654,5 +654,6 @@
   "Reports that will stop": "将停止的报告数量",
   "The tool or its reports changed. Review the removal again.": "工具或其报告已更改。请重新检查删除操作。",
   "Tool removed": "工具已移除",
-  "The event must span a whole number of tool input units.": "日程时长必须为工具输入单位的整数倍。"
+  "The event must span a whole number of tool input units.": "日程时长必须为工具输入单位的整数倍。",
+  "Copy the selected result manually.": "请手动复制选中的结果。"
 }

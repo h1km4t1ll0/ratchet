@@ -22,7 +22,9 @@ export async function checkCalendarTools(page) {
     if (req.op === 'verifyTool') return reply({ proof, output: '' })
     if (req.op === 'previewEventMinutes') {
       const operand = req.id === name ? '80' : '2'
-      return reply({ output: String(Number(req.input) * 60),
+      const valid = String(Number(req.input) * 60)
+      const output = fault === 'output' ? '432000' : fault === 'private' ? valid + ' private meeting' : valid
+      return reply({ output,
         proof: fault === 'proof' ? 'f'.repeat(64) : proof,
         operand: fault === 'quantity' ? '120' : operand })
     }

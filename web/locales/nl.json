@@ -654,5 +654,6 @@
   "Reports that will stop": "Rapporten die stoppen",
   "The tool or its reports changed. Review the removal again.": "Het hulpmiddel of de rapporten zijn gewijzigd. Controleer de verwijdering opnieuw.",
   "Tool removed": "Hulpmiddel verwijderd",
-  "The event must span a whole number of tool input units.": "De duur moet een geheel veelvoud zijn van de invoereenheid van het hulpmiddel."
+  "The event must span a whole number of tool input units.": "De duur moet een geheel veelvoud zijn van de invoereenheid van het hulpmiddel.",
+  "Copy the selected result manually.": "Kopieer het geselecteerde resultaat handmatig."
 }

@@ -654,5 +654,6 @@
   "Reports that will stop": "Raporty, które zostaną zatrzymane",
   "The tool or its reports changed. Review the removal again.": "Narzędzie lub jego raporty uległy zmianie. Sprawdź ponownie przed usunięciem.",
   "Tool removed": "Usunięto narzędzie",
-  "The event must span a whole number of tool input units.": "Czas trwania wydarzenia musi być całkowitą wielokrotnością jednostki wejściowej narzędzia."
+  "The event must span a whole number of tool input units.": "Czas trwania wydarzenia musi być całkowitą wielokrotnością jednostki wejściowej narzędzia.",
+  "Copy the selected result manually.": "Skopiuj zaznaczony wynik ręcznie."
 }

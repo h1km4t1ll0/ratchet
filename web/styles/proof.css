@@ -355,6 +355,14 @@
 .event-range {
   font-variant-numeric: tabular-nums;
 }
+.event-range span {
+  display: inline-block;
+  max-width: 100%;
+}
+.event-operand:not(:empty) {
+  display: block;
+  margin-block: 4px;
+}
 .file-input {
   margin-block: 10px;
   min-width: 0;
@@ -440,4 +448,15 @@ details.packing summary {
 .packing > div code {
   white-space: normal;
   font-variant-numeric: tabular-nums;
+}
+
+.event-answer {
+  white-space: normal;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.event-answer strong {
+  overflow-wrap: anywhere;
+  user-select: text;
 }

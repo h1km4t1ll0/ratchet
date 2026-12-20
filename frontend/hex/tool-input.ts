@@ -78,7 +78,11 @@ export function chooseFile(button: HTMLButtonElement, wait: Wait, active: (f: HT
         text = String(duration.minutes)
         label = tr('Interval in minutes')
         notice = tr('Only Test run sends the minutes. The calendar stays on this device.')
-        required('.event-range', form).textContent = duration.start + ' → ' + duration.end
+        const start = document.createElement('span')
+        const end = document.createElement('span')
+        start.textContent = duration.start
+        end.textContent = duration.end
+        required('.event-range', form).replaceChildren(start, ' → ', end)
       }
       files.set(form, { text, event: !!calendar })
       required('.file-content', form).innerHTML = sampleText(text)

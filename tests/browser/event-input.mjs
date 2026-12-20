@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { checkCalendarCopy } from './calendar-copy.mjs'
 import assert from 'node:assert/strict'
 
 // Both the browser fixture and the live runner use the same local export.
@@ -57,7 +58,8 @@ export async function checkEventInput(page, liveProof) {
     await box.locator('[data-act=testJob]').press('Space')
     const result = box.locator('.dry-run')
     await result.waitFor({ timeout: 180000 })
-    assert.equal(await result.textContent(), '4800')
+    const seconds = new Intl.NumberFormat(locale, { style: 'unit', unit: 'second', unitDisplay: 'long', useGrouping: false })
+    assert.equal(await result.locator('.event-answer strong').textContent(), seconds.format(4800))
     assert.equal(await box.locator('#jobSummary .proof-info code').textContent(), liveProof)
     assert.equal(await box.locator('[data-act=captureToolCase]').count(), 0)
     assert.deepEqual(ops(), [['verifyTool', ''], ['previewEventMinutes', '80']])
@@ -109,7 +111,7 @@ export async function checkHourInput(page, proof, inject) {
     assert.deepEqual(requests, [])
     await run.press('Enter')
     await result.waitFor({ timeout: 180000 })
-    assert.equal(await result.textContent(), '7200')
+    assert.match(await result.locator('.event-answer strong').textContent(), /^7200\D+$/)
     assert.equal(await form.locator('#jobSummary .proof-info code').textContent(), proof)
     const calls = requests.filter(([url]) => url.endsWith('/api')).map(([, body]) => JSON.parse(body))
     assert.equal(calls.length, 1)
@@ -119,17 +121,22 @@ export async function checkHourInput(page, proof, inject) {
     assert.match(receipt, /^[0-9a-f]{64}$/)
     assert.doesNotMatch(JSON.stringify(requests), /travel\.ics|private|secret-calendar|calendar\.invalid|2026100|2026-10-0|VEVENT/)
     assert.equal(await form.locator('[data-act=captureToolCase],[data-act=scheduleTrial]').count(), 0)
+    const beforeCopy = requests.length
+    await checkCalendarCopy(page, form, inject)
+    assert.equal(requests.length, beforeCopy)
     if (inject) {
-      for (const fault of ['quantity', 'proof']) {
+      for (const fault of ['quantity', 'proof', 'output', 'private']) {
         inject(fault)
         await run.press('Enter')
         await error.waitFor()
         assert.equal(await result.textContent(), '')
+        assert.equal(await form.locator('[data-act=copyEventResult]').count(), 0)
         assert.equal(await form.locator('#jobSummary .proof').count(), 0)
       }
     }
     await form.locator('[data-act=discardToolFile]').press('Enter')
     assert.equal(await form.locator('.event-operand').textContent(), '')
+    assert.equal(await form.locator('[data-act=copyEventResult]').count(), 0)
     assert.equal(await form.locator('[name=input]').inputValue(), 'private draft')
     console.log('PASS  partial hours blocked locally, two whole hours use the pinned operand and preserve the draft')
   } finally {
