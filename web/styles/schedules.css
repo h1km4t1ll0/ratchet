@@ -435,3 +435,29 @@ dialog:has(.hex-panel, .hex-request) {
 .hex-panel details + details {
   margin-top: 0;
 }
+.week-picks:not([hidden]) {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.week-picks .quiet {
+  flex: 1 1 44px;
+  min-height: 44px;
+  padding: 6px 2px;
+  background: #292c30;
+  border: 1px solid #44474d;
+}
+.week-picks .clip {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.week-picks [aria-pressed='true'] {
+  color: #ffb184;
+  background: #392c24;
+  border-color: #b36640;
+  font-weight: 600;
+}
+.week-picks [aria-disabled='true'] {
+  cursor: default;
+}

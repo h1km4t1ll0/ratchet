@@ -40,14 +40,19 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
     if (!feed) return
     const pin = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 140
     const previousY = feed.scrollTop
-    const expanded = Array.from(feed.querySelectorAll('details')).map((x) => x.open)
+    const details = () => [...feed.querySelectorAll('details')].filter(row => !row.closest('#chatEdit'))
+    const expanded = details().map(row => row.open)
     const fragment = document.createElement('template')
     fragment.innerHTML = renderFeed(s, messages, pending, me.role === 'admin', id, isChecking(), me.tenant)
     const current = feed.querySelector('.thread'),
       next = fragment.content.querySelector('.thread')
     if (current && next) {
-      const from = Array.from(current.children),
-        to = Array.from(next.children)
+      // A schedule editor is local to this thread, not a message. Keep the
+      // original node (including focus, base and pending comparisons) only
+      // while the same editable task is still present in the new feed.
+      const editor = current.querySelector<HTMLFormElement>(':scope > #chatEdit')
+      const from = Array.from(current.children).filter(row => row !== editor)
+      const to = Array.from(next.children)
       for (let i = 0; i < Math.max(from.length, to.length); i++) {
         if (!to[i]) from[i].remove()
         else if (!from[i]) current.append(to[i])
@@ -58,8 +63,14 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
         )
           from[i].replaceWith(to[i])
       }
+      if (editor) {
+        const anchor = [...current.querySelectorAll(':scope > .live-job')].find(row =>
+          row.querySelector<HTMLButtonElement>('[data-act=editInThread]')?.dataset.id === editor.dataset.job)
+        if (!anchor) editor.remove()
+        else if (editor.previousElementSibling !== anchor) anchor.after(editor)
+      }
     } else feed.replaceChildren(fragment.content)
-    if (!force) feed.querySelectorAll('details').forEach((el, i) => (el.open = !!expanded[i]))
+    if (!force) details().forEach((el, i) => (el.open = !!expanded[i]))
     mountReasoning(feed, id)
     bind($<HTMLFormElement>('#chatPlan'))
     repaint()

@@ -598,5 +598,7 @@
   "The changes fit together.": "这些更改可以合并。",
   "Review the draft before saving.": "请在保存前检查草稿。",
   "Apply to draft": "应用到草稿",
-  "Verified program changed": "已验证的程序发生了变化"
+  "Verified program changed": "已验证的程序发生了变化",
+  "Days of the week": "每周运行日",
+  "Choose a run time.": "请选择运行时间。"
 }

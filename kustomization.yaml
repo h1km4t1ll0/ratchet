@@ -42,6 +42,7 @@ configMapGenerator:
       - web/chat/skills.js
   - name: ratchet-hex
     files:
+      - web/hex/calendar.js
       - web/hex/counts.js
       - web/hex/flows.js
       - web/hex/forms.js
@@ -51,6 +52,7 @@ configMapGenerator:
       - web/hex/proof.js
       - web/hex/review.js
       - web/hex/schedule-edit.js
+      - web/hex/schedule-time.js
       - web/hex/toolcases.js
   - name: ratchet-locales
     files:

@@ -598,5 +598,7 @@
   "The changes fit together.": "Правки можно объединить.",
   "Review the draft before saving.": "Проверьте черновик перед сохранением.",
   "Apply to draft": "Применить к черновику",
-  "Verified program changed": "Проверенная программа изменилась"
+  "Verified program changed": "Проверенная программа изменилась",
+  "Days of the week": "Дни недели",
+  "Choose a run time.": "Выберите время запуска."
 }

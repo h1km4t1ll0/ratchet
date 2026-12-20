@@ -598,5 +598,7 @@
   "The changes fit together.": "変更を統合できます。",
   "Review the draft before saving.": "保存する前に下書きを確認してください。",
   "Apply to draft": "下書きに適用",
-  "Verified program changed": "検証済みプログラムが変更されました"
+  "Verified program changed": "検証済みプログラムが変更されました",
+  "Days of the week": "曜日",
+  "Choose a run time.": "実行時刻を選択してください。"
 }

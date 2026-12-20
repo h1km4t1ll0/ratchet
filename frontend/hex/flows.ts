@@ -2,11 +2,13 @@ import { formState } from './forms.js'
 import { startEdit, saveEdit, scriptSource } from './schedule-edit.js'
 import { inspection } from './inspection.js'
 import { codeEditor } from './proof.js'
-import { required, errorMessage } from '../dom.js'
+import { required } from '../dom.js'
 import type { State, Plan, Feedback, Proposal, Context, Actions } from '../types.js'
 import { tr } from '../i18n.js'
 import { h, button } from '../controls.js'
-import { examples, offset, zone, runDate, frequency, heading, requestForm, planCard } from './plans.js'
+import { offset, zone, runDate, frequency } from './calendar.js'
+import { scheduleTime } from './schedule-time.js'
+import { examples, heading, requestForm, planCard } from './plans.js'
 
 interface FlowOptions extends Context {
   state: () => State
@@ -23,43 +25,8 @@ export function flows(options: FlowOptions) {
   let feedback: Feedback = {},
     plan: Plan & { id: string; offset: string },
     proposal: Proposal,
-    origin: string | null = null,
-    version = 0
-
-  function syncTime(f: HTMLFormElement) {
-    const [m, hh, d, mo, w] = required<HTMLInputElement>('[name=cron]', f).value.trim().split(/\s+/)
-    const simple = /^\d+$/.test(m) && /^\d+$/.test(hh)
-    const time = required<HTMLInputElement>('#localTime', f)
-    time.closest('label')!.hidden = !simple
-    if (simple && time !== document.activeElement) time.value = hh.padStart(2, '0') + ':' + m.padStart(2, '0')
-    const preset =
-      d === '*' && mo === '*'
-        ? simple && w === '1-5'
-          ? 0
-          : simple && w === '*'
-            ? 1
-            : m === '0' && hh === '*' && w === '*'
-              ? 2
-              : -1
-        : -1
-    f.querySelectorAll('.cron-picks button').forEach((b, i) => (b.ariaPressed = String(i === preset)))
-  }
-  async function dates(f: HTMLFormElement) {
-    syncTime(f)
-    const n = ++version
-    const shift = f.dataset.offset ?? offset()
-    const cron = required<HTMLInputElement>('[name=cron]', f).value.trim()
-    const el = required('#nextDates', f)
-    required('#freq', f).textContent = frequency(cron)
-    el.textContent = tr('Clarifying time…')
-    try {
-      const times = await api('cronPreview', { cron, offset: shift })
-      if (n === version && active(f))
-        el.textContent = `${tr('Upcoming runs')} · ` + times.map((x) => runDate(x, shift)).join('  ·  ')
-    } catch (e) {
-      if (n === version && active(f)) el.textContent = errorMessage(e)
-    }
-  }
+    origin: string | null = null
+  const time = scheduleTime(api, active)
   const bypass = () =>
     origin && !origin.startsWith('/')
       ? button('plainMessage', 'chat', tr('Just send to chat'), '', 'quiet bypass')
@@ -76,21 +43,11 @@ export function flows(options: FlowOptions) {
   }
   function bind(f: HTMLFormElement | null) {
     if (!f || f.oninput) return
-    if (!f.classList.contains('code-check')) dates(f)
-    let timer: number | undefined
+    if (!f.classList.contains('code-check')) time.dates(f)
     f.oninput = (e) => {
       if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) return
       required('.dry-run', f).hidden = true
-      if (e.target.id === 'localTime' && e.target.value) {
-        const [h, m] = e.target.value.split(':')
-        required<HTMLInputElement>('[name=cron]', f).value = [+m, +h, ...required<HTMLInputElement>('[name=cron]', f).value.trim().split(/\s+/).slice(2)].join(' ')
-      }
-      if (e.target.name === 'cron' || e.target.id === 'localTime') {
-        clearTimeout(timer)
-        timer = setTimeout(() => {
-          if (active(f)) dates(f)
-        }, 200)
-      }
+      time.change(f, e.target)
       if (e.target.name === 'script') editor.invalidate(f, e.target.value)
     }
   }
@@ -164,8 +121,13 @@ export function flows(options: FlowOptions) {
       const job = state().jobs.find((x) => x.id === k)
       const block = b.closest('.live-job')
       if (!job || !block) return
-      const previous = document.querySelector('#chatEdit')
-      if (previous) previous.remove()
+      const previous = document.querySelector<HTMLFormElement>('#chatEdit')
+      if (previous) {
+        if (previous.dataset.job !== k) return editJob(k)
+        previous.scrollIntoView({ block: 'nearest' })
+        required(previous.classList.contains('comparing') ? '.schedule-review h3' : '[name=title]', previous).focus()
+        return
+      }
       block.insertAdjacentHTML('afterend', planCard(job, true, true))
       const form = block.nextElementSibling
       if (!(form instanceof HTMLFormElement)) return
@@ -175,13 +137,7 @@ export function flows(options: FlowOptions) {
     },
     cancelEdit: (_, b) => b.form?.remove(),
     editJob,
-    cronPreset: (k, b) => {
-      const f = b.form
-      if (!f) return
-      const [h, m] = (required<HTMLInputElement>('#localTime', f).value || '09:00').split(':')
-      required<HTMLInputElement>('[name=cron]', f).value = [`${+m} ${+h} * * 1-5`, `${+m} ${+h} * * *`, '0 * * * *'][+k]
-      dates(f)
-    },
+    ...time.actions,
     rules: () =>
       dialog(
         tr('Hex rules'),
@@ -254,9 +210,10 @@ export function flows(options: FlowOptions) {
           const saved = await saveEdit(f, api, () => active(f), () => {
             editor.invalidate(f, scriptSource(f))
             required('.dry-run', f).hidden = true
-            dates(f)
+            time.dates(f)
           })
           if (!saved || !active(f)) return
+          if (f.id === 'chatEdit') f.remove()
           await render()
           notice(tr('Task updated'))
           return

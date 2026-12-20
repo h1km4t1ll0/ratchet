@@ -252,6 +252,8 @@ if (process.env.RATCHET_TEST_UI === '1') {
   const { testManualRun } = await import('./integration/manual.mjs')
   await testManualRun(url, credentials, root, cfg)
   await testEditorRecovery(url, credentials, root)
+  const { testWeeklyEditor } = await import('./integration/calendar.mjs')
+  await testWeeklyEditor(url, credentials, root)
 }
 const { testFinalTurn } = await import('./integration/reports.mjs')
 await testFinalTurn(root, cfg, drive)

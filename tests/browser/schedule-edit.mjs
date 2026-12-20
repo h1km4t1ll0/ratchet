@@ -14,16 +14,23 @@ export async function checkRecovery(page, click, form) {
   const calls = []
   const checks = []
   let current
+  let conflictPending = false
   const handler = async route => {
     const req = route.request().postDataJSON()
     if (req.op === 'verifyScript' || req.op === 'previewScript') checks.push(req.script)
     if (req.op === 'editJob') {
       calls.push(req)
+      conflictPending = true
       current ??= { ...req.base, script: changed, cron: '15 11 * * *', offset: '330',
         executable: 'b'.repeat(64), prompt: '<img src=x>' }
       return route.fulfill({ json: { error: conflict } })
     }
-    if (req.op === 'state' && current) return route.fulfill({ json: { data: { jobs: [current] } } })
+    if (req.op === 'state' && conflictPending) {
+      conflictPending = false
+      return route.fulfill({ json: { data: { jobs: [current] } } })
+    }
+    if (req.op === 'runJob')
+      return route.fulfill({ json: { data: { id: req.id, ok: false } } })
     return route.fallback()
   }
   await page.route(base + '/api', handler)
@@ -81,6 +88,12 @@ export async function checkRecovery(page, click, form) {
     const name = review.locator('[name=resolve-title][value=draft]')
     await name.focus()
     await name.press('Space')
+    if (form === '#chatEdit') {
+      await click('.live-job [data-act=runJob]')
+      await page.waitForFunction(() => document.querySelector('#toast').textContent === 'Task failed with an error')
+      assert.equal(await name.isChecked(), true)
+      assert.equal(await review.isVisible(), true)
+    }
     assert.equal(await apply.isDisabled(), true)
     await review.locator('[name=resolve-script][value=saved]').check()
     await apply.click()

@@ -1,6 +1,8 @@
 import { proofBadge } from './proof.js'
 import type { State, Plan, Job, Review, Message } from '../types.js'
-import { tr, localized, locale } from '../i18n.js'
+import { frequency, offset, zone, runDate } from './calendar.js'
+import { dayPicker } from './schedule-time.js'
+import { tr, localized } from '../i18n.js'
 import { h, button, ib, date } from '../controls.js'
 import { copyLink } from '../inside.js'
 import { icon } from '../art.js'
@@ -17,38 +19,6 @@ export const examples: Record<string, string[]> = localized(() => ({
     tr('If data is missing, ask one question'),
   ],
 }))
-export const offset = () => String(-new Date().getTimezoneOffset())
-export const zone = (n: string) =>
-  `UTC${+n < 0 ? '−' : '+'}${String(Math.floor(Math.abs(+n) / 60)).padStart(2, '0')}:${String(Math.abs(+n) % 60).padStart(2, '0')}`
-export const runDate = (t: number, n: string) =>
-  new Date(t + Number(n) * 60000).toLocaleString(locale, {
-    timeZone: 'UTC',
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-export function frequency(cron: string) {
-  const [m, hh, d, mo, w] = cron.trim().split(/\s+/)
-  if (d === '*' && mo === '*') {
-    if (hh === '*' && w === '*' && m === '*') return tr('Every minute')
-    if (hh === '*' && w === '*' && m === '0') return tr('Every hour')
-    if (hh?.startsWith('*/') && m === '0' && w === '*') return `${tr('Interval in hours')} · ` + hh.slice(2)
-    if (hh === '*' && w === '*' && m.startsWith('*/')) return `${tr('Interval in minutes')} · ` + m.slice(2)
-    if (/^\d+$/.test(m) && /^\d+$/.test(hh)) {
-      const when =
-        w === '*'
-          ? tr('Every day')
-          : w === '1-5'
-            ? tr('On weekdays')
-            : /^[0-7]$/.test(w)
-              ? new Date(2023, 0, 1 + Number(w)).toLocaleDateString(locale, { weekday: 'long' })
-              : null
-      if (when) return when + ' · ' + hh.padStart(2, '0') + ':' + m.padStart(2, '0')
-    }
-  }
-  return 'Cron · ' + cron
-}
 export const heading = (k: string) => (k === 'clock' ? tr('What to assign to Hex?') : tr('How should Hex respond differently?'))
 const formTitle = (k: string) => (k === 'clock' ? tr('Set up task') : tr('Preview response'))
 const templates = (k: string) =>
@@ -139,6 +109,7 @@ export function planCard(plan: Plan, edit = false, inline = false) {
  <div id="jobSummary" aria-live="polite">${summary}</div>
  <details><summary>${tr('Edit schedule')}</summary>
  <div class="cron-picks">${[tr('On weekdays'), tr('Every day'), tr('Hourly')].map((x, i) => button('cronPreset', null, x, i, 'quiet')).join('')}</div>
+ ${dayPicker()}
  <label id="timeLabel">${tr('Run time')}<input id="localTime" type="time"></label>
  <details><summary>${tr('Cron expression')}</summary>
  <label>Cron<input name="cron" value="${h(plan.cron)}" placeholder="0 9 * * 1-5" maxlength="128" required></label>

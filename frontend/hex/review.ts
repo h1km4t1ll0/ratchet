@@ -30,7 +30,7 @@ export function reviewPlans(app: Workspace, wait: Wait, refresh: () => Promise<v
     form.querySelectorAll('.proof, .build-preview').forEach(el => el.remove())
     const result = form.querySelector<HTMLElement>('.dry-run')
     if (result) result.hidden = true
-    for (const button of form.querySelectorAll<HTMLButtonElement>('.primary, [data-act=tryTool], [data-act=verifyJob], [data-act=testJob], [data-act=cronPreset]'))
+    for (const button of form.querySelectorAll<HTMLButtonElement>('.primary, [data-act=tryTool], [data-act=verifyJob], [data-act=testJob], [data-act=cronPreset], [data-act=cronDay]'))
       button.disabled = true
     for (const field of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea'))
       field.readOnly = true

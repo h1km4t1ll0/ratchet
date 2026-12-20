@@ -2,7 +2,7 @@ import type { Api, Job, Plan } from '../types.js'
 import { tr } from '../i18n.js'
 import { h } from '../controls.js'
 import { errorMessage, required } from '../dom.js'
-import { zone, frequency } from './plans.js'
+import { zone, frequency } from './calendar.js'
 
 const fields = ['title', 'cron', 'script'] as const
 type Field = (typeof fields)[number]

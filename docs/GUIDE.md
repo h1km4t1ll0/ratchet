@@ -217,7 +217,7 @@ Send `/cron Every weekday at 9, report changes in my workspace`. Hex proposes a 
 
 **Run** executes a saved task once without changing its schedule. Hex confirms the outcome of that specific run. If a scheduled agent runs out of steps and requests another tool instead of returning a report, the run is marked as failed. If it cannot confirm the result, check **Reports** before trying again.
 
-If the task changed in another tab, Hex shows a comparison and keeps both versions. For example, your new title can be combined with a schedule updated elsewhere. If the same field changed in both tabs, choose **Draft** or **Saved** for that field. **Back** returns to your original draft. **Apply to draft** lets you review the result and test the script. Only **Save** updates the task. Pausing the task or reaching its next run does not cause a conflict.
+If the task changed in another tab, Hex shows a comparison and keeps both versions. For example, your new title can be combined with a schedule updated elsewhere. If the same field changed in both tabs, choose **Draft** or **Saved** for that field. **Back** returns to your original draft. **Apply to draft** lets you review the result and test the script. Only **Save** updates the task. Pausing the task or reaching its next run does not cause a conflict. In a chat, **Run** uses the saved program and leaves the inline editor open. The draft stays in this conversation while it is open. Navigating away or reloading the page can discard it.
 
 Changing only the time preserves the program check against the saved preview. If you edit the code, review it again and use **Test run** to inspect the new behavior before enabling the schedule.
 
@@ -238,6 +238,8 @@ fn run() {
 | `hex::post`, `println!` | Append text. |
 | `hex::ask` | Analyze the collected report with a final model call. |
 | `hex::agent` | Run a standalone read-only task instead of collecting data first. |
+
+Open **Edit schedule** to set a weekly routine. Select the days and enter a time. For example, start with **On weekdays**, turn off Monday, Wednesday and Friday, turn on Saturday and set **Run time** to 07:45. Check the three upcoming runs and the fixed UTC offset before saving. One or more days must stay selected. The picker only appears for a single daily time without a month or calendar date restriction. A complex schedule keeps its expression until you edit it or choose a preset.
 
 Cron accepts five numeric fields with lists, ranges and steps. Sunday is 0 or 7. The UTC offset is fixed at creation. Review schedules after daylight saving changes. Manual runs leave the next scheduled time intact. The schedule page lets you pause, edit, resume or delete a task. Results and errors appear in its own chat.
 
