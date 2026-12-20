@@ -8,7 +8,7 @@ import { icon as i } from '../art.js'
 import { h, button, ib, date } from '../controls.js'
 import { csvAction, exportCard, csvReadback } from './exports.js'
 import { fileCount } from '../hex/counts.js'
-import { toolPlan } from '../hex/preview.js'
+import { toolPlan, packingBreakdown } from '../hex/preview.js'
 
 export function chat() {
   const trigger = 'type="button" aria-haspopup="dialog" aria-controls="quick" aria-expanded="false"'
@@ -102,7 +102,7 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
             const inspect = admin && typeof action.path === 'string' && s.custom?.includes(action.path)
               ? button('inspectTool', 'shield', tr('Try your own input'), action.path, 'quiet') : ''
             return `<div class="msg saved-run"><strong>${tr('Ran the saved tool without a model')}</strong>
-              <code>${h(action.path)}</code>${badge}${inspect}</div>`
+              <code>${h(action.path)}</code>${packingBreakdown(action.packing, observation)}${badge}${inspect}</div>`
           }
         }
         const setting = m.role === 'action' && tool === 'set_ini' && settingPreview(action)

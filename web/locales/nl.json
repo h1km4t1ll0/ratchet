@@ -625,5 +625,9 @@
   "Run ID": "Uitvoerings-ID",
   "Approved executable": "Goedgekeurd programma",
   "Previous report recovered. No new run started.": "Vorig rapport hersteld. Geen nieuwe uitvoering gestart.",
-  "Report delivery interrupted. Check run history before starting again.": "Rapportlevering onderbroken. Controleer de geschiedenis voordat je opnieuw start."
+  "Report delivery interrupted. Check run history before starting again.": "Rapportlevering onderbroken. Controleer de geschiedenis voordat je opnieuw start.",
+  "Minimum packs": "Minimaal aantal pakken",
+  "Items to pack": "In te pakken artikelen",
+  "One fewer pack": "Eén pak minder",
+  "Total capacity": "Totale capaciteit"
 }

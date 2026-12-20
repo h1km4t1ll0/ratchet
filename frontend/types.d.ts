@@ -69,7 +69,9 @@ export interface Job extends Plan {
   minutes?: number
   paused: boolean
 }
+export interface PackingInputs { capacity: number; items: number }
 export interface ToolPlan extends Review {
+  packing?: PackingInputs
   kind: 'tool'
   local?: boolean
   measurement?: 'bytes' | 'scalars' | 'words' | 'lines' | 'blank' | 'nonblank'

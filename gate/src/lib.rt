@@ -446,3 +446,18 @@ pub fn run_step(bound: bool, token: bool, fresh: bool, recorded: bool) -> Option
 {
     if bound && token && (!fresh || !recorded) { Some(fresh) } else { None }
 }
+
+/// Check a proposed whole-pack count independently of ceiling division.
+/// Enough must fit and removing one pack must leave items unpacked.
+#[total]
+pub fn pack_count(items: u32, capacity: u32, packs: u32) -> bool
+    ensures { result ≡ ((ltb 0 capacity && not (ltb (packs * capacity) items)) && (eqb packs 0 || ltb ((packs - 1) * capacity) items)) }
+    ensures positive { result ≡ true → ltb 0 capacity ≡ true }
+    ensures fits { result ≡ true → ltb (packs * capacity) items ≡ false }
+    ensures minimal { result ≡ true → ltb 0 packs ≡ true → ltb ((packs - 1) * capacity) items ≡ true }
+{
+    let size = capacity as u64;
+    let count = packs as u64;
+    let needed = items as u64;
+    size > 0 && count * size >= needed && (count == 0 || (count - 1) * size < needed)
+}

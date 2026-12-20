@@ -625,5 +625,9 @@
   "Run ID": "Körnings-ID",
   "Approved executable": "Godkänt program",
   "Previous report recovered. No new run started.": "Föregående rapport återställd. Ingen ny körning startade.",
-  "Report delivery interrupted. Check run history before starting again.": "Rapportleveransen avbröts. Kontrollera historiken innan du startar igen."
+  "Report delivery interrupted. Check run history before starting again.": "Rapportleveransen avbröts. Kontrollera historiken innan du startar igen.",
+  "Minimum packs": "Minsta antal paket",
+  "Items to pack": "Saker att packa",
+  "One fewer pack": "Ett paket mindre",
+  "Total capacity": "Total kapacitet"
 }

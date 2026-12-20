@@ -80,8 +80,8 @@ export function conversation(app: Workspace, options: ChatOptions) {
     // even when a provider or the schedule shortcut is available.
     let local = false
     const cut = input.indexOf(':')
-    const duration = /^(?:convert|how\s+many|сколько|переведи)\s/iu.test(input.trimStart()) && /[0-9]/.test(input)
-    if (admin && (cut > 0 || duration) && !input.startsWith('/') && !modes.current()) {
+    const numeric = /^(?:convert|how\s+many|сколько|переведи)\s/iu.test(input.trimStart()) && /[0-9]/.test(input)
+    if (admin && (cut > 0 || numeric) && !input.startsWith('/') && !modes.current()) {
       const field = required<HTMLTextAreaElement>('#compose textarea')
       const session = app.chatId
       const value = field.value

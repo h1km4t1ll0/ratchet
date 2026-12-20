@@ -140,3 +140,8 @@ expect_rejection run_step '/^    if bound /s/token \&\& //' 'accepting a missing
 expect_rejection run_step '/^    if bound /s/ \&\& (!fresh || !recorded)//' 'dispatching a recorded outcome'
 expect_rejection run_step '/^    if bound /s/Some(fresh)/Some(true)/' 'repeating an interrupted side effect on recovery'
 expect_rejection run_step '/^    if bound /s/!fresh || //' 'dropping a recorded outcome during recovery'
+expect_rejection pack_count '/^    size > 0 /s/size > 0 \&\& //' 'a zero-capacity pack'
+expect_rejection pack_count '/^    size > 0 /s/count \* size >= needed \&\& //' 'too few packs'
+expect_rejection pack_count '/^    size > 0 /s/>= needed/> needed/' 'rejecting an exactly full last pack'
+expect_rejection pack_count '/^    size > 0 /s/size < needed/size <= needed/' 'an unnecessary extra pack'
+expect_rejection pack_count '/^    size > 0 /s/count == 0/false/' 'subtracting from an empty pack count'

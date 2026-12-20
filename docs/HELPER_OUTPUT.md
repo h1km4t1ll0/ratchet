@@ -54,7 +54,7 @@ Run `node tests/checks.mjs`, `sh tests/gate.sh` and `./ratchet test` in a develo
 * [Tool tests](../tests/custom.mjs) exercise a constant equation that mentions the input, a constant transform without helpers, an echo, and a 13-byte predicate with checks at 12, 13 and 14.
 * [Integration tests](../tests/integration.mjs) cover nested calls, silent parameters, stale proofs and job changes.
 * [Protocol tests](../tests/runner_frames.py) use synthetic peers to reject changed executables, unstable results and disconnected stored plans. Only the separate integration suite runs actual generated programs.
-* [Offline classifier tests](../tests/output_limits.py) cover 1,236 combinations of decimal adapters, dependency chains, binding limits and argument positions, including similar names such as `n1` and `n10`.
+* [Offline classifier tests](../tests/output_limits.py) cover 1,243 combinations of decimal adapters, dependency chains, binding limits and argument positions, including similar names such as `n1` and `n10`.
 
 ## Local generation check at [f1c86bd](https://github.com/h1km4t1ll0/ratchet/commit/f1c86bd6c8569a938fa506594b76abf36da49901)
 

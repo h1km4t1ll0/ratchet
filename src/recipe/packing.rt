@@ -1,0 +1,107 @@
+// Minimum number of identical, positive-capacity containers for indivisible
+// items. Capacity is part of the rule. Only the quantity changes on reuse.
+use crate::Res;
+use super::{number, WRONG};
+
+#[derive(Drop)]
+pub struct Packing {
+    capacity: u32,
+}
+
+fn english(text: &str) -> Option<(&str, &str)> {
+    let question = text.strip_prefix("how many ")?;
+    let (container, tail) = question.split_once(" of ")?;
+    if !matches!(container, "boxes" | "bags" | "cartons" | "packs" | "crates" | "trays") { return None; }
+    let (size, rest) = tail.split_once(' ')?;
+    let data = rest.strip_prefix("do i need for ").or_else(|| rest.strip_prefix("are needed for "))
+        .or_else(|| rest.strip_prefix("do we need for "))
+        .or_else(|| rest.strip_prefix("for "))?;
+    let (input, unit) = data.split_once(' ')?;
+    if !matches!(unit, "item" | "items" | "unit" | "units" | "piece" | "pieces") { return None; }
+    Some((size, input))
+}
+
+fn russian(text: &str) -> Option<(&str, &str)> {
+    let question = text.strip_prefix("сколько ")?;
+    let (container, tail) = question.split_once(" по ")?;
+    if !matches!(container, "коробок" | "пакетов" | "ящиков" | "упаковок" | "лотков") { return None; }
+    let (capacity, data) = tail.split_once(" нужно для ")?;
+    let size = if let Some((n, unit)) = capacity.split_once(' ') {
+        if !matches!(unit, "штуке" | "штуки" | "штук" | "шт.") { return None; }
+        n
+    } else { capacity };
+    let (input, unit) = data.split_once(' ')?;
+    if !matches!(unit, "предмета" | "предметов" | "единицы" | "единиц" | "штук" | "штуки") { return None; }
+    Some((size, input))
+}
+
+impl Packing {
+    fn new(size: &str) -> Option<Packing> {
+        let capacity = number(size).ok()?;
+        if capacity == 0 { None } else { Some(Packing { capacity }) }
+    }
+
+    pub fn parse(prompt: &str) -> Option<(Packing, String, bool, bool)> {
+        let text = prompt.split_whitespace().collect::<Vec<&str>>().join(" ").to_lowercase();
+        let text = text.strip_suffix('.').unwrap_or(&text);
+        let short_en = text.strip_suffix("? answer with just the number")
+            .or_else(|| text.strip_suffix("? return only the number"));
+        let short_ru = text.strip_suffix("? ответь только числом");
+        let question = text.strip_suffix('?').unwrap_or(text);
+        let (size, input, russian, short) = if let Some((size, input)) = english(short_en.unwrap_or(question)) {
+            (size, input, false, short_en.is_some())
+        } else {
+            let (size, input) = russian(short_ru.unwrap_or(question))?;
+            (size, input, true, short_ru.is_some())
+        };
+        number(input).ok()?;
+        Some((Self::new(size)?, input.to_string(), russian, short))
+    }
+
+    pub fn name(&self) -> String { format!("packs_of_{}", self.capacity) }
+
+    pub fn source(&self) -> String {
+        let name = self.name();
+        let size = self.capacity;
+        let padding = size - 1;
+        format!("#[total]\nfn {name}(n: u32) -> u64\n    ensures {{ result ≡ ((n + {padding}) / {size}) }}\n{{ ((n as u64) + {padding}) / {size} }}\nfn transform(input: &str) -> String {{ {name}(input.parse::<u32>().unwrap_or(0)).to_string() }}")
+    }
+
+    pub fn recognize(source: &str) -> Option<Packing> {
+        let digits = source.strip_prefix("#[total]\nfn packs_of_")?.split_once('(')?.0;
+        let rule = Self::new(digits)?;
+        if rule.source() == source { Some(rule) } else { None }
+    }
+
+    pub fn check(&self, input: &str, output: &str) -> Res<()> {
+        // A separate total gate checks sufficiency and minimality by
+        // multiplication. It never evaluates the compiler's quotient.
+        let items = number(input)?;
+        let packs = number(output).map_err(|_| WRONG)?;
+        if output != packs.to_string() || !gate::pack_count(items, self.capacity, packs) {
+            return Err(WRONG.to_string());
+        }
+        Ok(())
+    }
+
+    pub fn probes(&self) -> Vec<String> {
+        let size = self.capacity;
+        let mut probes = Vec::new();
+        for count in [0, 1, size - 1, size, size.saturating_add(1), u32::MAX] {
+            let input = count.to_string();
+            if !probes.contains(&input) { probes.push(input); }
+        }
+        probes
+    }
+
+    pub fn evidence(&self, input: &str) -> Res<String> {
+        let capacity = self.capacity;
+        let items = number(input)?;
+        Ok(format!(",\"packing\":{{\"capacity\":{capacity},\"items\":{items}}}"))
+    }
+
+    pub fn answer(&self, output: &str, russian: bool) -> String {
+        let size = self.capacity;
+        if russian { format!("{output} (по {size})") } else { format!("{output} ({size} each)") }
+    }
+}

@@ -625,5 +625,9 @@
   "Run ID": "ID запуску",
   "Approved executable": "Схвалена програма",
   "Previous report recovered. No new run started.": "Попередній звіт відновлено. Нового запуску не було.",
-  "Report delivery interrupted. Check run history before starting again.": "Доставку звіту перервано. Перед повторним запуском перевірте історію."
+  "Report delivery interrupted. Check run history before starting again.": "Доставку звіту перервано. Перед повторним запуском перевірте історію.",
+  "Minimum packs": "Мінімум паковань",
+  "Items to pack": "Предметів",
+  "One fewer pack": "На одне паковання менше",
+  "Total capacity": "Загальна місткість"
 }

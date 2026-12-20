@@ -625,5 +625,9 @@
   "Run ID": "ID запуска",
   "Approved executable": "Одобренная программа",
   "Previous report recovered. No new run started.": "Прошлый отчёт восстановлен. Нового запуска не было.",
-  "Report delivery interrupted. Check run history before starting again.": "Доставка отчёта прервалась. Перед повторным запуском проверьте историю."
+  "Report delivery interrupted. Check run history before starting again.": "Доставка отчёта прервалась. Перед повторным запуском проверьте историю.",
+  "Minimum packs": "Минимум упаковок",
+  "Items to pack": "Предметов",
+  "One fewer pack": "На упаковку меньше",
+  "Total capacity": "Общая вместимость"
 }

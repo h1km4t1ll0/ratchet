@@ -20,3 +20,22 @@ sh tests/live/run.sh reference packing
 ## Additional product criteria
 
 An answer by itself cannot establish tool reuse. With the provider disconnected, require a generated contract, an actual Rattle verdict, an independent result check and a deliberate save. Restart the engine, keep the same chat and ask about 432 and 433 items. Check zero, the largest supported input, a different capacity and a different language. Require the right executable identity, no calls to the model and no reuse of an old answer. Updated programs, invalid inputs, changed permissions and incorrect outputs must not silently pass.
+
+## What Hex can do locally
+
+Ask a complete whole-pack question in chat. For example, “How many trays of 13 are needed for 39 pieces?” or “Сколько ящиков по 11 штук нужно для 55 предметов?” The invitation to enable the tool comes after the first actual calculation. The person asking does not supply code, test cases or a tool name.
+
+Open **Minimum packs** to check the quantity against both the proposed total capacity and the capacity with one fewer pack. For zero items there is no smaller nonnegative count to try. The control is available on both the preview and the saved run. The browser hides an inconsistent breakdown. The engine is responsible for accepting or rejecting the result.
+
+The [parser and compiler](../src/recipe/packing.rt) accept a positive pack capacity and a nonnegative item count in the unsigned 32-bit range, using at most ten ASCII digits. Only complete count questions in the supported English and Russian forms use this path. It assumes identical containers filled with indivisible items. It does not interpret mass, money, partial units, multiple constraints or arbitrary instructions. General chat may still handle other questions when a provider is configured.
+
+The size is a parameter of the rule. The quantity is a runtime input. A generated total function takes that quantity and must return the integer quotient of the quantity plus one less than the size, divided by the size. It widens to 64 bits before adding. The decimal adapter is available only to exact compiler outputs. The ordinary input-to-output and executable identity checks still apply.
+
+The [independent acceptance rule](../gate/src/lib.rt) uses multiplication. For a quantity N, positive capacity C and proposed count P, it requires both of the following.
+
+- P × C ≥ N.
+- P is zero or (P − 1) × C < N.
+
+Rattle proves the arithmetic contracts. The parser, chosen rule, I/O, approval and storage are separate responsibilities. Hex checks the actual result and generates probes at zero, one, around the capacity and at the maximum quantity. Approval repeats the checks. Later questions reuse only an identical approved program with its executable pin. A new capacity requires a separate rule.
+
+[Real integration checks](../tests/integration/packing.mjs) cover the preview, cross-workspace refusal, explicit approval, restart without a provider, changed input, extreme capacities, revocation and changed rules. [Chromium checks](../tests/integration/packing-ui.mjs) use a different size and verify both sides of the calculation. The [offline peer](../tests/saved_programs.py) supplies incorrect results with plausible verdicts and a changed program identity. A failed trial must not produce an approvable plan.

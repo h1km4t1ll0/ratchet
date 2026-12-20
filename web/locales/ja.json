@@ -625,5 +625,9 @@
   "Run ID": "実行 ID",
   "Approved executable": "承認済みの実行ファイル",
   "Previous report recovered. No new run started.": "前回のレポートを復元しました。新たな実行はありません。",
-  "Report delivery interrupted. Check run history before starting again.": "レポートの配信が中断されました。再実行する前に履歴を確認してください。"
+  "Report delivery interrupted. Check run history before starting again.": "レポートの配信が中断されました。再実行する前に履歴を確認してください。",
+  "Minimum packs": "最小梱包数",
+  "Items to pack": "梱包する品数",
+  "One fewer pack": "1箱少ない場合",
+  "Total capacity": "合計容量"
 }

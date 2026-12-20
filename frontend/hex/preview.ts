@@ -1,7 +1,7 @@
 import { countUnit } from './counts.js'
 import { proofDigest } from './toolcases.js'
 import { proofBadge } from './proof.js'
-import type { Message, ToolPlan, Plan } from '../types.js'
+import type { Message, ToolPlan, Plan, PackingInputs } from '../types.js'
 import { tr } from '../i18n.js'
 import { icon as i } from '../art.js'
 import { h, button } from '../controls.js'
@@ -53,6 +53,24 @@ function checkedUnit(plan: ToolPlan) {
   return countUnit(plan.measurement)
 }
 
+// A display check only. Never infer the rule from the tool name or
+// suggest that Rattle proved what the user meant by the question.
+export function packingBreakdown(data: PackingInputs | undefined, output: string, input?: string) {
+  if (!data || !Number.isInteger(data.items) || data.items < 0 || data.items > 0xffffffff ||
+      !Number.isInteger(data.capacity) || data.capacity < 1 || data.capacity > 0xffffffff ||
+      !/^(?:0|[1-9][0-9]{0,9})$/.test(output) || Number(output) > 0xffffffff) return ''
+  if (input !== undefined && (!/^[0-9]{1,10}$/.test(input) || Number(input) !== data.items)) return ''
+  const count = BigInt(output)
+  const size = BigInt(data.capacity)
+  const total = count * size
+  const items = BigInt(data.items)
+  if (total < items || total - size >= items) return ''
+  const lower = count === 0n ? '' : `<span>${tr('One fewer pack')}</span><code>${count - 1n} × ${size} = ${total - size}</code>`
+  return `<details class="packing"><summary>${tr('Minimum packs')} · ${count}</summary>
+    <div><span>${tr('Items to pack')}</span><code>${items}</code>${lower}
+    <span>${tr('Total capacity')}</span><code>${count} × ${size} = ${total}</code></div></details>`
+}
+
 export function toolPlan(plan: ToolPlan, active: boolean) {
   const title = h(plan.title)
   const source = `<pre><code>${h(plan.script).replaceAll('\r', '&#13;')}</code></pre>`
@@ -65,6 +83,7 @@ export function toolPlan(plan: ToolPlan, active: boolean) {
   return `<form id="toolPlan" class="hex-panel in-plan" data-token="${h(plan.token)}"${valid ? '' : ' data-rejected="true"'}>
     <div class="row"><span class="job-icon">${i('tool', 18)}</span><strong class="grow clip"><small>/use</small> ${title}</strong></div>
     ${valid ? `${proofBadge(plan.proof, undefined, plan.outputCheck === 'input' ? 'input' : undefined)}
+      ${plan.local && plan.outputCheck === 'input' ? packingBreakdown(plan.packing, plan.sample, plan.example) : ''}
       <div class="build-preview tool-example">
         <div><small>${tr('Input')}</small><div class="pre">${sampleText(plan.example)}</div></div>
         <div><small>${tr('Actual output')}${unit ? ' · ' + h(unit) : ''}</small><div class="pre">→ ${sampleText(plan.sample)}</div></div>

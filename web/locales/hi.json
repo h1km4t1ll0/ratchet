@@ -625,5 +625,9 @@
   "Run ID": "रन आईडी",
   "Approved executable": "स्वीकृत प्रोग्राम",
   "Previous report recovered. No new run started.": "पिछली रिपोर्ट बहाल हुई। नया रन शुरू नहीं हुआ।",
-  "Report delivery interrupted. Check run history before starting again.": "रिपोर्ट भेजने में बाधा आई। दोबारा शुरू करने से पहले इतिहास देखें।"
+  "Report delivery interrupted. Check run history before starting again.": "रिपोर्ट भेजने में बाधा आई। दोबारा शुरू करने से पहले इतिहास देखें।",
+  "Minimum packs": "न्यूनतम पैक",
+  "Items to pack": "पैक करने की वस्तुएँ",
+  "One fewer pack": "एक पैक कम",
+  "Total capacity": "कुल क्षमता"
 }

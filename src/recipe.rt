@@ -3,30 +3,53 @@
 use crate::{Res, measure};
 pub mod request;
 mod duration;
+mod packing;
 use duration::Duration;
+use packing::Packing;
+
+const INVALID: &str = "Enter a whole number from 0 to 4294967295.";
+
+fn number(input: &str) -> Res<u32> {
+    if input.is_empty() || input.len() > 10 || !input.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(INVALID.to_string());
+    }
+    input.parse::<u32>().map_err(|_| INVALID.to_string())
+}
 
 #[derive(Drop)]
 pub enum Rule {
     Limit(Limit),
     Duration(Duration),
+    Packing(Packing),
 }
 
 impl Rule {
     pub fn name(&self) -> String {
-        match self { Rule::Limit(limit) => limit.name(), Rule::Duration(span) => span.name() }
+        match self {
+            Rule::Limit(limit) => limit.name(),
+            Rule::Duration(span) => span.name(),
+            Rule::Packing(packs) => packs.name(),
+        }
     }
 
     pub fn source(&self) -> String {
-        match self { Rule::Limit(limit) => limit.source(), Rule::Duration(span) => span.source() }
+        match self {
+            Rule::Limit(limit) => limit.source(),
+            Rule::Duration(span) => span.source(),
+            Rule::Packing(packs) => packs.source(),
+        }
     }
 
     pub fn recognize(source: &str) -> Option<Rule> {
         if let Some(limit) = Limit::recognize(source) { return Some(Rule::Limit(limit)); }
+        if let Some(packs) = Packing::recognize(source) { return Some(Rule::Packing(packs)); }
         Duration::recognize(source).map(Rule::Duration)
     }
 
+    pub fn decimal(&self) -> bool { matches!(self, Rule::Duration(_) | Rule::Packing(_)) }
+
     pub fn validate(&self, input: &str) -> Res<()> {
-        if matches!(self, Rule::Duration(_)) { duration::number(input)?; }
+        if self.decimal() { number(input)?; }
         Ok(())
     }
 
@@ -34,12 +57,14 @@ impl Rule {
         match self {
             Rule::Limit(limit) => { limit.check(input, output)?; Ok(()) }
             Rule::Duration(span) => span.check(input, output),
+            Rule::Packing(packs) => packs.check(input, output),
         }
     }
 
     pub fn probes(&self) -> Vec<String> {
         match self {
             Rule::Limit(limit) => limit.probes(),
+            Rule::Packing(packs) => packs.probes(),
             Rule::Duration(_) => vec!["0".to_string(), "1".to_string(), "23".to_string(),
                 "4294967294".to_string(), "4294967295".to_string()],
         }

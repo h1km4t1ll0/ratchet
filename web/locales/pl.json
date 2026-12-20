@@ -625,5 +625,9 @@
   "Run ID": "ID uruchomienia",
   "Approved executable": "Zatwierdzony program",
   "Previous report recovered. No new run started.": "Odzyskano poprzedni raport. Nie uruchomiono ponownie.",
-  "Report delivery interrupted. Check run history before starting again.": "Przerwano dostarczanie raportu. Przed ponownym uruchomieniem sprawdź historię."
+  "Report delivery interrupted. Check run history before starting again.": "Przerwano dostarczanie raportu. Przed ponownym uruchomieniem sprawdź historię.",
+  "Minimum packs": "Minimalna liczba opakowań",
+  "Items to pack": "Przedmioty do spakowania",
+  "One fewer pack": "Jedno opakowanie mniej",
+  "Total capacity": "Łączna pojemność"
 }

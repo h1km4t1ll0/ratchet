@@ -1,8 +1,8 @@
 // Fixed-duration conversions to smaller units. No dates, calendars,
 // ambiguous abbreviations or rounding. The argument travels through stdin.
 use crate::Res;
+use super::number;
 
-const INVALID: &str = "Enter a whole number from 0 to 4294967295.";
 const UNITS: [&str; 5] = ["weeks", "days", "hours", "minutes", "seconds"];
 const SECONDS: [u64; 5] = [604800, 86400, 3600, 60, 1];
 
@@ -21,13 +21,6 @@ fn index(name: &str) -> Option<usize> {
         "second" | "seconds" | "секунда" | "секунду" | "секунды" | "секунд" => Some(4),
         _ => None,
     }
-}
-
-pub fn number(input: &str) -> Res<u32> {
-    if input.is_empty() || input.len() > 10 || !input.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(INVALID.to_string());
-    }
-    input.parse::<u32>().map_err(|_| INVALID.to_string())
 }
 
 impl Duration {

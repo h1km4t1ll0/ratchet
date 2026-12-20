@@ -399,3 +399,31 @@ details.run-evidence summary {
   direction: ltr;
   user-select: all;
 }
+
+details.packing {
+  width: 100%;
+  margin: 8px 0;
+  background: #19252d;
+  border: 1px solid #314653;
+  border-radius: 12px;
+}
+details.packing summary {
+  padding: 12px;
+  color: #b7dff4;
+}
+.packing > div {
+  padding: 0 12px 12px;
+  font-size: 13px;
+  display: grid;
+  gap: 6px 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 172px), 1fr));
+  overflow-wrap: anywhere;
+}
+.packing > div span {
+  grid-column: 1;
+  color: #b6c8d2;
+}
+.packing > div code {
+  white-space: normal;
+  font-variant-numeric: tabular-nums;
+}

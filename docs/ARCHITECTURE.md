@@ -228,6 +228,8 @@ The contracts apply to parsed endpoints and supplied comparisons. They do not pr
 
 ## Reusable Rattle tools
 
+[Local chat tools](CHAT_TOOLS.md) use a closed [rule compiler](../src/recipe.rt) for text limits, whole duration conversions and [whole packs](PACKING.md). The server parses the complete request before tool selection. Each rule has a separate independent result check. The same runner, approval, storage and executable checks apply on this path.
+
 [custom.rt](../src/custom.rt) asks the model for a named `fn transform(input: &str) -> String` and an example. The runner compiles the source and executes the example before the server stores a draft in chat. Activation requires an administrator and the current chat token. The engine retrieves the stored source, repeats the sample and checks its output before saving the tool under `custom/<name>` in the tenant database.
 
 For installed tools, `toolSource` reads the stored program for an administrator. Both `verifyTool` and `previewTool` compare it with the inspected source again. A mismatch fails before dispatch. Verification returns the runner's digest without running the transform. A preview also returns output for a fresh input.

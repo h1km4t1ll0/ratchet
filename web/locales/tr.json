@@ -625,5 +625,9 @@
   "Run ID": "Çalıştırma kimliği",
   "Approved executable": "Onaylanan program",
   "Previous report recovered. No new run started.": "Önceki rapor kurtarıldı. Yeni çalıştırma başlatılmadı.",
-  "Report delivery interrupted. Check run history before starting again.": "Rapor iletimi kesildi. Tekrar çalıştırmadan önce geçmişi kontrol edin."
+  "Report delivery interrupted. Check run history before starting again.": "Rapor iletimi kesildi. Tekrar çalıştırmadan önce geçmişi kontrol edin.",
+  "Minimum packs": "En az paket sayısı",
+  "Items to pack": "Paketlenecek ürünler",
+  "One fewer pack": "Bir paket daha az",
+  "Total capacity": "Toplam kapasite"
 }

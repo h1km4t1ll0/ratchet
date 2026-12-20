@@ -625,5 +625,9 @@
   "Run ID": "ID spuštění",
   "Approved executable": "Schválený program",
   "Previous report recovered. No new run started.": "Předchozí zpráva byla obnovena. K novému spuštění nedošlo.",
-  "Report delivery interrupted. Check run history before starting again.": "Doručení zprávy bylo přerušeno. Před dalším spuštěním zkontrolujte historii."
+  "Report delivery interrupted. Check run history before starting again.": "Doručení zprávy bylo přerušeno. Před dalším spuštěním zkontrolujte historii.",
+  "Minimum packs": "Minimální počet balení",
+  "Items to pack": "Položky k zabalení",
+  "One fewer pack": "O jedno balení méně",
+  "Total capacity": "Celková kapacita"
 }

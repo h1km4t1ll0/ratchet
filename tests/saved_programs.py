@@ -266,6 +266,38 @@ class SavedPrograms(Interruptions, unittest.TestCase):
         self.call("runJob", SCHEDULE, [report()])
         self.pins(OLD)
 
+    def test_packing_requires_a_minimal_sufficient_count_on_every_input(self):
+        request = dict(id="ship", input="How many cartons of 11 are needed for 57 units?", localOnly=True)
+        wrong = "did not match the requested rule"
+        values = (57, 0, 0, 1, 10, 11, 12, 2**32 - 1)
+        replies = [report(line=str(n // 11 + bool(n % 11))) for n in values]
+        # An undersized or wasteful plan, a noncanonical count, or a full
+        # extra carton at the exact boundary must never reach approval.
+        for bad in ("5", "7", "06", "6 cartons", "4294967295", "4294967296"):
+            self.call("chat", request, [report(line=bad)], wrong)
+            self.pins(None)
+        self.call("chat", request, replies[:5] + [report(line="2")], wrong)
+        self.pins(None, *[OLD] * 5)
+        self.call("chat", request, replies[:-1] + [report(line="0")], wrong)
+        rows = [json.loads(row) for row in self.db.records["sessions/ship"].splitlines()]
+        self.assertNotIn("plan", [row["role"] for row in rows])
+        self.assertFalse(any(key.startswith("custom/") for key in self.db.records))
+        self.call("chat", request, replies)
+        rows = [json.loads(row) for row in self.db.records["sessions/ship"].splitlines()]
+        card = json.loads(next(row["content"] for row in rows if row["role"] == "plan"))
+        self.approve(card, replies)
+        changed = dict(request, input="Сколько ящиков по 11 штук нужно для 55 предметов?")
+        self.call("chat", changed, [replies[0]], wrong)
+        self.pins(OLD)
+        self.call("chat", changed, [report(NEW, "5")], CHANGED)
+        self.pins(OLD)
+        self.assertEqual(json.loads(self.call("chat", changed, [report(OLD, "5")])), "5 (по 11)")
+        self.pins(OLD)
+        key = "custom/" + card["title"]
+        self.db.records[key] = self.db.records[key].replace("packs_of_11", "packs_of_12")
+        self.call("chat", changed, error="Another tool already uses this name")
+        self.assertEqual(self.db.requests, [])
+
     def test_duration_checks_the_largest_probe_and_each_saved_result(self):
         request = dict(id="span", input="Convert 17 weeks to seconds", localOnly=True)
         wrong = "did not match the requested rule"

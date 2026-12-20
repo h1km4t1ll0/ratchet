@@ -259,6 +259,8 @@ if (process.env.RATCHET_TEST_UI === '1') {
   await withChat(url, credentials, (page, click) => testSettingUI(page, click, root))
   const { testManualRun } = await import('./integration/manual.mjs')
   await testManualRun(url, credentials, root, cfg)
+  const { testPackingUI } = await import('./integration/packing-ui.mjs')
+  await testPackingUI(url, credentials, root, cfg)
   await testEditorRecovery(url, credentials, root)
   const { testWeeklyEditor, testLeapPreview } = await import('./integration/calendar.mjs')
   await testWeeklyEditor(url, credentials, root)
@@ -309,6 +311,8 @@ if (process.env.RATCHET_TEST_MUSE === '1') {
 }
 const { testToolRestart } = await import('./integration/tool-restart.mjs')
 await testToolRestart(root, cfg, url, endpoint => { url = endpoint })
+const { testPacking } = await import('./integration/packing.mjs')
+await testPacking(root, other, operator, cfg, url, endpoint => { url = endpoint })
 await root('password', { current: password, password: password + suffix })
 await assert.rejects(root('state'), /AUTH/)
 await root('login', { username: 'root', password: password + suffix })

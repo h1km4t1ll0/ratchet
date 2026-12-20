@@ -1,6 +1,6 @@
 // Treat everything after the separator as data. Never search the payload
 // for instructions, units, numbers or tool names.
-use super::{Limit, Duration, Rule};
+use super::{Limit, Duration, Packing, Rule};
 
 #[derive(Drop)]
 pub struct Task {
@@ -42,6 +42,9 @@ fn unit(text: &str) -> Option<&'static str> {
 pub fn parse(prompt: &str) -> Option<Task> {
     if prompt.len() > 16384 || prompt.contains('\0') { return None; }
     if !prompt.contains(':') {
+        if let Some((rule, input, russian, short)) = Packing::parse(prompt) {
+            return Some(Task { rule: Rule::Packing(rule), input, short, russian });
+        }
         let (duration, input, russian) = Duration::parse(prompt)?;
         return Some(Task { rule: Rule::Duration(duration), input, short: false, russian });
     }
@@ -64,6 +67,11 @@ impl Task {
             Rule::Duration(span) => {
                 span.check(&self.input, output)?;
                 return Ok(span.answer(output, self.russian));
+            }
+            Rule::Packing(packs) => {
+                packs.check(&self.input, output)?;
+                if self.short { return Ok(output.to_string()); }
+                return Ok(packs.answer(output, self.russian));
             }
             Rule::Limit(rule) => rule,
         };

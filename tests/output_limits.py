@@ -32,6 +32,18 @@ fn transform(input: &str) -> String { hours_to_minutes(input.parse::<u32>().unwr
         ("* 60 }", "* 61 }"), ("input.parse", '"1".parse'),
     ]:
         yield conversion.replace(original, changed), False
+    packing = """#[total]
+fn packs_of_13(n: u32) -> u64
+    ensures { result ≡ ((n + 12) / 13) }
+{ ((n as u64) + 12) / 13 }
+fn transform(input: &str) -> String { packs_of_13(input.parse::<u32>().unwrap_or(0)).to_string() }"""
+    yield packing, True
+    for original, changed in [
+        ("+ 12) / 13 }", "+ 11) / 13 }"), ("n + 12", "n + 11"),
+        ("packs_of_13", "packs_of_14"), ("packs_of_13", "packs_of_0"),
+        ("input.parse", '"1".parse'), ("unwrap_or(0)", "unwrap_or(1)"),
+    ]:
+        yield packing.replace(original, changed), False
     # Keep the helper count fixed when breaking a single link, so that
     # every bit position, including the high bit, must actually propagate.
     for count in range(1, 19):
@@ -77,9 +89,9 @@ def main():
             if actual != expected:
                 raise AssertionError((expected, actual, source))
             outcomes[accepted] += 1
-    if outcomes != {True: 84, False: 1152}:
+    if outcomes != {True: 85, False: 1158}:
         raise AssertionError(outcomes)
-    print("PASS  1236 offline helper chains, decimal adapters, binding limits and parameter positions")
+    print("PASS  1243 offline helper chains, decimal adapters, binding limits and parameter positions")
 
 
 if __name__ == "__main__":

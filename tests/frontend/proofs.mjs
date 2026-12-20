@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { markdown } from '../../web/chat/markdown.js'
 import { proofBadge, proofError, alternateExample, exampleGuide, repairExamples, repairComparison } from '../../web/hex/proof.js'
 import { reviewResult } from '../../web/hex/plans.js'
-import { pendingExample, matchesPendingSource } from '../../web/hex/preview.js'
+import { packingBreakdown, pendingExample, matchesPendingSource } from '../../web/hex/preview.js'
 import { proof, render, tool, plan } from './fixture.mjs'
 
 test('only admins can open a complete Rattle code block for inspection', () => {
@@ -195,4 +195,27 @@ test('file counts need a complete matching read, receipt and answer', () => {
   assert.doesNotMatch(view(result, action, '3', '03'), label)
   assert.doesNotMatch(render([{ role: 'action', content: JSON.stringify(action) },
     { role: 'observation', content: JSON.stringify(result) }, { role: 'assistant', content: '3' }]), label)
+})
+
+test('packing receipts explain only consistent, minimal whole counts', () => {
+  const data = { capacity: 17, items: 52 }
+  const exact = packingBreakdown(data, '4', '052')
+  assert.match(exact, /Minimum packs · 4/)
+  assert.match(exact, /3 × 17 = 51/)
+  assert.match(exact, /4 × 17 = 68/)
+  assert.doesNotMatch(packingBreakdown({ capacity: 1, items: 0 }, '0'), /One fewer pack/)
+  assert.match(packingBreakdown({ capacity: 4294967294, items: 4294967295 }, '2'), /8589934588/)
+  for (const result of ['3', '5', '0004', '4.0', '4294967295', '<img>']) {
+    assert.equal(packingBreakdown(data, result), '')
+  }
+  assert.equal(packingBreakdown(data, '4', '53'), '')
+  for (const capacity of [NaN, 0, '17', 17.5, 4294967296]) {
+    assert.equal(packingBreakdown({ ...data, capacity }, '4'), '')
+  }
+  const local = { ...tool, proof, local: true, outputCheck: 'input', title: 'packs_of_17', sample: '4', example: '52' }
+  assert.doesNotMatch(render([plan(local)]), /Minimum packs/)
+  assert.match(render([plan({ ...local, packing: data })]), /Minimum packs/)
+  for (const invalid of [{ proof: 'bad' }, { local: false }, { outputCheck: undefined }]) {
+    assert.doesNotMatch(render([plan({ ...local, packing: data, ...invalid })]), /Minimum packs/)
+  }
 })

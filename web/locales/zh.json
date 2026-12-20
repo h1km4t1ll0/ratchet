@@ -625,5 +625,9 @@
   "Run ID": "运行 ID",
   "Approved executable": "已批准的可执行文件",
   "Previous report recovered. No new run started.": "已恢复上次的报告。未启动新的运行。",
-  "Report delivery interrupted. Check run history before starting again.": "报告发送中断。请先查看运行历史再决定是否重新运行。"
+  "Report delivery interrupted. Check run history before starting again.": "报告发送中断。请先查看运行历史再决定是否重新运行。",
+  "Minimum packs": "最少包装数",
+  "Items to pack": "待包装物品",
+  "One fewer pack": "少用一包",
+  "Total capacity": "总容量"
 }
