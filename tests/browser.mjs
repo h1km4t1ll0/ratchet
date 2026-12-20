@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { testComposer } from './composer.mjs'
 import { account, base, checkpoint, coverage, setup } from './browser/fixture.mjs'
+import { checkLocalReports } from './browser/local-reports.mjs'
 import { checkLocalDraft } from './browser/local-drafts.mjs'
 import { checkCommands } from './browser/commands.mjs'
 import { checkInlineRetention } from './browser/draft-retention.mjs'
@@ -32,6 +33,7 @@ async function check(page, click) {
   await checkLocalDraft(page, click)
   await checkRunRecovery(page)
   await checkVerification(page, click)
+  await checkLocalReports(page)
   report([...coverage, ...await page.coverage.stopJSCoverage()])
 }
 

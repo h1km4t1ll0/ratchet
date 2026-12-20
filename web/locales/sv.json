@@ -633,5 +633,13 @@
   "Minutes from calendar (.ics)": "Minuter från kalendern (.ics)",
   "Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.": "Välj en enstaka .ics-händelse med start och slut i UTC och längd i hela minuter.",
   "Only Test run sends the minutes. The calendar stays on this device.": "Bara testkörningen skickar antalet minuter. Kalendern finns kvar på enheten.",
-  "Task changed or already ran. No new run started.": "Uppgiften har ändrats eller redan körts. Ingen ny körning startade."
+  "Task changed or already ran. No new run started.": "Uppgiften har ändrats eller redan körts. Ingen ny körning startade.",
+  "Schedule report": "Schemalägg rapport",
+  "Fixed input": "Fasta indata",
+  "Each run reads the latest file.": "Filen läses på nytt vid varje körning.",
+  "Tool revoked": "Verktyg återkallat",
+  "Report preview expired or changed. Preview it again.": "Förhandsvisningen har ändrats eller gått ut. Testa igen.",
+  "File reading is disabled.": "Filläsning är avstängd.",
+  "The report could not read its selected workspace file.": "Det gick inte att läsa den valda filen i arbetsytan.",
+  "The approved tool changed. Review the report again.": "Det godkända verktyget har ändrats. Granska rapporten igen."
 }

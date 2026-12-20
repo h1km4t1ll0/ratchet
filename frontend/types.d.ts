@@ -61,7 +61,19 @@ export interface Plan extends Review {
   id?: string
   token?: string
 }
+export type ReportSource = 'input' | 'question' | 'file'
+export interface ReportPreview {
+  token: string
+  proof: string
+  tool: string
+  result: string
+  minutes: string
+  sourceKind: ReportSource
+}
 export interface Job extends Plan {
+  localTool?: string
+  sourceKind?: ReportSource
+  revoked?: boolean
   executable?: string
   id: string
   offset: string
@@ -123,7 +135,7 @@ export interface Approval {
 export interface Feedback { previous?: string; question?: string }
 export interface Proposal { base: string; answer: string; question: string; rule: string }
 export interface Version { id: string; time: number; text: string }
-export interface Inspection { proof: string; output: string }
+export interface Inspection { proof: string; output: string; localKind?: 'decimal' | 'text' }
 export interface Results {
   me: User | { authenticated: false; setup: boolean }
   members: Members
@@ -153,6 +165,8 @@ export interface Results {
   toolSource: string
   verifyTool: Inspection
   previewTool: Inspection
+  previewLocalReport: ReportPreview
+  enableLocalReport: string
   suggestRule: Proposal
 }
 export type Result<K extends string> = K extends keyof Results ? Results[K] : unknown

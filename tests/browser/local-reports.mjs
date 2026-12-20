@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { base, state, proof, checkpoint } from './fixture.mjs'
+
+export async function checkLocalReports(page) {
+  const name = 'hours_to_minutes'
+  const prompt = 'Convert 17 hours to minutes'
+  const chat = 'calc-test'
+  const model = { ...state, sessions: [{ id: chat, title: 'Warehouse' }], custom: [name], jobs: [] }
+  const action = { tool: 'run_tool', path: name, proof }
+  const messages = [
+    { role: 'user', local: true, content: prompt },
+    { role: 'action', content: JSON.stringify(action) },
+    { role: 'observation', content: '1020' },
+    { role: 'assistant', content: '1020 minutes' },
+  ]
+  const discarded = [], previews = [], approvals = []
+  let late, reply, fault = ''
+  const handler = async route => {
+    const req = route.request().postDataJSON()
+    const ok = data => route.fulfill({ json: { data } })
+    if (req.op === 'state') return ok(model)
+    if (req.op === 'messages' && req.id === chat) return ok(messages)
+    if (req.op === 'previewTool') return ok({ proof, output: '2100', localKind: 'decimal' })
+    if (req.op === 'previewLocalReport') {
+      previews.push(req)
+      const token = String(previews.length).padStart(32, '0')
+      if (late) await new Promise(resolve => { reply = resolve; late() })
+      return ok({ token, proof: fault === 'digest' ? '9'.repeat(64) : proof,
+        result: req.sourceKind === 'question' ? '1020 minutes' : '2100',
+        sourceKind: req.sourceKind, minutes: req.minutes, tool: req.id })
+    }
+    if (req.op === 'enableLocalReport') {
+      approvals.push(req)
+      if (fault === 'expired') return route.fulfill({ json: { error: 'Report preview expired or changed. Preview it again.' } })
+      const id = 'local-' + req.token
+      model.jobs = [{ id, localTool: name, title: name, sourceKind: 'file', executable: proof,
+        minutes: '180', next: Date.now() + 180 * 60000, paused: false }]
+      return ok(id)
+    }
+    if (req.op === 'discardLocalReport') {
+      discarded.push(req.token)
+      return ok(true)
+    }
+    return route.fallback()
+  }
+  await page.route(base + '/api', handler)
+  const open = page.locator('[data-act=scheduleAnswer]')
+  const form = page.locator('dialog[open] .local-report')
+  const preview = form.locator('.report-preview')
+  const enable = form.locator('.report-enable')
+  const minutes = form.locator('[name=minutes]')
+  const go = async route => {
+    await checkpoint(page)
+    await page.goto(base + '/#/' + route)
+    await page.reload()
+  }
+  const fits = async () => assert.ok(await form.evaluate(f =>
+    f.scrollWidth <= f.clientWidth + 1 && f.closest('dialog').scrollWidth <= f.closest('dialog').clientWidth + 1))
+  try {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await go('chats/' + chat)
+    const locale = await page.evaluate(() => localStorage.getItem('ratchet.language') || 'en')
+    assert.match(locale, /^[a-z]{2}$/)
+    const labels = locale === 'en' ? {} : JSON.parse(readFileSync('web/locales/' + locale + '.json', 'utf8'))
+    const text = label => labels[label] || label
+    await open.focus()
+    await page.keyboard.press('Enter')
+    assert.equal(await minutes.inputValue(), '60')
+    assert.equal(await enable.isVisible(), false)
+    await minutes.press('Enter')
+    await enable.waitFor()
+    assert.equal(await form.locator('.report-review .pre').innerText(), '1020 minutes')
+    assert.equal(await minutes.isDisabled(), true)
+    assert.equal(previews[0].input, prompt)
+    assert.equal(previews[0].sourceKind, 'question')
+    assert.equal(previews[0].proof, proof)
+    await fits()
+    await page.keyboard.press('Enter')
+    await preview.waitFor()
+    assert.equal(approvals.length, 0)
+    await form.locator('[value=file]').check()
+    await form.locator('[name=file]').fill('private-number.txt')
+    await minutes.fill('180')
+    fault = 'digest'
+    await preview.click()
+    await form.locator('.hex-error:not(:empty)').waitFor()
+    assert.equal(await enable.isVisible(), false)
+    fault = 'expired'
+    await preview.click()
+    await enable.click()
+    await form.getByText(text('Report preview expired or changed. Preview it again.')).waitFor()
+    assert.equal(await enable.isVisible(), false)
+    assert.equal(await form.locator('[name=file]').inputValue(), 'private-number.txt')
+    fault = ''
+    await preview.click()
+    await enable.waitFor()
+    await fits()
+    assert.equal(previews.at(-1).sourceKind, 'file')
+    assert.equal(previews.at(-1).minutes, '180')
+    await enable.click()
+    await form.waitFor({ state: 'detached' })
+    assert.deepEqual(approvals.map(a => Object.keys(a).sort()), Array(2).fill(['decision', 'op', 'token']))
+    assert.equal(approvals[1].decision, 'enable')
+    assert.notEqual(approvals[0].token, approvals[1].token)
+    assert.ok(discarded.includes('1'.padStart(32, '0')))
+    assert.doesNotMatch(await page.content(), /private-number/)
+    await go('scripts')
+    const card = page.locator('article.job').filter({ hasText: name })
+    await card.locator('[data-act=pauseJob]').waitFor()
+    assert.ok((await card.innerText()).includes(text('Workspace file')))
+    assert.equal(await card.locator('[data-act=editJob]').count(), 0)
+    model.jobs[0].revoked = true
+    await page.reload()
+    await card.getByText(text('Tool revoked')).waitFor()
+    assert.equal(await card.locator('[data-act=runJob],[data-act=resumeJob],[data-act=pauseJob]').count(), 0)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await go('tools')
+    await page.locator('[data-act=inspectTool]').first().click()
+    await page.fill('#jobPlan [name=input]', '35')
+    await page.click('[data-act=testJob]')
+    await page.click('[data-act=scheduleTrial]')
+    await preview.waitFor()
+    await fits()
+    const started = new Promise(resolve => { late = resolve })
+    await preview.click()
+    await started
+    await page.keyboard.press('Escape')
+    await form.waitFor({ state: 'detached' })
+    const closed = page.waitForRequest(req => req.method() === 'POST' && req.postDataJSON()?.op === 'discardLocalReport')
+    reply()
+    await closed
+    assert.equal(previews.at(-1).input, '35')
+    assert.equal(previews.at(-1).sourceKind, 'input')
+    assert.equal(approvals.length, 2)
+    assert.equal(await page.locator('.local-report').count(), 0)
+    console.log('PASS  report review from chat and library, edit, stale approval, changed proof, late close and revocation')
+  } finally {
+    reply?.()
+    await page.unroute(base + '/api', handler)
+  }
+}

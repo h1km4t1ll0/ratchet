@@ -1,0 +1,157 @@
+import { field, h } from '../controls.js'
+import { errorMessage, required } from '../dom.js'
+import { tr } from '../i18n.js'
+import type { Context, ReportPreview, ReportSource, State } from '../types.js'
+import { proofBadge } from './proof.js'
+import { proofDigest } from './toolcases.js'
+
+type Binding = { id: string; proof: string; sourceKind: ReportSource; input: string }
+type Options = Context & { render: () => Promise<void>; state: () => State }
+
+export function reportSource(kind: ReportSource) {
+  return kind === 'file' ? tr('Workspace file') : tr('Fixed input')
+}
+
+// Keep a receipt in this editor only. No inputs or tokens in links, button
+// attributes, browser storage or history. Closing discards a late preview.
+export function openReport({ api, modal, dialog, notice, state, render }: Options, binding: Binding) {
+  if (!proofDigest(binding.proof) || !state().custom?.includes(binding.id)) {
+    throw Error(tr('The executable changed. Reopen this tool.'))
+  }
+  const fileOnly = binding.sourceKind === 'file'
+  const choice = (file: boolean) => `<label class="row"><input type="radio" name="source" value="${file ? 'file' : 'fixed'}"
+    ${file === fileOnly ? 'checked' : ''}>${reportSource(file ? 'file' : 'input')}</label>`
+  dialog(tr('Schedule report'), `<form class="hex-panel local-report" autocomplete="off">
+    <strong>${h(binding.id)} · ${tr('No model')}</strong>
+    <fieldset>
+      ${fileOnly ? '' : choice(false) + choice(true)}
+      <div class="pre report-input"></div>
+      <div class="report-file">
+        ${field(tr('Workspace file'), 'file', '', 'text', 'list="reportFiles" maxlength="512" spellcheck="false"')}
+        <datalist id="reportFiles">${(state().files ?? []).map(f => `<option value="${h(f)}"></option>`).join('')}</datalist>
+        <small>${tr('Each run reads the latest file.')} · UTF-8 · ≤ 16 KiB</small>
+      </div>
+      ${field(tr('Interval in minutes'), 'minutes', '60', 'number', 'required min="1" max="43200" step="1"')}
+    </fieldset>
+    <small>${tr('Reports will appear in a separate Hex chat.')}</small>
+    <div class="report-review" aria-live="polite"></div>
+    <div class="hex-error" role="alert"></div>
+    <div class="hex-bottom">
+      <button type="button" class="quiet report-back">${tr('Cancel')}</button>
+      <button class="primary report-preview">${tr('Test run')}</button>
+      <button type="button" class="primary report-enable" hidden>${tr('Enable')}</button>
+    </div>
+  </form>`)
+  const form = required<HTMLFormElement>('.local-report', modal)
+  const fields = required<HTMLFieldSetElement>('fieldset', form)
+  const current = () => modal.open && form.isConnected
+  const file = required<HTMLInputElement>('[name=file]', form)
+  const interval = required<HTMLInputElement>('[name=minutes]', form)
+  const fixed = required('.report-input', form)
+  const summary = required('.report-review', form)
+  const error = required('.hex-error', form)
+  const back = required<HTMLButtonElement>('.report-back', form)
+  const test = required<HTMLButtonElement>('.report-preview', form)
+  const enable = required<HTMLButtonElement>('.report-enable', form)
+  const fromFile = () => fileOnly || !!form.querySelector('[value=file]:checked')
+  const value = () => ({
+    ...binding, input: fromFile() ? file.value : binding.input,
+    sourceKind: fromFile() ? 'file' as const : binding.sourceKind, minutes: interval.value,
+  })
+  let receipt: ReportPreview | undefined
+  let reviewed = ''
+  let busy = false
+  function discard(token?: string) {
+    if (token) void api('discardLocalReport', { token }).catch(() => {})
+  }
+  function sync() {
+    fields.disabled = busy || !!receipt
+    form.ariaBusy = String(busy)
+    file.required = fromFile()
+    fixed.hidden = fromFile()
+    required('.report-file', form).hidden = !fromFile()
+    test.hidden = !!receipt
+    test.disabled = busy
+    test.textContent = busy && !receipt ? tr('Executing') : tr('Test run')
+    enable.hidden = !receipt
+    enable.disabled = busy
+    back.textContent = receipt ? tr('Edit') : tr('Cancel')
+    back.disabled = busy && !!receipt
+    if (!receipt) summary.replaceChildren()
+  }
+  function reset() {
+    discard(receipt?.token)
+    receipt = undefined
+    reviewed = ''
+    error.textContent = ''
+    sync()
+  }
+  if (fileOnly) file.value = binding.input
+  else fixed.textContent = binding.input
+  sync()
+  form.oninput = () => { if (!busy) reset() }
+  back.onclick = () => {
+    if (!receipt) return modal.close()
+    reset()
+    interval.focus()
+  }
+  modal.addEventListener('close', function cleanup() {
+    if (current()) return
+    modal.removeEventListener('close', cleanup)
+    if (!busy || !receipt) discard(receipt?.token)
+    form.remove()
+  })
+  form.onsubmit = async event => {
+    event.stopPropagation()
+    event.preventDefault()
+    if (busy || receipt || !current() || !form.reportValidity()) return
+    const request = value()
+    busy = true
+    error.textContent = ''
+    sync()
+    try {
+      const result = await api('previewLocalReport', request)
+      if (!current() || JSON.stringify(request) !== JSON.stringify(value())) return discard(result?.token)
+      if (result?.tool !== request.id || result.proof !== request.proof ||
+          result.minutes !== request.minutes || result.sourceKind !== request.sourceKind ||
+          typeof result.result !== 'string' || typeof result.token !== 'string' || !/^[a-f0-9]{32}$/.test(result.token)) {
+        throw Error(tr('Ratchet server unavailable'))
+      }
+      receipt = result
+      reviewed = JSON.stringify(request)
+      summary.innerHTML = `<div class="pre">${h(result.result)}</div>${proofBadge(result.proof, 'preview')}`
+    } catch (reason) {
+      if (current()) error.textContent = errorMessage(reason)
+    } finally {
+      busy = false
+      if (current()) {
+        sync()
+        if (receipt) back.focus()
+      }
+    }
+  }
+  enable.onclick = async () => {
+    if (busy || !receipt || !current()) return
+    if (JSON.stringify(value()) !== reviewed) return reset()
+    const { token } = receipt
+    busy = true
+    sync()
+    try {
+      const id = await api('enableLocalReport', { token, decision: 'enable' })
+      if (id !== 'local-' + token) throw Error(tr('Ratchet server unavailable'))
+      receipt = undefined
+      if (current()) modal.close()
+      notice(tr('Schedule enabled'))
+      await render()
+    } catch (reason) {
+      if (current()) {
+        reset()
+        error.textContent = errorMessage(reason)
+      } else notice(errorMessage(reason))
+    } finally {
+      busy = false
+      if (current()) sync()
+    }
+  }
+  ;(fileOnly ? file : interval).focus()
+}

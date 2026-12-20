@@ -101,7 +101,8 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
           const badge = proofBadge(action.proof)
           if (tool === 'run_tool' && badge) {
             const inspect = admin && typeof action.path === 'string' && s.custom?.includes(action.path)
-              ? button('inspectTool', 'shield', tr('Try your own input'), action.path, 'quiet') : ''
+              ? button('inspectTool', 'shield', tr('Try your own input'), action.path, 'quiet') +
+                button('scheduleAnswer', 'clock', tr('Schedule report'), n, 'quiet') : ''
             return `<div class="msg saved-run"><strong>${tr('Ran the saved tool without a model')}</strong>
               <code>${h(action.path)}</code>${packingBreakdown(action.packing, observation)}${badge}${inspect}</div>`
           }

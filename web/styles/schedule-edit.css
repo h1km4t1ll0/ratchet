@@ -75,3 +75,42 @@
   min-height: 44px;
   white-space: normal;
 }
+
+.local-report fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+  gap: 12px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.local-report fieldset > :not(.row) {
+  grid-column: 1 / -1;
+}
+
+.local-report input[type="radio"] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+}
+
+.local-report .pre {
+  max-height: 24vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--bg);
+}
+
+.local-report fieldset:disabled input {
+  color: inherit;
+  opacity: 1;
+}
+
+.local-report .hex-bottom {
+  flex-wrap: wrap;
+}

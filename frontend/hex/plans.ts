@@ -1,3 +1,4 @@
+import { reportSource } from './local-reports.js'
 import { proofBadge } from './proof.js'
 import type { State, Plan, Job, Review, Message, RunReceipt, RunReport } from '../types.js'
 import { frequency, offset, zone, runDate } from './calendar.js'
@@ -80,10 +81,10 @@ function schedules(s: State) {
         : button('pauseJob', 'pause', tr('Pause'), j.id, 'quiet')
       return `<article class="job" data-job="${h(j.id)}" data-run-guard="${h(s.runGuards?.[j.id])}">
    <div class="row"><span class="job-icon">${icon('clock', 20)}</span><div class="grow"><h3>${h(j.title || j.id)}</h3><small>${h(info)}</small></div>${j.script ? ib('editJob', 'edit', tr('Edit task'), j.id) : ''}${ib('unschedule', 'trash', tr('Delete task'), j.id)}</div>
-   <p class="pre">${h(j.prompt)}</p>
-   <div class="next-run ${j.paused ? 'paused' : ''}">${j.paused ? tr('Paused') : `${tr('Next run')} · ` + runDate(j.next, j.offset || offset())}</div>
+   ${j.localTool && j.sourceKind ? `<p>${tr('No model')} · ${reportSource(j.sourceKind)}</p>${proofBadge(j.executable, 'verify')}` : `<p class="pre">${h(j.prompt)}</p>`}
+   <div class="next-run ${j.paused ? 'paused' : ''}">${j.revoked ? tr('Tool revoked') : j.paused ? tr('Paused') : `${tr('Next run')} · ` + runDate(j.next, j.offset || offset())}</div>
    ${result ? `<details><summary>${reportLabel(result, true)} · ${date(result.time)}</summary>${reportBody(result)}</details>` : ''}
-   <div class="job-actions">${runButton(j.id, pending)}${j.script ? toggle : ''}${copyLink('#/scripts/' + j.id)}${s.sessions.some((x) => x.id === 'job-' + j.id) ? button('open', 'chat', tr('Reports'), 'job-' + j.id, 'quiet') : ''}</div>
+   <div class="job-actions">${j.revoked ? '' : runButton(j.id, pending)}${!j.revoked && (j.script || j.localTool) ? toggle : ''}${copyLink('#/scripts/' + j.id)}${s.sessions.some((x) => x.id === 'job-' + j.id) ? button('open', 'chat', tr('Reports'), 'job-' + j.id, 'quiet') : ''}</div>
    </article>`
     })
     .join('')

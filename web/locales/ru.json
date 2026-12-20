@@ -633,5 +633,13 @@
   "Minutes from calendar (.ics)": "Минуты из календаря (.ics)",
   "Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.": "Выберите одно неповторяющееся событие .ics с началом и концом в UTC и длительностью в целых минутах.",
   "Only Test run sends the minutes. The calendar stays on this device.": "Только «Пробный запуск» отправит число минут. Календарь останется на устройстве.",
-  "Task changed or already ran. No new run started.": "Задача изменилась или уже запускалась. Нового запуска не было."
+  "Task changed or already ran. No new run started.": "Задача изменилась или уже запускалась. Нового запуска не было.",
+  "Schedule report": "Настроить отчёт",
+  "Fixed input": "Текущие данные",
+  "Each run reads the latest file.": "При каждом запуске Hex заново читает файл.",
+  "Tool revoked": "Инструмент отозван",
+  "Report preview expired or changed. Preview it again.": "Данные изменились или время проверки истекло. Повторите пробный запуск.",
+  "File reading is disabled.": "Чтение файлов отключено.",
+  "The report could not read its selected workspace file.": "Не удалось прочитать выбранный файл из рабочей папки.",
+  "The approved tool changed. Review the report again.": "Инструмент изменился. Проверьте отчёт заново."
 }

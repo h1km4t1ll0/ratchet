@@ -1,18 +1,21 @@
+import { button } from '../controls.js'
+import { openReport } from './local-reports.js'
 import { chooseFile, discardFile, trialInput, hasAttachment } from './tool-input.js'
 import { captureCase, changeCases, checkInspection, exampleFile, offerCase, resetCases, runCases } from './toolcases.js'
 import type { InstalledTool } from './toolcases.js'
 import { proofBadge, repairExamples, repairComparison, alternateExample, exampleGuide, codeEditor } from './proof.js'
-import type { Actions, Context, Plan } from '../types.js'
+import type { Actions, Plan } from '../types.js'
 import type { FormState } from './forms.js'
 import { required, errorMessage } from '../dom.js'
 import { scriptSource } from './schedule-edit.js'
 import { tr } from '../i18n.js'
 
 export function inspection(
-  { api, dialog, modal }: Context,
+  options: Parameters<typeof openReport>[0],
   { active, wait }: FormState,
   review: (plan: Plan) => void,
 ) {
+  const { api, dialog, modal } = options
   // A receipt belongs to one editor and one exact source. It is never a form field.
   const installed = new WeakMap<HTMLFormElement, InstalledTool>()
   const verified = new WeakMap<HTMLFormElement, { script: string; proof: string }>()
@@ -60,7 +63,18 @@ export function inspection(
       if (preview) {
         output.textContent = result.output || tr('Done. No data for report.')
         output.hidden = false
-        if (tool && !hasAttachment(f)) offerCase(f, input, result.output)
+        if (tool && !hasAttachment(f)) {
+          offerCase(f, input, result.output)
+          if (result.localKind === 'decimal' || result.localKind === 'text') {
+            summary.insertAdjacentHTML('beforeend', button('scheduleTrial', 'clock', tr('Schedule report')))
+            const schedule = required<HTMLButtonElement>('[data-act=scheduleTrial]', summary)
+            schedule.onclick = e => {
+              e.stopPropagation()
+              if (!active(f) || hasAttachment(f) || input !== trialInput(f) || tool.proof !== result.proof) return
+              openReport(options, { id: tool.name, proof: result.proof, sourceKind: 'input', input })
+            }
+          }
+        }
       }
       const target = f.querySelector('[data-act=captureToolCase]') ?? (preview ? output : summary)
       target.scrollIntoView({ block: 'nearest' })

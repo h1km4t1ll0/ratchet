@@ -1,3 +1,4 @@
+import { openReport } from '../hex/local-reports.js'
 import { required, errorMessage } from '../dom.js'
 import type { Message } from '../types.js'
 import { locale, tr } from '../i18n.js'
@@ -171,6 +172,16 @@ export function conversation(app: Workspace, options: ChatOptions) {
     limitExample() {
       const prefix = locale === 'ru' ? 'Поместится ли в 24 байта: ' : 'Does this fit in 24 UTF-8 bytes: '
       insertQuestion(prefix, locale === 'ru' ? 'Завтра в 10' : 'Tomorrow at 10')
+    },
+    scheduleAnswer(k, b) {
+      const row = app.messages[Number(k)]
+      const user = app.messages[Number(k) - 1]
+      if (!user?.local || user.role !== 'user' || row?.role !== 'action' || app.user.role !== 'admin') return
+      const action = JSON.parse(row.content)
+      const displayed = b?.closest('.saved-run')?.querySelector('.proof-info code')?.textContent
+      if (action?.tool !== 'run_tool' || displayed !== action.proof || typeof action.path !== 'string') return
+      openReport({ api, dialog, modal, notice, render, state: () => app.state },
+        { id: action.path, proof: action.proof, sourceKind: 'question', input: user.content })
     },
     reuseLocal(k) {
       const message = app.messages[Number(k)]

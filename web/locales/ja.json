@@ -633,5 +633,13 @@
   "Minutes from calendar (.ics)": "カレンダーから分数を取得 (.ics)",
   "Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.": "開始と終了が UTC で、長さが分単位の繰り返しのない予定を 1 件だけ含む .ics ファイルを選択してください。",
   "Only Test run sends the minutes. The calendar stays on this device.": "テスト実行時のみ分数が送信されます。カレンダーはこの端末に残ります。",
-  "Task changed or already ran. No new run started.": "タスクが変更されたか、すでに実行されました。新しい実行は開始されていません。"
+  "Task changed or already ran. No new run started.": "タスクが変更されたか、すでに実行されました。新しい実行は開始されていません。",
+  "Schedule report": "レポートを予約",
+  "Fixed input": "固定入力",
+  "Each run reads the latest file.": "実行するたびにファイルを読み直します。",
+  "Tool revoked": "ツールは取り消されました",
+  "Report preview expired or changed. Preview it again.": "プレビューが変更されたか期限が切れました。もう一度テストしてください。",
+  "File reading is disabled.": "ファイルの読み取りが無効です。",
+  "The report could not read its selected workspace file.": "選択したワークスペースのファイルを読み取れませんでした。",
+  "The approved tool changed. Review the report again.": "承認済みのツールが変更されました。レポートを再確認してください。"
 }

@@ -633,5 +633,13 @@
   "Minutes from calendar (.ics)": "Minuten uit agenda (.ics)",
   "Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.": "Kies één eenmalige .ics-afspraak met begin en einde in UTC en een duur in hele minuten.",
   "Only Test run sends the minutes. The calendar stays on this device.": "Alleen de test stuurt het aantal minuten. De agenda blijft op dit apparaat.",
-  "Task changed or already ran. No new run started.": "De taak is gewijzigd of al uitgevoerd. Geen nieuwe uitvoering gestart."
+  "Task changed or already ran. No new run started.": "De taak is gewijzigd of al uitgevoerd. Geen nieuwe uitvoering gestart.",
+  "Schedule report": "Rapport plannen",
+  "Fixed input": "Vaste invoer",
+  "Each run reads the latest file.": "Elke uitvoering leest het bestand opnieuw.",
+  "Tool revoked": "Hulpmiddel ingetrokken",
+  "Report preview expired or changed. Preview it again.": "Voorbeeld gewijzigd of verlopen. Herhaal de test.",
+  "File reading is disabled.": "Bestanden lezen is uitgeschakeld.",
+  "The report could not read its selected workspace file.": "Het gekozen bestand in de werkruimte kon niet worden gelezen.",
+  "The approved tool changed. Review the report again.": "Het goedgekeurde hulpmiddel is gewijzigd. Controleer het rapport opnieuw."
 }

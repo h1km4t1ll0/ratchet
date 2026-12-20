@@ -633,5 +633,13 @@
   "Minutes from calendar (.ics)": "कैलेंडर से मिनट (.ics)",
   "Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.": "एक बार होने वाला ऐसा .ics इवेंट चुनें जिसका आरंभ और अंत UTC में हो और अवधि पूरे मिनटों में हो।",
   "Only Test run sends the minutes. The calendar stays on this device.": "सिर्फ़ टेस्ट रन से मिनटों की संख्या भेजी जाती है। कैलेंडर इसी डिवाइस पर रहता है।",
-  "Task changed or already ran. No new run started.": "काम बदल गया है या पहले ही चल चुका है। दोबारा शुरू नहीं किया गया।"
+  "Task changed or already ran. No new run started.": "काम बदल गया है या पहले ही चल चुका है। दोबारा शुरू नहीं किया गया।",
+  "Schedule report": "रिपोर्ट का समय तय करें",
+  "Fixed input": "स्थिर इनपुट",
+  "Each run reads the latest file.": "हर बार फ़ाइल को फिर से पढ़ा जाता है।",
+  "Tool revoked": "टूल की अनुमति वापस ली गई",
+  "Report preview expired or changed. Preview it again.": "पूर्वावलोकन बदल गया है या उसकी समय सीमा समाप्त हो गई है। फिर जाँचें।",
+  "File reading is disabled.": "फ़ाइल पढ़ना बंद है।",
+  "The report could not read its selected workspace file.": "कार्यस्थान की चुनी गई फ़ाइल नहीं पढ़ी जा सकी।",
+  "The approved tool changed. Review the report again.": "स्वीकृत टूल बदल गया है। रिपोर्ट फिर जाँचें।"
 }

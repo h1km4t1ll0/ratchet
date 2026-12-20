@@ -633,5 +633,13 @@
   "Minutes from calendar (.ics)": "Minuty z kalendáře (.ics)",
   "Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.": "Vyberte jednu neopakující se událost .ics se začátkem a koncem v UTC a délkou v celých minutách.",
   "Only Test run sends the minutes. The calendar stays on this device.": "Počet minut odešle jen zkušební spuštění. Kalendář zůstane v tomto zařízení.",
-  "Task changed or already ran. No new run started.": "Úloha se změnila nebo už byla spuštěna. Nové spuštění neproběhlo."
+  "Task changed or already ran. No new run started.": "Úloha se změnila nebo už byla spuštěna. Nové spuštění neproběhlo.",
+  "Schedule report": "Naplánovat zprávu",
+  "Fixed input": "Pevný vstup",
+  "Each run reads the latest file.": "Při každém spuštění se soubor načte znovu.",
+  "Tool revoked": "Nástroj odebrán",
+  "Report preview expired or changed. Preview it again.": "Náhled se změnil nebo vypršel. Opakujte test.",
+  "File reading is disabled.": "Čtení souborů je vypnuté.",
+  "The report could not read its selected workspace file.": "Vybraný soubor v pracovním prostoru nelze přečíst.",
+  "The approved tool changed. Review the report again.": "Schválený nástroj se změnil. Zkontrolujte zprávu znovu."
 }

@@ -633,5 +633,13 @@
   "Minutes from calendar (.ics)": "从日历读取分钟数 (.ics)",
   "Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.": "请选择一个不重复的 .ics 日程，起止时间须为 UTC，时长须为整数分钟。",
   "Only Test run sends the minutes. The calendar stays on this device.": "仅在试运行时发送分钟数。日历保留在此设备上。",
-  "Task changed or already ran. No new run started.": "任务已更改或已运行。未启动新的运行。"
+  "Task changed or already ran. No new run started.": "任务已更改或已运行。未启动新的运行。",
+  "Schedule report": "定时生成报告",
+  "Fixed input": "固定输入",
+  "Each run reads the latest file.": "每次运行时重新读取文件。",
+  "Tool revoked": "工具已撤销",
+  "Report preview expired or changed. Preview it again.": "预览已过期或发生变化，请重新测试。",
+  "File reading is disabled.": "已禁用文件读取。",
+  "The report could not read its selected workspace file.": "无法读取所选的工作区文件。",
+  "The approved tool changed. Review the report again.": "已批准的工具发生变化，请重新检查报告。"
 }

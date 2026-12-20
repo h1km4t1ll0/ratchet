@@ -633,5 +633,13 @@
   "Minutes from calendar (.ics)": "Minuten aus Kalender (.ics)",
   "Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.": "Wähle einen einmaligen .ics-Termin mit Beginn und Ende in UTC und einer Dauer in ganzen Minuten.",
   "Only Test run sends the minutes. The calendar stays on this device.": "Nur der Testlauf sendet die Minutenzahl. Der Kalender bleibt auf diesem Gerät.",
-  "Task changed or already ran. No new run started.": "Die Aufgabe wurde geändert oder bereits ausgeführt. Kein neuer Lauf gestartet."
+  "Task changed or already ran. No new run started.": "Die Aufgabe wurde geändert oder bereits ausgeführt. Kein neuer Lauf gestartet.",
+  "Schedule report": "Bericht planen",
+  "Fixed input": "Feste Eingabe",
+  "Each run reads the latest file.": "Bei jedem Lauf wird die aktuelle Datei gelesen.",
+  "Tool revoked": "Werkzeug widerrufen",
+  "Report preview expired or changed. Preview it again.": "Vorschau abgelaufen oder geändert. Bitte erneut testen.",
+  "File reading is disabled.": "Dateizugriff ist deaktiviert.",
+  "The report could not read its selected workspace file.": "Die ausgewählte Datei im Arbeitsbereich konnte nicht gelesen werden.",
+  "The approved tool changed. Review the report again.": "Das freigegebene Werkzeug hat sich geändert. Bericht erneut prüfen."
 }

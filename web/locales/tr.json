@@ -633,5 +633,13 @@
   "Minutes from calendar (.ics)": "Takvimden dakika al (.ics)",
   "Choose one non-recurring .ics event with UTC start and end times and a whole number of minutes.": "Başlangıç ve bitişi UTC olarak belirtilen, süresi tam dakika olan, yinelenmeyen tek bir .ics etkinliği seçin.",
   "Only Test run sends the minutes. The calendar stays on this device.": "Yalnızca deneme çalıştırması dakika sayısını gönderir. Takvim bu cihazda kalır.",
-  "Task changed or already ran. No new run started.": "Görev değişti veya zaten çalıştırıldı. Yeni çalıştırma başlatılmadı."
+  "Task changed or already ran. No new run started.": "Görev değişti veya zaten çalıştırıldı. Yeni çalıştırma başlatılmadı.",
+  "Schedule report": "Raporu zamanla",
+  "Fixed input": "Sabit girdi",
+  "Each run reads the latest file.": "Her çalıştırmada dosya yeniden okunur.",
+  "Tool revoked": "Araç iptal edildi",
+  "Report preview expired or changed. Preview it again.": "Önizleme değişti veya süresi doldu. Tekrar deneyin.",
+  "File reading is disabled.": "Dosya okuma kapalı.",
+  "The report could not read its selected workspace file.": "Çalışma alanında seçilen dosya okunamadı.",
+  "The approved tool changed. Review the report again.": "Onaylı araç değişti. Raporu yeniden denetleyin."
 }
