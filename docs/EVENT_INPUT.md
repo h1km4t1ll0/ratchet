@@ -14,6 +14,12 @@ Use a fresh offline administrator chat and the ordinary approval flow. Ask “Ho
 
 On [3da8abc](https://github.com/h1km4t1ll0/ratchet/tree/3da8abc192460b636f8e5b79f585caf9fb299a00), the second row passed 80 to the hours program. Chromium showed 288000 alongside the approved executable digest. The program had computed the requested multiplication on the wrong input unit. The event actually lasted 4800 seconds.
 
+## Events with an explicit length
+
+Some exports give a start and a length instead of an end time. On [7311902](https://github.com/h1km4t1ll0/ratchet/tree/7311902512cde5d8e4670afa1d293261f92bd69c) the reader accepted a UTC meeting from 23:50 to 01:10 but rejected the equivalent `DURATION:PT1H20M`. Both forms now produce 80 minutes. A second export starting at 23:50 with `DURATION:PT1H35M` ends at 01:25 the following day. Review 95 minutes before sending. The minutes-to-seconds tool returns 5700 seconds.
+
+Use exactly one of `DTEND` and `DURATION`. Only time components of a positive [iCalendar duration](https://www.rfc-editor.org/rfc/rfc5545#section-3.3.6) are supported. Seconds must give an exact whole minute. The reader rejects calendar-day and week components, duplicate end definitions and computed years above 9999. The start must still be a UTC timestamp. All parsing and time arithmetic stay in the browser.
+
 ## Boundaries
 
 * The [browser reader](../frontend/hex/event-duration.ts) accepts a single nonrecurring UTC event of up to 16 KiB, with a positive whole number of minutes. It has no account, network or directory access. The picker reads one explicitly chosen export. Event names, addresses, dates and the original file stay out of the API, examples, browser storage and conversation. The reader does not authenticate the export.

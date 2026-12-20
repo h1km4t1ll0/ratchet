@@ -84,3 +84,26 @@ test('calendar labels refuse fractions, malformed units, embedded output and out
   const changed = { ...trial, output: '7200\nMeeting on Tuesday' }
   assert.equal(eventAnswer('hours_to_seconds', calendar, '120', changed), undefined)
 })
+
+test('UTC elapsed time has exactly one source and never rounds a partial minute', () => {
+  const end = 'DTEND:20240301T004500Z'
+  const elapsed = value => appointment.replace(end, 'DURATION:' + value)
+  const expected = eventDuration(appointment)
+  for (const value of ['PT75M', 'PT1H15M', '+PT1H15M00S', 'pt4500s', 'PT74M60S']) {
+    assert.deepEqual(eventDuration(elapsed(value)), expected, value)
+  }
+  const early = elapsed('PT1H15M').replace('DURATION:PT1H15M\r\n', '')
+    .replace('BEGIN:VEVENT', 'BEGIN:VEVENT\r\nDURATION:PT1H\r\n 15M')
+  assert.deepEqual(eventDuration(early), expected)
+  assert.deepEqual(eventDuration(elapsed('PT24H')), {
+    start: '2024-02-29T23:30:00Z', end: '2024-03-01T23:30:00Z', minutes: 1440,
+  })
+  for (const value of [
+    '', 'P', 'PT', 'PT0H0M', 'PT1M1S', 'PT1.5H', 'PT-1H', '-PT1M', 'PT1H1H', 'PT1M1H',
+    'PT1H60S', 'PT1M ', 'P1M', 'P1D', 'P1W', 'PT4294967296M', 'PT' + '9'.repeat(500) + 'H',
+    'PT75M\r\nDURATION:PT75M', 'PT75M\r\nDTEND:invalid', 'PT75M\r\nRRULE:FREQ=DAILY',
+  ]) assert.equal(eventDuration(elapsed(value)), undefined, value)
+  const latest = elapsed('PT30M').replace('20240229T233000Z', '99991231T233000Z')
+  assert.equal(eventDuration(latest), undefined)
+  assert.equal(eventDuration(latest.replace('PT30M', 'PT29M'))?.end, '9999-12-31T23:59:00Z')
+})

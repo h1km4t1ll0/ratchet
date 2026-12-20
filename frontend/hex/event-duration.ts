@@ -11,6 +11,18 @@ function utcStamp(value: string) {
   return { label: iso, time }
 }
 
+// RFC 5545 time components only. A positive duration in exact minutes
+// has one unambiguous end for a UTC appointment, even across midnight.
+function elapsedMinutes(value: string) {
+  const match = /^\+?PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i.exec(value)
+  if (!match) return
+  const [, hours, minutes, seconds] = match
+  if (hours && seconds && !minutes) return
+  const total = Number(hours ?? 0) * 3600 + Number(minutes ?? 0) * 60 + Number(seconds ?? 0)
+  if (total <= 0 || total > 4294967295 * 60 || total % 60 !== 0) return
+  return total / 60
+}
+
 const metadata = new Set([
   'UID', 'DTSTAMP', 'CREATED', 'LAST-MODIFIED', 'SEQUENCE', 'SUMMARY',
   'ATTENDEE', 'ORGANIZER', 'DESCRIPTION', 'LOCATION', 'URL', 'CATEGORIES',
@@ -22,7 +34,7 @@ export function eventDuration(text: string) {
   const lines = text.replace(/^\ufeff/, '').replace(/\r?\n[ \t]/g, '').replace(/\r?\n$/, '').split(/\r?\n/)
   if (lines.shift()?.toUpperCase() !== 'BEGIN:VCALENDAR' || lines.pop()?.toUpperCase() !== 'END:VCALENDAR') return
   let state: 'calendar' | 'event' | 'done' = 'calendar'
-  let start, end
+  let start, end, elapsed
   const seen = new Set<string>()
   for (const line of lines) {
     const field = /^([A-Za-z0-9-]+)([;:])/.exec(line)
@@ -46,10 +58,18 @@ export function eventDuration(text: string) {
     } else if (state === 'event') {
       if (name === 'DTSTART') start = utcStamp(value)
       else if (name === 'DTEND') end = utcStamp(value)
+      else if (name === 'DURATION') elapsed = elapsedMinutes(value)
       else if (name !== 'STATUS' || value.toUpperCase() !== 'CONFIRMED') return
     } else return
   }
-  if (!seen.has('VERSION') || state !== 'done' || !start || !end) return
+  if (!seen.has('VERSION') || state !== 'done' || !start) return
+  if (seen.has('DURATION')) {
+    if (seen.has('DTEND') || elapsed === undefined) return
+    const time = start.time + elapsed * 60000
+    if (time > Date.UTC(9999, 11, 31, 23, 59, 59)) return
+    end = { time, label: new Date(time).toISOString().replace('.000Z', 'Z') }
+  }
+  if (!end) return
   const minutes = (end.time - start.time) / 60000
   if (minutes <= 0 || !Number.isInteger(minutes) || minutes > 4294967295) return
   return { start: start.label, end: end.label, minutes }

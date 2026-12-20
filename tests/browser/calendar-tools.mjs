@@ -21,7 +21,7 @@ export async function checkCalendarTools(page) {
     }
     if (req.op === 'verifyTool') return reply({ proof, output: '' })
     if (req.op === 'previewEventMinutes') {
-      const operand = req.id === name ? '80' : '2'
+      const operand = req.id === name ? req.input : '2'
       const valid = String(Number(req.input) * 60)
       const output = fault === 'output' ? '432000' : fault === 'private' ? valid + ' private meeting' : valid
       return reply({ output,
