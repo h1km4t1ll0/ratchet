@@ -1,3 +1,4 @@
+import { countUnit } from './counts.js'
 import { proofDigest } from './toolcases.js'
 import { proofBadge } from './proof.js'
 import type { Message, ToolPlan, Plan } from '../types.js'
@@ -49,13 +50,7 @@ function sampleText(text: string) {
 // server unit alongside a complete, tested decimal result.
 function checkedUnit(plan: ToolPlan) {
   if (plan.outputCheck !== 'input' || typeof plan.sample !== 'string' || !/^(?:0|[1-9][0-9]*)$/.test(plan.sample)) return
-  switch (plan.measurement) {
-    case 'bytes': return tr('UTF-8 bytes')
-    case 'scalars': return tr('Unicode code points')
-    case 'words': return tr('Whitespace-separated words')
-    case 'lines': return tr('Lines')
-    default: return
-  }
+  return countUnit(plan.measurement)
 }
 
 export function toolPlan(plan: ToolPlan, active: boolean) {

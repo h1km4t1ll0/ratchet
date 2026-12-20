@@ -3,16 +3,9 @@
 use crate::{Res, db, http, json, store, scope, hex};
 use crate::json::{Value, quote as q};
 
-const RULE: &str = "Write a reusable Rattle text tool. Return ONLY JSON with fields name (short lowercase ASCII identifier), example (one realistic input), script (complete Rattle source). Define fn transform(input: &str) -> String. No main, imports, SDK, files, network or printing. Rattle syntax is similar to Rust. For testable logic, call a pure helper. Every helper needs #[total] and one ensures { result ≡ expression } with no preconditions. Use only inputs and constants on the right, with parentheses around compound expressions. Never refer to result on the right. Rattle example: #[total] fn empty(n: usize) -> bool ensures { result ≡ eqb n 0 } { n == 0 }. Pass the actual input or its length to the helper. Return its result directly, for example empty(input.len()).to_string(). Use immutable let bindings. The tool must produce different results for different inputs. Keep contracts intact when fixing proof failures. Example: {\"name\":\"word_count\",\"example\":\"two words\",\"script\":\"fn transform(input: &str) -> String { input.split_whitespace().count().to_string() }\"}. If the task requires external access, return an error field explaining the limitation. Never simulate external results.";
-
-const COUNT_RULE: &str = "You create a reusable text tool. Return ONE JSON object. No explanation.\n\
-First choose the operation. For counting the entire unchanged input use one of these four forms. Do not write code for these:\n\
-UTF-8 byte length: {\"measure\":\"bytes\",\"name\":\"size\",\"example\":\"hello\"}\n\
-Unicode scalar values or code points: {\"measure\":\"scalars\",\"name\":\"length\",\"example\":\"hello\"}\n\
-Whitespace-separated words: {\"measure\":\"words\",\"name\":\"words\",\"example\":\"a sentence\"}\n\
-Text lines: {\"measure\":\"lines\",\"name\":\"lines\",\"example\":\"a line\"}\n\
-Every other request, including filtering before counting, requires custom code: {\"script\":\"fn transform(input: &str) -> String { input.trim().to_string() }\",\"name\":\"trim\",\"example\":\" text \"}\n\
-Use Rattle for custom code only. Define fn transform(input: &str) -> String in Rattle. Return a String, converting other values with .to_string(). No main, imports, SDK, files, network or printing. For testable logic, call a pure helper. Every helper needs #[total] and one ensures { result ≡ expression } with no preconditions. Use only inputs and constants on the right, with parentheses around compound expressions. Never refer to result on the right. Rattle example: #[total] fn empty(n: usize) -> bool ensures { result ≡ eqb n 0 } { n == 0 }. Pass the actual input or its length to the helper. Return its result directly, for example empty(input.len()).to_string(). Use immutable let bindings. Keep contracts intact when fixing proof failures. The result must vary with the input. If external access is needed, return an error field. Never simulate external results.";
+mod prompt;
+mod request;
+use crate::measure::intent::UNRELATED;
 
 fn name(id: &str) -> Res<&str> {
     let key = store::name(id)?;
@@ -31,21 +24,28 @@ fn vacant(id: &str) -> Res<()> {
 }
 
 #[unconfined]
-fn preview(data: &Value, fields: &mut crate::repair::Fields, builds: &crate::repair::Builds, turn: usize, requested: Option<&str>) -> Res<String> {
-    let id = name(data.field("name")?)?;
+fn preview(data: &Value, fields: &mut crate::repair::Fields, builds: &crate::repair::Builds, turn: usize, task: &request::Request) -> Res<String> {
+    let scope = &task.scope;
+    let proposed = name(data.field("name")?)?;
+    let id = task.name.as_deref().unwrap_or(proposed);
     vacant(id)?;
     let script = data.field("script")?;
     let example = data.field("example")?;
     if example.len() > 1024 { return Err("Use a shorter example.".to_string()); }
-    if !crate::repair::keep_fields(fields, id, example) {
+    if !crate::repair::keep_fields(fields, proposed, example) {
         return Err("Repair changed the tool name or example. Nothing was enabled.".to_string());
     }
+    let known = crate::measure::unit(script);
+    if let Some(unit) = known { scope.admit(unit)?; }
     builds.admit(script, turn)?;
     let (result, proof) = hex::transform_with_proof(script, example)?;
     if result.len() > 4096 { return Err("Use a shorter sample output.".to_string()); }
     // A manually written transform cannot avoid the requested unit's
     // reference checks by returning script instead of measure.
-    let measurement = requested.or(crate::measure::unit(script));
+    let measurement = scope.requested.or(known);
+    if measurement.is_none() && !scope.generic && result.trim().parse::<usize>().is_ok() {
+        if let Some(unit) = hex::detect_count(script, &proof)? { scope.admit(unit)?; }
+    }
     hex::check_variation(script, example, &result, &proof, measurement)?;
     let detail = match measurement {
         Some(unit) => format!(",\"measurement\":{}", q(unit)),
@@ -57,17 +57,22 @@ fn preview(data: &Value, fields: &mut crate::repair::Fields, builds: &crate::rep
 }
 
 #[unconfined]
-pub fn draft(chat: &str, request: &str, budget: usize) -> Res<String> {
+pub fn draft(chat: &str, purpose: &str, goal: &str, budget: usize) -> Res<String> {
     if !scope::admin() || budget == 0 { return Err("Cannot draft a tool in this mode.".to_string()); }
+    // A planning turn cannot turn a filtered user request into a
+    // whole-input count by omitting the filter in create_tool.input.
+    let task = request::parse(goal)?;
+    let requested = task.scope.requested;
+    let request = if requested.is_some() { goal } else { purpose };
     if request.trim().is_empty() || request.len() > 4096 { return Err("Describe the tool in up to 4 KiB.".to_string()); }
-    let requested = crate::measure::requested(request);
-    let rule = if requested.is_some() { COUNT_RULE } else { RULE };
-    let base = format!("{},{}", http::message("system", rule), http::message("user", request));
+    let rule = prompt::instructions(requested);
+    let base = format!("{},{}", http::message("system", &rule), http::message("user", request));
     let mut messages = base.clone();
     let attempts = budget.min(3);
     let mut builds = crate::repair::Builds::new(budget);
     let mut original = None;
     let mut fields = None;
+    let mut refused: Option<String> = None;
     for turn in 0..attempts {
         let reply = http::complete(&messages)?;
         let data = crate::repair::decode(&reply, &mut original, requested)?;
@@ -80,18 +85,29 @@ pub fn draft(chat: &str, request: &str, budget: usize) -> Res<String> {
             if fields.is_some() {
                 messages.push_str(&format!(",{}", http::message("user", &retry)));
             } else {
-                messages = format!("{},{}", http::message("system", rule), http::message("user", &retry));
+                messages = format!("{},{}", http::message("system", &rule), http::message("user", &retry));
             }
             continue;
         };
-        match preview(&data, &mut fields, &builds, turn, requested) {
+        let script = data.field("script")?;
+        if refused.as_deref() == Some(script) { return Err(UNRELATED.to_string()); }
+        match preview(&data, &mut fields, &builds, turn, &task) {
             Ok(card) => {
                 store::log(chat, "plan", &card)?;
                 return Ok(card);
             }
             Err(e) => {
                 crate::relay::cancelled()?;
-                if turn + 1 >= attempts || !e.starts_with("rattle build") { return Err(e); }
+                if turn + 1 >= attempts { return Err(e); }
+                // Retry a misplaced counter once, inside the original
+                // budget. Never reset a contracted source or reveal probes.
+                if e == UNRELATED && refused.is_none() && original.is_none() {
+                    refused = Some(script.to_string());
+                    let hint = "This counter does not implement the request. Return complete JSON with a different implementation. Keep the name and example unchanged. Apply the requested operation and every filter.";
+                    messages = format!("{base},{},{}", http::message("assistant", &reply), http::message("user", hint));
+                    continue;
+                }
+                if !e.starts_with("rattle build") { return Err(e); }
                 let again = builds.remember(data.field("script")?, &e);
                 let duplicate = if again { crate::repair::REPEATED } else { "" };
                 let hint: String = e.chars().take(1200).collect();

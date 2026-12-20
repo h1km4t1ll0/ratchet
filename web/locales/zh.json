@@ -582,5 +582,9 @@
   "Whitespace-separated words": "按空白字符分隔的单词数",
   "Lines": "行数",
   "Count checked on empty and multilingual text.": "已用空文本和多语言文本验证计数。",
-  "Hex blocked a count that does not match the selected unit.": "Hex 已拦截与所选单位不符的计数结果。"
+  "Hex blocked a count that does not match the selected unit.": "Hex 已拦截与所选单位不符的计数结果。",
+  "Blank lines (including whitespace)": "空行（含仅有空白字符的行）",
+  "Lines with non-whitespace characters": "含非空白字符的行",
+  "Hex blocked a count that does not match the requested operation. Nothing was enabled.": "Hex 已拦截与请求不符的计数。未启用任何工具。",
+  "Count checked locally": "已在本地核对计数"
 }

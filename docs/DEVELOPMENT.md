@@ -35,7 +35,7 @@ Integration tests use a running Compose database, a new namespace, disposable co
 | Command | Coverage |
 | --- | --- |
 | `RATCHET_COMPARE_OUROBOROS=/path/to/checkout ./ratchet test` | [Pinned preflight comparison](PREFLIGHT.md) using the isolated runner and Python 3.10+ |
-| `RATCHET_TEST_LOCAL_COUNTS=1 ./ratchet test` | [Six real tool generation tasks](../tests/live/counts.mjs) with local Qwen3.5-0.8B on loopback. Start [llama.cpp](AGENT_TASKS.md#reproduce) first. The default port is 19875. Set `BENCH_MODEL_PORT` to change it. |
+| `RATCHET_TEST_LOCAL_COUNTS=1 ./ratchet test` | [Eight real tool generation tasks](../tests/live/counts.mjs) with local Qwen3.5-0.8B on loopback. Start [llama.cpp](AGENT_TASKS.md#reproduce) first. The default port is 19875. Set `BENCH_MODEL_PORT` to change it. |
 | `RATCHET_TEST_MUSE=1 ./ratchet test` | Local fake streaming server, tool calls, malformed output and finalization |
 | `RATCHET_TEST_COMPUTER=1 ./ratchet test` | Offline Chromium adapter, tenant checks, confirmation and redaction |
 | `RATCHET_TEST_CRON=1 ./ratchet test` | Wall-clock scheduling |

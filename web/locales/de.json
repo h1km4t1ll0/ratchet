@@ -582,5 +582,9 @@
   "Whitespace-separated words": "Durch Leerraum getrennte Wörter",
   "Lines": "Zeilen",
   "Count checked on empty and multilingual text.": "Die Zählung wurde mit leerem und mehrsprachigem Text geprüft.",
-  "Hex blocked a count that does not match the selected unit.": "Hex hat ein Zählergebnis blockiert, das nicht zur gewählten Einheit passt."
+  "Hex blocked a count that does not match the selected unit.": "Hex hat ein Zählergebnis blockiert, das nicht zur gewählten Einheit passt.",
+  "Blank lines (including whitespace)": "Leerzeilen (auch nur mit Leerraum)",
+  "Lines with non-whitespace characters": "Zeilen mit Zeichen außer Leerraum",
+  "Hex blocked a count that does not match the requested operation. Nothing was enabled.": "Hex hat eine Zählung blockiert, die nicht zur Anfrage passt. Es wurde nichts aktiviert.",
+  "Count checked locally": "Anzahl lokal geprüft"
 }

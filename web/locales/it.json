@@ -582,5 +582,9 @@
   "Whitespace-separated words": "Parole separate da spazi bianchi",
   "Lines": "Righe",
   "Count checked on empty and multilingual text.": "Conteggio verificato con testo vuoto e multilingue.",
-  "Hex blocked a count that does not match the selected unit.": "Hex ha bloccato un conteggio che non corrisponde all’unità selezionata."
+  "Hex blocked a count that does not match the selected unit.": "Hex ha bloccato un conteggio che non corrisponde all’unità selezionata.",
+  "Blank lines (including whitespace)": "Righe vuote o con soli spazi bianchi",
+  "Lines with non-whitespace characters": "Righe con caratteri diversi dagli spazi bianchi",
+  "Hex blocked a count that does not match the requested operation. Nothing was enabled.": "Hex ha bloccato un conteggio che non corrisponde alla richiesta. Non è stato attivato nulla.",
+  "Count checked locally": "Conteggio verificato in locale"
 }

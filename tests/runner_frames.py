@@ -192,6 +192,66 @@ def exercise_rebuilds(settings, peer, env):
     print("PASS  tool and schedule requests skip duplicate rejected builds but never cache a timeout")
 
 
+def exercise_scope(settings, peer, env):
+    # No build or persistent tool should be needed to reject a closed
+    # operation for an unrelated request, even on a correction turn.
+    local = dict(env, RATCHET_MODEL="fixture",
+                 RATCHET_URL=f"http://127.0.0.1:{settings.server_port}/v1/chat/completions")
+    counter = "fn transform(input: &str) -> String { input.lines().count().to_string() }"
+    lower = "fn transform(input: &str) -> String { input.to_lowercase() }"
+    draft = dict(name="normalizer", example="ABC", script=counter)
+    request = "/tool Convert the text to lowercase."
+    for label, prompt, drafts, error in [
+        ("repeat", request, [draft, draft], b"does not match the requested operation"),
+        ("name", request, [draft, dict(draft, script=lower, name="other")], b"changed the tool name"),
+        ("sample", request, [draft, dict(draft, script=lower, example="a")], b"changed the tool name"),
+        ("opposite", "/tool Count blank lines.", [draft], b"does not match the selected unit"),
+        ("empty", "/tool Count only empty lines.", [dict(name="lines", example="A", measure="blank")],
+         b"incomplete or ambiguous"),
+        ("modifier", "/tool Count nonblank lines starting with Z.", [dict(name="lines", example="A", measure="nonblank")],
+         b"incomplete or ambiguous"),
+    ]:
+        settings.calls = []
+        settings.changes = []
+        settings.drafts = drafts + [draft] * 3
+        peer.requests = []
+        peer.replies = []
+        payload = json.dumps(dict(op="chat", id="scoped", input=prompt))
+        result = subprocess.run(["/engine", "api", payload], env=local, capture_output=True, timeout=15)
+        if (result.returncode != 1 or result.stdout or error not in result.stderr or peer.requests
+                or len(settings.calls) != len(drafts)
+                or any(key.startswith(("custom/", "jobs/")) for _, key in settings.changes)):
+            raise AssertionError((label, len(settings.calls), len(peer.requests), result.stderr[:180]))
+    print("PASS  refused wrong scope and changed corrections before submission to the runner")
+
+
+def exercise_scope_pins(settings, peer, env):
+    # A renamed counter reaches the behavioral check. A receipt change at
+    # either probe must stop the draft, with no attempt to repair identity.
+    local = dict(env, RATCHET_MODEL="fixture",
+                 RATCHET_URL=f"http://127.0.0.1:{settings.server_port}/v1/chat/completions")
+    draft = dict(name="lines_seen", example="Z", script="fn transform(t: &str) -> String { t.lines().count().to_string() }")
+    payload = json.dumps(dict(op="chat", id="renamed", input="/tool Count lines starting with Z."))
+    digest = "d" * 64
+    for changed in (1, 2):
+        settings.calls = []
+        settings.changes = []
+        settings.drafts = [draft] * 3
+        peer.requests = []
+        peer.replies = [
+            frame(verdict="passed", sha256="e" * 64 if index == changed else digest)
+            + frame(line="1") + frame(done=True) for index in range(changed + 1)
+        ]
+        result = subprocess.run(["/engine", "api", payload], env=local, capture_output=True, timeout=15)
+        if (result.returncode != 1 or result.stdout or not result.stderr.startswith(b"The verified program changed")
+                or len(settings.calls) != 1 or len(peer.requests) != changed + 1
+                or any(req.get("reviewed") != digest for req in peer.requests[1:])
+                or len({req["source"] for req in peer.requests}) != 1
+                or any(key.startswith(("custom/", "jobs/")) for _, key in settings.changes)):
+            raise AssertionError((changed, len(settings.calls), len(peer.requests), result.stderr[:180]))
+    print("PASS  both counter scope probes require the original executable identity")
+
+
 def exercise_counts(settings, peer, env):
     digest = "d" * 64
     source = "fn transform(input: &str) -> String { input.len().to_string() }"
@@ -202,6 +262,7 @@ def exercise_counts(settings, peer, env):
         ("canonical", dict(sample="03"), ["03"]),
         ("sample", dict(sample="2"), ["2"]),
         ("stale unit", dict(measurement="words"), []),
+        ("stale predicate", dict(measurement="nonblank"), []),
         ("empty input", {}, ["3", "1"]),
         # The empty input already changed the answer and reproduced it.
         # A bad count on the remaining required input must still block saving.
@@ -250,6 +311,8 @@ def main():
         exercise_previews(settings, peer, env)
         exercise_probes(settings, peer, env)
         exercise_rebuilds(settings, peer, env)
+        exercise_scope(settings, peer, env)
+        exercise_scope_pins(settings, peer, env)
         exercise_counts(settings, peer, env)
         for server in (settings, peer):
             server.shutdown()

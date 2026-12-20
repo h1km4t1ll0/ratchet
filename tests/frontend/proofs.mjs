@@ -30,13 +30,14 @@ test('count evidence needs a tested tool, a known unit and a decimal result', ()
   const card = changes => render([plan({ ...count, ...changes })])
   for (const [measurement, unit] of Object.entries({
     bytes: 'UTF-8 bytes', scalars: 'Unicode code points', words: 'Whitespace-separated words', lines: 'Lines',
+    blank: 'Blank lines (including whitespace)', nonblank: 'Lines with non-whitespace characters',
   })) {
     const html = card({ measurement })
     assert.ok(html.includes('Actual output · ' + unit))
     assert.ok(html.includes('Count checked on empty and multilingual text.'))
   }
   for (const changes of [{ proof: 'bad' }, { sample: '03' }, { sample: '2 ' }, { outputCheck: 'report' },
-    { measurement: 'constructor' }, { measurement: '<img>' }, { measurement: ['words'] }])
+    { measurement: 'nonblank ' }, { measurement: 'constructor' }, { measurement: '<img>' }, { measurement: ['words'] }])
     assert.doesNotMatch(card(changes), /count-check|Actual output ·|<img>/)
   const closed = { role: 'error', content: 'Rejected', decision: count.token }
   assert.doesNotMatch(render([plan(count), closed]), /count-check|id="toolPlan"|class="proof"/)
@@ -167,4 +168,31 @@ test('replay uses the exact pair from a complete pending tool and no older draft
     assert.match(html, /data-act="cancelTool"/)
     assert.doesNotMatch(html, /build-ok|build-preview|data-act="replayTool"|data-act="tryTool"/)
   }
+})
+
+test('file counts need a complete matching read, receipt and answer', () => {
+  const result = { path: '検査/Shift-1.log', unit: 'nonblank', count: 3, bytes: 80 }
+  const action = { tool: 'read', path: result.path }
+  const view = (record = result, read = action, observation = '3', reply = '3') => render([
+    { role: 'user', content: 'Count lines' },
+    { role: 'action', content: JSON.stringify(read) },
+    { role: 'observation', content: observation },
+    { role: 'count_receipt', content: JSON.stringify(record) },
+    { role: 'assistant', content: reply },
+  ])
+  const label = /class="file-count"/
+  assert.match(view(), label)
+  assert.match(view(), /Lines with non-whitespace characters · 3/)
+  assert.match(view(), /検査\/Shift-1.log/)
+  assert.doesNotMatch(view(), /class="proof"/)
+  for (const changes of [{ unit: ['nonblank'] }, { unit: 'bytes' }, { unit: 'other' },
+    { count: 4 }, { count: '3' }, { bytes: 2 }, { bytes: 3.1 }, { bytes: 65537 }, { path: 'other.txt' }, { extra: 'x' }])
+    assert.doesNotMatch(view({ ...result, ...changes }), label)
+  for (const path of ['.hidden', '../a.txt', '/root.log', 'a\nb.txt', '<svg>', 'x'.repeat(513)])
+    assert.doesNotMatch(view({ ...result, path }, { ...action, path }), /class="file-count"|<svg>/)
+  assert.doesNotMatch(view(result, { ...action, tool: 'write' }), label)
+  assert.doesNotMatch(view(result, action, JSON.stringify(result)), label)
+  assert.doesNotMatch(view(result, action, '3', '03'), label)
+  assert.doesNotMatch(render([{ role: 'action', content: JSON.stringify(action) },
+    { role: 'observation', content: JSON.stringify(result) }, { role: 'assistant', content: '3' }]), label)
 })

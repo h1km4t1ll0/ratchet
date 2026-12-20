@@ -1,0 +1,158 @@
+// Only permit a small vocabulary around the unit. Unknown modifiers (for
+// example a color, prefix or predicate) leave generation on the general
+// Rattle path. A list of forbidden filters would be open-ended.
+fn context(word: &str) -> bool {
+    matches!(word,
+        "a" | "an" | "the" | "this" | "in" | "of" | "as" | "for" | "is" | "are" | "has" |
+        "how" | "what" | "please" | "give" | "return" | "show" | "output" | "print" |
+        "create" | "make" | "tool" | "to" | "calculate" | "compute" | "tell" | "me" |
+        "text" | "string" | "sentence" | "input" | "entire" | "all" | "whole" |
+        "unchanged" | "given" | "original" | "total" | "result" | "answer" |
+        "decimal" | "integer" | "numeric" | "value" | "values" | "just" |
+        "utf" | "unicode" | "code" | "including" | "include" | "and" | "spaces" |
+        "space" | "whitespace" | "separated" | "by" | "combining" | "marks" | "individually" |
+        "в" | "на" | "как" | "по" | "для" | "и" | "это" | "этого" |
+        "верни" | "покажи" | "выведи" | "определи" | "создай" | "инструмент" |
+        "вход" | "входа" | "входной" | "входного" | "входном" | "переданного" |
+        "текста" | "текст" | "тексте" | "строке" | "всего" | "во" | "всём" |
+        "результат" | "ответ" | "целое" | "десятичное" | "одно" |
+        "кодовые" | "кодовых" | "юникода" | "пробелы" | "пробелами" | "включая" | "учитывай" |
+        "разделитель" | "любой" | "пробельный" | "символ")
+}
+
+// Only explicitly named units and supported line predicates can select
+// a closed implementation. Other operations require a custom transform.
+// This is a conservative prompt router, not a proof of user intent.
+pub(super) fn requested(request: &str) -> Option<&'static str> {
+    let lower = request.to_lowercase().replace("utf-8", "utf").replace("utf8", "utf");
+    if lower.chars().any(|c| c.is_numeric() || !c.is_alphabetic() && !c.is_whitespace()
+        && !".,?!:;-—–".contains(c)) { return None; }
+    let mut previous = "";
+    let mut before = "";
+    let mut quantity = false;
+    let mut selected = None;
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty()).collect();
+    let mut skip = 0;
+    for (index, &word) in words.iter().enumerate() {
+        if index < skip { continue; }
+        // A definition can clarify an already selected predicate. A
+        // conflicting or unknown modifier stays on the custom path.
+        let rest = &words[index..];
+        if selected == Some("nonblank") && matches!(word, "ignore" | "skip" | "exclude") {
+            if rest[1..].starts_with(&["lines", "containing", "only", "whitespace"]) {
+                skip = index + 5;
+                continue;
+            }
+            if rest[1..].starts_with(&["whitespace", "only", "lines"]) {
+                skip = index + 4;
+                continue;
+            }
+        }
+        if selected == Some("blank") && matches!(word, "include" | "including")
+            && rest[1..].starts_with(&["whitespace", "only", "lines"]) {
+            skip = index + 4;
+            continue;
+        }
+        let next = words.get(index + 1).copied().unwrap_or("");
+        let after = words.get(index + 2).copied().unwrap_or("");
+        // A second subject needs an independent implementation. Permit
+        // response formatting and conventional Unicode terminology.
+        if previous == "and" && !matches!(word, "return" | "print" | "output" | "show" | "give" | "combining") {
+            return None;
+        }
+        if previous == "и" && !matches!(word, "выведи" | "верни" | "покажи" | "пробельные" | "пробельных") {
+            return None;
+        }
+        let unit = match word {
+            "bytes" | "byte" | "байт" | "байтах" | "байты" | "байтов" => Some("bytes"),
+            "codepoints" | "codepoint" => Some("scalars"),
+            "scalar" | "scalars" if previous == "unicode" => Some("scalars"),
+            "point" | "points" if previous == "code" => Some("scalars"),
+            "точек" | "точки" if matches!(previous, "кодовых" | "кодовые") => Some("scalars"),
+            "words" | "word" | "слов" | "слова" => Some("words"),
+            "non" if next == "blank" => None,
+            "nonblank" | "blank" if matches!(next, "lines" | "line") => None,
+            "lines" | "line" if previous == "nonblank" || (before == "non" && previous == "blank") => Some("nonblank"),
+            "lines" | "line" if previous == "blank" => Some("blank"),
+            "пустые" | "пустых" if next == "и" && matches!(after, "пробельные" | "пробельных") => None,
+            "пробельные" | "пробельных" if previous == "и" && matches!(before, "пустые" | "пустых")
+                && matches!(next, "строки" | "строк") => None,
+            "строк" | "строки" if matches!(previous, "пробельные" | "пробельных") => Some("blank"),
+            "строк" | "строки" if next == "с" && after == "непробельными" => Some("nonblank"),
+            "с" if matches!(previous, "строки" | "строк") && next == "непробельными" => None,
+            "непробельными" if previous == "с" && next == "символами" => None,
+            "символами" if previous == "непробельными" && selected == Some("nonblank") => None,
+            "lines" | "line" | "строк" | "строки" => Some("lines"),
+            // Optional definitions of line endings after a whole-line request.
+            "final" | "trailing" if selected == Some("lines") && next == "newline" => None,
+            "newline" if selected == Some("lines") && matches!(next, "terminates" | "ends") => None,
+            "terminates" | "ends" if previous == "newline" => None,
+            "last" if matches!(before, "terminates" | "ends") && previous == "the" && next == "line" => None,
+            "empty" if selected == Some("lines") && next == "input" && after == "has" => None,
+            "zero" if selected == Some("lines") && previous == "has" && next == "lines" => None,
+            "count" | "counts" | "counting" | "many" | "number" | "size" | "length" | "сколько" |
+            "размер" | "посчитай" | "подсчитай" | "количество" | "длину" | "длина" | "число" => {
+                quantity = true;
+                None
+            }
+            "only" if matches!(next, "blank" | "nonblank" | "non") => None,
+            "только" if matches!(next, "пустые" | "пустых") => None,
+            "только" if matches!(next, "строк" | "строки") && after == "с" => None,
+            "only" if matches!(previous, "give" | "return" | "output" | "print" | "result") => None,
+            "только" if matches!(previous, "верни" | "выведи" | "результат" | "ответ") => None,
+            _ if context(word) => None,
+            _ => return None,
+        };
+        if let Some(unit) = unit {
+            if selected.is_some() && selected != Some(unit) { return None; }
+            selected = Some(unit);
+        }
+        before = previous;
+        previous = word;
+    }
+    if quantity && !matches!(previous, "and" | "и" | "non" | "с" | "непробельными") {
+        selected
+    } else {
+        None
+    }
+}
+
+// An invitation to make any tool is different from an instruction about
+// a particular transformation. Unknown words never imply free choice.
+fn generic(request: &str) -> bool {
+    let lower = request.to_lowercase();
+    let mut named = false;
+    for word in lower.split_whitespace() {
+        match word.trim_end_matches(['.', '!', '?']) {
+            "tool" | "transformer" | "инструмент" | "преобразователь" => named = true,
+            "please" | "make" | "create" | "build" | "a" | "an" | "any" | "text" |
+            "new" | "создай" | "сделай" | "новый" | "любой" => {}
+            _ => return false,
+        }
+    }
+    named
+}
+
+#[derive(Drop)]
+pub struct Scope {
+    pub requested: Option<&'static str>,
+    pub generic: bool,
+}
+
+pub fn scope(request: &str) -> Scope {
+    Scope { requested: requested(request), generic: generic(request) }
+}
+
+pub const UNRELATED: &str = "Hex blocked a count that does not match the requested operation. Nothing was enabled.";
+
+impl Scope {
+    // The gate receives independently determined facts. Neither an
+    // abbreviated planner description nor a tool name chooses the unit.
+    pub fn admit(&self, detected: &str) -> crate::Res<()> {
+        if gate::count_scope(self.requested.is_some(), self.requested == Some(detected), self.generic) {
+            return Ok(());
+        }
+        if self.requested.is_some() { return Err(super::WRONG.to_string()); }
+        Err(UNRELATED.to_string())
+    }
+}

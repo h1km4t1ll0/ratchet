@@ -582,5 +582,9 @@
   "Whitespace-separated words": "Ord åtskilda av blanktecken",
   "Lines": "Rader",
   "Count checked on empty and multilingual text.": "Räkningen har kontrollerats på tom och flerspråkig text.",
-  "Hex blocked a count that does not match the selected unit.": "Hex blockerade ett resultat som inte stämmer med den valda enheten."
+  "Hex blocked a count that does not match the selected unit.": "Hex blockerade ett resultat som inte stämmer med den valda enheten.",
+  "Blank lines (including whitespace)": "Tomma rader (även rader med enbart blanktecken)",
+  "Lines with non-whitespace characters": "Rader med andra tecken än blanktecken",
+  "Hex blocked a count that does not match the requested operation. Nothing was enabled.": "Hex blockerade en räkning som inte motsvarar begäran. Inget aktiverades.",
+  "Count checked locally": "Antal kontrollerat lokalt"
 }

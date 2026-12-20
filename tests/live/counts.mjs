@@ -4,7 +4,15 @@ import assert from 'node:assert/strict'
 
 const original = ['  a b ', 'ratchet', '雪🪁', 'e\u0301']
 const boundary = ['', '  ', 'A\tB\nC', 'Ёж\u2003go 🐾\r\n', 'e\u0301\n\n', '漢字']
+const mixed = ['', '\n', '  \t\r\n', 'Ξ\n\n二\n', 'x\r\n\t\n \nlast', 'one\rtwo', '\u2003\n\u00a0\n🎯\n', '\n A \n\n B\n\n']
+function selectedLines(text, hasText) {
+  const lines = text.split('\n')
+  if (lines.at(-1) === '') lines.pop()
+  return lines.filter(line => /\P{White_Space}/u.test(line) === hasText).length
+}
 const units = {
+  blank: text => selectedLines(text, false),
+  nonblank: text => selectedLines(text, true),
   bytes: text => Buffer.byteLength(text),
   scalars: text => Array.from(text).length,
   words: text => text.match(/\P{White_Space}+/gu)?.length ?? 0,
@@ -17,6 +25,8 @@ const cases = [
   ['words', boundary, 'Посчитай слова в тексте. Разделитель — любой пробельный символ. Выведи одно число.'],
   ['scalars', boundary, 'How many Unicode code points are in the entire input? Count whitespace and combining marks individually. Output just the number.'],
   ['lines', boundary, 'Return the number of lines of text as a decimal integer. A final newline terminates the last line. Empty input has zero lines.'],
+  ['nonblank', mixed, 'Count non-blank lines in the input text. Return only the number.'],
+  ['blank', mixed, 'Посчитай только пустые и пробельные строки в тексте. Верни одно число.'],
 ]
 
 async function complete(messages) {
@@ -60,6 +70,7 @@ export async function testLocalCounts(root, drive) {
         }
         assert.deepEqual(await root('messages', { id }), history)
         assert.equal(result.correct, result.total)
+        assert.equal(plan.measurement, unit)
       } finally {
         // A disproved count may already have been closed by the engine.
         const last = (await root('messages', { id })).at(-1)

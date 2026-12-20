@@ -55,6 +55,7 @@ pub(super) struct Prepared {
     pub tools: String,
     pub target: Option<crate::ini::Target>,
     pub export: Option<crate::export::Plan>,
+    pub file_count: Option<crate::measure::file::Request>,
 }
 
 impl Run {
@@ -85,6 +86,9 @@ impl Run {
         let inplace_json = native && live && self.write && device.is_empty() && !scoped && !tabular
             && cfg.enabled("read") && cfg.enabled("edit")
             && single_json_edit(prompt);
+        let file_count = if native && live && !scoped && device.is_empty() && cfg.enabled("read") {
+            crate::measure::file::requested(prompt)
+        } else { None };
         let target = if scoped { crate::ini::target(prompt) } else { None };
         let mut available = Vec::new();
         for name in crate::config::TOOLS {
@@ -120,7 +124,9 @@ impl Run {
                 _ => continue,
             });
         }
-        if inplace_json {
+        if file_count.is_some() {
+            system.push_str(" Call read on the exact requested path once. Hex computes the count locally.");
+        } else if inplace_json {
             system.push_str(" Read the existing JSON file, change one unique excerpt with edit, then read the same file to verify. Preserve all unrelated bytes.");
         } else if cfg.enabled("read") {
             available.push("sum_csv (path, column, filter) calculate the exact sum of a nonnegative integer column in a comma-separated text file.");
@@ -172,12 +178,14 @@ impl Run {
         if export.is_some() {
             system.push_str("\nExport one column. Read the input files first. Use select_csv with the table path and all requested conditions. Copy its exact result into a new file via write, read it back and confirm.");
         }
-        let tools = if native { calls::definitions(&available, None, None, tabular) } else { String::new() };
+        if file_count.is_some() { available.retain(|d| d.starts_with("read ")); }
+        let bound = file_count.as_ref().map(|plan| plan.path.as_str());
+        let tools = if native { calls::definitions(&available, bound, None, tabular) } else { String::new() };
         if tools.is_empty() { system.push_str(&format!(" Enabled tools: {}.", available.join(", "))); }
         if live && self.plugin && cfg.enabled("plugin") {
             system.push_str(&format!(" Plugin description: {}", http::env("RATCHET_PLUGIN_DESCRIPTION","custom action")));
         }
         system.push_str(&format!("\nSkills: {skills}\nMemory: {notes}\nGuidance: {}", self.policy));
-        Ok(Prepared { system, native, admin, project, available, tools, target, export })
+        Ok(Prepared { system, native, admin, project, available, tools, target, export, file_count })
     }
 }

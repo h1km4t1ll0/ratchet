@@ -32,7 +32,7 @@ impl Run {
     fn session_run(&mut self,prompt:&str,sub:bool,device:&str,shift:&str,out:&mut http::Live)->Res<String>{
         if prompt.trim().is_empty() || prompt.len() > 16384 { return Err("expected 1..16384 bytes of input".to_string()); }
         let live = !self.session.is_empty() && !sub;
-        let prompt::Prepared { system, native, admin, project, available, tools, mut target, mut export } =
+        let prompt::Prepared { system, native, admin, project, available, tools, mut target, mut export, file_count } =
             self.prepare(prompt, live, device)?;
         let history = if live { store::history(&self.session)? } else { String::new() };
         let prefix = format!("{history}{}", http::message("user", prompt));
@@ -73,6 +73,11 @@ impl Run {
                 reduced.as_str()
             } else { tools.as_str() };
             let completion = http::complete_with_effort(&messages, &self.effort, out, offered);
+            // A guessed number or a printed call cannot stand in for the
+            // actual read. Keep provider errors and the final-turn guard.
+            if file_count.is_some() && matches!(&completion, Ok((_, None))) {
+                return Err(calls::INVALID.to_string());
+            }
             if finishing {
                 // Both native function calls and legacy JSON are inert on this turn.
                 let answer = match completion {
@@ -102,7 +107,9 @@ impl Run {
                 if let Ok(action) = json::parse(raw) {
                     if action.get("tool").is_ok() {
                         let tool=action.field("tool").unwrap_or("");
-                        let offered = next.map_or(true, |step| step == tool) && available.iter().any(|d| d.split_whitespace().next() == Some(tool));
+                        let offered = next.map_or(true, |step| step == tool)
+                            && file_count.as_ref().map_or(true, |plan| plan.permits(tool, &action))
+                            && available.iter().any(|d| d.split_whitespace().next() == Some(tool));
                         if !gate::model_call(native, call.is_some(), offered) {
                             if native && call.is_none() {
                                 let response = crate::export::reply(export.as_ref(), response);
@@ -122,7 +129,7 @@ impl Run {
                             continue;
                         }
                         if admin && self.write && tool == "create_tool" {
-                            return crate::custom::draft(&self.session, action.field("input")?, self.steps);
+                            return crate::custom::draft(&self.session, action.field("input")?, prompt, self.steps);
                         }
                         if admin && self.write && tool=="schedule"{
                             return crate::plans::draft(&self.session, action.field("input")?,shift,"");
@@ -161,6 +168,21 @@ impl Run {
                                 Ok(value)
                             })
                         };
+                        if let Some(plan) = &file_count {
+                            // A complete read is needed locally. Never send
+                            // the file to the provider or keep it in chat.
+                            let (count_receipt, answer) = match execution.and_then(|data| plan.evaluate(&data)) {
+                                Ok(result) => result,
+                                Err(e) => {
+                                    self.trace("observation", &format!("error: {e}"))?;
+                                    return Err(e);
+                                }
+                            };
+                            self.trace("observation", &answer)?;
+                            self.trace("count_receipt", &count_receipt)?;
+                            self.trace("assistant", &answer)?;
+                            return Ok(answer);
+                        }
                         if tool == "read" {
                             if let Some(scope) = &mut target {
                                 scope.observe(effective.field("path").unwrap_or(""), &execution);

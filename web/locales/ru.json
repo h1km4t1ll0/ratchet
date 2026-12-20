@@ -582,5 +582,9 @@
   "Whitespace-separated words": "Слова, разделённые пробельными символами",
   "Lines": "Строки",
   "Count checked on empty and multilingual text.": "Подсчёт проверен на пустом тексте и тексте на разных языках.",
-  "Hex blocked a count that does not match the selected unit.": "Hex заблокировал результат. Подсчёт не соответствует выбранной единице."
+  "Hex blocked a count that does not match the selected unit.": "Hex заблокировал результат. Подсчёт не соответствует выбранной единице.",
+  "Blank lines (including whitespace)": "Пустые строки и строки из одних пробельных символов",
+  "Lines with non-whitespace characters": "Строки с непробельными символами",
+  "Hex blocked a count that does not match the requested operation. Nothing was enabled.": "Hex заблокировал подсчёт, который не соответствует запросу. Инструмент не включён.",
+  "Count checked locally": "Подсчёт проверен локально"
 }

@@ -1,4 +1,4 @@
-// Whole-input counts have a small, closed implementation space. The
+// Supported counts have a small, closed implementation space. The
 // generator chooses a unit. No model text is interpolated into the code.
 use crate::{Res, json};
 
@@ -7,71 +7,19 @@ const SCALARS: &str = "fn transform(input: &str) -> String { input.chars().count
 const WORDS: &str = "fn transform(input: &str) -> String { input.split_whitespace().count().to_string() }";
 const LINES: &str = "fn transform(input: &str) -> String { input.lines().count().to_string() }";
 
-// Only permit a small vocabulary around the unit. Unknown modifiers (for
-// example a color, prefix or predicate) leave generation on the general
-// Rattle path. A list of forbidden filters would be open-ended.
-fn context(word: &str) -> bool {
-    matches!(word,
-        "a" | "an" | "the" | "this" | "in" | "of" | "as" | "for" | "is" | "are" | "has" |
-        "how" | "what" | "please" | "give" | "return" | "show" | "output" | "print" |
-        "create" | "make" | "tool" | "to" | "calculate" | "compute" | "tell" | "me" |
-        "text" | "string" | "sentence" | "input" | "entire" | "all" | "whole" |
-        "unchanged" | "given" | "original" | "total" | "result" | "answer" |
-        "decimal" | "integer" | "numeric" | "value" | "values" | "just" |
-        "utf" | "unicode" | "code" | "including" | "include" | "and" | "spaces" |
-        "space" | "whitespace" | "separated" | "by" | "combining" | "marks" | "individually" |
-        "в" | "на" | "как" | "по" | "для" | "и" | "это" | "этого" |
-        "верни" | "покажи" | "выведи" | "определи" | "создай" | "инструмент" |
-        "вход" | "входа" | "входной" | "входного" | "входном" | "переданного" |
-        "текста" | "текст" | "тексте" | "строке" | "всего" | "во" | "всём" |
-        "результат" | "ответ" | "целое" | "десятичное" | "одно" |
-        "кодовые" | "кодовых" | "юникода" | "пробелы" | "пробелами" | "включая" | "учитывай" |
-        "разделитель" | "любой" | "пробельный" | "символ")
-}
+const BLANK: &str = "fn transform(input: &str) -> String { input.lines().filter(|line| line.trim().is_empty()).count().to_string() }";
+const NONBLANK: &str = "fn transform(input: &str) -> String { input.lines().filter(|line| !line.trim().is_empty()).count().to_string() }";
 
-// Offer the count shorthand only for an explicitly named unit. Ordinary
-// code generation handles ambiguous units, filters, conversions and limits.
-// This is a conservative prompt router, not a proof of user intent.
-pub fn requested(request: &str) -> Option<&'static str> {
-    let lower = request.to_lowercase().replace("utf-8", "utf").replace("utf8", "utf");
-    if lower.chars().any(|c| c.is_numeric() || !c.is_alphabetic() && !c.is_whitespace()
-        && !".,?!:;-—–".contains(c)) { return None; }
-    let mut previous = "";
-    let mut quantity = false;
-    let mut selected = None;
-    for word in lower.split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty()) {
-        let unit = match word {
-            "bytes" | "byte" | "байт" | "байтах" | "байты" | "байтов" => Some("bytes"),
-            "codepoints" | "codepoint" => Some("scalars"),
-            "scalar" | "scalars" if previous == "unicode" => Some("scalars"),
-            "point" | "points" if previous == "code" => Some("scalars"),
-            "точек" | "точки" if matches!(previous, "кодовых" | "кодовые") => Some("scalars"),
-            "words" | "word" | "слов" | "слова" => Some("words"),
-            "lines" | "line" | "строк" | "строки" => Some("lines"),
-            "count" | "counting" | "many" | "number" | "size" | "length" | "сколько" |
-            "размер" | "посчитай" | "подсчитай" | "количество" | "длину" | "длина" | "число" => {
-                quantity = true;
-                None
-            }
-            "only" if matches!(previous, "give" | "return" | "output" | "print" | "result") => None,
-            "только" if matches!(previous, "верни" | "выведи" | "результат" | "ответ") => None,
-            _ if context(word) => None,
-            _ => return None,
-        };
-        if let Some(unit) = unit {
-            if selected.is_some() && selected != Some(unit) { return None; }
-            selected = Some(unit);
-        }
-        previous = word;
-    }
-    if quantity { selected } else { None }
-}
+pub mod file;
+pub mod intent;
 
 pub fn unit(script: &str) -> Option<&'static str> {
     if script == BYTES { Some("bytes") }
     else if script == SCALARS { Some("scalars") }
     else if script == WORDS { Some("words") }
     else if script == LINES { Some("lines") }
+    else if script == BLANK { Some("blank") }
+    else if script == NONBLANK { Some("nonblank") }
     else { None }
 }
 
@@ -81,6 +29,8 @@ pub fn source(unit: &str) -> Res<&'static str> {
         "scalars" => Ok(SCALARS),
         "words" => Ok(WORDS),
         "lines" => Ok(LINES),
+        "blank" => Ok(BLANK),
+        "nonblank" => Ok(NONBLANK),
         _ => Err(crate::repair::AMBIGUOUS.to_string()),
     }
 }
@@ -113,6 +63,22 @@ fn reference(script: &str, input: &str) -> Option<usize> {
             if space && !next { count += 1; }
             space = next;
         }
+    } else if script == BLANK || script == NONBLANK {
+        // Independent of lines(), trim() and the generated predicate.
+        // LF closes a real line even if there were no preceding bytes.
+        let mut tail = false;
+        let mut content = false;
+        for ch in input.chars() {
+            if ch == '\n' {
+                if gate::line_selected(true, content, script == BLANK) { count += 1; }
+                tail = false;
+                content = false;
+            } else {
+                tail = true;
+                if !ch.is_whitespace() { content = true; }
+            }
+        }
+        if gate::line_selected(tail, content, script == BLANK) { count += 1; }
     } else if script == LINES {
         for byte in input.bytes() {
             if byte == 10 { count += 1; }
@@ -133,4 +99,18 @@ pub fn check(script: &str, input: &str, output: &str) -> Res<bool> {
         return Err(WRONG.to_string());
     }
     Ok(true)
+}
+
+// These inputs give distinct signatures for the supported counts. A
+// matching signature can block an unrelated tool. It never certifies one.
+pub const FIRST: &str = "\t\r\none two three\n#delta 8\r\n  \n猫 7";
+pub const SECOND: &str = "é 🌐\n\nX\tY\n\u{2003}\n\n";
+
+pub fn recognizable(first: &str, second: &str) -> Option<&'static str> {
+    for script in [BYTES, SCALARS, WORDS, LINES, BLANK, NONBLANK] {
+        if reference(script, FIRST)?.to_string() == first && reference(script, SECOND)?.to_string() == second {
+            return unit(script);
+        }
+    }
+    None
 }

@@ -1,0 +1,102 @@
+// A direct request for one number from one named file. No access is
+// granted here. The ordinary read tool still checks workspace policy,
+// symlinks, file type and size at the point of use.
+use crate::{Res, json};
+
+#[derive(Drop)]
+pub struct Request {
+    pub path: String,
+    unit: &'static str,
+}
+
+fn filename(token: &str) -> bool {
+    let Some((stem, ext)) = token.rsplit_once('.') else { return false; };
+    !stem.is_empty() && !ext.is_empty() && token.len() <= 512
+        && token.split('/').all(|part| !part.is_empty() && !part.starts_with('.'))
+        && token.chars().all(|c| c.is_alphanumeric() || "._-/".contains(c))
+        && ext.chars().all(|c| c.is_alphabetic())
+}
+
+fn numeric_reply(words: &[&str]) -> bool {
+    if words.len() < 3 { return false; }
+    match words[0] {
+        "return" | "give" | "print" | "show" | "output" if matches!(words[1], "just" | "only") => {
+            let at = if matches!(words[2], "a" | "the") { 3 } else { 2 };
+            matches!(words.get(at).copied(), Some("number") | Some("count") | Some("integer"))
+        }
+        "верни" | "выведи" | "покажи" => words[1] == "только" && words[2] == "число",
+        _ => false,
+    }
+}
+
+// Remove only understood workspace instructions. The same intent parser
+// as /tool must account for every remaining word, including predicates.
+pub fn requested(prompt: &str) -> Option<Request> {
+    let mut path = None;
+    let mut description = Vec::new();
+    let mut previous = String::new();
+    for raw in prompt.split_whitespace() {
+        let token = raw.trim_end_matches(['.', ',', '?', '!', ';']);
+        if token.contains('.') {
+            if path.is_some() || !filename(token) || !matches!(previous.as_str(),
+                "read" | "in" | "of" | "from" | "file" | "прочитай" | "в" | "файле" | "файл") {
+                return None;
+            }
+            path = Some(token.to_string());
+            description.push("input".to_string());
+        } else {
+            description.push(token.to_lowercase());
+        }
+        previous = token.to_lowercase();
+    }
+    let tokens: Vec<&str> = description.iter().map(|s| s.as_str()).collect();
+    let mut rest = tokens.as_slice();
+    let mut numeric = false;
+    let mut count = Vec::new();
+    while !rest.is_empty() {
+        if rest.starts_with(&["in", "the", "working", "directory"]) ||
+            rest.starts_with(&["leave", "all", "files", "unchanged"]) ||
+            rest.starts_with(&["keep", "all", "files", "unchanged"]) {
+            rest = &rest[4..];
+            continue;
+        }
+        if rest.starts_with(&["in", "the", "workspace"]) {
+            rest = &rest[3..];
+            continue;
+        }
+        numeric |= numeric_reply(rest);
+        if !matches!(rest[0], "read" | "file" | "from" | "прочитай" | "файле" | "файл") {
+            count.push(rest[0]);
+        }
+        rest = &rest[1..];
+    }
+    if !numeric { return None; }
+    Some(Request { path: path?, unit: super::intent::requested(&count.join(" "))? })
+}
+
+impl Request {
+    pub fn permits(&self, tool: &str, action: &json::Value) -> bool {
+        tool == "read" && action.field("path").ok() == Some(self.path.as_str())
+    }
+
+    // Work on the actual successful read, before truncation, placeholder
+    // substitution or interpretation of text starting with "error: ".
+    pub fn evaluate(&self, input: &str) -> Res<(String, String)> {
+        let n = match self.unit {
+            "lines" => input.lines().count(),
+            "blank" => input.lines().filter(|line| line.trim().is_empty()).count(),
+            "nonblank" => input.lines().filter(|line| !line.trim().is_empty()).count(),
+            "words" => input.split_whitespace().count(),
+            "bytes" => input.len(),
+            "scalars" => input.chars().count(),
+            _ => return Err(super::WRONG.to_string()),
+        };
+        let answer = n.to_string();
+        if !super::check(super::source(self.unit)?, input, &answer)? {
+            return Err(super::WRONG.to_string());
+        }
+        let observation = format!("{{\"path\":{},\"unit\":{},\"bytes\":{},\"count\":{n}}}",
+            json::quote(&self.path), json::quote(self.unit), input.len());
+        Ok((observation, answer))
+    }
+}

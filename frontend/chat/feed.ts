@@ -7,6 +7,7 @@ import { reasoningSlot } from './reasoning.js'
 import { icon as i } from '../art.js'
 import { h, button, ib, date } from '../controls.js'
 import { csvAction, exportCard, csvReadback } from './exports.js'
+import { fileCount } from '../hex/counts.js'
 import { toolPlan } from '../hex/preview.js'
 
 export function chat() {
@@ -66,7 +67,11 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
         const enabled = s.config.tools.split(',')
         return exportCard(messages, n, tenant, admin && !waiting && enabled.includes('read'), enabled.includes('skill'))
       }
-      if (m.role === 'observation') return ''
+      if (m.role === 'observation' || m.role === 'count_receipt') return ''
+      if (m.role === 'action' && messages[n + 2]?.role === 'count_receipt') {
+        const receipt = fileCount(messages, n)
+        if (receipt) return receipt
+      }
       const observation = messages[n + 1]?.role === 'observation' ? messages[n + 1].content : ''
       const csv = csvAction(m)
       if (csv) {

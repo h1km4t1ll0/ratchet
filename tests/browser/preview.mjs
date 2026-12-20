@@ -257,3 +257,45 @@ export async function checkChangedPreview(page, click) {
   }
   console.log('PASS  mismatched previews clear stale evidence and block approval while cancellation remains available')
 }
+
+export async function checkLinePreview(page, click) {
+  for (const [width, unit, label, translation] of [
+    [320, 'blank', 'Blank lines (including whitespace)', 'Пустые строки и строки из одних пробельных символов'],
+    [1280, 'nonblank', 'Lines with non-whitespace characters', 'Строки с непробельными символами'],
+  ]) {
+    await page.setViewportSize({ width, height: 720 })
+    const input = page.locator('#compose textarea')
+    await input.fill('Review ' + unit + ' lines')
+    await input.press('Enter')
+    const form = page.locator('#toolPlan')
+    await form.locator('.count-check').waitFor()
+    await page.waitForSelector('#compose .send[type=submit]')
+    const example = form.locator('.tool-example')
+    assert.ok((await example.innerText()).includes(label))
+    assert.ok(await form.evaluate(el => el.scrollWidth <= el.clientWidth))
+    const start = requests.length
+    await click('#top .language')
+    await click('[data-language=ru]')
+    await example.getByText(translation).waitFor()
+    assert.ok(await form.evaluate(el => el.scrollWidth <= el.clientWidth))
+    assert.ok(await form.locator('.primary').isEnabled())
+    await form.locator('[data-act=cancelTool]').click()
+    await form.waitFor({ state: 'detached' })
+    assert.deepEqual(requests.slice(start).filter(op => ['tryTool', 'decidePlan'].includes(op)), ['decidePlan'])
+    await input.fill('Count a workspace file')
+    await input.press('Enter')
+    const receipt = page.locator('.file-count')
+    await receipt.getByText('Подсчёт проверен локально').waitFor()
+    assert.match(await receipt.innerText(), /Строки с непробельными символами · 2/)
+    assert.match(await receipt.innerText(), /смена\.log/)
+    assert.ok(await receipt.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientWidth <= innerWidth))
+    await page.waitForSelector('#compose .send[type=submit]')
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await click('#top .language')
+    await click('[data-language=en]')
+    messages.length = 0
+    await click('#rail [data-act=new]')
+    await page.locator('.suggestions').waitFor()
+  }
+  console.log('PASS  blank line filters stay visible across language switches at 320px and 1280px')
+}

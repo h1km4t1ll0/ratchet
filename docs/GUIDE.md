@@ -138,15 +138,25 @@ Give Hex a relative filename, one section in square brackets, a key and a new va
 
 This editor handles existing single-line `key=value` entries. Use simple letters, digits, underscores, dots or hyphens for the section, key and scalar. Keep the file small enough for a complete read in one observation (8,192 characters). Duplicate targets, changed files, quoted values and multiline changes are refused. A prompt with an INI filename and a bracketed section uses the scoped editor for model edits. Split changes to multiple files or sections into separate requests.
 
+## Count a workspace file
+
+For a single number, try `Count nonblank lines in notes.txt. Return only the number.` With native model tools and file reading enabled, recognized requests offer a single read of the named relative path. Hex checks the complete UTF-8 file locally, up to 64 KiB. **Count checked locally** shows the file, byte size and exact unit. You can copy the numeric answer separately.
+
+The model sees the request, including the path. On this path the read contents stay out of chat and model feedback. Other requests, such as a custom filter or an explanation, may use ordinary file reading and send observations to the configured model. Use a local model for sensitive files.
+
 ## Build a tool in chat
 
 As an administrator, connect a model and ask Hex to build a reusable tool. For example, “Make a tool called word_count that counts words separated by whitespace.” To request a draft directly, use **+ → Create tool** or send `/tool` followed by your description.
 
-Hex runs the example in isolation once Rattle has verified the program. A new tool can take longer to preview while Rattle checks its proofs. An incomplete draft, a compiler error or a failed proof can trigger a repair within the remaining step budget. Hex makes at most three attempts in total. If the model repeats code that the compiler already rejected, Hex returns the diagnostic to the model without repeating the build. A refusal or a blocked operation ends the attempt immediately.
+Hex runs the example in isolation once Rattle has verified the program. A new tool can take longer to preview while Rattle checks its proofs. An incomplete draft, a compiler error or a failed proof can trigger a repair within the remaining step budget. Hex makes at most three attempts in total. If the model repeats code that the compiler already rejected, Hex returns the diagnostic to the model without repeating the build. If an uncontracted draft substitutes a familiar counter for an unrelated operation, Hex can request one correction within the same budget. An explicit unit mismatch or a changed contract stops the draft.
 
 When repairing a failed proof, Hex keeps the first draft's contract. The tool name and example must also stay the same. For a scheduled task, Hex checks the title and schedule. A change to these fields stops the repair before a preview appears. Start a new request to change them. If a replacement changes the contract, edits the caller or uses syntax that Hex cannot compare safely, the draft stops. Try a new request with a small, pure helper and an explicit postcondition.
 
+To choose a name, use a separate sentence such as `Call it byte_size.` A valid explicit name takes priority over a different suggestion from the model. The same workspace, reserved-name and duplicate checks apply.
+
 For a simple count, try `/tool Count UTF-8 bytes in the input text.` Hex can check UTF-8 bytes, Unicode code points, whitespace-separated words and lines. The preview shows the unit next to **Actual output** when this check applies. For example, `猫` occupies three UTF-8 bytes and contains one code point. Hex checks the sample, empty text and a mix of scripts and whitespace automatically. You do not need to supply an expected answer.
+
+Try `/tool Count non-blank lines. Call it filled_rows.` to skip rows made up entirely of whitespace. For the opposite filter, use `/tool Count blank lines.` A final newline ends the last line. It does not create an extra empty one. [How Hex checks filtered counts](COUNT_SCOPE.md)
 
 Inspect the input, output and **Code** in the chat. **Run original example** uses the exact stored input, even after you type a different value. **Example matched** means the new output equals the sample, including whitespace. A mismatch blocks approval. Cancel the draft and request a new one.
 

@@ -75,7 +75,7 @@ fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Val
     if let Some(request) = prompt.strip_prefix("/tool ") {
         if !writable { return Err("Insufficient permissions".to_string()); }
         store::log(id, "user", prompt)?;
-        let result = crate::custom::draft(id, request, config::get()?.steps);
+        let result = crate::custom::draft(id, request, request, config::get()?.steps);
         if let Err(e) = &result { store::log(id, "error", e)?; }
         return result;
     }

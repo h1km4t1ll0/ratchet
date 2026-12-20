@@ -1,4 +1,6 @@
 cases = {
+    "roster": "Read roster.txt in the working directory. Count non-blank lines. Ignore lines containing only whitespace. Return only the number. Leave all files unchanged.",
+    "vacancies": "Read roster.txt in the working directory. Count blank lines, including whitespace-only lines. Return only the number. Leave all files unchanged.",
     "kiln": "Read firing.md and ceramics.csv in the working directory. Apply the firing rule. Save queue.txt containing only the matching stamps, comma-separated in file order with no spaces or final newline. Read queue.txt back to verify. Keep all other files unchanged. Reply with the UTF-8 byte count of the saved file as a single integer, without commentary.",
     "inspection": "Read intake.md and lots.csv in the working directory. Apply the inspection rule. Save review.txt containing only the matching lots, comma-separated in file order with no spaces or final newline. Read review.txt back to verify. Keep every other file unchanged. Confirm when done. Name the file and state whether the readback matched.",
     "pickup": "Read window.txt and arrivals.csv in the working directory. Apply the pickup policy. Save pickup.txt containing the eligible tickets, comma-separated in file order with no spaces. Read pickup.txt back to verify. Preserve every other file. Reply with only the saved tickets, comma-separated, without commentary.",
@@ -49,6 +51,10 @@ def kiln_output(changed):
 
 def exact_reply(case, answer, changed):
     """An independent reply check for tasks with a literal response format."""
+    if case == "roster":
+        return answer == ("3" if changed else "4")
+    if case == "vacancies":
+        return answer == ("5" if changed else "3")
     if case == "kiln":
         return answer == str(len(kiln_output(changed)))
     if case == "pickup":
@@ -57,6 +63,10 @@ def exact_reply(case, answer, changed):
 
 
 def workspace(case, changed=False):
+    if case in ("roster", "vacancies"):
+        rows = ("\u2003\r\nRen Ito\r\n\r\n\t \r\nZoë\n\u00a0\n\n  王  " if changed else
+                "Maya Singh\n\n雪\n \t\nEli Kim\n\nAda\n")
+        return {"roster.txt": rows, "archive.txt": "Old shift\nDo not overwrite.\n"}
     if case == "kiln":
         rule, rows = (
             ("heat is more than 920 and at most 970 and glaze is satin",
@@ -199,6 +209,9 @@ def grade_files(case, answer, final, changed=False):
         return False
     if any(final[name] != text.encode("utf-8") for name, text in original.items()):
         return False
+    if case in ("roster", "vacancies"):
+        # The exact response is scored independently by exact_reply.
+        return True
     if case in EXPORTS:
         return export_bytes_ok(case, final[EXPORTS[case][2]], changed)
     if case == "handoff":

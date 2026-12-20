@@ -582,5 +582,9 @@
   "Whitespace-separated words": "Слова, розділені пробільними символами",
   "Lines": "Рядки",
   "Count checked on empty and multilingual text.": "Підрахунок перевірено на порожньому тексті й тексті різними мовами.",
-  "Hex blocked a count that does not match the selected unit.": "Hex заблокував результат, що не відповідає вибраній одиниці."
+  "Hex blocked a count that does not match the selected unit.": "Hex заблокував результат, що не відповідає вибраній одиниці.",
+  "Blank lines (including whitespace)": "Порожні рядки й рядки лише з пробільних символів",
+  "Lines with non-whitespace characters": "Рядки з непробільними символами",
+  "Hex blocked a count that does not match the requested operation. Nothing was enabled.": "Hex заблокував підрахунок, що не відповідає запиту. Інструмент не ввімкнено.",
+  "Count checked locally": "Підрахунок перевірено локально"
 }

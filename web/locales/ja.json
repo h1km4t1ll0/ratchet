@@ -582,5 +582,9 @@
   "Whitespace-separated words": "空白文字で区切られた単語数",
   "Lines": "行数",
   "Count checked on empty and multilingual text.": "空のテキストと多言語のテキストでカウントを確認しました。",
-  "Hex blocked a count that does not match the selected unit.": "選択した単位と一致しない集計結果を Hex がブロックしました。"
+  "Hex blocked a count that does not match the selected unit.": "選択した単位と一致しない集計結果を Hex がブロックしました。",
+  "Blank lines (including whitespace)": "空行（空白文字のみの行を含む）",
+  "Lines with non-whitespace characters": "空白文字以外の文字を含む行",
+  "Hex blocked a count that does not match the requested operation. Nothing was enabled.": "Hex は依頼内容と異なるカウントをブロックしました。何も有効になっていません。",
+  "Count checked locally": "ローカルで件数を確認済み"
 }

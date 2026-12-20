@@ -582,5 +582,9 @@
   "Whitespace-separated words": "Door witruimte gescheiden woorden",
   "Lines": "Regels",
   "Count checked on empty and multilingual text.": "De telling is gecontroleerd met lege en meertalige tekst.",
-  "Hex blocked a count that does not match the selected unit.": "Hex heeft een telling geblokkeerd die niet overeenkomt met de gekozen eenheid."
+  "Hex blocked a count that does not match the selected unit.": "Hex heeft een telling geblokkeerd die niet overeenkomt met de gekozen eenheid.",
+  "Blank lines (including whitespace)": "Lege regels en regels met alleen witruimte",
+  "Lines with non-whitespace characters": "Regels met andere tekens dan witruimte",
+  "Hex blocked a count that does not match the requested operation. Nothing was enabled.": "Hex heeft een telling geblokkeerd die niet bij de opdracht past. Er is niets ingeschakeld.",
+  "Count checked locally": "Telling lokaal gecontroleerd"
 }

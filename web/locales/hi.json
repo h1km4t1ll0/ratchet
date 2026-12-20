@@ -582,5 +582,9 @@
   "Whitespace-separated words": "रिक्त स्थान से अलग शब्द",
   "Lines": "पंक्तियाँ",
   "Count checked on empty and multilingual text.": "खाली और बहुभाषी टेक्स्ट पर गिनती की जाँच की गई।",
-  "Hex blocked a count that does not match the selected unit.": "Hex ने चुनी गई इकाई से मेल न खाने वाली गिनती रोक दी।"
+  "Hex blocked a count that does not match the selected unit.": "Hex ने चुनी गई इकाई से मेल न खाने वाली गिनती रोक दी।",
+  "Blank lines (including whitespace)": "खाली या केवल व्हाइटस्पेस वाली पंक्तियाँ",
+  "Lines with non-whitespace characters": "व्हाइटस्पेस के अलावा अन्य वर्णों वाली पंक्तियाँ",
+  "Hex blocked a count that does not match the requested operation. Nothing was enabled.": "Hex ने अनुरोध से मेल न खाने वाली गिनती रोक दी। कुछ भी चालू नहीं किया गया।",
+  "Count checked locally": "गिनती की स्थानीय जाँच हुई"
 }

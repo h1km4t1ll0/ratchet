@@ -582,5 +582,9 @@
   "Whitespace-separated words": "Slova oddělená bílými znaky",
   "Lines": "Řádky",
   "Count checked on empty and multilingual text.": "Počet byl ověřen na prázdném a vícejazyčném textu.",
-  "Hex blocked a count that does not match the selected unit.": "Hex zablokoval výsledek, který neodpovídá zvolené jednotce."
+  "Hex blocked a count that does not match the selected unit.": "Hex zablokoval výsledek, který neodpovídá zvolené jednotce.",
+  "Blank lines (including whitespace)": "Prázdné řádky včetně řádků s pouhými bílými znaky",
+  "Lines with non-whitespace characters": "Řádky s neprázdnými znaky",
+  "Hex blocked a count that does not match the requested operation. Nothing was enabled.": "Hex zablokoval počítání, které neodpovídá požadavku. Nic se neaktivovalo.",
+  "Count checked locally": "Počet ověřen místně"
 }

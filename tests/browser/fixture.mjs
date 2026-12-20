@@ -57,6 +57,19 @@ function respond(req) {
         const plan = token === 'detached' ? { ...draft, token }
           : { ...draft, token, kind: 'tool', example: 'one two', sample: '2' }
         messages.push({ role: 'plan', content: JSON.stringify(plan) })
+      } else if (req.input === 'Count a workspace file') {
+        const path = 'folder/' + 'список_'.repeat(12) + 'смена.log'
+        messages.push({ role: 'action', content: JSON.stringify({ tool: 'read', path }) },
+          { role: 'observation', content: '2' },
+          { role: 'count_receipt', content: JSON.stringify({ path, unit: 'nonblank', bytes: 2241, count: 2 }) },
+          { role: 'assistant', content: '2' })
+      } else if (/^Review (non)?blank lines$/.test(req.input)) {
+        const blank = req.input === 'Review blank lines'
+        messages.push({ role: 'plan', content: JSON.stringify({
+          ...draft, kind: 'tool', token: 'trial', title: 'lines', outputCheck: 'input',
+          measurement: blank ? 'blank' : 'nonblank', example: 'a\n \nb', sample: blank ? '1' : '2',
+          script: 'fn transform(s: &str) -> String { s.lines().filter(|l| ' + (blank ? '' : '!') + 'l.trim().is_empty()).count().to_string() }',
+        }) })
       } else if (req.input === 'Preview a tool' || req.input === 'Preview a task') {
         const plan = req.input === 'Preview a tool'
           ? { ...draft, kind: 'tool', token: 'trial', measurement: 'words', outputCheck: 'input', example: 'one two', sample: '2' }

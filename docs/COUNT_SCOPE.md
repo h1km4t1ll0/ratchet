@@ -1,0 +1,21 @@
+# What a checked line count means
+
+An executable can pass verification while implementing the wrong operation. On the [earlier engine](https://github.com/h1km4t1ll0/ratchet/tree/eba804a7ab30de62fec0850c7ec539b7ac519312), a word counter even got seven of eight private examples right for a request about non-blank lines. The distinguishing input was `one\rtwo`. It has two whitespace-separated words and one line.
+
+## Decision and limits
+
+1. [Interpret the request](../src/measure/intent.rt) before considering the proposed tool. A shortened planner description cannot remove a condition. Hex recognizes a limited set of English and Russian expressions. An explicit request for *empty* lines alone does not authorize counting whitespace-only lines.
+2. Use a closed implementation for a recognized unit. For a custom implementation of the same request, bind the unit to the server's review record. An explicit naming clause is handled separately and checked against reserved names. A name, a forged measurement field or a sample chosen by the model cannot set it. No client-supplied result is needed.
+3. Reject an unrelated known counter before submitting it to the runner. For a numeric custom transform with no selected unit, compare two private runs of the verified executable to the signatures of known counters. The probes only reject. They never award a measurement badge. A general invitation to make a text tool can still yield a count.
+4. Allow one correction of an unrelated, uncontracted implementation within the existing turn budget. Keep the name and example fixed. Never retry by dropping contracts, revealing probes or installing a tool. An explicit unit mismatch fails immediately.
+5. [Check the result](../src/measure.rt) on the example, synthetic inputs, approval and actual uses. LF closes a line, including an empty one. CRLF counts as one terminator. A trailing LF does not add another line. A lone CR is whitespace within a line. Empty input contains no lines. A blank line contains no non-whitespace character. The reference scans characters instead of calling the generated code's line iterator and trim operation.
+
+The pinned Rattle build checks the gate contracts and the executable verdict. The [contracts](../gate/src/lib.rt) cover scope admission, selection of an existing line by its content flag and canonical decimal equality within the byte bound. They depend on the facts supplied by the engine. Language recognition, the reference scanner and the equivalence of arbitrary programs are outside those proofs. A different function may agree on two probes. The guard can miss a disguised counter or refuse an unrelated numeric operation with the same signature.
+
+## Counts from a named file
+
+A request for one number from a single workspace file can use the [built-in read path](../src/measure/file.rt) without installing a tool. This is separate from generating a transform. The model still makes a native call. The schema limits its choice to the named path, and dispatch checks the actual function and case-sensitive path again. A number guessed by the model cannot stand in for the read. The usual permission, relative path, file type and size checks still apply.
+
+The engine counts directly on the successful read and compares it with the independent reference before the normal observation limit, whitespace handling or error formatting can affect it. Chat retains the numeric observation, a separate event with the path, byte size, unit and result, and the final number. [The client](../frontend/hex/counts.ts) requires all these records in order. File text resembling an event cannot produce a local check indicator. The receipt describes the bytes read at the time of the request. A later change to the file needs another read.
+
+The [native call tests](../tests/muse/file-counts.mjs) use a scripted local provider with the real engine. They cover empty and whitespace-only files, a file longer than the ordinary observation window, an oversized file, a literal error prefix, changed paths, competing instructions and forbidden writes. [The tool tests](../tests/integration/count-scope.mjs) exercise real executable receipts, forged units, name preservation, approval, cancellation and inspection with controlled drafts.

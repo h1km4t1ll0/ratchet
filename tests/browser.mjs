@@ -9,7 +9,7 @@ import { checkCommands } from './browser/commands.mjs'
 import { checkTools } from './browser/tools.mjs'
 import { checkExportApproval, checkReceipt } from './browser/tables.mjs'
 import {
-  checkExampleReplay, checkChangedPreview, checkRejectedPlans, checkFailedCount, checkChatSwitch,
+  checkExampleReplay, checkChangedPreview, checkLinePreview, checkRejectedPlans, checkFailedCount, checkChatSwitch,
 } from './browser/preview.mjs'
 import { checkVerification } from './browser/verification.mjs'
 
@@ -20,6 +20,7 @@ async function check(page, click) {
   await checkReceipt(page, click)
   await checkExampleReplay(page, click)
   await checkChangedPreview(page, click)
+  await checkLinePreview(page, click)
   await checkRejectedPlans(page, click)
   await checkFailedCount(page, click)
   await checkChatSwitch(page, click)

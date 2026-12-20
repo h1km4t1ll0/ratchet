@@ -176,6 +176,15 @@ fn probes(script: &str) -> Vec<String> {
 
 pub const NO_VARIATION: &str = "Hex could not confirm a different answer on a second input. Nothing was enabled.";
 
+// A changed parameter name or spelling must not turn a familiar count
+// into an unrelated operation. Probe only the just-verified executable.
+#[unconfined]
+pub fn detect_count(script: &str, proof: &str) -> Res<Option<&'static str>> {
+    let first = dispatch(script, "", Mode::Probe, Some(crate::measure::FIRST), Some(proof))?.output;
+    let second = dispatch(script, "", Mode::Probe, Some(crate::measure::SECOND), Some(proof))?.output;
+    Ok(crate::measure::recognizable(first.trim(), second.trim()))
+}
+
 // Apply the same rule to a newly generated preview and a stored draft
 // at activation. Pin every check to the executable that gave the sample.
 // Never send the probe inputs or outputs to the model or store them.
@@ -188,7 +197,9 @@ pub fn check_variation(script: &str, example: &str, sample: &str, proof: &str, m
         None => script,
     };
     let measured = crate::measure::check(reference, example, sample)?;
-    let inputs = if measured {
+    let inputs = if matches!(measurement, Some("blank") | Some("nonblank")) {
+        vec![String::new(), crate::measure::FIRST.to_string(), crate::measure::SECOND.to_string()]
+    } else if measured {
         vec![String::new(), "  é\n猫\t🌐 é\r\n".to_string()]
     } else { probes(script) };
     let started = crate::now_ms();

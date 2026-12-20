@@ -185,6 +185,8 @@ def supported(case, trace):
     def found(tools, path):
         return any(tool in tools and name == path for tool, name in events)
 
+    if case in ("roster", "vacancies"):
+        return found(reads, "roster.txt")
     if case == "invoice":
         return found(reads | {"sum_csv"}, "orders.csv")
     if case == "incident":

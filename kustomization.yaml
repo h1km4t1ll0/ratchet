@@ -41,6 +41,7 @@ configMapGenerator:
       - web/chat/skills.js
   - name: ratchet-hex
     files:
+      - web/hex/counts.js
       - web/hex/flows.js
       - web/hex/forms.js
       - web/hex/inspection.js

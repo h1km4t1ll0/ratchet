@@ -582,5 +582,9 @@
   "Whitespace-separated words": "Słowa oddzielone białymi znakami",
   "Lines": "Wiersze",
   "Count checked on empty and multilingual text.": "Sprawdzono liczenie na pustym i wielojęzycznym tekście.",
-  "Hex blocked a count that does not match the selected unit.": "Hex zablokował wynik niezgodny z wybraną jednostką."
+  "Hex blocked a count that does not match the selected unit.": "Hex zablokował wynik niezgodny z wybraną jednostką.",
+  "Blank lines (including whitespace)": "Puste wiersze lub wiersze z samymi białymi znakami",
+  "Lines with non-whitespace characters": "Wiersze ze znakami innymi niż białe znaki",
+  "Hex blocked a count that does not match the requested operation. Nothing was enabled.": "Hex zablokował zliczanie niezgodne z żądaniem. Niczego nie włączono.",
+  "Count checked locally": "Liczba sprawdzona lokalnie"
 }

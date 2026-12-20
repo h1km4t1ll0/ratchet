@@ -164,6 +164,29 @@ pub fn draft_build(turn: usize, budget: usize, rejected: bool) -> bool
     turn < budget && turn < 3 && !rejected
 }
 
+/// A recognized counter must match the requested operation. An open
+/// invitation to build a tool cannot override an explicit selection.
+#[total]
+pub fn count_scope(requested: bool, same: bool, unspecified_task: bool) -> bool
+    ensures { result ≡ ((requested && same) || (not requested && unspecified_task)) }
+    ensures explicit { result ≡ true → requested ≡ true → same ≡ true }
+    ensures unspecified { result ≡ true → requested ≡ false → unspecified_task ≡ true }
+{
+    if requested { same } else { unspecified_task }
+}
+
+/// The reference scanner closes a line at LF or at a nonempty tail.
+/// Never count an absent tail, even when looking for blank lines.
+#[total]
+pub fn line_selected(present: bool, content: bool, blank: bool) -> bool
+    ensures { result ≡ (present && ((blank && not content) || (not blank && content))) }
+    ensures exists { result ≡ true → present ≡ true }
+    ensures empty { result ≡ true → blank ≡ true → content ≡ false }
+    ensures visible { result ≡ true → blank ≡ false → content ≡ true }
+{
+    present && ((blank && !content) || (!blank && content))
+}
+
 /// Every supported text count is at most the length in bytes. An exact
 /// decimal representation is required, including for the empty input.
 #[total]

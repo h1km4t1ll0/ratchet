@@ -582,5 +582,9 @@
   "Whitespace-separated words": "Palavras separadas por espaços em branco",
   "Lines": "Linhas",
   "Count checked on empty and multilingual text.": "Contagem verificada com texto vazio e multilíngue.",
-  "Hex blocked a count that does not match the selected unit.": "O Hex bloqueou uma contagem que não corresponde à unidade selecionada."
+  "Hex blocked a count that does not match the selected unit.": "O Hex bloqueou uma contagem que não corresponde à unidade selecionada.",
+  "Blank lines (including whitespace)": "Linhas vazias ou só com espaços em branco",
+  "Lines with non-whitespace characters": "Linhas com caracteres diferentes de espaços em branco",
+  "Hex blocked a count that does not match the requested operation. Nothing was enabled.": "Hex bloqueou uma contagem que não corresponde ao pedido. Nada foi ativado.",
+  "Count checked locally": "Contagem verificada localmente"
 }

@@ -2,6 +2,7 @@
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { testStreaming } from './muse/streaming.mjs'
+import { testFileCounts } from './muse/file-counts.mjs'
 import { testEdits } from './muse/edits.mjs'
 import { testExports } from './muse/exports.mjs'
 import { testProtocol } from './muse/protocol.mjs'
@@ -53,6 +54,7 @@ export async function testMuse(root, drive) {
     const session = { root, drive, requests, local, chat, trace, qwen, invoke, change }
     await testEdits(session)
     await testExports(session)
+    await testFileCounts(session)
     await testProtocol(session)
   } finally {
     server.close()
