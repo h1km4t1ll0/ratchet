@@ -1,7 +1,7 @@
 // A report can only replay an exact approved local rule. The scheduler
 // does not inherit general permission to load or invoke custom tools.
 use crate::{Res, config, db, hex, json, recipe, relay, scope};
-use crate::recipe::Rule;
+use crate::recipe::{Rule, request::Request};
 
 const CHANGED: &str = "The approved tool changed. Review the report again.";
 const UNSUPPORTED: &str = "Only saved local chat calculations can run on an interval.";
@@ -23,14 +23,15 @@ pub(super) fn input_kind(id: &str, tool: &super::installed::Installed) -> Option
 }
 
 #[unconfined]
-pub fn calculate(id: &str, proof: &str, kind: &str, input: &str, generation: Option<&str>) -> Res<Calculation> {
+pub fn calculate(id: &str, proof: &str, kind: &str, input: &str, generation: Option<&str>, skill: Option<&str>) -> Res<Calculation> {
     let authorized = scope::admin() || (generation.is_some() && scope::scheduler());
     if !authorized { return Err("Insufficient permissions".to_string()); }
     super::name(id)?;
     hex::stored_digest(proof)?;
     if input.len() > 16384 || input.contains('\0') { return Err("Invalid report input.".to_string()); }
     let question = match kind {
-        "question" => Some(recipe::request::parse(input).ok_or("The question does not match this saved tool.")?),
+        "question" => Some(Request::Inline(recipe::request::parse(input).ok_or("The question does not match this saved tool.")?)),
+        "skill" => Some(super::skill::resolve(input, skill.ok_or(CHANGED)?)?),
         "input" | "file" => None,
         _ => return Err("Invalid report input.".to_string()),
     };
@@ -42,10 +43,10 @@ pub fn calculate(id: &str, proof: &str, kind: &str, input: &str, generation: Opt
     let rule = Rule::recognize(&tool.script).ok_or(UNSUPPORTED)?;
     let canonical = canonical(id, &tool, &rule);
     let same_rule = match &question {
-        Some(task) => task.rule.source() == tool.script,
+        Some(task) => task.rule().source() == tool.script,
         None => true,
     };
-    let file = kind == "file";
+    let file = kind == "file" || matches!(&question, Some(Request::File(_)));
     let readable = file && config::get()?.enabled("read");
     let pinned = tool.proof.as_deref() == Some(proof);
     let live = version.len() == 32 && version.chars().all(|c| c.is_ascii_hexdigit()) &&
@@ -54,7 +55,15 @@ pub fn calculate(id: &str, proof: &str, kind: &str, input: &str, generation: Opt
         if file && !readable { return Err("File reading is disabled.".to_string()); }
         return Err(CHANGED.to_string());
     }
-    let value = if file { super::operand::read_file(input, rule.decimal())? }
+    let question = match question {
+        Some(Request::File(selected)) => {
+            let value = super::operand::read_file(&selected.path, true)?;
+            Some(selected.bind(value)?)
+        }
+        Some(Request::Inline(task)) => Some(task),
+        None => None,
+    };
+    let value = if kind == "file" { super::operand::read_file(input, rule.decimal())? }
         else if let Some(task) = &question { task.input.clone() }
         else { input.to_string() };
     relay::cancelled()?;

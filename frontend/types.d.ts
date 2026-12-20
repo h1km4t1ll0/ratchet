@@ -61,7 +61,14 @@ export interface Plan extends Review {
   id?: string
   token?: string
 }
-export type ReportSource = 'input' | 'question' | 'file'
+export type ReportSource = 'input' | 'question' | 'file' | 'skill'
+export interface SkillReport {
+  tool: string
+  proof: string
+  version: string
+  instruction: string
+  file: boolean
+}
 export interface ReportPreview {
   token: string
   proof: string
@@ -165,6 +172,7 @@ export interface Results {
   toolSource: string
   verifyTool: Inspection
   previewTool: Inspection
+  inspectReportSkill: SkillReport | null
   previewLocalReport: ReportPreview
   enableLocalReport: string
   suggestRule: Proposal

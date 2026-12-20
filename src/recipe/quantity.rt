@@ -5,7 +5,7 @@ use super::{Duration, Packing, Rule, request::Task};
 #[derive(Drop)]
 pub struct Selection {
     pub path: String,
-    rule: Rule,
+    pub(super) rule: Rule,
     short: bool,
     russian: bool,
 }

@@ -641,5 +641,9 @@
   "Report preview expired or changed. Preview it again.": "पूर्वावलोकन बदल गया है या उसकी समय सीमा समाप्त हो गई है। फिर जाँचें।",
   "File reading is disabled.": "फ़ाइल पढ़ना बंद है।",
   "Hex could not read the selected workspace file.": "कार्यस्थान की चुनी गई फ़ाइल नहीं पढ़ी जा सकी।",
-  "The approved tool changed. Review the report again.": "स्वीकृत टूल बदल गया है। रिपोर्ट फिर जाँचें।"
+  "The approved tool changed. Review the report again.": "स्वीकृत टूल बदल गया है। रिपोर्ट फिर जाँचें।",
+  "Editing or deleting this skill stops the report.": "इस कौशल को बदलने या हटाने पर रिपोर्ट बंद हो जाएगी।",
+  "Report revoked": "रिपोर्ट रद्द हुई",
+  "The saved skill changed. Open it again.": "कौशल बदल गया है। उसे फिर खोलें।",
+  "Skill access is disabled.": "कौशल का ऐक्सेस बंद है।"
 }

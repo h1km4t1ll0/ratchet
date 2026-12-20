@@ -641,5 +641,9 @@
   "Report preview expired or changed. Preview it again.": "Önizleme değişti veya süresi doldu. Tekrar deneyin.",
   "File reading is disabled.": "Dosya okuma kapalı.",
   "Hex could not read the selected workspace file.": "Çalışma alanında seçilen dosya okunamadı.",
-  "The approved tool changed. Review the report again.": "Onaylı araç değişti. Raporu yeniden denetleyin."
+  "The approved tool changed. Review the report again.": "Onaylı araç değişti. Raporu yeniden denetleyin.",
+  "Editing or deleting this skill stops the report.": "Bu beceri düzenlenir veya silinirse rapor durur.",
+  "Report revoked": "Rapor iptal edildi",
+  "The saved skill changed. Open it again.": "Beceri değişti. Yeniden açın.",
+  "Skill access is disabled.": "Beceri erişimi devre dışı."
 }

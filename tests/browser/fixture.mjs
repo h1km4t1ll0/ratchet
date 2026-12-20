@@ -42,6 +42,7 @@ function respond(req) {
     case 'messages': return messages
     case 'models': return ['local', ...Array.from({ length: 10 }, (_, n) => 'm' + n)]
     case 'localTask': return false
+    case 'inspectReportSkill': return null
     case 'approval': return null
     case 'devices': return [{ device: 'browser', label: 'Chromium' }]
     case 'cronPreview': return [1, 2, 3].map(d => Date.now() + d * 86400000)

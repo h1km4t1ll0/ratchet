@@ -263,6 +263,8 @@ if (process.env.RATCHET_TEST_UI === '1') {
   await testPackingUI(url, credentials, root, cfg)
   const { testQuantityUI } = await import('./integration/quantity-ui.mjs')
   await testQuantityUI(url, credentials, root, cfg)
+  const { testSkillReports } = await import('./integration/skill-reports.mjs')
+  await testSkillReports(url, credentials, root, other, operator, cfg)
   const { testEventInput } = await import('./integration/event-input.mjs')
   await testEventInput(url, credentials, root, cfg)
   await testEditorRecovery(url, credentials, root)

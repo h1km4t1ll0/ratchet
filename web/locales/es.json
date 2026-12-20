@@ -641,5 +641,9 @@
   "Report preview expired or changed. Preview it again.": "La vista previa cambió o caducó. Repite la prueba.",
   "File reading is disabled.": "La lectura de archivos está desactivada.",
   "Hex could not read the selected workspace file.": "No se pudo leer el archivo seleccionado del espacio de trabajo.",
-  "The approved tool changed. Review the report again.": "La herramienta aprobada cambió. Revisa el informe de nuevo."
+  "The approved tool changed. Review the report again.": "La herramienta aprobada cambió. Revisa el informe de nuevo.",
+  "Editing or deleting this skill stops the report.": "Editar o eliminar esta habilidad detiene el informe.",
+  "Report revoked": "Informe revocado",
+  "The saved skill changed. Open it again.": "La habilidad cambió. Vuelve a abrirla.",
+  "Skill access is disabled.": "Acceso a habilidades desactivado."
 }

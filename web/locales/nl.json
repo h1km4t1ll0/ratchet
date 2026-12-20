@@ -641,5 +641,9 @@
   "Report preview expired or changed. Preview it again.": "Voorbeeld gewijzigd of verlopen. Herhaal de test.",
   "File reading is disabled.": "Bestanden lezen is uitgeschakeld.",
   "Hex could not read the selected workspace file.": "Het gekozen bestand in de werkruimte kon niet worden gelezen.",
-  "The approved tool changed. Review the report again.": "Het goedgekeurde hulpmiddel is gewijzigd. Controleer het rapport opnieuw."
+  "The approved tool changed. Review the report again.": "Het goedgekeurde hulpmiddel is gewijzigd. Controleer het rapport opnieuw.",
+  "Editing or deleting this skill stops the report.": "Deze vaardigheid wijzigen of verwijderen stopt het rapport.",
+  "Report revoked": "Rapport ingetrokken",
+  "The saved skill changed. Open it again.": "De vaardigheid is gewijzigd. Open deze opnieuw.",
+  "Skill access is disabled.": "Toegang tot vaardigheden is uitgeschakeld."
 }

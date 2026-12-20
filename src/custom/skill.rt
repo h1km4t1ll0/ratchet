@@ -1,0 +1,49 @@
+// Scheduling a skill grants access to one saved instruction version. Parse
+// its exact text without a model and never follow commands or other skills.
+use crate::{Res, config, db, json, recipe, scope, store};
+use crate::json::quote as q;
+use crate::recipe::request::Request;
+
+const CHANGED: &str = "The saved skill changed. Open it again.";
+
+#[unconfined]
+fn read(name: &str) -> Res<(String, String)> {
+    store::name(name)?;
+    if !config::get()?.enabled("skill") { return Err("Skill access is disabled.".to_string()); }
+    let raw = db::rpc("report-skill", name, "")?;
+    if raw.is_empty() || raw.len() > 65536 { return Err(CHANGED.to_string()); }
+    let saved = json::parse(&raw)?;
+    let version = saved.field("generation")?;
+    let text = saved.field("record")?;
+    if version.len() != 32 || !version.chars().all(|c| c.is_ascii_hexdigit()) ||
+        text.len() > 8192 || text.trim().is_empty() || text.contains('\0') {
+        return Err(CHANGED.to_string());
+    }
+    Ok((text.to_string(), version.to_string()))
+}
+
+#[unconfined]
+pub(super) fn resolve(name: &str, version: &str) -> Res<Request> {
+    let (text, current) = read(name)?;
+    let request = recipe::request::classify(&text);
+    if !gate::skill_source(scope::admin(), scope::scheduler(), version == current, request.is_some()) {
+        return Err(CHANGED.to_string());
+    }
+    request.ok_or(CHANGED.to_string())
+}
+
+// Discovery is read-only. It never opens the referenced file or executes
+// the tool. Missing tools and open-ended instructions have no shortcut.
+#[unconfined]
+pub fn inspect(name: &str) -> Res<String> {
+    if !scope::admin() { return Err("Insufficient permissions".to_string()); }
+    let (text, version) = read(name)?;
+    let Some(request) = recipe::request::classify(&text) else { return Ok("null".to_string()); };
+    let id = request.rule().name();
+    if !db::list("custom")?.contains(&id) { return Ok("null".to_string()); }
+    let tool = super::installed::load(&id)?;
+    if tool.reference.is_some() || tool.script != request.rule().source() { return Ok("null".to_string()); }
+    let Some(proof) = tool.proof else { return Ok("null".to_string()); };
+    Ok(format!("{{\"tool\":{},\"proof\":{},\"version\":{},\"instruction\":{},\"file\":{}}}",
+        q(&id),q(&proof),q(&version),q(&text),matches!(request,Request::File(_))))
+}

@@ -1,3 +1,5 @@
+import { openReport } from '../hex/local-reports.js'
+import { proofDigest } from '../hex/toolcases.js'
 import type { Wait } from '../hex/forms.js'
 import { required } from '../dom.js'
 import { filterFields, mountFilters } from '../filters.js'
@@ -98,7 +100,25 @@ export function skillEditor(app: Workspace, wait: Wait, commandAllowed: (key: st
 
   async function open(key: string, remove: boolean) {
     const text = key ? await api('skill', { id: key }) : ''
-    if (app.page === 'skill' && !modal.open) skillForm(key, text, remove)
+    if (app.page !== 'skill' || modal.open) return
+    skillForm(key, text, remove)
+    if (!key || remove || !commandAllowed('skill') || app.user.role !== 'admin' || !app.state.custom?.length) return
+    const form = required<HTMLFormElement>('#saveSkill', modal)
+    const editor = required<HTMLTextAreaElement>('textarea', form)
+    const saved = await api('inspectReportSkill', { id: key }).catch(() => null)
+    if (!saved || saved.instruction !== text || typeof saved.file !== 'boolean' || !proofDigest(saved.proof) ||
+        !/^[0-9a-f]{32}$/.test(saved.version) || !app.state.custom?.includes(saved.tool) ||
+        !form.isConnected || !modal.open || editor.value !== text) return
+    const slot = required('#skillBytes', form)
+    slot.insertAdjacentHTML('afterend', button('scheduleSkill', 'clock', tr('Schedule report')))
+    const schedule = required<HTMLButtonElement>('[data-act=scheduleSkill]', form)
+    editor.addEventListener('input', () => schedule.remove(), { once: true })
+    schedule.onclick = e => {
+      e.stopPropagation()
+      if (form.ariaBusy === 'true' || editor.value !== text || !commandAllowed('skill')) return
+      openReport({ api, modal, notice, dialog, render, state: () => app.state },
+        { id: saved.tool, proof: saved.proof, input: key, sourceKind: 'skill', skillVersion: saved.version }, saved)
+    }
   }
 
   async function submitSkill(f: HTMLFormElement, op: 'deleteSkill' | 'saveSkill', data: Record<string, string>) {
@@ -165,7 +185,13 @@ export function skillEditor(app: Workspace, wait: Wait, commandAllowed: (key: st
       if (count) return counts.open(count)
       const query = csvSkill(instruction)
       if (query) return openCsv(query.tool, query)
-      const next = skillDraft(k, instruction, original)
+      // Only a complete local question in an empty composer may omit the
+      // skill label. The user must still submit the draft. Never unwrap a command.
+      const direct = original === '' && app.user.role === 'admin' && !instruction.trimStart().startsWith('/') &&
+        (await api('localTask', { input: instruction }).catch(() => false)) === true
+      if (app.page !== 'chat' || app.chatId !== chat || !t.isConnected || t.value !== original || app.pending ||
+        modal.open || !commandAllowed('skill') || !app.state.skills.includes(k)) return
+      const next = direct ? instruction : skillDraft(k, instruction, original)
       if (new TextEncoder().encode(next).length > 16384) return notice(tr('Enter a message up to 16 KB'))
       t.value = next
       t.dispatchEvent(new Event('input', { bubbles: true }))

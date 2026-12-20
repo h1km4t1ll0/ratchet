@@ -641,5 +641,9 @@
   "Report preview expired or changed. Preview it again.": "プレビューが変更されたか期限が切れました。もう一度テストしてください。",
   "File reading is disabled.": "ファイルの読み取りが無効です。",
   "Hex could not read the selected workspace file.": "選択したワークスペースのファイルを読み取れませんでした。",
-  "The approved tool changed. Review the report again.": "承認済みのツールが変更されました。レポートを再確認してください。"
+  "The approved tool changed. Review the report again.": "承認済みのツールが変更されました。レポートを再確認してください。",
+  "Editing or deleting this skill stops the report.": "このスキルを編集または削除するとレポートが停止します。",
+  "Report revoked": "レポートは取り消されました",
+  "The saved skill changed. Open it again.": "スキルが変更されました。もう一度開いてください。",
+  "Skill access is disabled.": "スキルへのアクセスは無効です。"
 }

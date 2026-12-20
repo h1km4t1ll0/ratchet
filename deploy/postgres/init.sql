@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS ratchet_private.objects (
 -- revision outside the user definition and rotate it even on a manual claim.
 ALTER TABLE ratchet_private.objects ADD COLUMN IF NOT EXISTS run_guard uuid;
 UPDATE ratchet_private.objects SET run_guard=gen_random_uuid()
-  WHERE run_guard IS NULL AND (starts_with(key,'jobs/') OR starts_with(key,'custom/'));
+  WHERE run_guard IS NULL AND (starts_with(key,'jobs/') OR starts_with(key,'custom/') OR starts_with(key,'skills/'));
 
 CREATE TABLE IF NOT EXISTS ratchet_private.events (
     space text NOT NULL, key text NOT NULL,
@@ -248,6 +248,22 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION ratchet_private.job_run(text,text,text,jsonb) FROM PUBLIC;
 
+-- Never substitute an edited instruction for the one that was reviewed.
+-- Remove private data and stop the public clocks in the same transaction.
+CREATE OR REPLACE FUNCTION ratchet_private.revoke_skill(ns text, skill text)
+RETURNS void LANGUAGE sql SET search_path = pg_catalog, ratchet_private AS $$
+  WITH lost AS (
+    DELETE FROM objects WHERE space=ns AND
+      CASE WHEN starts_with(key,'report-review/') OR starts_with(key,'report-bound/')
+        THEN value::jsonb->>'sourceKind'='skill' AND value::jsonb->>'input'=skill ELSE false END
+    RETURNING key
+  )
+  UPDATE objects SET run_guard=gen_random_uuid(),updated_at=clock_timestamp(),
+    value=(value::jsonb||'{"revoked":true,"next":0,"paused":true}'::jsonb)::text
+    WHERE space=ns AND key IN (SELECT 'jobs/'||substr(key,14) FROM lost WHERE starts_with(key,'report-bound/'))
+$$;
+REVOKE ALL ON FUNCTION ratchet_private.revoke_skill(text,text) FROM PUBLIC;
+
 -- A preview grants nothing. Approval consumes one expiring review and
 -- commits its private input and public clock together. Reinstalling the
 -- exact executable creates a new generation of the workspace tool.
@@ -261,9 +277,10 @@ DECLARE
   selected text;
   expiry timestamptz := clock_timestamp()-interval '15 minutes';
 BEGIN
-  IF op='report-tool' THEN
+  IF op IN ('report-tool','report-skill') THEN
     SELECT jsonb_build_object('record',value,'generation',replace(run_guard::text,'-',''))::text INTO result
-      FROM objects WHERE space=ns AND key='custom/'||k AND run_guard IS NOT NULL;
+      FROM objects WHERE space=ns AND key=(CASE WHEN op='report-skill' THEN 'skills/' ELSE 'custom/' END)||k
+        AND run_guard IS NOT NULL;
     RETURN result;
   END IF;
   IF op='report-preview' THEN
@@ -296,6 +313,11 @@ BEGIN
       OR EXISTS(SELECT FROM objects WHERE space=ns AND key IN ('pending-runs/'||id,'titles/job-'||id)) THEN
     RETURN '';
   END IF;
+  IF plan->>'sourceKind'='skill' THEN
+    PERFORM 1 FROM objects WHERE space=ns AND key='skills/'||(plan->>'input')
+      AND replace(run_guard::text,'-','')=plan->>'skillVersion' FOR UPDATE;
+    IF NOT FOUND THEN RETURN ''; END IF;
+  END IF;
   PERFORM 1 FROM objects WHERE space=ns AND key='custom/'||selected
     AND replace(run_guard::text,'-','')=plan->>'generation' FOR UPDATE;
   IF NOT FOUND THEN RETURN ''; END IF;
@@ -320,7 +342,7 @@ BEGIN
   WHEN 'auth' THEN result := ratchet_private.auth(ns,k,v::jsonb);
   WHEN 'run-reserve', 'run-record', 'run-publish', 'run-pending' THEN
     result := ratchet_private.job_run(op,ns,k,CASE WHEN op='run-pending' THEN '{}'::jsonb ELSE v::jsonb END);
-  WHEN 'report-tool','report-preview','report-review','report-enable','report-clock' THEN
+  WHEN 'report-tool','report-skill','report-preview','report-review','report-enable','report-clock' THEN
     result := ratchet_private.local_report(op,ns,k,v);
   WHEN 'run-guards' THEN
     SELECT coalesce(jsonb_object_agg(substr(key,6),replace(run_guard::text,'-','')),'{}'::jsonb)::text INTO result
@@ -396,8 +418,16 @@ BEGIN
       END IF;
       RETURN jsonb_build_object('value','');
     END IF;
+    IF starts_with(k,'skills/') THEN
+      PERFORM 1 FROM objects WHERE space=ns AND key=k FOR UPDATE;
+      IF FOUND THEN
+        IF (SELECT value FROM objects WHERE space=ns AND key=k)=v THEN RETURN jsonb_build_object('value',''); END IF;
+        PERFORM ratchet_private.revoke_skill(ns,substr(k,8));
+      END IF;
+    END IF;
     INSERT INTO objects(space,key,value,run_guard)
-      VALUES(ns,k,v,CASE WHEN starts_with(k,'jobs/') OR starts_with(k,'custom/') THEN gen_random_uuid() END)
+      VALUES(ns,k,v,CASE WHEN starts_with(k,'jobs/') OR starts_with(k,'custom/') OR starts_with(k,'skills/')
+        THEN gen_random_uuid() END)
       ON CONFLICT(space,key) DO UPDATE SET value=excluded.value,
         updated_at=clock_timestamp(),run_guard=excluded.run_guard;
     DELETE FROM events WHERE space=ns AND key=k;
@@ -423,7 +453,10 @@ BEGIN
     DELETE FROM objects WHERE space=ns AND key IN ('sessions/'||k, 'titles/'||k);
     DELETE FROM events WHERE space=ns AND key='sessions/'||k;
   WHEN 'delete' THEN
-    IF starts_with(k,'jobs/') THEN
+    IF starts_with(k,'skills/') THEN
+      PERFORM 1 FROM objects WHERE space=ns AND key=k FOR UPDATE;
+      PERFORM ratchet_private.revoke_skill(ns,substr(k,8));
+    ELSIF starts_with(k,'jobs/') THEN
       DELETE FROM objects WHERE space=ns AND key='report-bound/'||substr(k,6);
     ELSIF starts_with(k,'custom/') THEN
       -- A revoked grant cannot resume, even after an identical reinstall.

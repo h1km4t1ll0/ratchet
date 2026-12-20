@@ -641,5 +641,9 @@
   "Report preview expired or changed. Preview it again.": "Náhled se změnil nebo vypršel. Opakujte test.",
   "File reading is disabled.": "Čtení souborů je vypnuté.",
   "Hex could not read the selected workspace file.": "Vybraný soubor v pracovním prostoru nelze přečíst.",
-  "The approved tool changed. Review the report again.": "Schválený nástroj se změnil. Zkontrolujte zprávu znovu."
+  "The approved tool changed. Review the report again.": "Schválený nástroj se změnil. Zkontrolujte zprávu znovu.",
+  "Editing or deleting this skill stops the report.": "Úprava nebo odstranění dovednosti zastaví zprávu.",
+  "Report revoked": "Zpráva odvolána",
+  "The saved skill changed. Open it again.": "Dovednost se změnila. Otevřete ji znovu.",
+  "Skill access is disabled.": "Přístup k dovednostem je vypnutý."
 }

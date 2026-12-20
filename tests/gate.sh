@@ -152,3 +152,7 @@ expect_rejection local_report '/^    authorized /s/pinned \&\& //' 'a report wit
 expect_rejection local_report '/^    authorized /s/current \&\& //' 'a revoked report installation'
 expect_rejection local_report '/^    authorized /s/!file || readable/true/' 'a report reading a file without permission'
 expect_rejection local_report '/^    authorized /s/!file || readable/readable/' 'requiring file access for a constant input'
+expect_rejection skill_source '/^    (admin /s/(admin || timer) \&\& //' 'a skill without a permitted actor'
+expect_rejection skill_source '/^    (admin /s/current \&\& //' 'a scheduled skill from an earlier revision'
+expect_rejection skill_source '/^    (admin /s/ \&\& recognized$//' 'an open-ended instruction as a local rule'
+expect_rejection skill_source '/^    (admin /s/admin || timer/admin/' 'a matching scheduled skill denied to the scheduler'

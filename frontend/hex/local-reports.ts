@@ -1,31 +1,37 @@
 import { field, h } from '../controls.js'
 import { errorMessage, required } from '../dom.js'
 import { tr } from '../i18n.js'
-import type { Context, ReportPreview, ReportSource, State } from '../types.js'
+import type { Context, ReportPreview, ReportSource, SkillReport, State } from '../types.js'
 import { proofBadge } from './proof.js'
 import { proofDigest } from './toolcases.js'
 
-type Binding = { id: string; proof: string; sourceKind: ReportSource; input: string }
+type Binding = { id: string; proof: string; input: string } & (
+  { sourceKind: Exclude<ReportSource, 'skill'> } | { sourceKind: 'skill'; skillVersion: string }
+)
 type Options = Context & { render: () => Promise<void>; state: () => State }
 
 export function reportSource(kind: ReportSource) {
+  if (kind === 'skill') return tr('Skill')
   return kind === 'file' ? tr('Workspace file') : tr('Fixed input')
 }
 
 // Keep a receipt in this editor only. No inputs or tokens in links, button
 // attributes, browser storage or history. Closing discards a late preview.
-export function openReport({ api, modal, dialog, notice, state, render }: Options, binding: Binding) {
+export function openReport({ api, modal, dialog, notice, state, render }: Options, binding: Binding, skill?: SkillReport) {
   if (!proofDigest(binding.proof) || !state().custom?.includes(binding.id)) {
     throw Error(tr('The executable changed. Reopen this tool.'))
   }
+  if (binding.sourceKind === 'skill' && (!skill || binding.skillVersion !== skill.version ||
+      binding.proof !== skill.proof || binding.id !== skill.tool || !state().skills.includes(binding.input))) return
   const fileOnly = binding.sourceKind === 'file'
   const choice = (file: boolean) => `<label class="row"><input type="radio" name="source" value="${file ? 'file' : 'fixed'}"
     ${file === fileOnly ? 'checked' : ''}>${reportSource(file ? 'file' : 'input')}</label>`
   dialog(tr('Schedule report'), `<form class="hex-panel local-report" autocomplete="off">
     <strong>${h(binding.id)} · ${tr('No model')}</strong>
     <fieldset>
-      ${fileOnly ? '' : choice(false) + choice(true)}
+      ${fileOnly || skill ? '' : choice(false) + choice(true)}
       <div class="pre report-input"></div>
+      ${skill ? `<small>${skill.file ? tr('Each run reads the latest file.') + ' ' : ''}${tr('Editing or deleting this skill stops the report.')}</small>` : ''}
       <div class="report-file">
         ${field(tr('Workspace file'), 'file', '', 'text', 'list="reportFiles" maxlength="512" spellcheck="false"')}
         <datalist id="reportFiles">${(state().files ?? []).map(f => `<option value="${h(f)}"></option>`).join('')}</datalist>
@@ -87,7 +93,7 @@ export function openReport({ api, modal, dialog, notice, state, render }: Option
     sync()
   }
   if (fileOnly) file.value = binding.input
-  else fixed.textContent = binding.input
+  else fixed.textContent = skill ? `${tr('Skill')} · ${binding.input}\n${skill.instruction}` : binding.input
   sync()
   form.oninput = () => { if (!busy) reset() }
   back.onclick = () => {

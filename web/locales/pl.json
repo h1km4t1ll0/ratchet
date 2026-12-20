@@ -641,5 +641,9 @@
   "Report preview expired or changed. Preview it again.": "Podgląd zmieniono lub wygasł. Powtórz test.",
   "File reading is disabled.": "Odczyt plików jest wyłączony.",
   "Hex could not read the selected workspace file.": "Nie udało się odczytać wybranego pliku w obszarze roboczym.",
-  "The approved tool changed. Review the report again.": "Zatwierdzone narzędzie się zmieniło. Sprawdź raport ponownie."
+  "The approved tool changed. Review the report again.": "Zatwierdzone narzędzie się zmieniło. Sprawdź raport ponownie.",
+  "Editing or deleting this skill stops the report.": "Zmiana lub usunięcie tej umiejętności zatrzyma raport.",
+  "Report revoked": "Raport wycofany",
+  "The saved skill changed. Open it again.": "Umiejętność się zmieniła. Otwórz ją ponownie.",
+  "Skill access is disabled.": "Wyłączono dostęp do umiejętności."
 }

@@ -34,3 +34,19 @@ The [Rattle gate](../gate/src/lib.rt) decides whether caller, canonical source, 
 * [Chat and manual run](../tests/integration/local-reports.mjs) checks the original offline failure from [schedule recovery](SCHEDULE_RECOVERY.md), cross-workspace access, cancellation, stale requests, pause, restart and identical reinstall.
 * [Real clock](../tests/receipts/local-timer.mjs) forces a due time in a temporary database and observes a fresh calculation after engine restart. It changes read permission and data between attempts.
 * [Transactions](../tests/receipts/local-reports.sql) check rollback, expiry, generation identity and private binding cleanup. [Protocol tests](../tests/receipts/report_checks.py) use deliberately inconsistent peers to check the engine's response to false answers, other executables and altered bindings. Those tests are separate from runner proofs.
+
+## Use a saved skill
+
+At `83a8ece`, opening “Convert 3 hours to minutes” from **Use in chat** inserted the skill name and a heading before the question. The complete draft failed local classification and the offline browser opened the model picker. The same question without the heading worked locally.
+
+When an administrator chooses an exact supported question in an empty composer, **Use in chat** now inserts the editable question. Send it when ready. A slash command stays quoted as part of the skill text. Other instructions and existing drafts keep the ordinary skill format. No skill is submitted by opening it.
+
+To schedule a skill, first run the question and approve its matching tool. In **Skills**, open the saved instruction for editing. **Schedule report** appears only for an unchanged supported instruction and an installed matching program. The review shows the instruction, any live file dependency and the interval. Use **Test run**, check the answer and enable it separately. The review does not grant arbitrary skill execution.
+
+A skill report stores the skill name and its database generation privately. Every execution checks the current skill permission and version, parses the instruction from storage, matches the exact program, and checks file access when needed. The report can therefore read a current quantity, compute a checked value and deliver it to the report chat without model calls. The skill is data. Its text cannot issue tool commands, request another skill, add an action or approve a write.
+
+* Losing access to skills or files prevents the next calculation. Manual runs use the same checks as the timer.
+* Editing or deleting the skill revokes the relevant reports and unconfirmed reviews atomically. Restoring the previous text or recreating a skill with the same name does not reactivate them. An unchanged save retains the original generation.
+* Discovery returns no shortcut for missing or different tools. It never opens a workspace file or runs a program. Once selected, the preview sends a name and a revision, without sending the instruction back as authority.
+
+The [gate](../gate/src/lib.rt) checks the caller, current version and supported rule. Parsing and generation storage are runtime boundaries. See [transaction tests](../tests/receipts/skill-reports.sql), [scheduled execution](../tests/receipts/skill-timer.mjs) and [the browser flow](../tests/integration/skill-reports.mjs).

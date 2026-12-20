@@ -1,3 +1,4 @@
+import { skillTimer } from './skill-timer.mjs'
 import assert from 'node:assert/strict'
 import { symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -64,4 +65,5 @@ export async function localTimer({ api, sql, ns, waitFor, cfg, restartEngine }) 
   assert.deepEqual((await events()).map(e => e.content), (await rows()).map(r => r.result))
   assert.equal((await api('stats')).usage.count, 0)
   console.log('PASS  local timer reads a new value after restart, enforces current permissions and never calls a model')
+  await skillTimer({ api, sql, ns, waitFor, cfg, restartEngine, path, plan })
 }

@@ -641,5 +641,9 @@
   "Report preview expired or changed. Preview it again.": "Дані змінилися або час перевірки минув. Повторіть пробний запуск.",
   "File reading is disabled.": "Читання файлів вимкнено.",
   "Hex could not read the selected workspace file.": "Не вдалося прочитати вибраний файл із робочої папки.",
-  "The approved tool changed. Review the report again.": "Інструмент змінився. Перевірте звіт ще раз."
+  "The approved tool changed. Review the report again.": "Інструмент змінився. Перевірте звіт ще раз.",
+  "Editing or deleting this skill stops the report.": "Зміна або видалення навички зупинить звіт.",
+  "Report revoked": "Звіт відкликано",
+  "The saved skill changed. Open it again.": "Навичка змінилася. Відкрийте її знову.",
+  "Skill access is disabled.": "Доступ до навичок вимкнено."
 }

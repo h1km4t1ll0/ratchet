@@ -473,3 +473,15 @@ pub fn local_report(authorized: bool, canonical: bool, same_rule: bool, pinned: 
 {
     authorized && canonical && same_rule && pinned && current && (!file || readable)
 }
+
+/// Only the administrator or the internal scheduler can bind a recognized
+/// instruction that still matches the reviewed skill generation.
+#[total]
+pub fn skill_source(admin: bool, timer: bool, current: bool, recognized: bool) -> bool
+    ensures { result ≡ ((admin || timer) && (current && recognized)) }
+    ensures role { result ≡ true → (admin || timer) ≡ true }
+    ensures stale { current ≡ false → result ≡ false }
+    ensures closed { recognized ≡ false → result ≡ false }
+{
+    (admin || timer) && current && recognized
+}

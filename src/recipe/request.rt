@@ -16,6 +16,15 @@ pub enum Request {
     File(super::quantity::Selection),
 }
 
+impl Request {
+    pub fn rule(&self) -> &Rule {
+        match self {
+            Request::Inline(task) => &task.rule,
+            Request::File(selected) => &selected.rule,
+        }
+    }
+}
+
 pub fn classify(prompt: &str) -> Option<Request> {
     if let Some(task) = parse(prompt) { return Some(Request::Inline(task)); }
     super::quantity::parse(prompt).map(Request::File)

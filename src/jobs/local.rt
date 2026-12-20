@@ -29,10 +29,12 @@ pub fn preview(id: &str, request: &Value) -> Res<String> {
     let minutes = request.field("minutes")?;
     interval(minutes)?;
     let proof = request.field("proof")?;
-    let checked = reports::calculate(id, proof, kind, input, None)?;
+    let skill = if kind == "skill" { Some(request.field("skillVersion")?) } else { None };
+    let checked = reports::calculate(id, proof, kind, input, None, skill)?;
     let fields = format!("\"tool\":{},\"proof\":{},\"minutes\":{},\"sourceKind\":{},\"result\":{}",
         q(id), q(proof), q(minutes), q(kind), q(&checked.result));
-    let payload = format!("{{{fields},\"input\":{},\"generation\":{}}}", q(input), q(&checked.generation));
+    let version = skill.map(|v| format!(",\"skillVersion\":{}", q(v))).unwrap_or_default();
+    let payload = format!("{{{fields},\"input\":{},\"generation\":{}{version}}}", q(input), q(&checked.generation));
     let token = db::rpc("report-preview", id, &payload)?;
     if token.len() != 32 || !token.chars().all(|c| c.is_ascii_hexdigit()) { return Err(INVALID.to_string()); }
     Ok(format!("{{{fields},\"token\":{}}}", q(&token)))
@@ -47,7 +49,7 @@ pub fn discard(request: &Value) -> Res<()> {
 #[unconfined]
 fn execute(plan: &Value) -> Res<String> {
     let checked = reports::calculate(plan.field("tool")?, plan.field("proof")?, plan.field("sourceKind")?,
-        plan.field("input")?, Some(plan.field("generation")?))?;
+        plan.field("input")?, Some(plan.field("generation")?), plan.field("skillVersion").ok())?;
     Ok(checked.result)
 }
 
