@@ -640,6 +640,6 @@
   "Tool revoked": "Hulpmiddel ingetrokken",
   "Report preview expired or changed. Preview it again.": "Voorbeeld gewijzigd of verlopen. Herhaal de test.",
   "File reading is disabled.": "Bestanden lezen is uitgeschakeld.",
-  "The report could not read its selected workspace file.": "Het gekozen bestand in de werkruimte kon niet worden gelezen.",
+  "Hex could not read the selected workspace file.": "Het gekozen bestand in de werkruimte kon niet worden gelezen.",
   "The approved tool changed. Review the report again.": "Het goedgekeurde hulpmiddel is gewijzigd. Controleer het rapport opnieuw."
 }

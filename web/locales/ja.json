@@ -640,6 +640,6 @@
   "Tool revoked": "ツールは取り消されました",
   "Report preview expired or changed. Preview it again.": "プレビューが変更されたか期限が切れました。もう一度テストしてください。",
   "File reading is disabled.": "ファイルの読み取りが無効です。",
-  "The report could not read its selected workspace file.": "選択したワークスペースのファイルを読み取れませんでした。",
+  "Hex could not read the selected workspace file.": "選択したワークスペースのファイルを読み取れませんでした。",
   "The approved tool changed. Review the report again.": "承認済みのツールが変更されました。レポートを再確認してください。"
 }

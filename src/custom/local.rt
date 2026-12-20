@@ -1,12 +1,28 @@
 // A deterministic chat turn uses the existing draft, approval and saved
 // tool boundaries. A failure must never fall back to a model response.
-use crate::{Res, db, hex, recipe::request::Task, scope, store};
+use crate::{Res, db, hex, recipe::request::Request, scope, store};
 use crate::json::quote as q;
 
 #[unconfined]
-pub fn respond(chat: &str, task: Task, writable: bool) -> Res<String> {
+pub fn respond(chat: &str, request: Request, writable: bool) -> Res<String> {
     let admin = scope::admin();
     if !admin || !writable { return Err("Insufficient permissions".to_string()); }
+    let task = match request {
+        Request::Inline(task) => task,
+        Request::File(selected) => {
+            if !gate::hex_read(crate::config::get()?.enabled("read"), 0) {
+                return Err("File reading is disabled.".to_string());
+            }
+            crate::relay::cancelled()?;
+            let read = format!("{{\"tool\":\"read\",\"path\":{},\"quantity\":true}}", q(&selected.path));
+            store::log(chat, "action", &read)?;
+            let value = super::operand::read_file(&selected.path, true)?;
+            let ready = selected.bind(value)?;
+            crate::relay::cancelled()?;
+            store::log(chat, "observation", &ready.input)?;
+            ready
+        }
+    };
     let id = task.rule.name();
     super::name(&id)?;
     let source = task.rule.source();

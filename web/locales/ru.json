@@ -640,6 +640,6 @@
   "Tool revoked": "Инструмент отозван",
   "Report preview expired or changed. Preview it again.": "Данные изменились или время проверки истекло. Повторите пробный запуск.",
   "File reading is disabled.": "Чтение файлов отключено.",
-  "The report could not read its selected workspace file.": "Не удалось прочитать выбранный файл из рабочей папки.",
+  "Hex could not read the selected workspace file.": "Не удалось прочитать выбранный файл из рабочей папки.",
   "The approved tool changed. Review the report again.": "Инструмент изменился. Проверьте отчёт заново."
 }

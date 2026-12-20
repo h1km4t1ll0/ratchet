@@ -4,6 +4,7 @@ use crate::{Res, db, http, json, store, scope, hex};
 use crate::json::{Value, quote as q};
 
 mod installed;
+mod operand;
 pub mod local;
 pub mod reports;
 mod prompt;

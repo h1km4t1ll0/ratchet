@@ -640,6 +640,6 @@
   "Tool revoked": "Nástroj odebrán",
   "Report preview expired or changed. Preview it again.": "Náhled se změnil nebo vypršel. Opakujte test.",
   "File reading is disabled.": "Čtení souborů je vypnuté.",
-  "The report could not read its selected workspace file.": "Vybraný soubor v pracovním prostoru nelze přečíst.",
+  "Hex could not read the selected workspace file.": "Vybraný soubor v pracovním prostoru nelze přečíst.",
   "The approved tool changed. Review the report again.": "Schválený nástroj se změnil. Zkontrolujte zprávu znovu."
 }

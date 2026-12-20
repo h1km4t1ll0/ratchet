@@ -1,3 +1,4 @@
+import { operand } from './local.js'
 import { proofBadge, proofError } from '../hex/proof.js'
 import type { State, Message, ToolPlan, Plan } from '../types.js'
 import { tr } from '../i18n.js'
@@ -95,7 +96,7 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
       try {
         const action = JSON.parse(m.content)
         tool = action.tool
-        if (m.role === 'action' && messages[n - 1]?.local === true && messages[n - 1]?.role === 'user' &&
+        if (m.role === 'action' && operand(messages, n) &&
           (observation === 'true' || observation === 'false' || /^(?:0|[1-9]\d{0,15})$/.test(observation))) {
           if (tool === 'preview_tool' && messages[n + 2]?.role === 'plan') return ''
           const badge = proofBadge(action.proof)

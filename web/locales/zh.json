@@ -640,6 +640,6 @@
   "Tool revoked": "工具已撤销",
   "Report preview expired or changed. Preview it again.": "预览已过期或发生变化，请重新测试。",
   "File reading is disabled.": "已禁用文件读取。",
-  "The report could not read its selected workspace file.": "无法读取所选的工作区文件。",
+  "Hex could not read the selected workspace file.": "无法读取所选的工作区文件。",
   "The approved tool changed. Review the report again.": "已批准的工具发生变化，请重新检查报告。"
 }

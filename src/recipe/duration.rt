@@ -24,7 +24,7 @@ fn index(name: &str) -> Option<usize> {
 }
 
 impl Duration {
-    fn new(from: &str, to: &str) -> Option<Duration> {
+    pub(super) fn new(from: &str, to: &str) -> Option<Duration> {
         let from = index(from)?;
         let to = index(to)?;
         if from < to { Some(Duration { from, to }) } else { None }

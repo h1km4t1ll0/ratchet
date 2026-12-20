@@ -1,0 +1,61 @@
+// A file is an operand, never a request. Recognize the complete rule and a
+// single workspace name before reading the file or resolving an installation.
+use super::{Duration, Packing, Rule, request::Task};
+
+#[derive(Drop)]
+pub struct Selection {
+    pub path: String,
+    rule: Rule,
+    short: bool,
+    russian: bool,
+}
+
+impl Selection {
+    pub fn bind(self, input: String) -> crate::Res<Task> {
+        self.rule.validate(&input)?;
+        Ok(Task { rule: self.rule, input, short: self.short, russian: self.russian })
+    }
+}
+
+fn filename(value: &str) -> Option<String> {
+    if value.contains('/') || !crate::measure::file::filename(value) { return None; }
+    Some(value.to_string())
+}
+
+fn duration(phrase: &str) -> Option<Selection> {
+    let lower = phrase.to_lowercase();
+    let words: Vec<&str> = lower.split_whitespace().collect();
+    let (from, to, russian) = match words.as_slice() {
+        ["convert", "the", a, "in", _, "to" | "into", b] |
+        ["convert", a, "from", _, "to" | "into", b] |
+        ["convert", a, "from", "file", _, "to" | "into", b] => (*a, *b, false),
+        ["переведи", a, "из", "файла", _, "в", b] |
+        ["переведи", a, "из", _, "в", b] => (*a, *b, true),
+        _ => return None,
+    };
+    let path = filename(phrase.split_whitespace().rev().nth(2)?)?;
+    let rule = Rule::Duration(Duration::new(from, to)?);
+    Some(Selection { path, rule, short: false, russian })
+}
+
+pub fn parse(prompt: &str) -> Option<Selection> {
+    let text = prompt.trim();
+    if !text.contains('.') || text.contains(':') { return None; }
+    let text = text.strip_suffix('.').unwrap_or(text);
+    let (body, format) = text.split_once('?').unwrap_or((text, ""));
+    let phrase = body.split_whitespace().collect::<Vec<&str>>().join(" ");
+    let reply = format.split_whitespace().collect::<Vec<&str>>().join(" ").to_lowercase();
+    if reply.is_empty() {
+        if let Some(selected) = duration(&phrase) { return Some(selected); }
+    }
+    let (head, file) = phrase.rsplit_once(' ')?;
+    let path = filename(file)?;
+    let (packs, russian) = Packing::from_file(&head.to_lowercase())?;
+    let short = match (russian, reply.as_str()) {
+        (_, "") => false,
+        (true, "ответь только числом") => true,
+        (false, "answer with just the number" | "return only the number") => true,
+        _ => return None,
+    };
+    Some(Selection { path, rule: Rule::Packing(packs), short, russian })
+}

@@ -4,6 +4,12 @@ A chat can produce a reusable program. Repeating it on a clock needs separate ap
 
 An example is a packing report for a warehouse. Ask how many boxes of 13 are needed for 39 items. Check the preview and save the tool. A report can then read the current quantity from a workspace file every three hours, even with no provider configured. If that file contains 53 when the timer fires, the answer is 5.
 
+## Set one up
+
+In a chat, run a saved calculation and choose **Schedule report** next to its proof. In the tool library, open the program, enter a trial value and select **Test run**, then **Schedule report**. Only eligible programs offer the action. Local attachments are excluded from this shortcut.
+
+Choose **Fixed input** or **Workspace file**, set the interval in minutes and select **Test run**. A [quantity from a file](SHIPMENT.md) starts with that file selected. Review the current result. Use **Edit** to change the settings or **Enable** to confirm. Escape closes the preview. In **Schedule**, use **Pause**, **Run**, or the delete button. A revoked task keeps its history but loses the controls for starting it again.
+
 ## What runs
 
 * Only an administrator can preview and approve a binding. The supported programs are canonical chat rules for packing, whole duration conversions and text limits. A custom program with a similar name is ineligible.

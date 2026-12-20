@@ -1,33 +1,15 @@
 // A report can only replay an exact approved local rule. The scheduler
 // does not inherit general permission to load or invoke custom tools.
-use crate::{Res, config, db, hex, json, recipe, relay, scope, store};
+use crate::{Res, config, db, hex, json, recipe, relay, scope};
 use crate::recipe::Rule;
 
 const CHANGED: &str = "The approved tool changed. Review the report again.";
 const UNSUPPORTED: &str = "Only saved local chat calculations can run on an interval.";
-const NO_FILE: &str = "The report could not read its selected workspace file.";
 
 #[derive(Drop)]
 pub struct Calculation {
     pub generation: String,
     pub result: String,
-}
-
-#[unconfined]
-fn read_file(path: &str, decimal: bool) -> Res<String> {
-    // Limit this grant to one top-level workspace file. Never include a
-    // file path, OS diagnostic or raw contents in a failed report.
-    if path.contains('/') || path.chars().any(|c| c.is_control()) {
-        return Err(NO_FILE.to_string());
-    }
-    let file = store::path(path, false).map_err(|_| NO_FILE)?;
-    let value = store::load(&file, 16384).map_err(|_| NO_FILE)?;
-    if value.len() > 16384 || value.contains('\0') { return Err(NO_FILE.to_string()); }
-    if decimal {
-        let line = value.strip_suffix("\r\n").or_else(|| value.strip_suffix('\n')).unwrap_or(&value);
-        return Ok(line.to_string());
-    }
-    Ok(value)
 }
 
 fn canonical(id: &str, tool: &super::installed::Installed, rule: &Rule) -> bool {
@@ -72,7 +54,7 @@ pub fn calculate(id: &str, proof: &str, kind: &str, input: &str, generation: Opt
         if file && !readable { return Err("File reading is disabled.".to_string()); }
         return Err(CHANGED.to_string());
     }
-    let value = if file { read_file(input, rule.decimal())? }
+    let value = if file { super::operand::read_file(input, rule.decimal())? }
         else if let Some(task) = &question { task.input.clone() }
         else { input.to_string() };
     relay::cancelled()?;

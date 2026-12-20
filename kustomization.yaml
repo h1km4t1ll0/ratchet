@@ -36,6 +36,7 @@ configMapGenerator:
       - web/chat/count.js
       - web/chat/exports.js
       - web/chat/feed.js
+      - web/chat/local.js
       - web/chat/markdown.js
       - web/chat/reasoning.js
       - web/chat/run.js

@@ -640,6 +640,6 @@
   "Tool revoked": "Werkzeug widerrufen",
   "Report preview expired or changed. Preview it again.": "Vorschau abgelaufen oder geändert. Bitte erneut testen.",
   "File reading is disabled.": "Dateizugriff ist deaktiviert.",
-  "The report could not read its selected workspace file.": "Die ausgewählte Datei im Arbeitsbereich konnte nicht gelesen werden.",
+  "Hex could not read the selected workspace file.": "Die ausgewählte Datei im Arbeitsbereich konnte nicht gelesen werden.",
   "The approved tool changed. Review the report again.": "Das freigegebene Werkzeug hat sich geändert. Bericht erneut prüfen."
 }

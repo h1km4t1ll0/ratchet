@@ -640,6 +640,6 @@
   "Tool revoked": "टूल की अनुमति वापस ली गई",
   "Report preview expired or changed. Preview it again.": "पूर्वावलोकन बदल गया है या उसकी समय सीमा समाप्त हो गई है। फिर जाँचें।",
   "File reading is disabled.": "फ़ाइल पढ़ना बंद है।",
-  "The report could not read its selected workspace file.": "कार्यस्थान की चुनी गई फ़ाइल नहीं पढ़ी जा सकी।",
+  "Hex could not read the selected workspace file.": "कार्यस्थान की चुनी गई फ़ाइल नहीं पढ़ी जा सकी।",
   "The approved tool changed. Review the report again.": "स्वीकृत टूल बदल गया है। रिपोर्ट फिर जाँचें।"
 }

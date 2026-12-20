@@ -8,7 +8,7 @@ pub struct Packing {
     capacity: u32,
 }
 
-fn english(text: &str) -> Option<(&str, &str)> {
+fn english_rule(text: &str) -> Option<(&str, &str)> {
     let question = text.strip_prefix("how many ")?;
     let (container, tail) = question.split_once(" of ")?;
     if !matches!(container, "boxes" | "bags" | "cartons" | "packs" | "crates" | "trays") { return None; }
@@ -16,12 +16,17 @@ fn english(text: &str) -> Option<(&str, &str)> {
     let data = rest.strip_prefix("do i need for ").or_else(|| rest.strip_prefix("are needed for "))
         .or_else(|| rest.strip_prefix("do we need for "))
         .or_else(|| rest.strip_prefix("for "))?;
+    Some((size, data))
+}
+
+fn english(text: &str) -> Option<(&str, &str)> {
+    let (size, data) = english_rule(text)?;
     let (input, unit) = data.split_once(' ')?;
     if !matches!(unit, "item" | "items" | "unit" | "units" | "piece" | "pieces") { return None; }
     Some((size, input))
 }
 
-fn russian(text: &str) -> Option<(&str, &str)> {
+fn russian_rule(text: &str) -> Option<(&str, &str)> {
     let question = text.strip_prefix("сколько ")?;
     let (container, tail) = question.split_once(" по ")?;
     if !matches!(container, "коробок" | "пакетов" | "ящиков" | "упаковок" | "лотков") { return None; }
@@ -30,6 +35,11 @@ fn russian(text: &str) -> Option<(&str, &str)> {
         if !matches!(unit, "штуке" | "штуки" | "штук" | "шт.") { return None; }
         n
     } else { capacity };
+    Some((size, data))
+}
+
+fn russian(text: &str) -> Option<(&str, &str)> {
+    let (size, data) = russian_rule(text)?;
     let (input, unit) = data.split_once(' ')?;
     if !matches!(unit, "предмета" | "предметов" | "единицы" | "единиц" | "штук" | "штуки") { return None; }
     Some((size, input))
@@ -39,6 +49,18 @@ impl Packing {
     fn new(size: &str) -> Option<Packing> {
         let capacity = number(size).ok()?;
         if capacity == 0 { None } else { Some(Packing { capacity }) }
+    }
+
+    pub(super) fn from_file(head: &str) -> Option<(Packing, bool)> {
+        if let Some((size, data)) = english_rule(head) {
+            let unit = data.strip_prefix("the ").unwrap_or(data).strip_suffix(" in")?;
+            if !matches!(unit, "items" | "units" | "pieces") { return None; }
+            return Some((Self::new(size)?, false));
+        }
+        let (size, data) = russian_rule(head)?;
+        let unit = data.strip_suffix(" из файла").or_else(|| data.strip_suffix(" из"))?;
+        if !matches!(unit, "предметов" | "единиц" | "штук") { return None; }
+        Some((Self::new(size)?, true))
     }
 
     pub fn parse(prompt: &str) -> Option<(Packing, String, bool, bool)> {

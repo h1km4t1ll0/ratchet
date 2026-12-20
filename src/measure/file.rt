@@ -25,7 +25,7 @@ pub fn command(arg: &str) -> Res<Request> {
     Ok(Request { path: path.to_string(), unit })
 }
 
-fn filename(token: &str) -> bool {
+pub(crate) fn filename(token: &str) -> bool {
     let Some((stem, ext)) = token.rsplit_once('.') else { return false; };
     !stem.is_empty() && !ext.is_empty() && token.len() <= 512
         && token.split('/').all(|part| !part.is_empty() && !part.starts_with('.'))

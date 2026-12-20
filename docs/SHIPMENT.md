@@ -16,3 +16,16 @@ sh tests/live/run.sh reference parcel
 sh tests/live/run.sh ratchet --changed parcel
 sh tests/live/run.sh reference --changed parcel
 ```
+
+## From a changing quantity to a checked program
+
+A baseline run of `c3dfcfa` with Qwen3.5-0.8B on CPU preserved both files and read the intended one. The final answer was “The shipment contains 85 crates of 14.” The run completed in 13.48 seconds with one successful action and two model requests. The answer was wrong. A successful read does not establish a correct calculation.
+
+For a supported question, Hex now identifies a rule and one file operand before any read. The parser does not ask a model to interpret the contents. Two examples are “How many trays of 8 are needed for the pieces in Inventory.txt?” and “Convert the hours in Shift.txt to minutes”. The same feature accepts Russian questions. File names preserve their original case. The file should contain one nonnegative whole number of up to ten ASCII digits that fits in a 32-bit unsigned integer. One LF or CRLF at the end is accepted.
+
+* Use a top-level workspace file with an extension and no spaces, path separators or leading dot. The read requires an administrator, a mode allowing a tool preview and the current workspace read permission. Classifying an unsent draft does not read a file.
+* The read and calculation are separate actions in chat. The validated quantity is visible in the conversation. Invalid contents do not become model instructions, trial inputs or error details. A recognized request fails locally if it cannot be completed. Other questions may follow the normal agent route.
+* On first use, inspect the generated contract and proof, then approve saving the tool. A later question reads the current value again and uses the installed binary only for the identical rule. Capacity and unit changes require their own tool. A saved calculation does not grant future read permission.
+* **Reuse query** selects the file name for replacement. **Schedule report** on a saved result opens a separate [report review](LOCAL_REPORTS.md). Review the file name, interval, current result and executable. The timer reports the tool's returned value. The original conversation can also include a unit or other presentation text.
+
+The proof covers the arithmetic formula. Recognizing the question, reading the selected file and translating the result are separate engine responsibilities. The [engine test](../tests/integration/quantity-files.mjs) and [browser test](../tests/integration/quantity-ui.mjs) cover this boundary.

@@ -6,8 +6,19 @@ use super::{Limit, Duration, Packing, Rule};
 pub struct Task {
     pub rule: Rule,
     pub input: String,
-    short: bool,
-    russian: bool,
+    pub(super) short: bool,
+    pub(super) russian: bool,
+}
+
+#[derive(Drop)]
+pub enum Request {
+    Inline(Task),
+    File(super::quantity::Selection),
+}
+
+pub fn classify(prompt: &str) -> Option<Request> {
+    if let Some(task) = parse(prompt) { return Some(Request::Inline(task)); }
+    super::quantity::parse(prompt).map(Request::File)
 }
 
 fn head(text: &str) -> Option<(&'static str, &str, bool)> {

@@ -68,7 +68,7 @@ fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Val
     if prompt.trim().is_empty() || prompt.len() > 16384 { return Err("Enter a message up to 16 KB".to_string()); }
     let task = if options.field("device").unwrap_or("").is_empty() &&
         options.get("intent").is_err() && !prompt.starts_with('/') {
-        crate::recipe::request::parse(prompt)
+        crate::recipe::request::classify(prompt)
     } else { None };
     if let Ok(flag) = options.get("localOnly") {
         if !matches!(flag, Value::Scalar(s) if s.as_str() == "true") || task.is_none() {
@@ -275,7 +275,7 @@ pub fn dispatch_to(v: &Value, out: &mut http::Live) -> Res<String> {
         }
         "state" => return state(),
         // Pure preflight for the offline composer. Chat always parses again.
-        "localTask" if crate::scope::admin() => return Ok(crate::recipe::request::parse(input).is_some().to_string()),
+        "localTask" if crate::scope::admin() => return Ok(crate::recipe::request::classify(input).is_some().to_string()),
         "devices" => return crate::computer::devices(),
         "cronPreview" => return crate::cron::preview(v.field("cron")?,v.field("offset")?, crate::now_ms()),
         "models" if crate::scope::admin() => return Ok(strings(&config::models(v.field("provider")?, v.field("token").unwrap_or(""))?)),

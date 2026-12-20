@@ -1,3 +1,4 @@
+import { operand } from './local.js'
 import { openReport } from '../hex/local-reports.js'
 import { required, errorMessage } from '../dom.js'
 import type { Message } from '../types.js'
@@ -81,7 +82,8 @@ export function conversation(app: Workspace, options: ChatOptions) {
     // even when a provider or the schedule shortcut is available.
     let local = false
     const cut = input.indexOf(':')
-    const numeric = /^(?:convert|how\s+many|сколько|переведи)\s/iu.test(input.trimStart()) && /[0-9]/.test(input)
+    const numeric = /^(?:convert|how\s+many|сколько|переведи)\s/iu.test(input.trimStart()) &&
+      /[0-9]|\.\p{L}+(?:[\s.?]|$)/u.test(input)
     if (admin && (cut > 0 || numeric) && !input.startsWith('/') && !modes.current()) {
       const field = required<HTMLTextAreaElement>('#compose textarea')
       const session = app.chatId
@@ -175,17 +177,23 @@ export function conversation(app: Workspace, options: ChatOptions) {
     },
     scheduleAnswer(k, b) {
       const row = app.messages[Number(k)]
-      const user = app.messages[Number(k) - 1]
-      if (!user?.local || user.role !== 'user' || row?.role !== 'action' || app.user.role !== 'admin') return
+      const source = operand(app.messages, Number(k))
+      if (!source || row?.role !== 'action' || app.user.role !== 'admin') return
       const action = JSON.parse(row.content)
       const displayed = b?.closest('.saved-run')?.querySelector('.proof-info code')?.textContent
       if (action?.tool !== 'run_tool' || displayed !== action.proof || typeof action.path !== 'string') return
       openReport({ api, dialog, modal, notice, render, state: () => app.state },
-        { id: action.path, proof: action.proof, sourceKind: 'question', input: user.content })
+        { id: action.path, proof: action.proof, ...source })
     },
     reuseLocal(k) {
       const message = app.messages[Number(k)]
       if (!message?.local || message.role !== 'user') return
+      const source = operand(app.messages, Number(k) + 3)
+      if (source?.sourceKind === 'file') {
+        const at = message.content.indexOf(source.input)
+        if (at < 0) return
+        return insertQuestion(message.content.slice(0, at), source.input, message.content.slice(at + source.input.length))
+      }
       const end = message.content.indexOf(':')
       if (message.content.trimStart().startsWith('/')) return
       if (end > 0) insertQuestion(message.content.slice(0, end + 1) + ' ', '')

@@ -640,6 +640,6 @@
   "Tool revoked": "Araç iptal edildi",
   "Report preview expired or changed. Preview it again.": "Önizleme değişti veya süresi doldu. Tekrar deneyin.",
   "File reading is disabled.": "Dosya okuma kapalı.",
-  "The report could not read its selected workspace file.": "Çalışma alanında seçilen dosya okunamadı.",
+  "Hex could not read the selected workspace file.": "Çalışma alanında seçilen dosya okunamadı.",
   "The approved tool changed. Review the report again.": "Onaylı araç değişti. Raporu yeniden denetleyin."
 }

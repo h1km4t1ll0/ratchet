@@ -2,6 +2,7 @@
 // comparisons and bounded decimal constants can enter generated source.
 use crate::{Res, measure};
 pub mod request;
+pub mod quantity;
 mod duration;
 mod packing;
 use duration::Duration;

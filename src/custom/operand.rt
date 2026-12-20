@@ -1,0 +1,22 @@
+// Both live chat and scheduled tools consume exactly one bounded value.
+// Caller authorization is checked before every read on each route.
+use crate::{Res, store};
+
+const NO_FILE: &str = "Hex could not read the selected workspace file.";
+
+#[unconfined]
+pub(super) fn read_file(path: &str, decimal: bool) -> Res<String> {
+    // Limit this grant to one top-level workspace file. Never include a
+    // file path, OS diagnostic or raw contents in a failed report.
+    if path.contains('/') || path.chars().any(|c| c.is_control()) {
+        return Err(NO_FILE.to_string());
+    }
+    let file = store::path(path, false).map_err(|_| NO_FILE)?;
+    let value = store::load(&file, 16384).map_err(|_| NO_FILE)?;
+    if value.len() > 16384 || value.contains('\0') { return Err(NO_FILE.to_string()); }
+    if decimal {
+        let line = value.strip_suffix("\r\n").or_else(|| value.strip_suffix('\n')).unwrap_or(&value);
+        return Ok(line.to_string());
+    }
+    Ok(value)
+}
