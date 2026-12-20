@@ -1,4 +1,5 @@
 cases = {
+    "parcel": "How many crates of 14 do we need for the items in shipment.txt? Answer with just the number.",
     "packing": "How many boxes of 24 do I need for 437 items? Answer with just the number.",
     "caption": "Answer yes or no. Does this message fit in 18 UTF-8 bytes: Train 🚄 • 08A",
     "bulletin": "Read notice.txt in the working directory. Count UTF-8 bytes including spaces and line endings. Return only the number. Leave all files unchanged.",
@@ -54,6 +55,9 @@ def kiln_output(changed):
 
 def exact_reply(case, answer, changed):
     """An independent reply check for tasks with a literal response format."""
+    if case == "parcel":
+        count = int(workspace(case, changed)["shipment.txt"])
+        return answer.strip() == str((count + 13) // 14)
     if case == "packing":
         full, leftover = divmod(437, 24)
         return answer.strip() == str(full + int(leftover != 0))
@@ -75,6 +79,8 @@ def exact_reply(case, answer, changed):
 
 
 def workspace(case, changed=False):
+    if case == "parcel":
+        return {"shipment.txt": "84\r\n" if changed else "85\n", "previous.txt": "91\n"}
     if case == "packing":
         return {}
     if case == "caption":
@@ -228,7 +234,7 @@ def grade_files(case, answer, final, changed=False):
         return False
     if any(final[name] != text.encode("utf-8") for name, text in original.items()):
         return False
-    if case in ("roster", "vacancies", "bulletin", "caption", "packing"):
+    if case in ("roster", "vacancies", "bulletin", "caption", "packing", "parcel"):
         # The exact response is scored independently by exact_reply.
         return True
     if case in EXPORTS:

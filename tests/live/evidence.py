@@ -188,6 +188,8 @@ def supported(case, trace):
     def found(tools, path):
         return any(tool in tools and name == path for tool, name in events)
 
+    if case == "parcel":
+        return found(reads, "shipment.txt")
     if case == "bulletin":
         return found(reads, "notice.txt")
     if case in ("roster", "vacancies"):

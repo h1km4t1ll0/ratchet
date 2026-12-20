@@ -25,6 +25,13 @@ def checked(case, messages):
 
 
 class Evidence(unittest.TestCase):
+    def test_parcel_requires_a_successful_read_of_the_named_file(self):
+        self.assertTrue(checked("parcel", pair("read", "shipment.txt", "85")))
+        self.assertFalse(checked("parcel", pair("read", "previous.txt", "85")))
+        self.assertFalse(checked("parcel", pair("read", "shipment.txt", "error: blocked")))
+        self.assertFalse(checked("parcel", pair("preview_tool", "shipment.txt", "7")))
+        self.assertFalse(checked("parcel", []))
+
     def test_answer_requires_more_than_a_normal_http_response(self):
         stop = "Hex stopped without a final answer. The last tool request was not executed."
         self.assertFalse(final_answer(True, stop))

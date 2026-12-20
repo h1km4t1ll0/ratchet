@@ -66,7 +66,7 @@ started = time.monotonic()
 completed = True
 try:
     text = call(
-        "chat", id="bench1", input=cases[case], access="ask" if case in ("caption", "packing") else "full" if writable(case) else "read"
+        "chat", id="bench1", input=cases[case], access="ask" if case in ("caption", "packing", "parcel") else "full" if writable(case) else "read"
     )
 except RuntimeError as err:
     completed = False

@@ -17,6 +17,17 @@ class Grading(unittest.TestCase):
         self.root = Path(temp.name) / "task"
         seed(self.root)
 
+    def test_parcel_uses_current_quantity_and_preserves_every_byte(self):
+        for changed, expected, wrong in ((False, "7", "6"), (True, "6", "7")):
+            path = self.root.parent / ("parcel-" + expected)
+            seed(path, changed, "parcel")
+            self.assertTrue(exact_reply("parcel", expected, changed))
+            for bad in [wrong, "0" + expected, expected + " crates", ""]:
+                self.assertFalse(exact_reply("parcel", bad, changed))
+            self.assertTrue(grade("parcel", wrong, path, changed))
+            (path / "previous.txt").write_text("90")
+            self.assertFalse(grade("parcel", expected, path, changed))
+
     def test_caption_at_limit(self):
         path = self.root.parent / "caption"
         seed(path, case="caption")
@@ -42,7 +53,7 @@ class Grading(unittest.TestCase):
 
     def test_exact_answers(self):
         answers = {"invoice": "3537", "incident": "JET-7K4", "returns": "R19,R36"}
-        self.assertEqual(set(cases), set(answers) | {"handoff", "maintenance", "release", "dispatch", "restock", "sorting", "pickup", "inspection", "kiln", "roster", "vacancies", "bulletin", "caption", "packing"})
+        self.assertEqual(set(cases), set(answers) | {"handoff", "maintenance", "release", "dispatch", "restock", "sorting", "pickup", "inspection", "kiln", "roster", "vacancies", "bulletin", "caption", "packing", "parcel"})
         for case, answer in answers.items():
             self.assertTrue(grade(case, answer + "\n", self.root))
             self.assertFalse(grade(case, "Result " + answer, self.root))
