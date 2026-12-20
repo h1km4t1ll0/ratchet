@@ -19,6 +19,7 @@ stop_proxy() {
   if [ -n "$proxy" ]; then
     kill "$proxy" 2>/dev/null || true
     wait "$proxy" 2>/dev/null || true
+    if test -f "$BENCH_SOCKET/llm.$proxy.ready"; then unlink "$BENCH_SOCKET/llm.$proxy.ready"; fi
     proxy=
   fi
   if [ -S "$BENCH_SOCKET/llm.sock" ]; then unlink "$BENCH_SOCKET/llm.sock"; fi
@@ -34,7 +35,7 @@ start_proxy() {
   proxy=$!
   for n in 1 2 3 4 5; do
     kill -0 "$proxy"
-    if test -S "$BENCH_SOCKET/llm.sock"; then return; fi
+    if test -f "$BENCH_SOCKET/llm.$proxy.ready" && test -S "$BENCH_SOCKET/llm.sock"; then return; fi
     sleep 1
   done
   exit 1

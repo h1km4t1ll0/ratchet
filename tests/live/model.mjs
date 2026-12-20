@@ -1,5 +1,6 @@
 // Pass the agent's complete messages, tool schema and stream through to the
 // local llama-server. Share sampling controls without adapting either answer.
+import { listen } from './listener.mjs'
 import { createServer, request } from 'node:http'
 
 const model = 'Qwen3.5-0.8B'
@@ -42,4 +43,4 @@ const server = createServer(async (req, res) => {
     fail(400)
   }
 })
-server.listen(process.env.BENCH_SOCKET + '/llm.sock')
+listen(server)

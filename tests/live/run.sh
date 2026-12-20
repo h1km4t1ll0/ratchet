@@ -31,15 +31,19 @@ proxy=$!
 cleanup() {
   kill "$proxy" 2>/dev/null || true
   wait "$proxy" 2>/dev/null || true
+  if test -f "$work/llm.$proxy.ready"; then unlink "$work/llm.$proxy.ready"; fi
   if test -S "$work/llm.sock"; then unlink "$work/llm.sock"; fi
   rmdir "$work"
 }
 trap cleanup EXIT
 for n in 1 2 3 4 5; do
-  test ! -S "$work/llm.sock" || break
+  kill -0 "$proxy"
+  if test -f "$work/llm.$proxy.ready"; then break; fi
   sleep 1
 done
+test -f "$work/llm.$proxy.ready"
 test -S "$work/llm.sock"
+kill -0 "$proxy"
 for task in "$@"; do
   case "$task" in parcel|packing|caption|bulletin|roster|vacancies|kiln|inspection|pickup|sorting|restock|dispatch|release|maintenance|invoice|incident|handoff|returns) ;; *) exit 2 ;; esac
   echo "BEGIN $agent $task $variant"
