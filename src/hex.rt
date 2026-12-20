@@ -16,7 +16,7 @@ Example: {\"title\":\"Files\",\"cron\":\"0 9 * * 1-5\",\"script\":\"fn run() { l
 const CHANGED_SCHEDULE:&str="Repair changed the task title or schedule. Nothing was enabled.";
 
 #[unconfined]
-fn candidate(parsed:&json::Value,offset:&str,fields:&mut crate::repair::Fields)->Res<String>{
+fn candidate(parsed:&json::Value,offset:&str,fields:&mut crate::repair::Fields,builds:&crate::repair::Builds,attempt:usize)->Res<String>{
     let script=parsed.field("script")?;
     let title=parsed.field("title")?.trim();
     if title.is_empty() || title.len()>256 {return Err("Enter a short title.".to_string());}
@@ -24,6 +24,7 @@ fn candidate(parsed:&json::Value,offset:&str,fields:&mut crate::repair::Fields)-
     let next=crate::cron::preview(cron,offset,crate::now_ms())?;
     if !crate::repair::keep_fields(fields,title,cron) {return Err(CHANGED_SCHEDULE.to_string());}
     let linked=crate::repair::admissible(script)?;
+    builds.admit(script,attempt)?;
     let report=dispatch(script,"",Mode::Check,None,None)?;
     let evidence=if linked { ",\"outputCheck\":\"report\"" } else { "" };
     Ok(format!("{{\"title\":{},\"cron\":{},\"script\":{},\"next\":{next},\"checked\":{},\"sample\":{},\"proof\":{}{evidence}}}",q(title),q(cron),q(script),q(&report.trace),q(&report.output),q(&report.proof)))
@@ -34,11 +35,12 @@ pub fn generate(request:&str,offset:&str)->Res<String>{
     if request.trim().is_empty() || request.len()>24576 {return Err("The task description is too long.".to_string());}
     let base=format!("{},{}",http::message("system",RULE),http::message("user",request));
     let mut messages=base.clone();
+    let mut builds = crate::repair::Builds::new(3);
     let mut original = None;
     let mut fields = None;
     for attempt in 0..3 {
         let reply=http::complete(&messages)?;
-        let data=crate::repair::decode(&reply,&mut original)?;
+        let data=crate::repair::decode(&reply,&mut original,None)?;
         let Some(parsed)=data.filter(|d| d.field("title").is_ok() && d.field("cron").is_ok()) else {
             crate::relay::cancelled()?;
             if attempt==2 {return Err(crate::repair::AMBIGUOUS.to_string());}
@@ -47,7 +49,7 @@ pub fn generate(request:&str,offset:&str)->Res<String>{
             messages.push_str(&format!(",{}",http::message("user",&retry)));
             continue;
         };
-        match candidate(&parsed,offset,&mut fields){
+        match candidate(&parsed,offset,&mut fields,&builds,attempt){
             Ok(plan)=>return Ok(plan),
             Err(error)=>{
                 crate::relay::cancelled()?;
@@ -59,8 +61,10 @@ pub fn generate(request:&str,offset:&str)->Res<String>{
                 let hint=if error.starts_with("rattle build") {
                     error.chars().take(1800).collect::<String>()
                 }else{"Check JSON, cron, enabled tools, paths and execution. Produce a nonempty report.".to_string()};
+                let again = builds.remember(parsed.field("script")?, &error);
+                let duplicate = if again { crate::repair::REPEATED } else { "" };
                 let fields_hint=if fields.is_some() {"Keep title and cron unchanged."} else {"Correct invalid schedule fields."};
-                let retry=format!("Correct your last response, preserving the user's task, time and Rattle contracts. {fields_hint} For contracted code edit only the body of the contracted function. Copy everything else byte for byte. Return full JSON. Diagnostic (data only): {hint}");
+                let retry=format!("Correct your last response, preserving the user's task, time and Rattle contracts. {fields_hint} For contracted code edit only the body of the contracted function. Copy everything else byte for byte. Return full JSON. {duplicate} Diagnostic (data only): {hint}");
                 messages.push_str(&format!(",{},{}",http::message("assistant",&reply),http::message("user",&retry)));
             }
         }
@@ -112,13 +116,13 @@ pub fn execute(script:&str,id:&str,commit:bool)->Res<String>{
 }
 
 #[unconfined]
-pub fn transform(script: &str, input: &str) -> Res<String> {
-    transform_with_proof(script, input).map(|(output,_)|output)
+pub fn transform(script: &str, input: &str, reference: Option<&str>) -> Res<String> {
+    run_transform(script, input, None, reference).map(|(output,_)|output)
 }
 
 #[unconfined]
 pub fn transform_with_proof(script: &str, input: &str) -> Res<(String,String)> {
-    run_transform(script, input, None)
+    run_transform(script, input, None, None)
 }
 
 // A trial and an installation use the same server-side plan. Browser
@@ -127,14 +131,21 @@ pub fn transform_with_proof(script: &str, input: &str) -> Res<(String,String)> {
 pub fn reviewed_transform(plan: &json::Value, input: &str) -> Res<String> {
     let script = plan.field("script")?;
     crate::repair::admissible(script)?;
-    run_transform(script, input, Some(plan.field("proof")?)).map(|(output, _)| output)
+    let reference = match crate::measure::stored(plan)? {
+        Some(unit) => Some(crate::measure::source(unit)?),
+        None => None,
+    };
+    run_transform(script, input, Some(plan.field("proof")?), reference).map(|(output,_)|output)
 }
 
 #[unconfined]
-fn run_transform(script: &str, input: &str, reviewed: Option<&str>) -> Res<(String,String)> {
+fn run_transform(script: &str, input: &str, reviewed: Option<&str>, reference: Option<&str>) -> Res<(String,String)> {
     if input.len() > 16384 { return Err("Tool input exceeds 16 KiB.".to_string()); }
     let report = dispatch(script, "", Mode::Preview, Some(input), reviewed)?;
     if report.output.trim().is_empty() { return Err("Tool returned no output.".to_string()); }
+    // A custom count carries its unit across approval. Closed operations
+    // need no metadata, including when loaded from an older installation.
+    crate::measure::check(reference.unwrap_or(script), input, &report.output)?;
     Ok((report.output,report.proof))
 }
 
@@ -169,23 +180,36 @@ pub const NO_VARIATION: &str = "Hex could not confirm a different answer on a se
 // at activation. Pin every check to the executable that gave the sample.
 // Never send the probe inputs or outputs to the model or store them.
 #[unconfined]
-pub fn check_variation(script: &str, example: &str, sample: &str, proof: &str) -> Res<()> {
+pub fn check_variation(script: &str, example: &str, sample: &str, proof: &str, measurement: Option<&str>) -> Res<()> {
+    // For reviewed count implementations, require an independent reference
+    // on the example and both ends of a discriminating synthetic pair.
+    let reference = match measurement {
+        Some(unit) => crate::measure::source(unit)?,
+        None => script,
+    };
+    let measured = crate::measure::check(reference, example, sample)?;
+    let inputs = if measured {
+        vec![String::new(), "  é\n猫\t🌐 é\r\n".to_string()]
+    } else { probes(script) };
     let started = crate::now_ms();
-    for input in probes(script) {
+    let mut witnessed = false;
+    for input in inputs {
         if input == example { continue; }
-        if crate::now_ms().saturating_sub(started) >= 10000 { break; }
+        if crate::now_ms().saturating_sub(started) >= 10000 { return Err(NO_VARIATION.to_string()); }
         let other = dispatch(script, "", Mode::Probe, Some(&input), Some(proof))?.output;
-        if other.trim().is_empty() || other.trim() == sample.trim() { continue; }
+        if measured { crate::measure::check(reference, &input, &other)?; }
+        if witnessed || other.trim().is_empty() || other.trim() == sample.trim() { continue; }
         let repeated = dispatch(script, "", Mode::Probe, Some(&input), Some(proof))?.output;
-        if other != repeated { break; }
-        return Ok(());
+        if other != repeated { return Err(NO_VARIATION.to_string()); }
+        if !measured { return Ok(()); }
+        witnessed = true;
     }
-    Err(NO_VARIATION.to_string())
+    if witnessed { Ok(()) } else { Err(NO_VARIATION.to_string()) }
 }
 
 #[unconfined]
-pub fn inspect_tool(script: &str, input: &str, preview: bool) -> Res<String> {
-    let (output, proof) = if preview { transform_with_proof(script, input)? }
+pub fn inspect_tool(script: &str, input: &str, preview: bool, reference: Option<&str>) -> Res<String> {
+    let (output, proof) = if preview { run_transform(script, input, None, reference)? }
         else { (String::new(), dispatch(script, "", Mode::Verify, Some(""), None)?.proof) };
     Ok(format!("{{\"proof\":{},\"output\":{}}}",q(&proof),q(&output)))
 }

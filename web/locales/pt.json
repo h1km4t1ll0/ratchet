@@ -576,5 +576,11 @@
   "Comparing…": "A comparar…",
   "Blocked by Ratchet": "Alteração bloqueada pelo Ratchet",
   "Eligible for Rattle verification": "Pode ser verificada pelo Rattle",
-  "The second edit would accept any result. Neither version ran.": "A segunda alteração aceitaria qualquer resultado. Nenhuma versão foi executada."
+  "The second edit would accept any result. Neither version ran.": "A segunda alteração aceitaria qualquer resultado. Nenhuma versão foi executada.",
+  "UTF-8 bytes": "Bytes UTF-8",
+  "Unicode code points": "Pontos de código Unicode",
+  "Whitespace-separated words": "Palavras separadas por espaços em branco",
+  "Lines": "Linhas",
+  "Count checked on empty and multilingual text.": "Contagem verificada com texto vazio e multilíngue.",
+  "Hex blocked a count that does not match the selected unit.": "O Hex bloqueou uma contagem que não corresponde à unidade selecionada."
 }

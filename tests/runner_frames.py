@@ -18,6 +18,16 @@ class TestSettings(BaseHTTPRequestHandler):
 
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/v1/chat/completions":
+            turn = len(self.server.calls)
+            self.server.calls.append(request["messages"])
+            answer = json.dumps(self.server.drafts[turn])
+            body = json.dumps({"choices": [{"message": {"content": answer}}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         operation = request["op"]
         if hasattr(self.server, "plan"):
             if operation not in ("get", "list", "load-settings"):
@@ -28,6 +38,8 @@ class TestSettings(BaseHTTPRequestHandler):
         body = b'{"value":""}'
         if hasattr(self.server, "plan") and request.get("k") == "sessions/review":
             body = json.dumps({"value": self.server.plan}).encode()
+        if hasattr(self.server, "installed") and request.get("k") == "custom/units":
+            body = json.dumps({"value": self.server.installed}).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -144,6 +156,79 @@ def exercise_probes(settings, peer, env):
     print("PASS  refused changed, unstable and constant results while rechecking stored tools")
 
 
+def exercise_rebuilds(settings, peer, env):
+    # A synthetic local provider and a rejecting runner let us count
+    # actual build submissions without making a successful verdict.
+    local = dict(env, RATCHET_MODEL="fixture",
+                 RATCHET_URL=f"http://127.0.0.1:{settings.server_port}/v1/chat/completions")
+    diagnostic = "rattle build: theorem (exit status 1) error: expected `String`, found `usize`"
+    for job in (False, True):
+        head = "fn run() { " if job else "fn transform(s: &str) -> String { "
+        fields = dict(title="Daily", cron="0 9 * * *") if job else dict(name="measure_size", example="abc")
+        prompt = dict(input="Check text", intent="schedule", offset="0") if job else dict(input="/tool Analyze text")
+        payload = json.dumps(dict(op="chat", id="draft", **prompt))
+        first = dict(fields, script=head + "missing() }")
+        second = dict(fields, script=head + "unknown() }")
+        for label, drafts, builds, error in [
+            ("identical", [first, dict(first, extra="ignored"), first], 1, diagnostic),
+            ("return", [first, second, first], 2, diagnostic),
+            ("interrupted", [first, {}, first], 1, diagnostic),
+            ("timeout", [first] * 3, 3, "rattle build: theorem time limit"),
+            ("aborted", [first] * 3, 3, "rattle build: theorem (exit status 137) error: interrupted"),
+            ("verdict", [first] * 3, 3, "rattle build: verdict (exit status 1) error: interrupted"),
+        ]:
+            settings.calls = []
+            settings.drafts = drafts
+            settings.changes = []
+            peer.requests = []
+            peer.replies = [frame(build=error)] * 3
+            result = subprocess.run(["/engine", "api", payload], env=local, capture_output=True, timeout=15)
+            if (result.returncode != 1 or result.stdout or error.encode() not in result.stderr
+                    or len(settings.calls) != 3 or len(peer.requests) != builds
+                    or any(key.startswith(("custom/", "jobs/")) for _, key in settings.changes)):
+                raise AssertionError((label, job, len(settings.calls), len(peer.requests), result.stderr[:180]))
+            if label == "identical" and "repeated build was skipped" not in settings.calls[-1][-1]["content"]:
+                raise AssertionError("Missing duplicate diagnostic")
+    print("PASS  tool and schedule requests skip duplicate rejected builds but never cache a timeout")
+
+
+def exercise_counts(settings, peer, env):
+    digest = "d" * 64
+    source = "fn transform(input: &str) -> String { input.len().to_string() }"
+    card = dict(kind="tool", title="size", token="preview", script=source, sample="3",
+                example="abc", proof=digest, outputCheck="input")
+    payload = json.dumps(dict(op="decidePlan", id="review", token="preview", decision="save", measurement="words"))
+    for label, changes, outputs in [
+        ("canonical", dict(sample="03"), ["03"]),
+        ("sample", dict(sample="2"), ["2"]),
+        ("stale unit", dict(measurement="words"), []),
+        ("empty input", {}, ["3", "1"]),
+        # The empty input already changed the answer and reproduced it.
+        # A bad count on the remaining required input must still block saving.
+        ("multilingual", {}, ["3", "0", "0", "0"]),
+    ]:
+        pending = json.dumps(dict(card, **changes))
+        settings.plan = json.dumps(dict(role="plan", content=pending)) + "\n"
+        settings.changes = []
+        peer.requests = []
+        peer.replies = [frame(verdict="passed", sha256=digest) + frame(line=x) + frame(done=True) for x in outputs]
+        result = subprocess.run(["/engine", "api", payload], env=env, capture_output=True, timeout=15)
+        if (result.returncode != 1 or result.stdout or b"does not match the selected unit" not in result.stderr
+                or settings.changes or len(peer.requests) != len(outputs)
+                or any(r.get("reviewed") != digest for r in peer.requests)):
+            raise AssertionError((label, len(peer.requests), settings.changes, result.stderr[:180]))
+    inspect = json.dumps(dict(op="previewTool", id="units", script=source, input="example"))
+    for data in ("words", "lines\n", "other\n" + source, "words\n" + source, "bytes\n" + "x" * 16385):
+        settings.installed = "ratchet:count:v1:" + data
+        settings.changes = []
+        peer.requests = []
+        result = subprocess.run(["/engine", "api", inspect], env=env, capture_output=True, timeout=15)
+        if (result.returncode != 1 or result.stdout or not result.stderr or settings.changes or peer.requests
+                or b"Tool changed" in result.stderr):
+            raise AssertionError((data[:20], result.stderr[:180]))
+    print("PASS  refused stale count units, noncanonical numbers and wrong synthetic outputs before persistence")
+
+
 def main():
     failures = []
     with HTTPServer(("127.0.0.1", 0), TestSettings) as settings, TCPServer(("127.0.0.1", 0), InvalidReply) as peer:
@@ -164,6 +249,8 @@ def main():
                 failures.append((label, peer.mode, result.returncode, result.stderr[:120]))
         exercise_previews(settings, peer, env)
         exercise_probes(settings, peer, env)
+        exercise_rebuilds(settings, peer, env)
+        exercise_counts(settings, peer, env)
         for server in (settings, peer):
             server.shutdown()
     if failures:

@@ -26,11 +26,16 @@ The [script regression](../tests/integration.mjs) verifies and runs a program, c
 
 The [incomplete draft tests](../tests/drafts.mjs) drive both generators through the local relay. They check missing fields, a missing final brace, an open Markdown fence, a truncated source string, duplicate keys and a non-string script. No rejected draft may create a plan. The recovery case first supplies incomplete metadata, then a complete program with a false postcondition, then a corrected body under that same contract. It requires the real theorem diagnostic, verified output and a digest before cancelling the draft.
 
+[Count regressions](../tests/measure.mjs) exercise mixed scripts, combining marks, line endings, invisible separators, embedded NUL, the 255 to 256 byte boundary and contradictory units. The [count implementation](../src/measure.rt) uses separate reference algorithms. The [gate](../gate/src/lib.rt) proves the decimal, equality and length requirements given the supplied facts. The reference algorithms and request interpretation are outside that mathematical claim.
+
+The [negative protocol suite](../tests/runner_frames.py) counts actual runner submissions against synthetic peers. Only the same source with a previous theorem compiler diagnostic in the same generation request can skip a build. A timeout, abnormal exit or verdict failure receives no such treatment. Skipping a build never supplies a successful receipt or an extra turn.
+
 Integration tests use a running Compose database, a new namespace, disposable containers and temporary workspaces. Never point them at production data. The default suite uses a scripted operator. Additional tests are opt-in.
 
 | Command | Coverage |
 | --- | --- |
 | `RATCHET_COMPARE_OUROBOROS=/path/to/checkout ./ratchet test` | [Pinned preflight comparison](PREFLIGHT.md) using the isolated runner and Python 3.10+ |
+| `RATCHET_TEST_LOCAL_COUNTS=1 ./ratchet test` | [Six real tool generation tasks](../tests/live/counts.mjs) with local Qwen3.5-0.8B on loopback. Start [llama.cpp](AGENT_TASKS.md#reproduce) first. The default port is 19875. Set `BENCH_MODEL_PORT` to change it. |
 | `RATCHET_TEST_MUSE=1 ./ratchet test` | Local fake streaming server, tool calls, malformed output and finalization |
 | `RATCHET_TEST_COMPUTER=1 ./ratchet test` | Offline Chromium adapter, tenant checks, confirmation and redaction |
 | `RATCHET_TEST_CRON=1 ./ratchet test` | Wall-clock scheduling |

@@ -276,9 +276,7 @@ pub fn dispatch_to(v: &Value, out: &mut http::Live) -> Res<String> {
         "testScript" => return Ok(q(&crate::hex::execute(v.field("script")?,id,false)?)),
         "toolSource" => return Ok(q(&crate::custom::source(id)?)),
         "verifyTool" | "previewTool" => {
-            let script = crate::custom::source(id)?;
-            if script != v.field("script")? { return Err("Tool changed. Open it again.".to_string()); }
-            return crate::hex::inspect_tool(&script, input, op=="previewTool");
+            return crate::custom::inspect(id, v.field("script")?, input, op=="previewTool");
         }
         "tryTool" => return Ok(q(&crate::plans::try_tool(id,v.field("token")?,input)?)),
         "decidePlan" => crate::plans::decide(id,v)?,

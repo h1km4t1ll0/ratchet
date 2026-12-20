@@ -414,11 +414,24 @@ function sampleText(text: string) {
   return `<small>JSON</small> <code>${h(literal)}</code>`
 }
 
+// A count is separate from the Rattle verdict. Show only a recognized
+// server unit alongside a complete, tested decimal result.
+function checkedUnit(plan: ToolPlan) {
+  if (plan.outputCheck !== 'input' || typeof plan.sample !== 'string' || !/^(?:0|[1-9][0-9]*)$/.test(plan.sample)) return
+  switch (plan.measurement) {
+    case 'bytes': return tr('UTF-8 bytes')
+    case 'scalars': return tr('Unicode code points')
+    case 'words': return tr('Whitespace-separated words')
+    case 'lines': return tr('Lines')
+  }
+}
+
 function toolPlan(plan: ToolPlan, active: boolean) {
   const title = h(plan.title)
   const source = `<pre><code>${h(plan.script).replaceAll('\r', '&#13;')}</code></pre>`
   if (!active) return `<details><summary>${tr('Tool')} · ${title}</summary>${source}</details>`
   const valid = validToolReview(plan)
+  const unit = valid && checkedUnit(plan)
   // Pre-fill only an exact, editable copy. One extra LF protects a
   // leading blank line. The original remains available for a separate run.
   const initial = valid && !/[\r\0]/.test(plan.example) ? plan.example : ''
@@ -427,7 +440,8 @@ function toolPlan(plan: ToolPlan, active: boolean) {
     ${valid ? `${proofBadge(plan.proof, undefined, plan.outputCheck === 'input' ? 'input' : undefined)}
       <div class="build-preview tool-example">
         <div><small>${tr('Input')}</small><div class="pre">${sampleText(plan.example)}</div></div>
-        <div><small>${tr('Actual output')}</small><div class="pre">→ ${sampleText(plan.sample)}</div></div>
+        <div><small>${tr('Actual output')}${unit ? ' · ' + h(unit) : ''}</small><div class="pre">→ ${sampleText(plan.sample)}</div></div>
+        ${unit ? `<small class="count-check">${tr('Count checked on empty and multilingual text.')}</small>` : ''}
         <div class="example-actions">
           ${button('replayTool', 'refresh', tr('Run original example'), '', 'quiet')}
           <span role="status"></span>

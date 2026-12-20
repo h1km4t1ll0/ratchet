@@ -576,5 +576,11 @@
   "Comparing…": "Vergelijken…",
   "Blocked by Ratchet": "Geblokkeerd door Ratchet",
   "Eligible for Rattle verification": "Kan door Rattle worden geverifieerd",
-  "The second edit would accept any result. Neither version ran.": "De tweede wijziging zou elk resultaat accepteren. Geen van beide versies is uitgevoerd."
+  "The second edit would accept any result. Neither version ran.": "De tweede wijziging zou elk resultaat accepteren. Geen van beide versies is uitgevoerd.",
+  "UTF-8 bytes": "UTF-8-bytes",
+  "Unicode code points": "Unicode-codepunten",
+  "Whitespace-separated words": "Door witruimte gescheiden woorden",
+  "Lines": "Regels",
+  "Count checked on empty and multilingual text.": "De telling is gecontroleerd met lege en meertalige tekst.",
+  "Hex blocked a count that does not match the selected unit.": "Hex heeft een telling geblokkeerd die niet overeenkomt met de gekozen eenheid."
 }

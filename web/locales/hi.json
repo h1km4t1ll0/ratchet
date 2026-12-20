@@ -576,5 +576,11 @@
   "Comparing…": "तुलना जारी है…",
   "Blocked by Ratchet": "Ratchet ने बदलाव रोका",
   "Eligible for Rattle verification": "Rattle से सत्यापन संभव है",
-  "The second edit would accept any result. Neither version ran.": "दूसरा बदलाव किसी भी नतीजे को स्वीकार कर लेगा। कोई भी संस्करण नहीं चलाया गया।"
+  "The second edit would accept any result. Neither version ran.": "दूसरा बदलाव किसी भी नतीजे को स्वीकार कर लेगा। कोई भी संस्करण नहीं चलाया गया।",
+  "UTF-8 bytes": "UTF-8 बाइट",
+  "Unicode code points": "यूनिकोड कोड पॉइंट",
+  "Whitespace-separated words": "रिक्त स्थान से अलग शब्द",
+  "Lines": "पंक्तियाँ",
+  "Count checked on empty and multilingual text.": "खाली और बहुभाषी टेक्स्ट पर गिनती की जाँच की गई।",
+  "Hex blocked a count that does not match the selected unit.": "Hex ने चुनी गई इकाई से मेल न खाने वाली गिनती रोक दी।"
 }

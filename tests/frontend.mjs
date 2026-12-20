@@ -36,6 +36,24 @@ test('proof display rejects absent, truncated and untrusted markup', () => {
   assert.ok(proofBadge(proof).includes(proof))
 })
 
+test('count evidence needs a tested tool, a known unit and a decimal result', () => {
+  const count = { ...tool, proof, outputCheck: 'input', measurement: 'bytes', sample: '0' }
+  const card = changes => render([plan({ ...count, ...changes })])
+  for (const [measurement, unit] of Object.entries({
+    bytes: 'UTF-8 bytes', scalars: 'Unicode code points', words: 'Whitespace-separated words', lines: 'Lines',
+  })) {
+    const html = card({ measurement })
+    assert.ok(html.includes('Actual output · ' + unit))
+    assert.ok(html.includes('Count checked on empty and multilingual text.'))
+  }
+  for (const changes of [{ proof: 'bad' }, { sample: '03' }, { sample: '2 ' }, { outputCheck: 'report' },
+    { measurement: 'constructor' }, { measurement: '<img>' }, { measurement: ['words'] }])
+    assert.doesNotMatch(card(changes), /count-check|Actual output ·|<img>/)
+  const closed = { role: 'error', content: 'Rejected', decision: count.token }
+  assert.doesNotMatch(render([plan(count), closed]), /count-check|id="toolPlan"|class="proof"/)
+  assert.equal(pendingExample([plan(count), closed], count.token), undefined)
+})
+
 test('proof errors distinguish open goals, timeouts and untrusted plain messages', () => {
   const failed = proofError('Task not enabled. rattle build: theorem error: `deny` has goals <svg>')
   assert.match(failed, /Contract not proved/)

@@ -537,8 +537,14 @@ async function drive(op, args, reply, allow = false, tool = 'write') {
     const req = await root('request')
     if (req && req.id !== previous) {
       previous = req.id
-      const input = reply(req.messages, count++)
-      await root('answer', { id: req.id, input })
+      try {
+        const input = await reply(req.messages, count++)
+        await root('answer', { id: req.id, input })
+      } catch (cause) {
+        if (!done) await root('stop')
+        await task
+        throw cause
+      }
     }
     await delay(38)
   }
@@ -551,6 +557,12 @@ async function drive(op, args, reply, allow = false, tool = 'write') {
 await testLoop(root, drive, cfg)
 await testCustom(root, other, operator, drive)
 await testToolRepair(root, drive)
+const { testMeasures } = await import('./measure.mjs')
+await testMeasures(root, drive)
+if (process.env.RATCHET_TEST_LOCAL_COUNTS === '1') {
+  const { testLocalCounts } = await import('./live/counts.mjs')
+  await testLocalCounts(root, drive)
+}
 const { testIncompleteDrafts } = await import('./drafts.mjs')
 await testIncompleteDrafts(root, drive, contract)
 if (process.env.RATCHET_TEST_UI === '1') {

@@ -26,6 +26,7 @@ export async function testToolRepair(root, drive) {
   assert.equal(calls, 3)
   const card = JSON.parse(result)
   assert.equal(card.sample, '2')
+  assert.equal(card.measurement, 'words')
   assert.equal(card.outputCheck, 'input')
   assert.deepEqual((await root('messages', { id: task.id })).map(x => x.role), ['user', 'plan'])
   await root('decidePlan', { id: task.id, token: card.token, decision: 'cancel' })
@@ -164,6 +165,7 @@ export async function testCustom(root, other, operator, drive) {
   assert.notEqual(card.proof, spec.proof)
   assert.equal(card.example, example)
   assert.equal(card.sample, '2')
+  assert.equal(card.measurement, 'words')
   const accept = { id: task.id, token: card.token, decision: 'save', script: 'forged', proof: spec.proof }
   const command = { id: 'tool-use', input: '/use word_count one two three' }
   const trial = { id: task.id, token: card.token, input: 'a b c\nd e', script: 'forged', proof: spec.proof }
@@ -322,6 +324,7 @@ export async function testCustomUI(page, click, root) {
   await root('answer', { id: req.id, input: JSON.stringify(spec) })
   await page.waitForSelector('#toolPlan .build-ok', { timeout: proofTimeout })
   assert.match(await page.innerText('#toolPlan'), /→ 2/)
+  assert.match(await page.innerText('#toolPlan .tool-example'), /Whitespace-separated words/)
   assert.match(await page.innerText('#toolPlan .output-check'), /another input/)
   await click('#toolPlan .build-ok')
   assert.match(await page.innerText('#toolPlan .proof-info code'), /^[a-f0-9]{64}$/)

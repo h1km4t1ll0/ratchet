@@ -63,7 +63,9 @@ const modes = controls({ api, modal, dialog, notice, user: () => me, readOnly: q
 // the stored digest for every trial and approval, including after a reload.
 const changedProgram = 'The verified program changed since preview. Generate a new draft before approving.'
 const changedSample = 'Sample output changed. Generate a new tool.'
+const wrongCount = 'Hex blocked a count that does not match the selected unit.'
 const blockedSource = new Set([
+  wrongCount,
   'Hex could not link the declared helper to the output. Nothing was enabled.',
   'Hex blocked a generated helper without an independent result equation. Nothing was enabled.',
   'Hex could not confirm a different answer on a second input. Nothing was enabled.',
@@ -584,7 +586,13 @@ async function action(a: string, k = '', btn?: HTMLButtonElement) {
       result.textContent = replay ? tr('Example matched') : output
       result.hidden = false
       result.scrollIntoView({ block: 'nearest' })
-    }).finally(showRejectedPlan)
+    }).finally(async () => {
+      showRejectedPlan()
+      // Hex closes a disproved count on the server. Refresh only the
+      // affected chat, leaving the trial input out of the conversation.
+      if (f.isConnected && page === 'chat' && reviewKey(id, token) === key && rejectedPlans.get(key) === wrongCount)
+        await render()
+    })
   }
   if (a === 'cancelTool' && me.role === 'admin') return decidePlan($<HTMLFormElement>('#toolPlan'), 'cancel')
   if (a === 'cancelPlan' && me.role === 'admin') return decidePlan($<HTMLFormElement>('#chatPlan'), 'cancel')

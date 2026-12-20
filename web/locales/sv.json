@@ -576,5 +576,11 @@
   "Comparing…": "Jämför…",
   "Blocked by Ratchet": "Blockerad av Ratchet",
   "Eligible for Rattle verification": "Kan verifieras med Rattle",
-  "The second edit would accept any result. Neither version ran.": "Den andra ändringen skulle godta alla resultat. Ingen av versionerna har körts."
+  "The second edit would accept any result. Neither version ran.": "Den andra ändringen skulle godta alla resultat. Ingen av versionerna har körts.",
+  "UTF-8 bytes": "UTF-8-byte",
+  "Unicode code points": "Unicode-kodpunkter",
+  "Whitespace-separated words": "Ord åtskilda av blanktecken",
+  "Lines": "Rader",
+  "Count checked on empty and multilingual text.": "Räkningen har kontrollerats på tom och flerspråkig text.",
+  "Hex blocked a count that does not match the selected unit.": "Hex blockerade ett resultat som inte stämmer med den valda enheten."
 }

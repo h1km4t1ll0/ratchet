@@ -152,6 +152,30 @@ pub fn retry_lookup(native: bool, top: bool, used: bool, remaining: usize) -> bo
     native && top && !used && remaining > 1
 }
 
+/// A model turn is zero-based. Even an oversized budget cannot authorize
+/// a fourth build, or another build of a source already rejected in the turn sequence.
+#[total]
+pub fn draft_build(turn: usize, budget: usize, rejected: bool) -> bool
+    ensures { result ≡ ((ltb turn budget && ltb turn 3) && not rejected) }
+    ensures fresh { result ≡ true → rejected ≡ false }
+    ensures budgeted { result ≡ true → ltb turn budget ≡ true }
+    ensures bounded { result ≡ true → ltb turn 3 ≡ true }
+{
+    turn < budget && turn < 3 && !rejected
+}
+
+/// Every supported text count is at most the length in bytes. An exact
+/// decimal representation is required, including for the empty input.
+#[total]
+pub fn text_count(actual: usize, expected: usize, bytes: usize, canonical: bool) -> bool
+    ensures { result ≡ ((canonical && eqb actual expected) && not (ltb bytes expected)) }
+    ensures exact { result ≡ true → eqb actual expected ≡ true }
+    ensures decimal { result ≡ true → canonical ≡ true }
+    ensures bounded { result ≡ true → ltb bytes expected ≡ false }
+{
+    canonical && actual == expected && expected <= bytes
+}
+
 /// A repair may replace a contracted helper's implementation. Both Hex
 /// entry points must keep the original calls even if they have contracts.
 #[total]

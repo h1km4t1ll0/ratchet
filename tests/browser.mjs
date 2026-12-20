@@ -16,6 +16,7 @@ const state = {
 const draft = { token: 'task-1', title: 'Check email', prompt: 'A reminder', cron: '0 9 * * 1-5',
   offset: '0', checked: 'post', proof, sample: 'Email', script: 'fn run() { hex::post("Email"); }' }
 const refusal = {
+  count: 'Hex blocked a count that does not match the selected unit.',
   constant: 'Hex could not confirm a different answer on a second input. Nothing was enabled.',
   weak: 'Hex blocked a generated helper without an independent result equation. Nothing was enabled.',
   detached: 'Hex could not link the declared helper to the output. Nothing was enabled.',
@@ -62,7 +63,7 @@ function respond(req) {
         messages.push({ role: 'plan', content: JSON.stringify(plan) })
       } else if (req.input === 'Preview a tool' || req.input === 'Preview a task') {
         const plan = req.input === 'Preview a tool'
-          ? { ...draft, kind: 'tool', token: 'trial', outputCheck: 'input', example: 'one two', sample: '2' }
+          ? { ...draft, kind: 'tool', token: 'trial', measurement: 'words', outputCheck: 'input', example: 'one two', sample: '2' }
           : { ...draft, token: 'changed', outputCheck: 'report' }
         messages.push({ role: 'plan', content: JSON.stringify(plan) })
       } else if (req.input === 'Route the package list') {
@@ -154,6 +155,10 @@ async function setup(page) {
   await page.route(base + '/api', async route => {
     const req = route.request().postDataJSON()
     requests.push(req.op)
+    if (req.token === 'invalidated' && req.op === 'tryTool') {
+      messages.push({ role: 'error', content: refusal.count, decision: req.token })
+      return route.fulfill({ json: { error: refusal.count } })
+    }
     if (req.token === 'trial' || req.token === 'changed' || Object.hasOwn(refusal, req.token)) {
       if (req.op === 'decidePlan' && req.decision === 'cancel') {
         messages.push({ role: 'assistant', content: 'Cancelled', decision: req.token })
@@ -311,8 +316,37 @@ async function checkExampleReplay(page, click) {
   console.log('PASS  original tool example replays exactly, separates manual input and blocks changed output')
 }
 
+async function checkFailedCount(page, click) {
+  await page.setViewportSize({ width: 320, height: 720 })
+  const input = page.locator('#compose textarea')
+  await input.fill('Old preview invalidated')
+  await input.press('Enter')
+  const form = page.locator('#toolPlan')
+  await form.locator('.proof').waitFor()
+  await page.waitForSelector('#compose .send[type=submit]')
+  await form.locator('.tool-test summary').click()
+  await form.locator('textarea').fill('private input')
+  const start = requests.length
+  await form.locator('[data-act=tryTool]').click()
+  await page.locator('.msg.danger', { hasText: refusal.count }).waitFor()
+  assert.equal(await form.count(), 0)
+  assert.ok(!requests.slice(start).includes('decidePlan'))
+  assert.doesNotMatch(await page.locator('.thread').innerText(), /private input/)
+  await click('#top .language')
+  await click('[data-language=ru]')
+  await page.locator('.msg.danger', { hasText: /единиц/ }).waitFor()
+  assert.equal(await form.count(), 0)
+  await click('#top .language')
+  await click('[data-language=en]')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  messages.length = 0
+  await click('#rail [data-act=new]')
+  await page.locator('.suggestions').waitFor()
+  console.log('PASS  a disproved count closes the card without replaying the private trial or sending approval')
+}
+
 async function checkRejectedPlans(page, click) {
-  for (const [label, tool] of [['constant', true], ['weak', true], ['detached', false]]) {
+  for (const [label, tool] of [['constant', true], ['weak', true], ['count', true], ['detached', false]]) {
     await page.setViewportSize({ width: tool ? 320 : 1280, height: 720 })
     const input = page.locator('#compose textarea')
     await input.fill('Old preview ' + label)
@@ -342,7 +376,7 @@ async function checkRejectedPlans(page, click) {
     if (!tool) assert.ok(await form.locator('[data-act=revisePlan]').isEnabled())
     await click('#top .language')
     await click('[data-language=ru]')
-    await form.getByText(/Ничего не включено/).waitFor()
+    await form.getByText(label === 'count' ? /единиц/ : /Ничего не включено/).waitFor()
     assert.ok(await enable.isDisabled())
     assert.equal(await form.locator('.proof, .build-preview').count(), 0)
     assert.ok(await form.evaluate(el => el.scrollWidth <= el.clientWidth))
@@ -373,6 +407,10 @@ async function checkChangedPreview(page, click) {
     await page.waitForSelector('#compose .send[type=submit]')
     const evidence = form.locator('.output-check')
     assert.ok(await evidence.isVisible())
+    if (tool) {
+      assert.match(await form.locator('.tool-example').innerText(), /Whitespace-separated words/)
+      assert.ok(await form.locator('.count-check').isVisible())
+    }
     assert.match(await evidence.textContent(), tool ? /another input/ : /report to the function result/)
     assert.ok(await form.evaluate(el => el.scrollWidth <= el.clientWidth))
     const action = form.locator(tool ? '[data-act=tryTool]' : '.primary')
@@ -1007,6 +1045,7 @@ async function check(page, click) {
   await checkExampleReplay(page, click)
   await checkChangedPreview(page, click)
   await checkRejectedPlans(page, click)
+  await checkFailedCount(page, click)
   await checkChatSwitch(page, click)
   await click('.suggestions [data-act=writeScript]')
   const code = page.locator('#jobPlan [name=script]')

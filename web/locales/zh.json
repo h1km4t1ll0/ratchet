@@ -576,5 +576,11 @@
   "Comparing…": "正在比较…",
   "Blocked by Ratchet": "Ratchet 已拒绝此更改",
   "Eligible for Rattle verification": "可用 Rattle 验证",
-  "The second edit would accept any result. Neither version ran.": "第二项更改会接受任何结果。两个版本均未运行。"
+  "The second edit would accept any result. Neither version ran.": "第二项更改会接受任何结果。两个版本均未运行。",
+  "UTF-8 bytes": "UTF-8 字节数",
+  "Unicode code points": "Unicode 码点数",
+  "Whitespace-separated words": "按空白字符分隔的单词数",
+  "Lines": "行数",
+  "Count checked on empty and multilingual text.": "已用空文本和多语言文本验证计数。",
+  "Hex blocked a count that does not match the selected unit.": "Hex 已拦截与所选单位不符的计数结果。"
 }

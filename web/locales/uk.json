@@ -576,5 +576,11 @@
   "Comparing…": "Порівнюємо…",
   "Blocked by Ratchet": "Ratchet відхилив зміну",
   "Eligible for Rattle verification": "Можна перевірити в Rattle",
-  "The second edit would accept any result. Neither version ran.": "Друга зміна дозволяє будь-який результат. Жодну версію не запускали."
+  "The second edit would accept any result. Neither version ran.": "Друга зміна дозволяє будь-який результат. Жодну версію не запускали.",
+  "UTF-8 bytes": "Байти UTF-8",
+  "Unicode code points": "Кодові точки Unicode",
+  "Whitespace-separated words": "Слова, розділені пробільними символами",
+  "Lines": "Рядки",
+  "Count checked on empty and multilingual text.": "Підрахунок перевірено на порожньому тексті й тексті різними мовами.",
+  "Hex blocked a count that does not match the selected unit.": "Hex заблокував результат, що не відповідає вибраній одиниці."
 }

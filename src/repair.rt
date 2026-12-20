@@ -182,6 +182,40 @@ pub fn compare(base: &str, candidate: &str) -> Res<&'static str> {
     if check(&mut original, candidate).is_ok() { Ok("body") } else { Ok("blocked") }
 }
 
+// One short-lived history per generation request. A negative diagnostic
+// may be reused, never a successful proof. Each caller checks its pinned
+// contract and validated fields before considering the source here.
+#[derive(Drop)]
+pub struct Builds {
+    budget: usize,
+    failed: Vec<(String, String)>,
+}
+
+impl Builds {
+    pub fn new(budget: usize) -> Builds {
+        Builds { budget, failed: Vec::new() }
+    }
+
+    pub fn admit(&self, script: &str, turn: usize) -> Res<()> {
+        let rejected = self.failed.iter().find(|row| row.0.as_str() == script);
+        if gate::draft_build(turn, self.budget, rejected.is_some()) { return Ok(()); }
+        if let Some((_, error)) = rejected { return Err(error.clone()); }
+        Err("Draft build budget exhausted.".to_string())
+    }
+
+    // Only deterministic compiler diagnostics count. An unavailable runner,
+    // a timeout, or a program's output is never a cached proof failure.
+    pub fn remember(&mut self, script: &str, error: &str) -> bool {
+        if self.failed.iter().any(|row| row.0.as_str() == script) { return true; }
+        if error.starts_with("rattle build: theorem (exit status 1) error:") {
+            self.failed.push((script.to_string(), error.to_string()));
+        }
+        false
+    }
+}
+
+pub const REPEATED: &str = "This exact source already failed. The repeated build was skipped. Submit a different implementation under the same constraints.";
+
 // Keep only validated fields from the first attempt sent to the runner.
 // Missing metadata can still be filled in before that point.
 pub type Fields = Option<(String, String)>;
@@ -199,7 +233,7 @@ pub const AMBIGUOUS: &str = "The Rattle source is incomplete or ambiguous. Nothi
 // Pin a complete source string before looking at any other draft metadata.
 // An unfinished fence or missing final object brace may still contain a
 // complete script. In that case recover only the baseline, never a candidate.
-pub fn decode(reply: &str, original: &mut Option<String>) -> Res<Option<crate::json::Value>> {
+pub fn decode(reply: &str, original: &mut Option<String>, requested: Option<&str>) -> Res<Option<crate::json::Value>> {
     let text = reply.trim();
     let mut complete = true;
     let body = if let Some(inner) = text.strip_prefix("```") {
@@ -207,7 +241,7 @@ pub fn decode(reply: &str, original: &mut Option<String>) -> Res<Option<crate::j
         if let Some(end) = inner.strip_suffix("```") { end.trim() }
         else { complete = false; inner }
     } else { text };
-    let data = match crate::json::parse(body) {
+    let mut data = match crate::json::parse(body) {
         Ok(value) => value,
         Err(_) => {
             complete = false;
@@ -219,10 +253,28 @@ pub fn decode(reply: &str, original: &mut Option<String>) -> Res<Option<crate::j
         if !complete { return Err(AMBIGUOUS.to_string()); }
         return Err(data.field("error")?.to_string());
     }
+    // Expand a closed operation to ordinary source before the usual
+    // baseline check. Never let a model combine two implementations.
+    let measure = data.get("measure").is_ok();
+    if measure {
+        if data.get("script").is_ok() { return Err(AMBIGUOUS.to_string()); }
+        let unit = data.field("measure").map_err(|_| AMBIGUOUS.to_string())?;
+        if requested != Some(unit) { return Err(AMBIGUOUS.to_string()); }
+        let source = crate::measure::source(unit)?;
+        if let crate::json::Value::Object(entries) = &mut data {
+            entries.push(("script".to_string(), crate::json::Value::Text(source.to_string())));
+        }
+    }
     if data.get("script").is_err() { return Ok(None); }
     let script = data.field("script").map_err(|_| AMBIGUOUS.to_string())?;
     if script.len() > 16384 { return Err("Provide a Rattle script of up to 16 KiB.".to_string()); }
     check(original,script)?;
+    if let (Some(wanted), Some(actual)) = (requested, crate::measure::unit(script)) {
+        if wanted != actual { return Err(crate::measure::WRONG.to_string()); }
+    }
+    // A selected unit is part of the task even if the remaining
+    // metadata was interrupted. Subsequent replies cannot switch units.
+    if measure && original.is_none() { *original = Some(script.to_string()); }
     if complete { Ok(Some(data)) } else { Ok(None) }
 }
 

@@ -46,7 +46,15 @@ pub fn try_tool(chat: &str, token: &str, input: &str) -> Res<String> {
         return Err("Select a pending Rattle tool.".to_string());
     }
     // The browser supplies only test data. Use the same stored source as install.
-    hex::reviewed_transform(&plan, input)
+    let result = hex::reviewed_transform(&plan, input);
+    if let Err(error) = &result {
+        if error == crate::measure::WRONG {
+            // A disproved count cannot be approved from another tab or
+            // after reload. Never log the trial data or the actual result.
+            db::append(&format!("sessions/{chat}"), &format!("{{\"role\":\"error\",\"time\":{},\"content\":{},\"decision\":{}}}",now_ms(),q(error),q(token)))?;
+        }
+    }
+    result
 }
 
 #[unconfined]

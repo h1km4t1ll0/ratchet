@@ -55,6 +55,7 @@ export interface Job extends Plan {
 }
 export interface ToolPlan extends Review {
   kind: 'tool'
+  measurement?: 'bytes' | 'scalars' | 'words' | 'lines'
   title: string
   token: string
   script: string

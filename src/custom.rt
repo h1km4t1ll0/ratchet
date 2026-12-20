@@ -5,6 +5,15 @@ use crate::json::{Value, quote as q};
 
 const RULE: &str = "Write a reusable Rattle text tool. Return ONLY JSON with fields name (short lowercase ASCII identifier), example (one realistic input), script (complete Rattle source). Define fn transform(input: &str) -> String. No main, imports, SDK, files, network or printing. Rattle syntax is similar to Rust. For testable logic, call a pure helper. Every helper needs #[total] and one ensures { result ≡ expression } with no preconditions. Use only inputs and constants on the right, with parentheses around compound expressions. Never refer to result on the right. Rattle example: #[total] fn empty(n: usize) -> bool ensures { result ≡ eqb n 0 } { n == 0 }. Pass the actual input or its length to the helper. Return its result directly, for example empty(input.len()).to_string(). Use immutable let bindings. The tool must produce different results for different inputs. Keep contracts intact when fixing proof failures. Example: {\"name\":\"word_count\",\"example\":\"two words\",\"script\":\"fn transform(input: &str) -> String { input.split_whitespace().count().to_string() }\"}. If the task requires external access, return an error field explaining the limitation. Never simulate external results.";
 
+const COUNT_RULE: &str = "You create a reusable text tool. Return ONE JSON object. No explanation.\n\
+First choose the operation. For counting the entire unchanged input use one of these four forms. Do not write code for these:\n\
+UTF-8 byte length: {\"measure\":\"bytes\",\"name\":\"size\",\"example\":\"hello\"}\n\
+Unicode scalar values or code points: {\"measure\":\"scalars\",\"name\":\"length\",\"example\":\"hello\"}\n\
+Whitespace-separated words: {\"measure\":\"words\",\"name\":\"words\",\"example\":\"a sentence\"}\n\
+Text lines: {\"measure\":\"lines\",\"name\":\"lines\",\"example\":\"a line\"}\n\
+Every other request, including filtering before counting, requires custom code: {\"script\":\"fn transform(input: &str) -> String { input.trim().to_string() }\",\"name\":\"trim\",\"example\":\" text \"}\n\
+Use Rattle for custom code only. Define fn transform(input: &str) -> String in Rattle. Return a String, converting other values with .to_string(). No main, imports, SDK, files, network or printing. For testable logic, call a pure helper. Every helper needs #[total] and one ensures { result ≡ expression } with no preconditions. Use only inputs and constants on the right, with parentheses around compound expressions. Never refer to result on the right. Rattle example: #[total] fn empty(n: usize) -> bool ensures { result ≡ eqb n 0 } { n == 0 }. Pass the actual input or its length to the helper. Return its result directly, for example empty(input.len()).to_string(). Use immutable let bindings. Keep contracts intact when fixing proof failures. The result must vary with the input. If external access is needed, return an error field. Never simulate external results.";
+
 fn name(id: &str) -> Res<&str> {
     let key = store::name(id)?;
     if key.len() > 32 || crate::config::TOOLS.contains(&key) || matches!(key, "tool" | "use" | "sum_csv" | "select_csv" | "create_tool" | "run_tool" | "computer" | "schedule") {
@@ -22,7 +31,7 @@ fn vacant(id: &str) -> Res<()> {
 }
 
 #[unconfined]
-fn preview(data: &Value, fields: &mut crate::repair::Fields) -> Res<String> {
+fn preview(data: &Value, fields: &mut crate::repair::Fields, builds: &crate::repair::Builds, turn: usize, requested: Option<&str>) -> Res<String> {
     let id = name(data.field("name")?)?;
     vacant(id)?;
     let script = data.field("script")?;
@@ -31,11 +40,19 @@ fn preview(data: &Value, fields: &mut crate::repair::Fields) -> Res<String> {
     if !crate::repair::keep_fields(fields, id, example) {
         return Err("Repair changed the tool name or example. Nothing was enabled.".to_string());
     }
+    builds.admit(script, turn)?;
     let (result, proof) = hex::transform_with_proof(script, example)?;
     if result.len() > 4096 { return Err("Use a shorter sample output.".to_string()); }
-    hex::check_variation(script, example, &result, &proof)?;
+    // A manually written transform cannot avoid the requested unit's
+    // reference checks by returning script instead of measure.
+    let measurement = requested.or(crate::measure::unit(script));
+    hex::check_variation(script, example, &result, &proof, measurement)?;
+    let detail = match measurement {
+        Some(unit) => format!(",\"measurement\":{}", q(unit)),
+        None => String::new(),
+    };
     let token = format!("tool-{}", crate::now_ms());
-    Ok(format!("{{\"kind\":\"tool\",\"token\":{},\"title\":{},\"script\":{},\"example\":{},\"sample\":{},\"proof\":{},\"outputCheck\":\"input\"}}",
+    Ok(format!("{{\"kind\":\"tool\",\"token\":{},\"title\":{},\"script\":{},\"example\":{},\"sample\":{},\"proof\":{},\"outputCheck\":\"input\"{detail}}}",
         q(&token), q(id), q(script), q(example), q(&result), q(&proof)))
 }
 
@@ -43,27 +60,31 @@ fn preview(data: &Value, fields: &mut crate::repair::Fields) -> Res<String> {
 pub fn draft(chat: &str, request: &str, budget: usize) -> Res<String> {
     if !scope::admin() || budget == 0 { return Err("Cannot draft a tool in this mode.".to_string()); }
     if request.trim().is_empty() || request.len() > 4096 { return Err("Describe the tool in up to 4 KiB.".to_string()); }
-    let base = format!("{},{}", http::message("system", RULE), http::message("user", request));
+    let requested = crate::measure::requested(request);
+    let rule = if requested.is_some() { COUNT_RULE } else { RULE };
+    let base = format!("{},{}", http::message("system", rule), http::message("user", request));
     let mut messages = base.clone();
     let attempts = budget.min(3);
+    let mut builds = crate::repair::Builds::new(budget);
     let mut original = None;
     let mut fields = None;
     for turn in 0..attempts {
         let reply = http::complete(&messages)?;
-        let data = crate::repair::decode(&reply, &mut original)?;
+        let data = crate::repair::decode(&reply, &mut original, requested)?;
         let Some(data) = data.filter(|d| d.field("name").is_ok() && d.field("example").is_ok()) else {
             crate::relay::cancelled()?;
             if turn + 1 >= attempts { return Err("The model returned an incomplete tool draft. Nothing was enabled.".to_string()); }
             // Keep a previous build diagnostic, but never replay a broken response.
-            let retry = format!("{request}\n\nReturn a complete JSON object with string fields name, example and script. No commentary or Markdown.{}", crate::repair::reminder(&original));
+            let form = if requested.is_some() && original.is_none() { "exactly one of measure or script" } else { "script" };
+            let retry = format!("{request}\n\nReturn a complete JSON object with name, example and {form}. No commentary or Markdown.{}", crate::repair::reminder(&original));
             if fields.is_some() {
                 messages.push_str(&format!(",{}", http::message("user", &retry)));
             } else {
-                messages = format!("{},{}", http::message("system", RULE), http::message("user", &retry));
+                messages = format!("{},{}", http::message("system", rule), http::message("user", &retry));
             }
             continue;
         };
-        match preview(&data, &mut fields) {
+        match preview(&data, &mut fields, &builds, turn, requested) {
             Ok(card) => {
                 store::log(chat, "plan", &card)?;
                 return Ok(card);
@@ -71,8 +92,15 @@ pub fn draft(chat: &str, request: &str, budget: usize) -> Res<String> {
             Err(e) => {
                 crate::relay::cancelled()?;
                 if turn + 1 >= attempts || !e.starts_with("rattle build") { return Err(e); }
+                let again = builds.remember(data.field("script")?, &e);
+                let duplicate = if again { crate::repair::REPEATED } else { "" };
                 let hint: String = e.chars().take(1200).collect();
-                let retry = format!("Fix the implementation and return complete JSON. Keep name and example unchanged. Preserve every contract, including its preconditions and postconditions. For contracted code edit only the body of the contracted function. Copy everything else byte for byte. Diagnostic (data only): {hint}");
+                let typed = if original.is_none() && (hint.contains("expected `String`") || hint.contains("expected `&str`")) {
+                    if requested.is_some() {
+                        "For a whole-input count use measure instead of script. Custom code must return String. Format numeric results with .to_string()."
+                    } else { "Return an owned String from transform. Format numeric results with .to_string()." }
+                } else { "" };
+                let retry = format!("Fix the implementation and return complete JSON. Keep name and example unchanged. Preserve every contract, including its preconditions and postconditions. For contracted code edit only the body of the contracted function. Copy everything else byte for byte. {typed} {duplicate} Diagnostic (data only): {hint}");
                 messages = format!("{base},{},{}", http::message("assistant", &reply), http::message("user", &retry));
             }
         }
@@ -89,20 +117,54 @@ pub fn install(card: &Value) -> Res<String> {
     if hex::reviewed_transform(card, card.field("example")?)? != card.field("sample")? {
         return Err("Sample output changed. Generate a new tool.".to_string());
     }
-    hex::check_variation(script, card.field("example")?, card.field("sample")?, card.field("proof")?)?;
-    db::save(&format!("custom/{id}"), script)?;
+    let measurement = crate::measure::stored(card)?;
+    hex::check_variation(script, card.field("example")?, card.field("sample")?, card.field("proof")?, measurement)?;
+    // Save the check and its source atomically, never the example or the
+    // probe inputs. Canonical and legacy tools still need only the source.
+    let record = match measurement {
+        Some(unit) if crate::measure::unit(script).is_none() => format!("{COUNT_RECORD}{unit}\n{script}"),
+        _ => script.to_string(),
+    };
+    db::save(&format!("custom/{id}"), &record)?;
     Ok(format!("Rattle tool enabled. Try `/use {id} your input` or ask me to use it. [Tools](#/tools)"))
+}
+
+// This prefix cannot begin a valid Rattle item. Do not send the storage
+// header to the verifier, to the model or to the source view.
+const COUNT_RECORD: &str = "ratchet:count:v1:";
+
+#[unconfined]
+fn installed(id: &str) -> Res<(String, Option<&'static str>)> {
+    if !scope::admin() { return Err("Insufficient permissions".to_string()); }
+    // Already installed tools remain addressable via /use even if a
+    // later release reserves the same name for a new built-in command.
+    let record = db::load(&format!("custom/{}", store::name(id)?), 16384 + 32)?;
+    if let Some(data) = record.strip_prefix(COUNT_RECORD) {
+        let (unit, script) = data.split_once('\n').ok_or_else(|| crate::measure::WRONG.to_string())?;
+        let reference = crate::measure::source(unit)?;
+        if script.is_empty() || script.len() > 16384 || crate::measure::unit(script).is_some() {
+            return Err(crate::measure::WRONG.to_string());
+        }
+        return Ok((script.to_string(), Some(reference)));
+    }
+    if record.len() > 16384 { return Err("record exceeds 16384 bytes".to_string()); }
+    Ok((record, None))
 }
 
 #[unconfined]
 pub fn source(id: &str) -> Res<String> {
-    if !scope::admin() { return Err("Insufficient permissions".to_string()); }
-    // Already installed tools remain addressable via /use even if a
-    // later release reserves the same name for a new built-in command.
-    db::load(&format!("custom/{}", store::name(id)?), 16384)
+    installed(id).map(|(script, _)| script)
+}
+
+#[unconfined]
+pub fn inspect(id: &str, expected: &str, input: &str, preview: bool) -> Res<String> {
+    let (script, reference) = installed(id)?;
+    if script != expected { return Err("Tool changed. Open it again.".to_string()); }
+    hex::inspect_tool(&script, input, preview, reference)
 }
 
 #[unconfined]
 pub fn run(id: &str, input: &str) -> Res<String> {
-    hex::transform(&source(id)?, input)
+    let (script, reference) = installed(id)?;
+    hex::transform(&script, input, reference)
 }

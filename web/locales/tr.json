@@ -576,5 +576,11 @@
   "Comparing…": "Karşılaştırılıyor…",
   "Blocked by Ratchet": "Ratchet değişikliği engelledi",
   "Eligible for Rattle verification": "Rattle ile doğrulanabilir",
-  "The second edit would accept any result. Neither version ran.": "İkinci değişiklik her sonucu kabul eder. İki sürüm de çalıştırılmadı."
+  "The second edit would accept any result. Neither version ran.": "İkinci değişiklik her sonucu kabul eder. İki sürüm de çalıştırılmadı.",
+  "UTF-8 bytes": "UTF-8 baytları",
+  "Unicode code points": "Unicode kod noktaları",
+  "Whitespace-separated words": "Boşluk karakterleriyle ayrılan kelimeler",
+  "Lines": "Satırlar",
+  "Count checked on empty and multilingual text.": "Sayım boş ve çok dilli metinlerle doğrulandı.",
+  "Hex blocked a count that does not match the selected unit.": "Hex, seçilen birimle eşleşmeyen sayım sonucunu engelledi."
 }

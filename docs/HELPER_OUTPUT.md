@@ -74,4 +74,41 @@ The pass criteria were fixed before generation. Require a real digest and automa
 | `"雪🪁"` | 7 | 2 |
 | `"e\u0301"` | 3 | 2 |
 
-Rattle rejected all six submissions at the theorem stage. No output comparisons ran. No tool or job was installed. Both failures count against task completion. The next repair test should prevent identical resubmissions after a type diagnostic and preserve pinned contracts and callers. Formatting the second answer as a string alone would still leave its incorrect filter.
+Rattle rejected all six submissions at the theorem stage. No output comparisons ran. No tool or job was installed. Both failures count against task completion. Formatting the second answer as a string alone would still leave its incorrect filter.
+
+## Automatic count checks
+
+**Ratchet went from 2/6 to 6/6 completed requests.** All 32 private output checks passed on the revised engine. The model made six calls instead of twelve. No request timed out. The original failures ended before a successful proof, so their shorter times do not measure throughput for working tools. This experiment measures Ratchet tool generation only.
+
+The [six requests and held-out inputs](../tests/live/counts.mjs) cover two original failures and four variants. Two requests are in Russian. The other two variants ask for code points and lines in English. The extra inputs are `""`, `"  "`, `"A\tB\nC"`, `"Ёж\u2003go 🐾\r\n"`, `"e\u0301\n\n"` and `"漢字"`. A final newline terminates the last line. Empty input has no lines.
+
+We recorded the variants before changing generation. We used the model settings above with four CPU threads. Every scored request started in a fresh disposable installation and allowed the usual three turns. The generator saw the description but no probe data or target outputs. A pass required a reviewed preview, exact output on every trial, unchanged history, successful cancellation and no installed tool or schedule. A timeout has no grade. These are development cases on a single local model.
+
+| Request | Before | After | Executable SHA-256 after (prefix) |
+| --- | --- | --- | --- |
+| A · UTF-8 bytes | failed, 3 turns, 13.45 s | 4/4 correct, 1 turn, 39.03 s | 01498702574a |
+| B · Unicode scalars | failed, 3 turns, 11.54 s | 4/4 correct, 1 turn, 28.24 s | 3a39b89a2089 |
+| C · UTF-8 bytes in Russian | failed, 3 turns, 12.89 s | 6/6 correct, 1 turn, 36.05 s | 01498702574a |
+| D · Words in Russian | 6/6 correct, 1 turn, 37.09 s | 6/6 correct, 1 turn, 31.86 s | 2c071dde9a3b |
+| E · Code points | failed, 1 turn, 7.66 s | 6/6 correct, 1 turn, 30.17 s | 3a39b89a2089 |
+| F · Lines | 6/6 correct, 1 turn, 35.78 s | 6/6 correct, 1 turn, 35.06 s | 408b40a0e403 |
+
+The two original cases used the engine at [f1c86bd](https://github.com/h1km4t1ll0/ratchet/commit/f1c86bd6c8569a938fa506594b76abf36da49901). For the four variants the checkout was [2b95562](https://github.com/h1km4t1ll0/ratchet/commit/2b95562ffe0bff7fa6dac95e7b4800a2442400b4), with unchanged engine, gate and runner sources. The revised engine's executable SHA-256 was `06f9a4d0e22a7cf6e46f90c00f28555f90ddee8a248952ac55f586a1c4980986`.
+
+Before the change, C trimmed the input and returned a number instead of a string on all three turns. E returned malformed JSON. After the change A through E selected a unit. F still used the normal code generator, which supplied the exact Rattle line-count implementation. No trial installed a tool or job.
+
+### Repeated failures
+
+With synthetic peers the old engine submitted the same ill-typed source three times. The revised engine submitted it once, while preserving all three model turns. It submitted two builds for a sequence of two distinct failures followed by the first source again. Timeouts, abnormal process exits and verdict failures each resulted in three submissions. The [wire tests](../tests/runner_frames.py) count submissions for both tools and schedules. They provide no evidence of a successful proof.
+
+### Where the check applies
+
+An early prompt-only experiment produced metadata without code. A second version still produced ill-typed code. Four explicit operations improved selection, but the model also invented a lowercase operation and suggested counting every line for a filtered count. None of those prompt experiments ran a program or earned a pass.
+
+Hex now offers a closed operation only for a limited vocabulary of English and Russian whole-input requests with a single unit. Unknown modifiers and compound requests use ordinary generation. A model cannot combine an operation with a script, change the unit, use the shorthand for a schedule or provide its own check result. The generated source still passes through theorem and verdict. Recognizing a request is heuristic. The generated program can still misinterpret a request outside this vocabulary.
+
+For a recognized request Hex also checks custom source. An independent reference sums UTF-8 widths, counts leading bytes, counts transitions out of whitespace or counts line endings and an unterminated tail. The [gate](../gate/src/lib.rt) requires an exact canonical decimal result bounded by the byte length. It proves that decision given these facts. It does not prove that the reference algorithm or the interpretation of natural language is correct.
+
+Hex tests the example, empty input and a multilingual string with edge spaces, combining marks, a tab and line breaks. It repeats a different result with the same digest. It repeats the checks at approval and checks actual outputs on every call. Canonical scripts identify their own unit. For custom implementations Hex saves the unit alongside the source in one versioned record. Older source-only records remain readable. A disproved private trial closes the pending draft with a data-free error event.
+
+[Run the optional local check](DEVELOPMENT.md) with `RATCHET_TEST_LOCAL_COUNTS=1`. The convenience suite uses fresh chats in one disposable installation, so correct programs can reuse the runner's verified builds. Each JSON line records a case in source order. The suite reports failures and ungraded timeouts separately.
