@@ -124,7 +124,7 @@ fn admit(snapshot: &Pending) -> Res<bool> {
     scope::enter(&snapshot.tenant, "scheduler")?;
     let _control = control()?;
     let owner = store::lock_named(OWNER)?;
-    let Ok(_workspace) = store::lock() else { return Ok(false); };
+    let Some(_workspace) = store::try_lock_named(store::WORKSPACE_LOCK)? else { return Ok(false); };
     let task = super::current()?;
     let same = task.revision == snapshot.revision && task.run == snapshot.run
         && task.restart.owner == snapshot.owner && task.id == snapshot.id;
@@ -164,8 +164,13 @@ fn tenants() -> Res<String> {
 #[unconfined]
 fn scan() -> Res<Vec<Pending>> {
     let teams = tenants()?;
+    // A duplicate from an external adapter must never give a tenant a
+    // second admission after a claim whose acknowledgement was lost.
+    let mut unique: Vec<&str> = teams.lines().filter(|team| store::name(team).is_ok()).collect();
+    unique.sort();
+    unique.dedup();
     let mut deferred = Vec::new();
-    for team in teams.lines() {
+    for team in unique {
         if scope::enter(team, "scheduler").is_ok() && store::setup().is_ok() {
             match inspect() {
                 Ok(Some(item)) => dispatch(item, &mut deferred),
@@ -193,16 +198,15 @@ fn drain(mut queue: Vec<Pending>) {
 // A tab can reconnect before the database has returned the tenant list.
 // Keep its Stop control and polling active until admission has finished.
 #[unconfined]
-fn boot_lock() -> Res<std::fs::File> {
+fn boot_lock() -> Res<Option<std::fs::File>> {
     let file = std::fs::OpenOptions::new().create(true).write(true)
         .open(".ratchet/task_startup").map_err(crate::ioerr)?;
-    file.try_lock().map_err(|_| "A task startup scan is in progress.".to_string())?;
-    Ok(file)
+    store::try_lock_file(file)
 }
 
 #[unconfined]
 pub(super) fn start_scan() -> Res<()> {
-    let lock = boot_lock()?;
+    let lock = boot_lock()?.ok_or_else(|| "A task startup scan is in progress.".to_string())?;
     std::thread::spawn_detached(move || {
         let result = {
             let _lock = lock;
@@ -221,6 +225,6 @@ impl Task {
     pub(super) fn awaiting_scan(&self) -> bool {
         !self.restart.owner.is_empty() && self.status == "running" && self.completed > 0
             && !self.active && self.attempt.is_empty()
-            && (boot_lock().is_err() || store::lock_named("task_pending").is_err())
+            && (matches!(boot_lock(), Ok(None)) || matches!(store::try_lock_named("task_pending"), Ok(None)))
     }
 }

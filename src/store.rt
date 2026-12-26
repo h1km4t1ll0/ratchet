@@ -1,6 +1,8 @@
 use crate::{Res, ioerr, json};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::Write;
+
+pub const WORKSPACE_LOCK: &str = "lock";
 
 pub fn name(id: &str) -> Res<&str> {
     if id.is_empty() || id.len() > 64 { return Err("invalid identifier length".to_string()); }
@@ -25,13 +27,27 @@ pub fn setup() -> Res<()> {
 }
 
 #[unconfined]
-pub fn lock() -> Res<File> { lock_named("lock") }
+pub fn lock() -> Res<File> { lock_named(WORKSPACE_LOCK) }
 
 #[unconfined]
 pub fn lock_named(name: &str) -> Res<File> {
+    try_lock_named(name)?.ok_or_else(|| "another Ratchet operation is in progress".to_string())
+}
+
+#[unconfined]
+pub fn try_lock_named(name: &str) -> Res<Option<File>> {
     let file = OpenOptions::new().create(true).write(true).open(crate::scope::temp(name)).map_err(ioerr)?;
-    file.try_lock().map_err(|_| "another Ratchet operation is in progress".to_string())?;
-    Ok(file)
+    try_lock_file(file)
+}
+
+// Only an existing holder can make a caller wait. I/O errors must surface.
+#[unconfined]
+pub fn try_lock_file(file: File) -> Res<Option<File>> {
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(error)) => Err(ioerr(error)),
+    }
 }
 
 #[unconfined]

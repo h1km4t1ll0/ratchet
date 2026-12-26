@@ -23,13 +23,18 @@ class FirstScanUnavailable(fixture.RestartPeer):
 class ClaimUnavailable(fixture.RestartPeer):
     def task_write(self, rows, data):
         self.server.claims += 1
-        self.lost = True
+        self.lost = self.server.claims == 1
         return super().task_write(rows, data)
 
     def respond(self, obj, code=200, pause=None):
         if getattr(self, "lost", False):
             return super().respond({}, 503)
         return super().respond(obj, code, pause)
+
+
+class DuplicateTenant(ClaimUnavailable):
+    def tenants(self):
+        return "default\nother\ndefault"
 
 
 class TaskBoot(fixture.RestartFixture):
@@ -106,6 +111,36 @@ class TaskBoot(fixture.RestartFixture):
         self.assertNotEqual(json.loads(self.rows["task"])["resumeOwner"], saved["resumeOwner"])
         self.assertEqual(self.replies(), [fixture.FIRST])
         self.assertEqual(len(self.db.requests), 1)
+
+    def test_duplicate_tenant_cannot_claim_again_after_a_lost_acknowledgement(self):
+        saved = self.checkpoint()
+        self.db.claims = 0
+        self.db.RequestHandlerClass = DuplicateTenant
+        self.restart()
+        task = self.wait_for("interrupted")
+        self.assertEqual(self.db.claims, 1)
+        self.assertNotEqual(json.loads(self.rows["task"])["revision"], saved["revision"])
+        self.assertEqual((task["completed"], task["callsUsed"]), (1, 1))
+        self.assertEqual(self.replies(), [fixture.FIRST])
+        self.assertEqual(len(self.db.requests), 1)
+
+    def assert_lock_open_failure(self, name):
+        saved = self.checkpoint()
+        # A directory reliably forces open-for-write to fail even under root.
+        path = self.root / ".ratchet" / name
+        path.unlink(missing_ok=True)
+        path.mkdir()
+        self.restart()
+        self.wait_for("interrupted", timeout=3)
+        self.assertEqual(json.loads(self.rows["task"]), saved)
+        self.assertEqual(self.replies(), [fixture.FIRST])
+        self.assertEqual(len(self.db.requests), 1)
+
+    def test_workspace_open_error_is_not_contention(self):
+        self.assert_lock_open_failure("default-lock")
+
+    def test_pending_marker_open_error_cannot_keep_a_task_running(self):
+        self.assert_lock_open_failure("default-task_pending")
 
 
 if __name__ == "__main__":
