@@ -4,8 +4,8 @@ import json
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from http.server import HTTPServer
-from threading import Thread
+from http.server import ThreadingHTTPServer
+from threading import Event, Thread
 
 from background_tasks import OPERATOR, OTHER, EngineFixture
 from mcp_client import Remote
@@ -22,9 +22,26 @@ def action(call_id, path, payload=''):
     return dict(message=dict(tool_calls=[call]), finish_reason='tool_calls')
 
 
+class PausableRemote(Remote):
+    def respond(self, method, rpc):
+        if method != self.server.pause_method:
+            return super().respond(method, rpc)
+        self.server.pause_method = None
+        self.server.started.set()
+        try:
+            if self.server.release.wait(12):
+                super().respond(method, rpc)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # Stop closed the connection before the bridge replied.
+        finally:
+            self.server.finished.set()
+
+
 class NativeMcp(EngineFixture):
     def launch(self):
-        self.remote = HTTPServer(('127.0.0.1', 0), Remote)
+        # A session DELETE can arrive while a POST response is still held.
+        self.remote = ThreadingHTTPServer(('127.0.0.1', 0), PausableRemote)
+        self.remote.pause_method = None
         self.remote.calls = []
         self.remote.closed = []
         self.remote.mode = 'json'
@@ -63,17 +80,21 @@ class NativeMcp(EngineFixture):
             time.sleep(.05)
         self.fail('Timed out waiting for MCP approval')
 
-    def run_review(self, approve):
+    def start_review(self, pool, success):
         self.answer(action('invoke', 'docs/find', json.dumps(QUERY)))
         self.answer(dict(message=dict(content=ANSWER), finish_reason='stop'))
+        chat = pool.submit(self.api, 'chat', id='notes', input=GOAL, access='full',
+                           reject=not success, timeout=18)
+        approval = self.wait_for_approval(chat)
+        self.assert_private(approval)
+        self.assertEqual((approval['tool'], approval['path']), ('mcp', 'docs/find'))
+        self.assertEqual(json.loads(approval['input']), QUERY)
+        return chat, approval
+
+    def run_review(self, approve):
         success = approve and self.remote.mode == 'json'
         with ThreadPoolExecutor(max_workers=1) as pool:
-            chat = pool.submit(self.api, 'chat', id='notes', input=GOAL, access='full',
-                               reject=not success, timeout=18)
-            approval = self.wait_for_approval(chat)
-            self.assert_private(approval)
-            self.assertEqual((approval['tool'], approval['path']), ('mcp', 'docs/find'))
-            self.assertEqual(json.loads(approval['input']), QUERY)
+            chat, approval = self.start_review(pool, success)
             self.assertIsNone(self.api('approval', OTHER))
             self.assertEqual(self.api('approval', OPERATOR, reject=True), 'Insufficient permissions')
             for ticket, reason in ((OTHER, 'Request already closed'), (OPERATOR, 'Insufficient permissions')):
@@ -136,6 +157,60 @@ class NativeMcp(EngineFixture):
     def test_unknown_outcome_ends_turn_without_retry(self):
         self.remote.mode = 'rpc-error'
         self.run_review(True)
+
+    def test_stop_while_awaiting_approval_invalidates_the_decision(self):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            chat, approval = self.start_review(pool, success=False)
+            discovery = list(self.remote.calls)
+            self.assertTrue(self.api('stop'))
+            self.assertEqual(chat.result(timeout=3), 'Stopped')
+        self.assertIsNone(self.api('approval'))
+        self.assertEqual(self.api('approve', id=approval['id'], reject=True), 'Request already closed')
+        self.assertEqual(self.remote.calls, discovery)
+        self.assertNotIn('tools/call', [r['method'] for r, _ in discovery])
+        self.assertEqual(len(self.db.requests), 2)
+        self.assertEqual(self.replies(), [])
+
+    def stop_approved_session(self, method):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            chat, approval = self.start_review(pool, success=False)
+            # Only stall the new session opened with the reviewed arguments.
+            self.assertEqual(len(self.remote.closed), 1)
+            self.remote.started, self.remote.release, self.remote.finished = Event(), Event(), Event()
+            self.remote.pause_method = method
+            try:
+                self.api('approve', id=approval['id'])
+                self.assertTrue(self.remote.started.wait(8))
+                self.assertTrue(self.api('stop'))
+                error = chat.result(timeout=3)
+                self.assertFalse(self.api('state')['busy'])
+                self.assertIsNone(self.api('approval'))
+                rows = self.api('messages', id='notes')
+                self.assertFalse(self.remote.finished.is_set())
+            finally:
+                self.remote.release.set()
+            self.assertTrue(self.remote.finished.wait(3))
+
+        self.assert_private(error)
+        calls = [r['params'] for r, _ in self.remote.calls if r['method'] == 'tools/call']
+        if method == 'tools/list':
+            self.assertEqual(error, 'Stopped')
+            self.assertEqual(calls, [])
+        else:
+            self.assertIn('outcome is unknown', error)
+            self.assertEqual(calls, [dict(name='find', arguments=QUERY)])
+        self.assertEqual(len(self.remote.closed), 2)
+        self.assertEqual((rows[-1]['role'], rows[-1]['content']), ('error', error))
+        self.assertEqual(self.api('messages', id='notes'), rows)
+        self.assertNotIn('Found it', str(rows))
+        self.assertEqual(self.replies(), [])
+        self.assertEqual(len(self.db.requests), 2)
+
+    def test_stop_during_approved_rediscovery_prevents_dispatch(self):
+        self.stop_approved_session('tools/list')
+
+    def test_stop_during_approved_call_keeps_outcome_unknown(self):
+        self.stop_approved_session('tools/call')
 
     def test_read_only_request_cannot_force_discovery(self):
         error = self.api('chat', input=GOAL, access='read', reject=True, timeout=15)

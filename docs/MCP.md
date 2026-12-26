@@ -34,7 +34,11 @@ Each discovery or invocation starts a fresh [MCP session](https://modelcontextpr
 
 The client follows [pagination cursors](https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/pagination) through the complete catalog. It checks JSON-RPC response IDs, unique tool names and the shape of the input schemas. The server remains responsible for validating the arguments against the full JSON Schema and authorizing the operation. Ratchet rediscovers the tool in the same session before sending `tools/call` once. It attempts to end a stateful session with HTTP DELETE.
 
-**If a call times out or returns an unreadable response, check the bridge before trying again.** The server may already have applied the change. Ratchet never retries a tool invocation automatically. A rejected or malformed result does not undo remote actions.
+## Stopping a call
+
+Stopping while Hex waits for approval closes the request. A late approval for that request is rejected. After approval, Hex checks the server's catalog again. If Hex detects **Stop** during that check, it exits without sending `tools/call`.
+
+**If Hex reports an unknown outcome, check the bridge before trying again.** This can happen when you stop waiting for a reply, the request times out or the response is unreadable. Once the bridge receives the call, it may apply the change even if Hex stops or rejects the result. Ratchet never retries the invocation automatically.
 
 ## Deployment limits
 
