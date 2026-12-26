@@ -10,7 +10,7 @@ fn parameters(name: &str) -> &'static str {
     match name {
         "sum_csv" | "select_csv" => "path,column,filter",
         "list" | "read" | "mkdir" | "organize" => "path",
-        "search" | "write" | "propose" | "move" | "run_tool" => "path,input",
+        "search" | "write" | "propose" | "move" | "run_tool" | "mcp" => "path,input",
         "edit" => "path,old,input",
         "set_ini" => "path,section,key,value",
         _ => "input",
@@ -29,6 +29,8 @@ pub fn definitions(available: &[&str], bound_path: Option<&str>, bound_column: O
         for key in keys.split(',') {
             let hint = match key {
                 "path" if name=="run_tool"=>"Exact name of an installed Rattle tool.",
+                "path" if name=="mcp"=>"Server alias to list tools, or alias/tool to request a call.",
+                "input" if name=="mcp"=>"Empty string to list tools, or a JSON object encoded as a string for a call.",
                 "path" if name=="propose"=>"Module name only: agent, memory, jobs, api or evolve. Omit the .rt extension.",
                 "path" if name=="organize"=>"Use @project for the connected project root.",
                 "path" if name=="list"=>"Relative workspace path, . for workspace or exact connected project root.",

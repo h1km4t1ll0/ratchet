@@ -677,5 +677,16 @@
   "Task is busy. Try again.": "टास्क व्यस्त है। फिर से कोशिश करें।",
   "Task chat no longer exists.": "टास्क की चैट अब मौजूद नहीं है।",
   "Background task changed.": "बैकग्राउंड टास्क बदल गया है।",
-  "Invalid background task.": "बैकग्राउंड टास्क अमान्य है।"
+  "Invalid background task.": "बैकग्राउंड टास्क अमान्य है।",
+  "MCP servers": "MCP सर्वर",
+  "Each MCP tool call needs your approval, even with full access.": "पूरा ऐक्सेस होने पर भी हर MCP टूल कॉल के लिए आपकी मंज़ूरी चाहिए।",
+  "Choose a server to list its tools in chat.": "चैट में टूल की सूची देखने के लिए सर्वर चुनें।",
+  "Call MCP tool": "MCP टूल कॉल करें",
+  "Arguments": "आर्ग्युमेंट",
+  "Invalid MCP request. Deny this call.": "MCP अनुरोध अमान्य है। इस कॉल को अस्वीकार करें।",
+  "MCP is not configured for this workspace.": "इस वर्कस्पेस के लिए MCP सेट अप नहीं है।",
+  "MCP server or tool is not allowed.": "MCP सर्वर या टूल की अनुमति नहीं है।",
+  "MCP arguments must be a JSON object up to 16 KiB.": "MCP आर्ग्युमेंट 16 KiB तक के JSON ऑब्जेक्ट में होने चाहिए।",
+  "MCP tool outcome is unknown. Check the bridge before retrying.": "MCP टूल का नतीजा अज्ञात है। फिर से कोशिश करने से पहले ब्रिज जाँचें।",
+  "The MCP bridge did not complete the request.": "MCP ब्रिज अनुरोध पूरा नहीं कर सका।"
 }

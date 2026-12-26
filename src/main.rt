@@ -24,6 +24,8 @@ mod evolve;
 mod api;
 mod jobs;
 mod tasks;
+mod mcp;
+mod mcp_access;
 mod plans;
 mod computer;
 mod cron;

@@ -19,6 +19,7 @@ fn strings(values: &[String]) -> String {
 #[unconfined]
 fn state() -> Res<String> {
     let database = q(&db::health()?);
+    let mcp_servers = strings(&crate::mcp_access::names());
     let project=q(&crate::project::root());
     let sessions = db::rpc("session-list", "", "")?;
     // Read guards first. Concurrent edits can invalidate an old guard,
@@ -49,7 +50,7 @@ fn state() -> Res<String> {
         crate::tasks::status().unwrap_or_else(|_| "null".to_string())
     } else { "null".to_string() };
     let busy = store::lock().is_err();
-    Ok(format!("{{\"database\":{database},\"project\":{project},\"config\":{},\"skills\":{skills},\"custom\":{custom},\"files\":{files},\"memory\":{memory},\"memoryRevision\":{revision},\"sessions\":{sessions},\"jobs\":[{}],\"history\":{history},\"pendingRuns\":{pending_runs},\"runGuards\":{guards},\"report\":{report},\"cases\":{cases},\"evaluations\":{evaluations},\"policy\":{policy},\"previous\":{previous},\"plugin\":{plugin},\"task\":{task},\"busy\":{busy}}}",
+    Ok(format!("{{\"database\":{database},\"project\":{project},\"config\":{},\"skills\":{skills},\"custom\":{custom},\"files\":{files},\"memory\":{memory},\"memoryRevision\":{revision},\"sessions\":{sessions},\"jobs\":[{}],\"history\":{history},\"pendingRuns\":{pending_runs},\"runGuards\":{guards},\"report\":{report},\"cases\":{cases},\"evaluations\":{evaluations},\"policy\":{policy},\"previous\":{previous},\"plugin\":{plugin},\"mcpServers\":{mcp_servers},\"task\":{task},\"busy\":{busy}}}",
         cfg.public(), jobs.join(",")))
 }
 
@@ -143,6 +144,11 @@ fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Val
         let (tool, arg) = command.split_once(' ').unwrap_or((command, ""));
         let mut count = None;
         let action = match tool {
+            "mcp" if writable && device.is_empty() => {
+                let arg = arg.trim();
+                let (path, input) = arg.split_once(' ').unwrap_or((arg, ""));
+                format!("{{\"tool\":\"mcp\",\"path\":{},\"input\":{}}}", q(path), q(input))
+            }
             "count" => {
                 let plan = crate::measure::file::command(arg)?;
                 let action = format!("{{\"tool\":\"read\",\"path\":{}}}", q(&plan.path));
@@ -183,6 +189,8 @@ fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Val
                     if !cfg.enabled(name) { continue; }
                     commands.push(match name {
                         "list" => "/list [folder]",
+                        "mcp" if admin && device.is_empty() && !crate::mcp_access::names().is_empty() =>
+                            "/mcp [server] or /mcp server/tool {\"key\":\"value\"}",
                         "organize" if admin && !crate::project::root().is_empty()=>"/organize",
                         "mkdir" if admin=>"/mkdir folder",
                         "move" if admin=>"/move file -> folder/file",
@@ -219,7 +227,10 @@ fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Val
             access: access.to_string(), effort: effort.to_string(),
             plugin: writable && !http::env("RATCHET_PLUGIN_URL", "").is_empty(), steps: config::get()?.steps,
         };
-        store::log(id, "user", prompt)?;
+        // A direct MCP reply belongs to the local chat. Never replay it
+        // to the next model as an assistant-authored instruction.
+        if tool == "mcp" { store::local_question(id, prompt)?; }
+        else { store::log(id, "user", prompt)?; }
         store::log(id, "action", &action)?;
         let execution = run.tool(&json::parse(&action)?, false);
         if let Some(plan) = &count {

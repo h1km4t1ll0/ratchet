@@ -2,7 +2,7 @@ use crate::db;
 use crate::{Res, store, http, json};
 use crate::json::quote as q;
 
-pub const TOOLS: [&str; 14] = ["list", "read", "search", "write", "edit", "skill", "recall", "remember", "delegate", "plugin", "propose", "organize", "move", "mkdir"];
+pub const TOOLS: [&str; 15] = ["list", "read", "search", "write", "edit", "skill", "recall", "remember", "delegate", "plugin", "propose", "organize", "move", "mkdir", "mcp"];
 
 #[derive(Drop)]
 pub struct Settings {

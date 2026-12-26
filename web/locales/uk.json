@@ -677,5 +677,16 @@
   "Task is busy. Try again.": "Завдання зайняте. Спробуйте ще раз.",
   "Task chat no longer exists.": "Чат завдання більше не існує.",
   "Background task changed.": "Фонове завдання змінилося.",
-  "Invalid background task.": "Некоректне фонове завдання."
+  "Invalid background task.": "Некоректне фонове завдання.",
+  "MCP servers": "Сервери MCP",
+  "Each MCP tool call needs your approval, even with full access.": "Кожен виклик інструмента MCP потребує підтвердження навіть за повного доступу.",
+  "Choose a server to list its tools in chat.": "Виберіть сервер, щоб переглянути його інструменти в чаті.",
+  "Call MCP tool": "Виклик інструмента MCP",
+  "Arguments": "Аргументи",
+  "Invalid MCP request. Deny this call.": "Некоректний запит MCP. Відхиліть цей виклик.",
+  "MCP is not configured for this workspace.": "Для цього робочого простору не налаштовано MCP.",
+  "MCP server or tool is not allowed.": "Сервер або інструмент MCP не дозволено.",
+  "MCP arguments must be a JSON object up to 16 KiB.": "Аргументи MCP мають бути об’єктом JSON обсягом до 16 КіБ.",
+  "MCP tool outcome is unknown. Check the bridge before retrying.": "Результат виклику MCP невідомий. Перевірте міст перед повторною спробою.",
+  "The MCP bridge did not complete the request.": "Міст MCP не завершив запит."
 }

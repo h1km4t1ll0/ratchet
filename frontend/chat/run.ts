@@ -1,5 +1,6 @@
 import { installedRun, numericDraft, operand, reportOperand } from './local.js'
 import { backgroundTasks, taskActive } from './tasks.js'
+import { mcpServers } from '../ui.js'
 import { selectQuantity } from '../hex/event-result.js'
 import { chatQuantity, openReport } from '../hex/local-reports.js'
 import { required, errorMessage } from '../dom.js'
@@ -13,6 +14,7 @@ import type { controls } from '../inside.js'
 import type { flows } from '../hex/flows.js'
 
 interface ChatOptions {
+  commandAllowed(key: string): boolean
   quick: Pick<ReturnType<typeof composer>, 'consume' | 'readOnly' | 'click'>
   modes: Pick<ReturnType<typeof controls>, 'current' | 'actions' | 'consume'>
   hex: Pick<ReturnType<typeof flows>, 'chat' | 'start'>
@@ -24,7 +26,7 @@ interface ChatOptions {
 
 export function conversation(app: Workspace, options: ChatOptions) {
   const { api, dialog, modal, notice, render } = app
-  const { quick, modes, hex, updateMessages, setDraft, thread, redraw } = options
+  const { quick, modes, hex, updateMessages, setDraft, thread, redraw, commandAllowed } = options
   const tasks = backgroundTasks(app, options)
   let resolving = false
   let pending = false
@@ -96,6 +98,13 @@ export function conversation(app: Workspace, options: ChatOptions) {
     }
     if (app.page !== 'chat') await render('chat')
     const admin = app.user.role === 'admin'
+    if (/^\/mcp(?:\s|$)/i.test(input.trimStart())) {
+      if (!admin) return notice(tr('Administrator privileges required'))
+      if (quick.readOnly()) return notice(tr('Read only'))
+      if (!commandAllowed('mcp')) return notice(mcpServers(app.state).length
+        ? tr('MCP server or tool is not allowed.') : tr('MCP is not configured for this workspace.'))
+      if (modes.current()) return notice(tr('Send a message or clear the field first'))
+    }
     let intent: string | undefined
     // Resolve the header only. A payload such as "every day" is data,
     // even when a provider or the schedule shortcut is available.
@@ -236,8 +245,21 @@ export function conversation(app: Workspace, options: ChatOptions) {
     },
     async insert(k) {
       modal.close()
+      const chatId = app.chatId
       if (app.page !== 'chat') await render('chat')
+      if (app.page !== 'chat' || app.chatId !== chatId) return
       const t = required<HTMLTextAreaElement>('#compose textarea')
+      if (k === 'mcp' || k.startsWith('mcp ')) {
+        if (!commandAllowed('mcp') || (k !== 'mcp' && !mcpServers(app.state).includes(k.slice(4)))) return
+        // Never attach existing text to a command for an external server.
+        if (modes.current() || (t.value && !'/mcp'.startsWith(t.value))) {
+          notice(tr('Send a message or clear the field first'))
+          return t.focus()
+        }
+        t.value = k === 'mcp' ? '/mcp ' : '/' + k
+        t.dispatchEvent(new Event('input', { bubbles: true }))
+        return t.focus()
+      }
       const existing = t.value.replace(/^\/[a-z]*$/, '')
       if (k === 'list' && !existing) return send('/list')
       if (k === 'organize' && !existing) return send('/organize')

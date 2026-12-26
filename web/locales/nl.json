@@ -677,5 +677,16 @@
   "Task is busy. Try again.": "De taak is bezig. Probeer het opnieuw.",
   "Task chat no longer exists.": "De chat van de taak bestaat niet meer.",
   "Background task changed.": "De achtergrondtaak is gewijzigd.",
-  "Invalid background task.": "Ongeldige achtergrondtaak."
+  "Invalid background task.": "Ongeldige achtergrondtaak.",
+  "MCP servers": "MCP-servers",
+  "Each MCP tool call needs your approval, even with full access.": "Elke aanroep van een MCP-tool vereist je toestemming, ook bij volledige toegang.",
+  "Choose a server to list its tools in chat.": "Kies een server om de tools ervan in de chat te bekijken.",
+  "Call MCP tool": "MCP-tool aanroepen",
+  "Arguments": "Argumenten",
+  "Invalid MCP request. Deny this call.": "Ongeldig MCP-verzoek. Weiger deze aanroep.",
+  "MCP is not configured for this workspace.": "MCP is niet ingesteld voor deze werkruimte.",
+  "MCP server or tool is not allowed.": "MCP-server of tool is niet toegestaan.",
+  "MCP arguments must be a JSON object up to 16 KiB.": "MCP-argumenten moeten een JSON-object van maximaal 16 KiB vormen.",
+  "MCP tool outcome is unknown. Check the bridge before retrying.": "De uitkomst van de MCP-aanroep is onbekend. Controleer de bridge voordat je het opnieuw probeert.",
+  "The MCP bridge did not complete the request.": "De MCP-bridge heeft het verzoek niet voltooid."
 }

@@ -116,6 +116,10 @@ impl Run {
             }
             plan.check(action)?;
         }
+        if tool == "mcp" {
+            return crate::mcp_access::execute(action, !sub && !self.session.is_empty(),
+                self.write && self.access != "read", cfg.enabled("mcp"));
+        }
         if tool == "run_tool" {
             if sub || !self.write || self.session.is_empty() { return Err("Insufficient permissions".to_string()); }
             return crate::custom::run(action.field("path")?, action.field("input")?);

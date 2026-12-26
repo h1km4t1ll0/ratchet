@@ -114,6 +114,7 @@ In a [booking test](docs/BOOKING.md), Hex read 13 days from a file and returned 
 | Work through a long question | Start a [background task](docs/TASKS.md) with `/task`. Hex works through 2–12 read-only phases. Close the tab, return to the chat and resume from a saved checkpoint if interrupted. |
 | Automate a report | Inspect the Rattle source, test it, schedule it and pause or revise it from the job chat. |
 | Delegate safely | Choose a permission mode per message. Configure tools and roles per tenant. Browser and macOS control are opt-in. |
+| Connect an MCP server | [Allow specific tools](docs/MCP.md) for one tenant. Discover them with `/mcp docs` and approve each call in chat, including in Full access mode. |
 | Review agent changes | Ask Hex for a source patch, inspect the diff and compile it separately from the running engine. |
 
 ## Inside the repository

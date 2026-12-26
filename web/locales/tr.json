@@ -677,5 +677,16 @@
   "Task is busy. Try again.": "Görev meşgul. Tekrar deneyin.",
   "Task chat no longer exists.": "Görevin sohbeti artık mevcut değil.",
   "Background task changed.": "Arka plan görevi değişti.",
-  "Invalid background task.": "Geçersiz arka plan görevi."
+  "Invalid background task.": "Geçersiz arka plan görevi.",
+  "MCP servers": "MCP sunucuları",
+  "Each MCP tool call needs your approval, even with full access.": "Tam erişim olsa bile her MCP aracı çağrısı onayınızı gerektirir.",
+  "Choose a server to list its tools in chat.": "Araçlarını sohbette listelemek için bir sunucu seçin.",
+  "Call MCP tool": "MCP aracını çağır",
+  "Arguments": "Bağımsız değişkenler",
+  "Invalid MCP request. Deny this call.": "Geçersiz MCP isteği. Bu çağrıyı reddedin.",
+  "MCP is not configured for this workspace.": "Bu çalışma alanı için MCP yapılandırılmamış.",
+  "MCP server or tool is not allowed.": "MCP sunucusuna veya aracına izin verilmiyor.",
+  "MCP arguments must be a JSON object up to 16 KiB.": "MCP bağımsız değişkenleri en fazla 16 KiB boyutunda bir JSON nesnesi olmalıdır.",
+  "MCP tool outcome is unknown. Check the bridge before retrying.": "MCP aracı çağrısının sonucu bilinmiyor. Yeniden denemeden önce köprüyü kontrol edin.",
+  "The MCP bridge did not complete the request.": "MCP köprüsü isteği tamamlamadı."
 }

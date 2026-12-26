@@ -82,6 +82,8 @@ export function modelSettings(app: Workspace) {
     try {
       await api('permissions', { tools })
       app.state.config.tools = tools
+      const aliases = $('.mcp-servers')
+      if (aliases && el.isConnected) aliases.hidden = !tools.split(',').includes('mcp')
     } catch (err) {
       el.checked = !el.checked
       notice(errorMessage(err))

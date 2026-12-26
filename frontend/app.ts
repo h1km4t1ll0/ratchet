@@ -101,7 +101,7 @@ function redraw() {
   restrict()
 }
 const run = conversation(workspace, {
-  quick, modes, hex, thread, redraw,
+  quick, modes, hex, thread, redraw, commandAllowed,
   updateMessages(rows) { messages = rows },
   setDraft(value) {
     draft = value
@@ -144,6 +144,7 @@ function commandAllowed(k: string): boolean {
     s.config.tools.split(',').includes(k) &&
     k !== 'edit' &&
     (k !== 'organize' || (!!s.project && s.config.tools.split(',').includes('list'))) &&
+    (k !== 'mcp' || (me.role === 'admin' && !quick.readOnly() && !ui.unavailable(s, k))) &&
     !(quick.readOnly() && ['write', 'move', 'mkdir', 'organize', 'remember', 'plugin', 'propose'].includes(k)) &&
     (k !== 'propose' || (me.role === 'admin' && s.config.canPropose)) &&
     (me.role === 'admin' || (me.role === 'operator' && !['write', 'move', 'mkdir', 'organize', 'remember', 'plugin'].includes(k)))
@@ -234,7 +235,7 @@ function paint(same: boolean, y: number) {
           ? access.stats(extra.stats!, s)
           : ['evolve', 'clock'].includes(page)
             ? workflow(s, page)
-            : ui.page(s, page)
+            : ui.page(s, page, quick.readOnly())
     styleChoices(required('#view'))
     required('#view .scroll').scrollTop = y
     if (page === 'settings' && !s.extensions) settings.connectionStatus()

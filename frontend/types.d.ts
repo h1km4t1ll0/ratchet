@@ -129,6 +129,7 @@ export interface State {
   project: string
   database: string
   plugin: boolean
+  mcpServers?: string[]
   files?: string[]
   skills: string[]
   custom?: string[]

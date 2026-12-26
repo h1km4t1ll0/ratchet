@@ -68,6 +68,9 @@ spec:
             - {name: RATCHET_DB_URL, value: "http://127.0.0.1:3000/rpc/ratchet"}
             - {name: RATCHET_RUNNER, value: "127.0.0.1:7881"}
             - {name: RATCHET_TLS, value: "http://127.0.0.1:8091"}
+            - name: RATCHET_MCP_SERVERS
+              valueFrom:
+                secretKeyRef: {name: ratchet-mcp, key: servers, optional: true}
             - name: RATCHET_KEY
               valueFrom:
                 secretKeyRef: {name: ratchet-postgres, key: encryption-key}

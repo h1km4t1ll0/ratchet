@@ -86,6 +86,17 @@ export function settingPreview(action: Partial<Approval>) {
 // Only the server can attach a query from a staged export. Keep the
 // destination, full write payload and explicit decision visible as usual.
 export function reviewable(action: Approval) {
+  if (action.tool === 'mcp') {
+    const { path, input } = action
+    if ('selection' in action || typeof path !== 'string' || !/^[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9_.-]{1,128}$/.test(path) ||
+        typeof input !== 'string' || new TextEncoder().encode(input).length > 16384) return false
+    try {
+      const args = JSON.parse(input)
+      return args !== null && typeof args === 'object' && !Array.isArray(args)
+    } catch {
+      return false
+    }
+  }
   if (!('selection' in action)) return true
   const { selection, tool, path, input } = action
   if (tool !== 'write' || !selection || typeof selection !== 'object' || Object.keys(selection).length !== 4)
@@ -117,6 +128,19 @@ function selectionPreview(action: Approval) {
 
 export function preview(action: Approval) {
   const { tool, path, old, input } = action
+  if (tool === 'mcp') {
+    // Display the original JSON, including integer precision, spacing and
+    // escapes. HTML would otherwise drop an initial newline and normalize CR.
+    const raw = typeof input === 'string' ? h(input).replaceAll('\r', '&#13;') : ''
+    return `<section class="mcp-review">
+      <h3 class="approval-title">${icon('server', 19)}${tr('Call MCP tool')}</h3>
+      <code dir="ltr">${h(path)}</code>
+      <small>${tr('Arguments')} · JSON</small>
+      <pre dir="ltr" tabindex="0">\n${raw}</pre>
+      ${reviewable(action) ? '' : `<p class="danger" role="alert">${tr('Invalid MCP request. Deny this call.')}</p>`}
+      <p>${tr('Permission is one-time. Request will be denied in two minutes.')}</p>
+    </section>`
+  }
   const desc: Record<string, string> = {
     computer: tr('The selected model receives interface text.'),
     propose: tr('Pass module to provider and prepare edit without installation'),

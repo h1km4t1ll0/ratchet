@@ -60,6 +60,26 @@ pub fn quote(text: &str) -> String {
     out
 }
 
+// Re-encode parsed values without rounding numbers or copying raw JSON
+// fragments from a provider into another protocol.
+pub fn encode(v: &Value) -> String {
+    match v {
+        Value::Text(s) => quote(s),
+        Value::Scalar(s) => s.to_string(),
+        Value::Array(values) => {
+            let parts: Vec<String> = values.iter().map(|item| encode(item)).collect();
+            format!("[{}]", parts.join(","))
+        }
+        Value::Object(fields) => {
+            let mut parts = Vec::new();
+            for (key, value) in fields {
+                parts.push(format!("{}:{}", quote(key), encode(value)));
+            }
+            format!("{{{}}}", parts.join(","))
+        }
+    }
+}
+
 #[derive(Drop)]
 struct Parser {
     input: Vec<char>,

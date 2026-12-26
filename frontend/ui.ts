@@ -37,7 +37,33 @@ export const tools: Record<string, string[]> = localized(() => ({
     ),
   ],
   plugin: ['bolt', tr('External tool'), tr('Invokes the HTTP handler from RATCHET_PLUGIN_URL.')],
+  mcp: ['server', tr('MCP servers'), tr('Each MCP tool call needs your approval, even with full access.')],
 }))
+
+export function mcpServers(s: State) {
+  return (s.mcpServers || []).filter(alias => /^[A-Za-z0-9_-]{1,64}$/.test(alias))
+}
+
+export function unavailable(s: State, key: string) {
+  return (key === 'mcp' && !mcpServers(s).length) || (key === 'plugin' && !s.plugin) ||
+    (key === 'propose' && !s.config.canPropose)
+}
+
+function toolRow(s: State, key: string, readOnly: boolean) {
+  const [ic, title, description] = tools[key]
+  const disabled = unavailable(s, key)
+  const enabled = s.config.tools.split(',').includes(key) && !(key === 'mcp' && disabled)
+  const note = key === 'organize' ? description + ' · ' + s.project
+    : key === 'mcp' && disabled ? tr('MCP is not configured for this workspace.') : description
+  const toggle = `<input type="checkbox" class="switch" aria-label="${h(title)}" data-tool="${key}"
+    ${enabled ? 'checked' : ''} ${disabled ? 'disabled' : ''}>`
+  const row = item(ic, title + ' · ' + key, note, copyLink('#/tools/' + key) + toggle)
+  if (key !== 'mcp' || disabled || readOnly) return row
+  const aliases = mcpServers(s).map(alias => button('insert', 'search', '/mcp ' + alias, 'mcp ' + alias))
+  return row + `<section class="mcp-servers" ${enabled ? '' : 'hidden'}>
+    <p>${tr('Choose a server to list its tools in chat.')}</p>${aliases.join('')}
+  </section>`
+}
 export function rail(s: State, page: string, id: string, me: User) {
   const link = (k: string) => button('page', k, nav[k], k, k === page ? 'active' : '')
   const pages = ['tool', 'skill', 'memory', 'evolve', 'stats']
@@ -67,7 +93,7 @@ export function top(s: State, page: string, id: string) {
     ${languageButton()}`
 }
 const form = (op: string, inside: string, label: string) => `<form class="card" id="${op}">${inside}${submit(label)}</form>`
-export function page(s: State, key: string) {
+export function page(s: State, key: string, readOnly = false) {
   const c = s.config
   const layout = (desc: string, body: string) =>
     `<div class="scroll"><div class="page"><h1>${nav[key]}</h1><p>${desc}</p>${body}</div></div>`
@@ -88,17 +114,9 @@ export function page(s: State, key: string) {
           ${copyLink('#/tools/' + k)}${ib('inspectTool', 'shield', tr('Verify Rattle code'), k)}
           ${ib('insert', 'play', tr('Run tool'), 'use ' + k)}${ib('deleteTool', 'trash', tr('Delete'), k)}
         </div>`)).join('')}
-        <div class="card">${Object.entries(tools)
-          .filter(([key]) => key !== 'organize' || s.project)
-          .map(([k, [ic, t, d]]) =>
-            item(
-              ic,
-              t + ' · ' + k,
-              k === 'organize' ? d + ' · ' + s.project : d,
-              copyLink('#/tools/' + k) +
-                `<input type="checkbox" class="switch"  aria-label="${t}" data-tool="${k}" ${c.tools.split(',').includes(k) ? 'checked' : ''} ${(k === 'plugin' && !s.plugin) || (k === 'propose' && !c.canPropose) ? 'disabled' : ''}>`,
-            ),
-          )
+        <div class="card">${Object.keys(tools)
+          .filter(key => key !== 'organize' || s.project)
+          .map(key => toolRow(s, key, readOnly))
           .join('')}</div>${button('commands', 'terminal', tr('Run tool'))}`,
       )
     case 'skill':

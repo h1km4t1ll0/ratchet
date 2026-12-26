@@ -5,6 +5,7 @@ import { h, button, ib } from '../controls.js'
 import { icon } from '../art.js'
 import { label } from '../models.js'
 import { styleChoices } from '../choices.js'
+import { mcpServers, unavailable } from '../ui.js'
 
 const modes = localized(() => [
   ['read', tr('Read only'), tr('Read files and memory without making changes.')],
@@ -200,7 +201,7 @@ export function composer({ state, user, api, notice, tools, allowed, picker }: C
       'permission',
       btn,
       `<div class="quick-title">${tr('Agent permissions')}</div>${rows}
-    <div class="scope-note">${enabled.some((k) => ['write', 'edit', 'move', 'mkdir'].includes(k)) ? tr('Access limited to workspace.') : tr('File writing disabled.')} ${enabled.includes('remember') ? tr('Note writing enabled.') : tr('Note writing disabled.')} ${tr('Plugins and edit suggestions require consent.')}${state().project && enabled.includes('organize') ? `<br><b>${tr('Project root')}</b> · ${tr('Ask')}<br>${h(state().project)}` : ''}</div>
+    <div class="scope-note">${enabled.some((k) => ['write', 'edit', 'move', 'mkdir'].includes(k)) ? tr('Access limited to workspace.') : tr('File writing disabled.')} ${enabled.includes('remember') ? tr('Note writing enabled.') : tr('Note writing disabled.')} ${tr('Plugins and edit suggestions require consent.')}${allowed('mcp') ? ' ' + tools.mcp[2] : ''}${state().project && enabled.includes('organize') ? `<br><b>${tr('Project root')}</b> · ${tr('Ask')}<br>${h(state().project)}` : ''}</div>
     ${button('quickTools', 'tool', `${tr('Tools')} · ${enabled.length} ${tr('of')} ${Object.keys(tools).length - (state().project ? 0 : 1)}`, '', 'quick-link')}`,
       tr('Agent permissions'),
     )
@@ -208,9 +209,9 @@ export function composer({ state, user, api, notice, tools, allowed, picker }: C
   function toolList(btn: HTMLButtonElement) {
     const c = state().config
     const rows = Object.entries(tools).filter(([k]) => k !== 'organize' || state().project).map(([k, [ic, title]]) => {
-      const disabled =
-        (k === 'plugin' && !state().plugin) || (k === 'propose' && !c.canPropose)
-      return `<label class="inline-tool">${icon(ic, 16)}<span class="grow">${h(title)}</span><input type="checkbox" class="switch" data-quick="${k}" ${c.tools.split(',').includes(k) ? 'checked' : ''} ${disabled ? 'disabled' : ''}></label>`
+      const disabled = unavailable(state(), k)
+      const enabled = c.tools.split(',').includes(k) && !(k === 'mcp' && disabled)
+      return `<label class="inline-tool">${icon(ic, 16)}<span class="grow">${h(title)}</span><input type="checkbox" class="switch" data-quick="${k}" ${enabled ? 'checked' : ''} ${disabled ? 'disabled' : ''}></label>`
     })
     open(
       'permission',
@@ -261,6 +262,8 @@ export function composer({ state, user, api, notice, tools, allowed, picker }: C
     const links = Object.entries(tools)
       .filter(([key]) => allowed(key))
       .map(([k, [ic, t]]) => button('insert', ic, k === 'list' && state().project ? t + ' · workspace' : t, k, 'quick-link'))
+    if (allowed('mcp')) for (const alias of mcpServers(state()))
+      links.push(button('insert', 'search', '/mcp ' + alias, 'mcp ' + alias, 'quick-link'))
     if (allowed('read')) links.push(
       button('countFile', 'stats', tr('Count in a file'), 'count', 'quick-link'),
       button('csvQuery', 'table', 'CSV · ' + tr('Sum a column'), 'sum_csv', 'quick-link'),

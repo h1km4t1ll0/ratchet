@@ -677,5 +677,16 @@
   "Task is busy. Try again.": "タスクは処理中です。もう一度お試しください。",
   "Task chat no longer exists.": "タスクのチャットはすでに削除されています。",
   "Background task changed.": "バックグラウンドタスクが変更されました。",
-  "Invalid background task.": "バックグラウンドタスクが無効です。"
+  "Invalid background task.": "バックグラウンドタスクが無効です。",
+  "MCP servers": "MCP サーバー",
+  "Each MCP tool call needs your approval, even with full access.": "フルアクセスでも MCP ツールの呼び出しには毎回承認が必要です。",
+  "Choose a server to list its tools in chat.": "サーバーを選択すると、チャットでツールの一覧を確認できます。",
+  "Call MCP tool": "MCP ツールを呼び出す",
+  "Arguments": "引数",
+  "Invalid MCP request. Deny this call.": "MCP リクエストが無効です。この呼び出しを拒否してください。",
+  "MCP is not configured for this workspace.": "このワークスペースでは MCP が設定されていません。",
+  "MCP server or tool is not allowed.": "MCP サーバーまたはツールが許可されていません。",
+  "MCP arguments must be a JSON object up to 16 KiB.": "MCP の引数は 16 KiB 以内の JSON オブジェクトにしてください。",
+  "MCP tool outcome is unknown. Check the bridge before retrying.": "MCP ツールの実行結果が不明です。ブリッジを確認してから再試行してください。",
+  "The MCP bridge did not complete the request.": "MCP ブリッジはリクエストを完了できませんでした。"
 }

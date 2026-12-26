@@ -208,14 +208,22 @@ impl Run {
                                 scope.observe(effective.field("path").unwrap_or(""), &execution);
                             }
                         }
-                        let receipt = execution.is_ok() && matches!(tool, "set_ini" | "write" | "edit" | "move" | "mkdir" | "plugin" | "propose" | "remember" | "organize");
+                        let remote = tool == "mcp" && effective.field("path")?.contains('/');
+                        if remote {
+                            // A denied or ambiguous external effect must end the turn.
+                            if let Err(e) = &execution { return Err(e.to_string()); }
+                        }
+                        let receipt = execution.is_ok() && (remote || matches!(tool, "set_ini" | "write" | "edit" | "move" | "mkdir" | "plugin" | "propose" | "remember" | "organize"));
                         let result = match execution {
                             Ok(value) if tool=="list" && value.trim().is_empty() => "No visible files in this workspace. The project root connects separately.".to_string(),
                             Ok(value) if value.trim().is_empty() => "No results. Do not retry this lookup.".to_string(),
                             Ok(value) => value,
                             Err(e) => format!("error: {e}"),
                         };
-                        let value: String = result.chars().take(8192).collect();
+                        // MCP discovery must retain complete schemas, including
+                        // the last item in the bounded 64 KiB catalog.
+                        let limit = if tool == "mcp" && !remote { 65536 } else { 8192 };
+                        let value: String = result.chars().take(limit).collect();
                         let observation = if value.len() < result.len() { format!("{value}\n[truncated]") } else { value };
                         self.trace("observation", &observation)?;
                         if let Some(record) = export.as_ref().and_then(|plan| plan.receipt()) {

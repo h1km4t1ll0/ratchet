@@ -93,6 +93,7 @@ services:
       - host.docker.internal:host-gateway
     environment:
       - RATCHET_PROJECT
+      - RATCHET_MCP_SERVERS
       - RATCHET_URL
       - RATCHET_MLX_URL
       - RATCHET_KEY

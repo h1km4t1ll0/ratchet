@@ -1,0 +1,213 @@
+// One private endpoint and one negotiated session per discovery or call.
+// Neither the model nor an MCP response can choose the destination.
+use crate::{Res, relay};
+use std::io::{ErrorKind, Read, Write};
+use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::time::{Duration, Instant};
+
+const ENDPOINT: &str = "MCP requires a private HTTP bridge with an explicit port and path.";
+const NETWORK: &str = "The MCP bridge did not complete the request.";
+const INVALID: &str = "Invalid MCP HTTP response.";
+const LIMIT: usize = 262144;
+
+#[derive(Drop)]
+pub struct Endpoint {
+    host: String,
+    path: String,
+    address: SocketAddr,
+    auth: String,
+    session: String,
+    pub version: String,
+}
+
+#[unconfined]
+pub fn open(url: &str, token: &str) -> Res<Endpoint> {
+    let rest = url.strip_prefix("http://").ok_or(ENDPOINT)?;
+    let (host, path) = rest.split_once('/').ok_or(ENDPOINT)?;
+    if url.len() > 2048 || host.is_empty() || host.contains('@') || host.contains('?') || rest.contains('#') ||
+        !rest.chars().all(|c| c.is_ascii_graphic() && c != '\\') ||
+        token.len() > 4096 || !token.chars().all(|c| c.is_ascii_graphic()) {
+        return Err(ENDPOINT.to_string());
+    }
+    // Pin the checked address for the entire exchange, including cleanup.
+    let mut address = None;
+    for candidate in host.to_socket_addrs().map_err(|_| ENDPOINT.to_string())? {
+        let ip = candidate.ip().to_canonical();
+        let private = match ip {
+            IpAddr::V4(v) => v.is_private(),
+            IpAddr::V6(v) => v.is_unique_local(),
+        };
+        if candidate.port() != 0 && (ip.is_loopback() || private) {
+            address = Some(candidate);
+            if candidate.is_ipv4() { break; }
+        }
+    }
+    let auth = if token.is_empty() { String::new() } else { format!("Authorization: Bearer {token}\r\n") };
+    Ok(Endpoint { host: host.to_string(), path: path.to_string(), address: address.ok_or(ENDPOINT)?,
+        auth, session: String::new(), version: String::new() })
+}
+
+#[derive(Drop)]
+struct Headers {
+    length: Option<usize>,
+    chunks: bool,
+    events: bool,
+    session: String,
+}
+
+fn headers(raw: &str, notification: bool) -> Res<Headers> {
+    let mut lines = raw.split("\r\n");
+    let mut status = lines.next().unwrap_or("").split_whitespace();
+    let expected = if notification { "202" } else { "200" };
+    if !matches!(status.next(), Some("HTTP/1.1") | Some("HTTP/1.0")) || status.next() != Some(expected) {
+        return Err("The MCP bridge rejected the request.".to_string());
+    }
+    let mut length = None;
+    let mut chunks = false;
+    let mut session = String::new();
+    let mut mime = None;
+    for line in lines {
+        let (key, value) = line.split_once(':').ok_or(INVALID)?;
+        if key.is_empty() || !key.chars().all(|c| c.is_ascii_graphic()) ||
+            value.chars().any(|c| c.is_control() && c != '\t') {
+            return Err(INVALID.to_string());
+        }
+        let val = value.trim();
+        if key.eq_ignore_ascii_case("content-type") {
+            if mime.is_some() { return Err(INVALID.to_string()); }
+            mime = Some(val.split(';').next().unwrap_or("").trim());
+        } else if key.eq_ignore_ascii_case("content-length") {
+            if length.is_some() || !val.chars().all(|c| c.is_ascii_digit()) { return Err(INVALID.to_string()); }
+            let size = val.parse::<usize>().map_err(|_| INVALID.to_string())?;
+            if size > LIMIT { return Err(INVALID.to_string()); }
+            length = Some(size);
+        } else if key.eq_ignore_ascii_case("transfer-encoding") {
+            if chunks || !val.eq_ignore_ascii_case("chunked") { return Err(INVALID.to_string()); }
+            chunks = true;
+        } else if key.eq_ignore_ascii_case("content-encoding") && !val.eq_ignore_ascii_case("identity") {
+            return Err(INVALID.to_string());
+        } else if key.eq_ignore_ascii_case("mcp-session-id") {
+            if !session.is_empty() || val.is_empty() || val.len() > 1024 || !val.chars().all(|c| c.is_ascii_graphic()) {
+                return Err(INVALID.to_string());
+            }
+            session = val.to_string();
+        }
+    }
+    let kind = mime.unwrap_or("");
+    let events = kind.eq_ignore_ascii_case("text/event-stream");
+    if (chunks && length.is_some()) || (!notification && !events && !kind.eq_ignore_ascii_case("application/json")) {
+        return Err(INVALID.to_string());
+    }
+    Ok(Headers { length, chunks, events, session })
+}
+
+// Decode before interpreting UTF-8. A chunk can split a code point or SSE line.
+// Consume only complete chunks. A final zero chunk ends the body even on keep-alive.
+fn unchunk(raw: &[u8], at: &mut usize, out: &mut Vec<u8>) -> Res<bool> {
+    loop {
+        let rest = &raw[*at..];
+        let n = rest.iter().position(|b| *b == 13).unwrap_or(rest.len());
+        if n > 128 { return Err(INVALID.to_string()); }
+        if n + 2 > rest.len() { return Ok(false); }
+        if !rest[n..].starts_with(b"\r\n") { return Err(INVALID.to_string()); }
+        let line = std::str::from_utf8(&rest[..n]).map_err(|_| INVALID.to_string())?;
+        let hex = line.split(';').next().unwrap_or("");
+        if hex.is_empty() || !hex.chars().all(|c| c.is_ascii_hexdigit()) { return Err(INVALID.to_string()); }
+        let size = usize::from_str_radix(hex, 16).map_err(|_| INVALID.to_string())?;
+        if size > LIMIT - out.len() { return Err(INVALID.to_string()); }
+        let chunk = &rest[n + 2..];
+        if size + 2 > chunk.len() { return Ok(false); }
+        if !chunk[size..].starts_with(b"\r\n") { return Err(INVALID.to_string()); }
+        if size == 0 {
+            if chunk.len() != 2 { return Err(INVALID.to_string()); }
+            return Ok(true);
+        }
+        out.extend_from_slice(&chunk[..size]);
+        *at += n + size + 4;
+    }
+}
+
+#[unconfined]
+fn read(stream: &mut TcpStream, notification: bool, seconds: u64) -> Res<(Headers, String)> {
+    let start = Instant::now();
+    let mut raw = Vec::new();
+    let mut buf = [0u8; 8192];
+    let mut meta = None;
+    let mut i = 0;
+    let mut decoded = Vec::new();
+    let mut consumed = 0;
+    loop {
+        relay::cancelled()?;
+        if start.elapsed().as_secs() >= seconds { return Err(NETWORK.to_string()); }
+        let size = match stream.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => continue,
+            Err(_) => return Err(NETWORK.to_string()),
+        };
+        raw.extend_from_slice(&buf[..size]);
+        if raw.len() > LIMIT + 16384 { return Err(INVALID.to_string()); }
+        if meta.is_none() {
+            while i + 4 <= raw.len() && !raw[i..].starts_with(b"\r\n\r\n") { i += 1; }
+            if i > 16384 { return Err(INVALID.to_string()); }
+            if i + 4 <= raw.len() {
+                let head = std::str::from_utf8(&raw[..i]).map_err(|_| INVALID.to_string())?;
+                meta = Some(headers(head, notification)?);
+                i += 4;
+            }
+        }
+        if let Some(head) = &meta {
+            if head.chunks && unchunk(&raw[i..], &mut consumed, &mut decoded)? {
+                if notification && !decoded.is_empty() { return Err(INVALID.to_string()); }
+                let text = String::from_utf8(decoded).map_err(|_| INVALID.to_string())?;
+                return Ok((meta.ok_or(INVALID)?, text));
+            }
+            if let Some(n) = head.length {
+                if raw.len() >= i + n { break; }
+            }
+        }
+    }
+    let head = meta.ok_or(INVALID)?;
+    let payload = &raw[i..];
+    if head.chunks || head.length.is_some_and(|n| n != payload.len()) ||
+        payload.len() > LIMIT || (notification && !payload.is_empty()) {
+        return Err(INVALID.to_string());
+    }
+    Ok((head, String::from_utf8(payload.to_vec()).map_err(|_| INVALID.to_string())?))
+}
+
+impl Endpoint {
+    #[unconfined]
+    fn send(&self, method: &str, body: &str) -> Res<TcpStream> {
+        let mut stream = TcpStream::connect_timeout(&self.address, Duration::from_secs(3))
+            .map_err(|_| NETWORK.to_string())?;
+        stream.set_read_timeout(Some(Duration::from_secs(1))).map_err(|_| NETWORK.to_string())?;
+        stream.set_write_timeout(Some(Duration::from_secs(3))).map_err(|_| NETWORK.to_string())?;
+        let mut extra = self.auth.clone();
+        if !self.version.is_empty() { extra.push_str(&format!("MCP-Protocol-Version: {}\r\n", self.version)); }
+        if !self.session.is_empty() { extra.push_str(&format!("MCP-Session-Id: {}\r\n", self.session)); }
+        let request = format!("{method} /{} HTTP/1.1\r\nHost: {}\r\n{extra}Accept: application/json, text/event-stream\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", self.path, self.host, body.len());
+        stream.write_all(request.as_bytes()).map_err(|_| NETWORK.to_string())?;
+        Ok(stream)
+    }
+
+    #[unconfined]
+    pub fn post(&mut self, body: &str, notification: bool, seconds: u64) -> Res<(String, bool)> {
+        relay::cancelled()?;
+        let mut stream = self.send("POST", body)?;
+        let (head, text) = read(&mut stream, notification, seconds)?;
+        if self.version.is_empty() { self.session = head.session.clone(); }
+        else if !head.session.is_empty() && head.session != self.session { return Err(INVALID.to_string()); }
+        Ok((text, head.events))
+    }
+
+    #[unconfined]
+    pub fn close(&self) {
+        if !self.session.is_empty() && !self.version.is_empty() {
+            // Some servers reject DELETE. Cleanup cannot change a confirmed outcome.
+            if let Ok(mut stream) = self.send("DELETE", "") {
+                let _ = stream.read(&mut [0u8; 256]);
+            }
+        }
+    }
+}

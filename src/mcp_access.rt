@@ -1,0 +1,111 @@
+// An administrator can opt in to an operator-configured server. The model
+// can name an alias, but cannot select the destination or supply credentials.
+use crate::{Res, approval, http, json, mcp, relay, scope, store};
+use crate::json::{Value, quote as q};
+
+const INVALID: &str = "Check RATCHET_MCP_SERVERS on the engine.";
+const DENIED: &str = "MCP server or tool is not allowed.";
+const ARGUMENTS: &str = "MCP arguments must be a JSON object up to 16 KiB.";
+
+#[derive(Drop)]
+struct Server {
+    alias: String,
+    url: String,
+    token: String,
+    tools: Vec<String>,
+}
+
+fn configured(source: &str, tenant: &str) -> Res<Vec<Server>> {
+    if source.len() > 65536 { return Err(INVALID.to_string()); }
+    let raw = json::parse(source)?;
+    let mut servers: Vec<Server> = Vec::new();
+    if let Value::Array(items) = &raw {
+        if items.len() > 32 { return Err(INVALID.to_string()); }
+        for item in items {
+            if item.field("tenant")? != tenant { continue; }
+            let alias = store::name(item.field("name")?)?;
+            let url = item.field("url")?;
+            let token = if item.get("token").is_ok() { item.field("token")? } else { "" };
+            if servers.iter().any(|s| s.alias.as_str() == alias) || url.is_empty() {
+                return Err(INVALID.to_string());
+            }
+            let mut tools: Vec<String> = Vec::new();
+            if let Value::Array(names) = item.get("tools")? {
+                for value in names {
+                    if let Value::Text(name) = value {
+                        if mcp::valid_name(name) && !tools.contains(name) && tools.len() < 128 {
+                            tools.push(name.to_string());
+                            continue;
+                        }
+                    }
+                    return Err(INVALID.to_string());
+                }
+            }
+            if tools.is_empty() { return Err(INVALID.to_string()); }
+            servers.push(Server { alias: alias.to_string(), url: url.to_string(), token: token.to_string(), tools });
+        }
+        return Ok(servers);
+    }
+    Err(INVALID.to_string())
+}
+
+#[unconfined]
+fn servers() -> Res<Vec<Server>> {
+    if !scope::admin() { return Err(DENIED.to_string()); }
+    configured(&http::env("RATCHET_MCP_SERVERS", "[]"), &scope::tenant()).map_err(|_| INVALID.to_string())
+}
+
+#[unconfined]
+pub fn names() -> Vec<String> {
+    match servers() {
+        Ok(items) => items.iter().map(|s| s.alias.clone()).collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
+#[unconfined]
+fn discover(server: &Server) -> Res<String> {
+    let source = mcp::list(&server.url, &server.token)?;
+    let mut tools = Vec::new();
+    if let Value::Array(items) = &json::parse(&source)? {
+        for item in items {
+            let name = item.field("name")?;
+            if server.tools.iter().any(|t| t.as_str() == name) {
+                tools.push(json::encode(item));
+            }
+        }
+        return Ok(format!("[{}]", tools.join(",")));
+    }
+    Err("Invalid MCP response.".to_string())
+}
+
+#[unconfined]
+pub fn execute(action: &Value, top: bool, capable: bool, enabled: bool) -> Res<String> {
+    let admin = scope::admin();
+    if !admin || !top || !capable || !enabled { return Err(DENIED.to_string()); }
+    let entries = servers()?;
+    if entries.is_empty() { return Err("MCP is not configured for this workspace.".to_string()); }
+    let path = action.field("path")?;
+    let input = action.field("input")?.trim();
+    if path.is_empty() && input.is_empty() {
+        let aliases: Vec<String> = entries.iter().map(|s| format!("/mcp {}", s.alias)).collect();
+        return Ok(aliases.join("\n"));
+    }
+    let (alias, name) = path.split_once('/').unwrap_or((path, ""));
+    let server = entries.iter().find(|s| s.alias.as_str() == alias).ok_or(DENIED)?;
+    if path == alias && input.is_empty() { return discover(server); }
+    if !server.tools.iter().any(|t| t.as_str() == name) { return Err(DENIED.to_string()); }
+
+    if input.len() > 16384 { return Err(ARGUMENTS.to_string()); }
+    let args = json::parse(input).map_err(|_| ARGUMENTS.to_string())?;
+    if !matches!(&args, Value::Object(_)) { return Err(ARGUMENTS.to_string()); }
+    let body = json::encode(&args);
+    if body.len() > 16384 { return Err(ARGUMENTS.to_string()); }
+    // Render the same JSON that goes on the wire. Discard extraneous model
+    // fields. Full access never grants standing permission for remote effects.
+    let review = format!("{{\"tool\":\"mcp\",\"path\":{},\"input\":{}}}", q(path), q(&body));
+    approval::ask(&json::parse(&review)?)?;
+    if !gate::permit(admin, top, enabled, capable, true) { return Err(DENIED.to_string()); }
+    relay::cancelled()?;
+    mcp::call(&server.url, &server.token, name, &body)
+}

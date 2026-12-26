@@ -677,5 +677,16 @@
   "Task is busy. Try again.": "La tarea está ocupada. Inténtalo de nuevo.",
   "Task chat no longer exists.": "El chat de la tarea ya no existe.",
   "Background task changed.": "La tarea en segundo plano cambió.",
-  "Invalid background task.": "Tarea en segundo plano no válida."
+  "Invalid background task.": "Tarea en segundo plano no válida.",
+  "MCP servers": "Servidores MCP",
+  "Each MCP tool call needs your approval, even with full access.": "Cada llamada a una herramienta MCP requiere tu aprobación, incluso con acceso total.",
+  "Choose a server to list its tools in chat.": "Elige un servidor para ver sus herramientas en el chat.",
+  "Call MCP tool": "Llamar a una herramienta MCP",
+  "Arguments": "Argumentos",
+  "Invalid MCP request. Deny this call.": "Solicitud MCP no válida. Rechaza esta llamada.",
+  "MCP is not configured for this workspace.": "MCP no está configurado para este espacio de trabajo.",
+  "MCP server or tool is not allowed.": "Servidor o herramienta MCP no permitidos.",
+  "MCP arguments must be a JSON object up to 16 KiB.": "Los argumentos MCP deben ser un objeto JSON de hasta 16 KiB.",
+  "MCP tool outcome is unknown. Check the bridge before retrying.": "Se desconoce el resultado de la llamada MCP. Revisa el puente antes de reintentar.",
+  "The MCP bridge did not complete the request.": "El puente MCP no completó la solicitud."
 }
