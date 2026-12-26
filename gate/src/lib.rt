@@ -474,3 +474,4 @@ pub fn event_quantity(minutes: u32, unit: u32, quantity: u32) -> bool
 }
 
 pub mod reports;
+pub mod tasks;

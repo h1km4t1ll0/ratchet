@@ -1,0 +1,42 @@
+# Background tasks in chat
+
+Use a background task when Hex needs several passes over a question. For example, ask it to compare two release checklists, find unresolved items and verify each finding against the original files.
+
+1. Connect a model. As a workspace administrator, open **Background task** from the chat tools or type `/task` followed by your goal.
+2. Choose **2 to 12 phases** and select **Start task**. The goal can contain up to 8,192 UTF-8 bytes.
+3. Keep the tab open to watch progress or return to the same chat later. The Rattle engine keeps working after the browser disconnects. The server and model provider must stay available.
+
+The first phase gathers evidence. Intermediate phases investigate open questions. The last phase summarizes the findings and unresolved issues. Each phase gets the configured model step limit, including a final turn reserved for an answer. A three-phase task with a six-step limit can use up to 18 model steps in one uninterrupted run. Resuming a partially executed phase can incur additional calls.
+
+## What Hex can access
+
+Background tasks run with a read-only role in the originating tenant. Hex can use enabled workspace lookups and chat context. It cannot change files, create tools, publish schedules, operate a computer or use the administrator's connected project root. As in chat, the configured model may receive conversation history and data retrieved by the agent.
+
+The chat shows the goal, phase numbers, tool history and replies. The engine sends its phase instructions to the model separately from the visible chat header. If an earlier result no longer fits in the chat context, Hex can use the first 1,024 characters of the last completed report as an excerpt. The original report stays in the chat.
+
+Only one background task can run per tenant. A phase holds the workspace lock during execution and releases it between phases. Other tenants can run independently. If the workspace stays busy for about a minute between phases, the task pauses with an error.
+
+## Stop and resume
+
+**Stop** requests cancellation. A model request already in flight may take time to return. Hex records a report that finished before cancellation and starts no further phases. A partial reply does not advance the count.
+
+| Status | What to do |
+| --- | --- |
+| Working | Follow the phase count or choose **Stop**. |
+| Stopping | Wait for the active phase to release the workspace. |
+| Stopped | Check the last reply and choose **Resume** to continue. |
+| Failed | Resolve the reported error, then resume. |
+| Interrupted | Review the chat before resuming. The worker no longer owns the run. |
+| Done | Read the final answer. A new task starts a separate run. |
+
+After an engine restart, opening a chat or checking status never restarts a phase. **Resume** requires the original run ID and the completed count you saw. If progress changed, refresh and check the new result. The next attempt starts at the first phase without a saved checkpoint. A crash between saving a reply and recording its checkpoint can leave that reply in chat, so an explicit resume may repeat work.
+
+Starting another task replaces the current task's resume information. The server checks the run and completed count shown in the replacement warning. A stale tab cannot silently discard a newer checkpoint. Earlier replies remain in their original chat. Stop an active task before deleting that chat.
+
+## Verification
+
+The [Rattle contracts](../gate/src/tasks.rt) check phase admission against run identity, running state and budget. They also require an administrator, matching identity, resumable state and matching progress for a resume. These checks operate on the inputs supplied by the [engine](../src/tasks.rt). Workspace ownership relies on the same tenant file locks as other Ratchet operations. Use one engine per database namespace.
+
+The [offline HTTP tests](../tests/background_tasks.py) exercise the compiled server with a disposable database peer and scripted provider. They cover cancellation, rejected writes, independent tenants, a provider failure and recovery after killing the server. They also check what reaches the model and what appears in chat. The tests do not grade the factual accuracy of a model's answer.
+
+Run `./ratchet prove` for the contracts. After [building the engine](DEVELOPMENT.md#build-and-test), run `sh tests/offline-engine.sh` for the HTTP tests.

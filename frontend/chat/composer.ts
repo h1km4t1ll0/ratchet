@@ -271,6 +271,7 @@ export function composer({ state, user, api, notice, tools, allowed, picker }: C
     }
     if (state().project && allowed('list'))
       links.unshift(button('run', 'folder', tr('Project root'), '/project', 'quick-link'))
+    if (admin()) links.unshift(button('backgroundTask', 'route', tr('Background task'), 'task', 'quick-link'))
     const shortcuts = [
       ...(allowed('skill') ? state().skills.map(name =>
         button('applySkill', 'skill', name, name, 'quick-link', tr('Use in chat') + ' · ' + name)) : []),
@@ -324,7 +325,7 @@ export function composer({ state, user, api, notice, tools, allowed, picker }: C
     else if (a === 'catalog') catalog(anchor)
     else if (a === 'quickClose' || a === 'close') close(true)
     else {
-      if (a === 'insert' || a === 'run' || a === 'applySkill') close()
+      if (a === 'insert' || a === 'run' || a === 'applySkill' || a === 'backgroundTask') close()
       return false
     }
     return true

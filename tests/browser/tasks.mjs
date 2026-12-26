@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict'
+import { base, state, checkpoint } from './fixture.mjs'
+
+// Hold an old progress response across Stop. The card must not roll back,
+// resume by itself or confuse one background phase with a foreground turn.
+export async function checkBackgroundTask(page) {
+  const id = 'task-chat', runId = 'c'.repeat(32)
+  const model = { ...state, busy: false, task: null, jobs: [], sessions: [
+    { id, title: 'Review' }, { id: 'other', title: 'Other chat' },
+  ] }
+  const changes = []
+  const rows = []
+  let release, ready
+  const held = new Promise(resolve => { release = resolve })
+  const polling = new Promise(resolve => { ready = resolve })
+  let first = true
+  const handler = async route => {
+    const req = route.request().postDataJSON()
+    const reply = data => route.fulfill({ json: { data } })
+    if (req.op === 'state') return reply(model)
+    if (req.op === 'messages') return reply(req.id === id ? rows : [])
+    if (req.op === 'taskStatus') {
+      const snapshot = model.task
+      if (first) {
+        first = false
+        ready()
+        await held
+      }
+      return reply(snapshot)
+    }
+    if (!['taskStart', 'taskResume', 'taskStop', 'stop', 'chat'].includes(req.op)) return route.fallback()
+    changes.push(req)
+    if (req.op === 'taskStart') {
+      model.busy = true
+      model.task = { id, runId, status: 'running', phases: req.phases, completed: 0,
+        prompt: req.prompt, updated: Date.now(), error: '' }
+    } else if (req.op === 'taskStop') {
+      model.task = { ...model.task, status: 'stopping', updated: Date.now() }
+    } else if (req.op === 'taskResume') {
+      model.busy = true
+      model.task = { ...model.task, status: 'running', error: '', updated: Date.now() }
+    }
+    return reply(model.task)
+  }
+  await page.route(base + '/api', handler)
+  const size = page.viewportSize()
+  const draft = page.locator('#compose textarea')
+  const form = page.locator('dialog[open] #taskStart')
+  const card = page.locator('#feed .task-card')
+  const fit = box => box.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)
+  try {
+    await checkpoint(page)
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto(base + '/#/chats/' + id)
+    await page.reload()
+    await draft.fill('Private draft')
+    await page.locator('[data-act=quickCommands]').click()
+    await page.locator('#commandSearch').fill('/task')
+    await page.locator('#commandSearch').press('Enter')
+    assert.equal(await form.locator('textarea').inputValue(), '')
+    const ru = await page.evaluate(() => localStorage.getItem('ratchet.language') === 'ru')
+    assert.equal(await form.locator('.task-scope').innerText(), ru ? 'Только чтение' : 'Read only')
+    assert.ok(await fit(form))
+    await form.locator('textarea').fill('雪'.repeat(2800))
+    assert.equal(await form.locator('.primary').isDisabled(), true)
+    await page.keyboard.press('Escape')
+    assert.equal(await draft.inputValue(), 'Private draft')
+    await draft.fill('/tas')
+    assert.ok(await page.locator('.tools [data-id=task]').isVisible())
+    const prompt = 'Review <img> and summarize ' + 'x'.repeat(120)
+    await draft.fill('/task ' + prompt)
+    await draft.press('Enter')
+    assert.equal(await form.locator('textarea').inputValue(), prompt)
+    assert.deepEqual(changes, [])
+    await form.locator('[name=phases]').fill('4')
+    await form.locator('.primary').click()
+    await card.locator('[data-act=taskStop]').waitFor()
+    assert.equal(await draft.inputValue(), '')
+    assert.equal(await card.locator('img').count(), 0)
+    assert.ok((await card.innerText()).includes(prompt))
+    assert.equal(await card.locator('progress').getAttribute('max'), '4')
+    assert.ok(await fit(card))
+    await draft.fill('Next question')
+    await draft.press('Enter')
+    assert.equal(await draft.inputValue(), 'Next question')
+    await polling
+    await card.locator('[data-act=taskStop]').click()
+    await page.locator('.task-card[data-status=stopping]').waitFor()
+    const response = page.waitForResponse(r => r.url() === base + '/api' && r.request().postDataJSON().op === 'taskStatus')
+    release()
+    await (await response).finished()
+    assert.equal(await card.getAttribute('data-status'), 'stopping')
+    model.busy = false
+    rows.push({ role: 'user', taskRun: runId, phase: 1, phases: 4, content: prompt, time: Date.now() },
+      { role: 'assistant', content: 'First phase saved', time: Date.now() })
+    model.task = { ...model.task, status: 'stopped', completed: 1, updated: Date.now() }
+    await card.locator('[data-act=taskResume]').waitFor()
+    await page.getByText('First phase saved').waitFor()
+    assert.match(await page.locator('.task-phase').innerText(), /1 \/ 4/)
+    assert.equal(await draft.inputValue(), 'Next question')
+    assert.equal(await card.locator('progress').getAttribute('value'), '1')
+    await checkpoint(page)
+    await page.reload()
+    await card.locator('[data-act=taskResume]').waitFor()
+    assert.deepEqual(changes, [
+      { op: 'taskStart', id, prompt, phases: 4 },
+      { op: 'taskStop', runId, completed: 0 },
+    ])
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await draft.fill('/task A replacement')
+    await draft.press('Enter')
+    await form.locator('.task-warning').waitFor()
+    await page.keyboard.press('Escape')
+    assert.equal(await draft.inputValue(), '/task A replacement')
+    assert.equal(changes.length, 2)
+    await draft.fill('After reload')
+    await card.locator('[data-act=taskResume]').click()
+    await card.locator('[data-act=taskStop]').waitFor()
+    await page.locator('#rail [data-id=other]').click()
+    await page.waitForURL('**/#/chats/other')
+    await draft.fill('Other chat draft')
+    assert.equal(await page.locator('[data-act=stop], [data-act=taskStop]').count(), 0)
+    assert.equal(await card.count(), 0)
+    await page.locator('#top [data-act=open]').click()
+    await card.locator('[data-act=taskStop]').waitFor()
+    assert.equal(await draft.inputValue(), 'After reload')
+    assert.equal(await page.locator('[data-act=stop]').count(), 0)
+    await draft.focus()
+    model.busy = false
+    model.task = { ...model.task, status: 'completed', completed: 4, updated: Date.now() }
+    rows.push({ role: 'user', taskRun: runId, phase: 4, phases: 4, content: 'Phase 4 of 4', time: Date.now() },
+      { role: 'assistant', content: 'Final review', time: Date.now() })
+    await page.getByText('Final review').waitFor()
+    assert.equal(await card.getAttribute('data-status'), 'completed')
+    assert.equal(await page.locator('.msg.user').count(), 1)
+    assert.match(await page.locator('.task-phase').last().innerText(), /4 \/ 4/)
+    assert.equal(await card.locator('button').count(), 0)
+    assert.equal(await draft.inputValue(), 'After reload')
+    assert.ok(await draft.evaluate(el => el === document.activeElement))
+    assert.deepEqual(changes.slice(2), [{ op: 'taskResume', runId, completed: 1 }])
+    console.log('PASS  read-only task review, stale status after Stop, explicit resume, progress, reload and separate drafts')
+  } finally {
+    release()
+    await page.unroute(base + '/api', handler)
+    await page.setViewportSize(size)
+  }
+}

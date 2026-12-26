@@ -1,0 +1,234 @@
+// One background task per tenant. The owner file descriptor lives in the
+// detached thread. A database row alone never starts a worker.
+mod worker;
+
+use crate::{Res, db, ioerr, json, now_ms, scope, store};
+use crate::json::{Value, quote as q};
+use std::fs::File;
+use std::io::Read;
+
+const OWNER: &str = "task_owner";
+const BUSY: &str = "A background task is already running.";
+const CHANGED: &str = "Task progress changed. Refresh before resuming.";
+const INTERRUPTED: &str = "The worker stopped. Check the last chat reply before resuming.";
+
+#[derive(Drop)]
+struct Task {
+    id: String,
+    run: String,
+    prompt: String,
+    phases: usize,
+    completed: usize,
+    status: String,
+    updated: u64,
+    error: String,
+    // Only the phase currently holding the workspace lock may be signalled.
+    active: bool,
+    // Keep an excerpt for phases whose predecessor fell out of chat context.
+    checkpoint: String,
+}
+
+impl Task {
+    fn parse(source: &str) -> Res<Task> {
+        let value = json::parse(source)?;
+        let task = Task {
+            id: store::name(value.field("id")?)?.to_string(),
+            run: store::name(value.field("runId")?)?.to_string(),
+            prompt: value.field("prompt")?.to_string(),
+            phases: value.get("phases")?.number()? as usize,
+            completed: value.get("completed")?.number()? as usize,
+            status: value.field("status")?.to_string(),
+            updated: value.get("updated")?.number()?,
+            error: value.field("error")?.to_string(),
+            active: value.get("active")?.number()? == 1,
+            checkpoint: value.field("checkpoint")?.to_string(),
+        };
+        if task.prompt.trim().is_empty() || task.prompt.len() > 8192 || task.completed > task.phases
+            || !gate::tasks::task_phase(true, true, 0, task.phases) {
+            return Err("Invalid background task.".to_string());
+        }
+        Ok(task)
+    }
+
+    fn live(&self) -> bool { matches!(self.status.as_str(), "running" | "stopping") }
+
+    fn render(&self, private: bool) -> String {
+        let extra = if private {
+            let active = if self.active { 1 } else { 0 };
+            format!(",\"active\":{active},\"checkpoint\":{}", q(&self.checkpoint))
+        } else { String::new() };
+        format!("{{\"id\":{},\"runId\":{},\"prompt\":{},\"phases\":{},\"completed\":{},\"status\":{},\"updated\":{},\"error\":{}{extra}}}",
+            q(&self.id), q(&self.run), q(&self.prompt), self.phases, self.completed,
+            q(&self.status), self.updated, q(&self.error))
+    }
+
+    #[unconfined]
+    fn save(&mut self, status: &str, active: bool, error: &str) -> Res<()> {
+        self.status = status.to_string();
+        self.active = active;
+        self.updated = now_ms();
+        self.error = error.chars().take(512).collect();
+        db::save("task", &self.render(true))
+    }
+}
+
+// Serialize short progress changes with stop requests. Never hold this
+// lock over a model call or while waiting for the workspace.
+#[unconfined]
+fn control() -> Res<File> {
+    for _ in 0..100 {
+        if let Ok(guard) = store::lock_named("task_control") { return Ok(guard); }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    Err("Task is busy. Try again.".to_string())
+}
+
+#[unconfined]
+fn current() -> Res<Task> {
+    Task::parse(&db::load("task", 98304)?)
+}
+
+#[unconfined]
+pub fn status() -> Res<String> {
+    if !scope::admin() { return Err("Insufficient permissions".to_string()); }
+    let source = db::optional("task", 98304)?;
+    if source.is_empty() { return Ok("null".to_string()); }
+    let mut task = Task::parse(&source)?;
+    if task.live() {
+        // A worker might have finished after the first read. Read again
+        // under exclusive ownership before reporting a lost worker.
+        if let Ok(_owner) = store::lock_named(OWNER) {
+            let latest = db::optional("task", 98304)?;
+            if latest.is_empty() { return Ok("null".to_string()); }
+            task = Task::parse(&latest)?;
+            if task.live() {
+                task.status = "interrupted".to_string();
+                task.error = INTERRUPTED.to_string();
+            }
+        }
+    }
+    Ok(task.render(false))
+}
+
+#[unconfined]
+fn run_id() -> Res<String> {
+    let mut bytes = [0u8; 16];
+    File::open("/dev/urandom").map_err(ioerr)?.read_exact(&mut bytes).map_err(ioerr)?;
+    let mut id = String::new();
+    for byte in bytes { id.push_str(&format!("{byte:02x}")); }
+    Ok(id)
+}
+
+#[unconfined]
+fn launch(mut task: Task, owner: File) -> Res<String> {
+    task.save("running", false, "")?;
+    let result = task.render(false);
+    let tenant = scope::tenant();
+    let run = task.run;
+    std::thread::spawn_detached(move || {
+        let _owner = owner;
+        if let Err(e) = scope::enter(&tenant, "task").and_then(|_| worker::run(&run)) {
+            // If persistence fails, releasing the owner makes the last
+            // durable running record interrupted. Never replay it here.
+            eprintln!("background task {run}: {e}");
+        }
+    });
+    Ok(result)
+}
+
+#[unconfined]
+pub fn start(v: &Value) -> Res<String> {
+    if !scope::admin() { return Err("Insufficient permissions".to_string()); }
+    let id = store::name(v.field("id")?)?;
+    let prompt = v.field("prompt")?;
+    if prompt.trim().is_empty() || prompt.len() > 8192 {
+        return Err("Enter a task up to 8 KB.".to_string());
+    }
+    let phases = v.get("phases")?.number()? as usize;
+    if !gate::tasks::task_phase(true, true, 0, phases) {
+        return Err("Choose between 2 and 12 phases.".to_string());
+    }
+    let owner = store::lock_named(OWNER).map_err(|_| BUSY.to_string())?;
+    let _workspace = store::lock()?;
+    let _control = control()?;
+    // A disconnected tab may know nothing about a newer paused task.
+    // Require the same checkpoint the replacement warning described.
+    let saved = db::optional("task", 98304)?;
+    if !saved.is_empty() {
+        let previous = Task::parse(&saved)?;
+        if previous.status != "completed" {
+            let same = v.field("runId").unwrap_or("") == previous.run;
+            let seen = v.get("completed").and_then(|n| n.number()).map_err(|_| CHANGED.to_string())?;
+            if !gate::tasks::task_resume(scope::admin(), same, true, seen as usize, previous.completed) {
+                return Err(CHANGED.to_string());
+            }
+        }
+    }
+    let task = Task {
+        id: id.to_string(), run: run_id()?, prompt: prompt.to_string(), phases, completed: 0,
+        status: String::new(), updated: 0, error: String::new(), active: false, checkpoint: String::new(),
+    };
+    let title = format!("titles/{id}");
+    if db::optional(&title, 1024)?.is_empty() {
+        let label: String = prompt.chars().take(64).collect();
+        db::save(&title, &label)?;
+    }
+    launch(task, owner)
+}
+
+#[unconfined]
+pub fn resume(v: &Value) -> Res<String> {
+    if !scope::admin() { return Err("Insufficient permissions".to_string()); }
+    let owner = store::lock_named(OWNER).map_err(|_| BUSY.to_string())?;
+    let _workspace = store::lock()?;
+    let _control = control()?;
+    let task = current()?;
+    let same = v.field("runId")? == task.run;
+    let reviewed = v.get("completed")?.number()? as usize;
+    // Holding OWNER makes any remaining live record an interrupted one.
+    let resumable = task.live() || matches!(task.status.as_str(), "stopped" | "failed" | "interrupted");
+    if !gate::tasks::task_resume(scope::admin(), same, resumable, reviewed, task.completed) {
+        return Err(if !same || reviewed != task.completed { CHANGED } else { "Task cannot be resumed." }.to_string());
+    }
+    if !gate::tasks::task_phase(same, true, task.completed, task.phases)
+        || db::optional(&format!("titles/{}", task.id), 1024)?.is_empty() {
+        return Err("Task cannot be resumed.".to_string());
+    }
+    launch(task, owner)
+}
+
+#[unconfined]
+pub fn stop(v: &Value) -> Res<String> {
+    if !scope::admin() { return Err("Insufficient permissions".to_string()); }
+    let _control = control()?;
+    let mut task = current()?;
+    if v.field("runId")? != task.run || !task.live() || store::lock_named(OWNER).is_ok() {
+        return Err("Task is no longer running.".to_string());
+    }
+    let active = task.active;
+    task.save("stopping", active, "")?;
+    if active { store::save(&scope::temp("stop"), "stop")?; }
+    Ok(task.render(false))
+}
+
+// The ordinary Stop control belongs to interactive turns. Serialize its
+// signal with phase admission so an operator cannot cancel an admin task.
+#[unconfined]
+pub fn stop_interactive() -> Res<()> {
+    let _control = control()?;
+    if store::lock_named(OWNER).is_err() && current()?.active {
+        return Err("Stop the background task from its chat.".to_string());
+    }
+    store::save(&scope::temp("stop"), "stop")
+}
+
+// Called by deleteChat while holding the workspace lock.
+#[unconfined]
+pub fn forget(id: &str) -> Res<()> {
+    if !scope::admin() { return Err("Insufficient permissions".to_string()); }
+    let _control = control()?;
+    let source = db::optional("task", 98304)?;
+    if source.is_empty() || Task::parse(&source)?.id != id { return Ok(()); }
+    let _owner = store::lock_named(OWNER).map_err(|_| "Stop the task before deleting this chat.".to_string())?;
+    db::delete("task")
+}

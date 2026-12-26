@@ -21,6 +21,7 @@ import {
   checkExampleReplay, checkChangedPreview, checkLinePreview, checkRejectedPlans, checkFailedCount, checkChatSwitch,
 } from './browser/preview.mjs'
 import { checkVerification } from './browser/verification.mjs'
+import { checkBackgroundTask } from './browser/tasks.mjs'
 
 async function check(page, click) {
   await checkCommands(page, click)
@@ -41,6 +42,7 @@ async function check(page, click) {
   await checkChatRemoval(page)
   await checkReuseDrafts(page)
   await checkCalendarTools(page)
+  await checkBackgroundTask(page)
   report([...coverage, ...await page.coverage.stopJSCoverage()])
 }
 

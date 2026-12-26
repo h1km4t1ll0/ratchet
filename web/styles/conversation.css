@@ -293,3 +293,129 @@ details pre {
 .item button:not(.icon) {
   min-width: 0;
 }
+
+.task-card {
+  --phase-color: var(--hot);
+  background: var(--panel);
+  border: 1px solid #393b3e;
+  border-radius: 16px;
+  padding: 14px 18px 17px;
+  margin: 0 0 14px;
+}
+.task-phase {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: #ffae80;
+}
+.task-phase::after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: var(--line);
+}
+.task-card[data-status='completed'] {
+  --phase-color: var(--green);
+}
+.task-card:is([data-status='interrupted'], [data-status='failed']) {
+  --phase-color: #ff9486;
+}
+.task-heading,
+.task-status,
+.task-scope,
+.phase-limit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.task-heading {
+  margin-bottom: 12px;
+}
+.task-heading .hex {
+  height: 46px;
+}
+.task-heading button {
+  min-height: 44px;
+  max-width: 46%;
+  min-width: 0;
+}
+.task-heading button .clip {
+  white-space: normal;
+}
+.task-heading button svg,
+#top .task-link {
+  color: #ffae80;
+}
+.task-scope {
+  color: var(--dim);
+  font-weight: 500;
+  gap: 5px;
+  font-size: 13px;
+}
+.task-scope svg {
+  color: var(--green);
+}
+.task-goal {
+  max-height: 6em;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.task-status {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  color: var(--dim);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  margin: 12px 0 7px;
+  gap: 4px 10px;
+}
+.task-status b {
+  color: var(--phase-color);
+  font-weight: 550;
+}
+.task-card progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: #414449;
+  overflow: hidden;
+  accent-color: var(--phase-color);
+}
+.task-card progress::-webkit-progress-bar {
+  background: #414449;
+}
+.task-card progress::-webkit-progress-value {
+  background: var(--phase-color);
+}
+.task-card p {
+  margin: 10px 0 0;
+}
+#taskStart .task-scope {
+  color: var(--green);
+}
+#taskBytes {
+  display: block;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  margin: -10px 0 14px;
+}
+.phase-limit {
+  justify-content: space-between;
+}
+#taskStart .phase-limit input {
+  flex: none;
+  width: 80px;
+  margin: 0;
+}
+.task-warning {
+  padding: 9px 12px;
+  background: var(--bg);
+  border-radius: 9px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

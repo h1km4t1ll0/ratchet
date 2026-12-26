@@ -45,8 +45,11 @@ fn state() -> Res<String> {
     let policy = q(&evolve::current()?);
     let previous = !db::optional("policy",65536)?.is_empty();
     let plugin = !http::env("RATCHET_PLUGIN_URL", "").is_empty();
+    let task = if crate::scope::admin() {
+        crate::tasks::status().unwrap_or_else(|_| "null".to_string())
+    } else { "null".to_string() };
     let busy = store::lock().is_err();
-    Ok(format!("{{\"database\":{database},\"project\":{project},\"config\":{},\"skills\":{skills},\"custom\":{custom},\"files\":{files},\"memory\":{memory},\"memoryRevision\":{revision},\"sessions\":{sessions},\"jobs\":[{}],\"history\":{history},\"pendingRuns\":{pending_runs},\"runGuards\":{guards},\"report\":{report},\"cases\":{cases},\"evaluations\":{evaluations},\"policy\":{policy},\"previous\":{previous},\"plugin\":{plugin},\"busy\":{busy}}}",
+    Ok(format!("{{\"database\":{database},\"project\":{project},\"config\":{},\"skills\":{skills},\"custom\":{custom},\"files\":{files},\"memory\":{memory},\"memoryRevision\":{revision},\"sessions\":{sessions},\"jobs\":[{}],\"history\":{history},\"pendingRuns\":{pending_runs},\"runGuards\":{guards},\"report\":{report},\"cases\":{cases},\"evaluations\":{evaluations},\"policy\":{policy},\"previous\":{previous},\"plugin\":{plugin},\"task\":{task},\"busy\":{busy}}}",
         cfg.public(), jobs.join(",")))
 }
 
@@ -282,6 +285,10 @@ pub fn dispatch_to(v: &Value, out: &mut http::Live) -> Res<String> {
             return Ok("true".to_string());
         }
         "state" => return state(),
+        "taskStart" => return crate::tasks::start(v),
+        "taskStop" => return crate::tasks::stop(v),
+        "taskResume" => return crate::tasks::resume(v),
+        "taskStatus" => return crate::tasks::status(),
         // Pure preflight for the offline composer. Chat always parses again.
         "localTask" if crate::scope::admin() => return Ok(crate::recipe::request::classify(input).is_some().to_string()),
         "devices" => return crate::computer::devices(),
@@ -309,7 +316,7 @@ pub fn dispatch_to(v: &Value, out: &mut http::Live) -> Res<String> {
             store::save(&crate::scope::temp("answer"), &format!("{{\"id\":{},\"answer\":{}}}", q(id), q(input)))?;
             return Ok("true".to_string());
         }
-        "stop" => { store::save(&crate::scope::temp("stop"), "stop")?; return Ok("true".to_string()); }
+        "stop" => { crate::tasks::stop_interactive()?; return Ok("true".to_string()); }
         _ => {}
     }
     let _guard = store::lock()?;
@@ -354,6 +361,7 @@ pub fn dispatch_to(v: &Value, out: &mut http::Live) -> Res<String> {
         "config" | "limits" | "permissions" | "connection" => config::update(v)?,
         "rename" if !input.trim().is_empty() && input.len() <= 256 => db::save(&title, input)?,
         "deleteChat" => {
+            crate::tasks::forget(id)?;
             db::rpc("delete-chat",id,"")?;
         }
         "memory" if input.len() <= 65536 && input.lines().all(|s| s.len() <= 4096) => {

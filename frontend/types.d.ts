@@ -45,7 +45,17 @@ export interface RunReport extends RunReceipt {
   title: string
   result: string
 }
-export interface Message extends RunReceipt { local?: boolean; role: string; content: string; time: number; decision?: string; job?: string }
+export interface Message extends RunReceipt {
+  local?: boolean
+  role: string
+  content: string
+  time: number
+  decision?: string
+  job?: string
+  taskRun?: string
+  phase?: number
+  phases?: number
+}
 export interface Review {
   checked?: string
   sample?: string
@@ -101,10 +111,21 @@ export interface ToolPlan extends Review {
 }
 export interface Patch { module: string; id: string; status: 'ready' | 'present' | 'stale' }
 export interface Change { id: string; module: string; task?: string; old: string; input: string; test: string }
+export interface BackgroundTask {
+  id: string
+  runId: string
+  prompt: string
+  phases: number
+  completed: number
+  status: 'running' | 'stopping' | 'stopped' | 'failed' | 'interrupted' | 'completed'
+  updated: number
+  error: string
+}
 export interface State {
   config: Config
   sessions: { id: string; title: string }[]
   busy: boolean
+  task?: BackgroundTask | null
   project: string
   database: string
   plugin: boolean
@@ -155,6 +176,10 @@ export interface Results {
   state: State
   messages: Message[]
   chat: string
+  taskStart: BackgroundTask | null
+  taskStop: BackgroundTask | null
+  taskResume: BackgroundTask | null
+  taskStatus: BackgroundTask | null
   localTask: boolean
   patches: Patch[]
   patch: Change

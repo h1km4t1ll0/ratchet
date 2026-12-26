@@ -1,0 +1,23 @@
+/// A worker may request a phase only for its own live task. All budgets
+/// are checked again after loading a record, including after a restart.
+#[total]
+pub fn task_phase(same: bool, running: bool, completed: usize, phases: usize) -> bool
+    ensures { result ≡ (((same && running) && ltb completed phases) && (ltb 1 phases && not (ltb 12 phases))) }
+    ensures live { result ≡ true → (same && running) ≡ true }
+    ensures remaining { result ≡ true → ltb completed phases ≡ true }
+    ensures bounded { result ≡ true → ltb 12 phases ≡ false }
+{
+    same && running && completed < phases && phases >= 2 && phases <= 12
+}
+
+/// Orphaned work is inert. A resume must name the task and the number
+/// of completed phases the administrator saw, under exclusive ownership.
+#[total]
+pub fn task_resume(admin: bool, same: bool, resumable: bool, reviewed: usize, completed: usize) -> bool
+    ensures { result ≡ ((admin && same) && (resumable && eqb reviewed completed)) }
+    ensures authorized { result ≡ true → (admin && same) ≡ true }
+    ensures progress { result ≡ true → eqb reviewed completed ≡ true }
+    ensures inactive { result ≡ true → resumable ≡ true }
+{
+    admin && same && resumable && reviewed == completed
+}

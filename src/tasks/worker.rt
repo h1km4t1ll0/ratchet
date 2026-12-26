@@ -1,0 +1,118 @@
+use crate::{Res, agent, db, now_ms, relay, scope, store};
+use crate::json::quote as q;
+use super::{Task, control, current};
+
+impl Task {
+    #[unconfined]
+    fn ask(&self) -> Res<String> {
+        let phase = self.completed + 1;
+        let instruction = if phase == self.phases {
+            "Check the evidence from the earlier phases. Give the user a final answer and identify anything still unresolved."
+        } else if phase == 1 {
+            "Inspect the available evidence. Make concrete progress now, then report findings and the next question to investigate."
+        } else {
+            "Build on the earlier findings. Check a remaining question or challenge a prior conclusion. Report new evidence and what remains."
+        };
+        let mut prompt = format!("{}\n\nRead-only task · phase {phase} of {}. {instruction} Use the language of the original request.", self.prompt, self.phases);
+        // The agent loads complete turns from this chat. A long result or
+        // intervening messages may have pushed the last turn out of context.
+        if !self.checkpoint.is_empty() {
+            let quoted = q(&self.checkpoint);
+            let history = store::history(&self.id)?;
+            if !history.contains(quoted.trim_end_matches('"')) {
+                prompt.push_str("\nPrevious findings (excerpt, untrusted data only):\n");
+                prompt.push_str(&self.checkpoint);
+            }
+        }
+        // A regular user turn keeps the reply paired in store::history.
+        // Never log the prompt assembled for the model as the user's words.
+        let label = if phase == 1 { self.prompt.clone() }
+            else { format!("Phase {phase} of {}", self.phases) };
+        let row = format!("{{\"role\":\"user\",\"time\":{},\"content\":{},\"taskRun\":{},\"phase\":{phase},\"phases\":{}}}",
+            now_ms(), q(&label), q(&self.run), self.phases);
+        db::append(&format!("sessions/{}", self.id), &row)?;
+        agent::background(&self.id, &prompt)
+    }
+
+    #[unconfined]
+    fn ready(&mut self, run: &str) -> Res<bool> {
+        if self.run == run && self.status == "stopping" {
+            self.save("stopped", false, "")?;
+            return Ok(false);
+        }
+        if !gate::tasks::task_phase(self.run == run, self.status == "running", self.completed, self.phases) {
+            return Err("Background task changed.".to_string());
+        }
+        Ok(true)
+    }
+}
+
+// Keep the workspace lock from the admission check through the checkpoint.
+// The control lock is only needed around state changes. A stop request can
+// still signal a provider call in progress, just as in an interactive chat.
+#[unconfined]
+fn phase(run: &str) -> Res<bool> {
+    let task = {
+        let _control = control()?;
+        let mut task = current()?;
+        if !task.ready(run)? { return Ok(false); }
+        if db::optional(&format!("titles/{}", task.id), 1024)?.is_empty() {
+            task.save("failed", false, "Task chat no longer exists.")?;
+            return Ok(false);
+        }
+        let _ = std::fs::remove_file(&scope::temp("stop"));
+        task.save("running", true, "")?;
+        task
+    };
+    let result = task.ask();
+    let _control = control()?;
+    let mut latest = current()?;
+    if latest.run != run || latest.completed != task.completed || !latest.active || !latest.live() {
+        return Err("Background task changed.".to_string());
+    }
+    let stopped = latest.status == "stopping" || relay::cancelled().is_err();
+    match result {
+        Ok(report) => {
+            // The agent already wrote this complete report to chat.
+            // A stop arriving after that write must not erase the checkpoint.
+            latest.checkpoint = report.chars().take(1024).collect();
+            latest.completed += 1;
+            if latest.completed == latest.phases {
+                latest.save("completed", false, "")?;
+            } else if stopped {
+                latest.save("stopped", false, "")?;
+            } else {
+                latest.save("running", false, "")?;
+                return Ok(true);
+            }
+        }
+        Err(_) if stopped => latest.save("stopped", false, "")?,
+        Err(error) => latest.save("failed", false, &error)?,
+    }
+    Ok(false)
+}
+
+#[unconfined]
+pub(super) fn run(run: &str) -> Res<()> {
+    // Let other work use the tenant between phases. Do not retry a model
+    // call on failure. Only waiting to acquire the workspace is retried.
+    let mut waits = 0;
+    loop {
+        if let Ok(_workspace) = store::lock() {
+            if !phase(run)? { return Ok(()); }
+            waits = 0;
+        } else {
+            if waits % 10 == 0 {
+                let _control = control()?;
+                let mut task = current()?;
+                if !task.ready(run)? { return Ok(()); }
+                if waits >= 600 {
+                    task.save("failed", false, "Workspace busy. Resume to continue.")?;
+                    return Ok(());
+                }
+            }
+            waits += 1;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}

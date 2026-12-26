@@ -5,6 +5,7 @@ import { mountReasoning } from '../chat/reasoning.js'
 import { icon } from '../art.js'
 import { button } from '../controls.js'
 import { feed as renderFeed } from '../chat/feed.js'
+import { taskActive } from '../chat/tasks.js'
 import { refreshEditLabels } from '../hex/schedule-edit.js'
 import type { Workspace } from './workspace.js'
 import * as ui from '../ui.js'
@@ -45,17 +46,22 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
     const { state: s, user: me, page, chatId: id, pending } = app
     const top = $('.recent')?.scrollTop || 0
     const railTop = required('#rail').scrollTop
+    const task = me.role === 'admin' ? s.task : null
+    const sessions = task && !s.sessions.some(c => c.id === task.id)
+      ? [{ id: task.id, title: task.prompt.slice(0, 64) }, ...s.sessions] : s.sessions
     const unsent = [...drafts]
-      .filter(([key]) => !s.sessions.some((c) => c.id === key))
+      .filter(([key]) => !sessions.some((c) => c.id === key))
       .map(([key, text]) => ({ id: key, title: `${tr('Draft')} · ` + text.trim().slice(0, 64) }))
-    required('#rail').innerHTML = ui.rail({ ...s, sessions: [...unsent, ...s.sessions] }, page, id, me)
+    required('#rail').innerHTML = ui.rail({ ...s, sessions: [...unsent, ...sessions] }, page, id, me)
     required('.recent').scrollTop = top
     required('#rail').scrollTop = railTop
-    required('#top').innerHTML = ui.top(s, page, id)
-    if (page !== 'chat' || s.sessions.some((x) => x.id === id))
+    required('#top').innerHTML = ui.top({ ...s, sessions }, page, id)
+    if (page !== 'chat' || sessions.some((x) => x.id === id))
       $('#top .online')?.insertAdjacentHTML('beforebegin', copyLink(locationFor(page, id)))
     if (me.role !== 'admin') $('#top [data-act="operator"]')?.remove()
-    if ((pending || s.busy) && page !== 'chat' && me.role !== 'viewer')
+    if (task && taskActive(task) && !pending && (page !== 'chat' || task.id !== id))
+      $('#top .online')?.insertAdjacentHTML('beforebegin', button('open', 'route', '', task.id, 'icon task-link', tr('Background task')))
+    if ((pending || (s.busy && !taskActive(s.task))) && page !== 'chat' && me.role !== 'viewer')
       required('#top').insertAdjacentHTML('beforeend', button('stop', 'stop', tr('Stop task')))
   }
   function thread(force = false) {
@@ -97,7 +103,7 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
     feed.scrollTop = pin || force ? feed.scrollHeight : previousY
     const send = $<HTMLButtonElement>('.send')
     if (!send) return
-    const running = pending || s.busy
+    const running = pending || (s.busy && !taskActive(s.task))
     send.innerHTML = icon(running ? 'stop' : 'arrow', 21)
     send.type = running ? 'button' : 'submit'
     send.ariaLabel = running ? tr('Stop') : tr('Send')

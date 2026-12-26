@@ -23,6 +23,7 @@ mod agent;
 mod evolve;
 mod api;
 mod jobs;
+mod tasks;
 mod plans;
 mod computer;
 mod cron;
@@ -140,7 +141,13 @@ fn cli() -> Res<()> {
         "serve" => return serve(),
         "bridge" => return computer::bridge(input,param),
         "export" => print!("{}", changes::export(input, param)?),
-        "api" => println!("{}", api::dispatch(&json::parse(input)?)?),
+        "api" => {
+            let request = json::parse(input)?;
+            if matches!(request.field("op")?, "taskStart" | "taskResume") {
+                return Err("Background tasks require the persistent HTTP server.".to_string());
+            }
+            println!("{}", api::dispatch(&request)?);
+        }
         "run" => {
             let _guard = store::lock()?;
             let _ = std::fs::remove_file(&crate::scope::temp("stop"));

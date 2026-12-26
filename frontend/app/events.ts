@@ -79,12 +79,15 @@ export function listen(app: Workspace, { action, form, commandAllowed }: Control
       const hits = /^\/[a-z]*$/.test(term)
         ? app.state.config.tools.split(',').filter((k) => commandAllowed(k) && ('/' + k).startsWith(term))
         : []
+      const task = app.user.role === 'admin' && term.startsWith('/') && '/task'.startsWith(term)
       required('.tools').innerHTML = hits
         .map(
           (k, n) =>
             `<button role="option" aria-selected="${n === 0}" type="button" data-act="insert" data-id="${k}">${icon(tools[k][0], 16)} <code>/${k}</code> ${h(tools[k][1])}</button>`,
         )
-        .join('')
+        .join('') + (task
+          ? `<button role="option" aria-selected="${!hits.length}" type="button" data-act="insert" data-id="task">${icon('route', 16)} <code>/task</code> ${h(tr('Background task'))}</button>`
+          : '')
     }
   })
   document.addEventListener('keydown', (e) => {

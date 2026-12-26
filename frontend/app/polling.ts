@@ -1,6 +1,7 @@
 import { errorMessage } from '../dom.js'
 import { tr } from '../i18n.js'
 import { preview, reviewable } from '../chat/markdown.js'
+import { taskActive } from '../chat/tasks.js'
 import { button } from '../controls.js'
 import type { Workspace } from './workspace.js'
 import { find as $ } from '../dom.js'
@@ -11,7 +12,7 @@ export function watch(app: Workspace, redraw: () => void) {
   const deciding = new Set<string>()
   let polling = false
   setInterval(async () => {
-    if (polling || !app.user?.authenticated || modal.open || !(app.pending || app.state?.busy)) return
+    if (polling || !app.user?.authenticated || modal.open || !(app.pending || (app.state?.busy && !taskActive(app.state.task)))) return
     polling = true
     try {
       if (!app.pending && app.state.busy) {

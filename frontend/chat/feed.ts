@@ -1,4 +1,5 @@
 import { operand, installedRun, reportOperand } from './local.js'
+import { taskCard } from './tasks.js'
 import { proofBadge, proofError } from '../hex/proof.js'
 import type { State, Message, ToolPlan, Plan } from '../types.js'
 import { tr } from '../i18n.js'
@@ -36,7 +37,8 @@ function verificationShortcut() {
 }
 
 export function feed(s: State, messages: Message[], waiting: boolean, admin: boolean, session: string, checkingScript = false, tenant = 'default') {
-  if (!messages.length && !waiting)
+  const task = admin && s.task?.id === session ? taskCard(s.task) : ''
+  if (!messages.length && !waiting && !task)
     return `<div class="empty">
    <button type="button" class="hex-play" data-act="hex" title="${tr('Hex · Ferret mechanic')}" aria-label="${tr('Change Hex’s pose')}"><span class="hex" data-pose="ready" aria-hidden="true"></span></button>
    <h1>${tr('What can Hex do for you?')}</h1>
@@ -61,6 +63,11 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
         )
       }
       if (m.role === 'user') {
+        if (m.taskRun && Number.isInteger(m.phase) && Number.isInteger(m.phases) &&
+            m.phase! > 0 && m.phase! <= m.phases! && m.phases! <= 12) {
+          const goal = m.phase === 1 ? `<div class="msg user pre"><span>${text}</span></div>` : ''
+          return `${goal}<div class="task-phase">${i('route', 15)}${tr('Background task')} · ${m.phase} / ${m.phases}</div>`
+        }
         const reuse = m.local === true && admin
           ? ib('reuseLocal', 'refresh', tr('Reuse query'), n) : ''
         const save = admin && !m.content.trimStart().startsWith('/') ? ib('skillFromMessage', 'skill', tr('Save skill'), n) : ''
@@ -134,5 +141,5 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
     })
     .join(
       '',
-    )}${waiting ? `<p class="row" role="status"><span class="hex" data-pose="dive" aria-hidden="true"></span>${checkingScript ? tr('Writing and checking the script') : tr('Working on it…')}</p>` : ''}</div>`
+    )}${task}${waiting ? `<p class="row" role="status"><span class="hex" data-pose="dive" aria-hidden="true"></span>${checkingScript ? tr('Writing and checking the script') : tr('Working on it…')}</p>` : ''}</div>`
 }

@@ -16,9 +16,9 @@ pub struct Run {
     pub steps: usize,
 }
 
-// Scheduled runs require an actual report. A chat may instead show a
-// stop notice, and a delegated call has its own smaller turn budget.
-enum Purpose { Conversation, Delegate, Report }
+// Scheduled reports and background phases need a complete answer. A phase
+// already has a chat header. Its model prompt contains private working notes.
+enum Purpose { Conversation, Delegate, Report, Background }
 
 impl Run {
     #[unconfined]
@@ -59,7 +59,7 @@ impl Run {
     fn session_run(&mut self,prompt:&str,purpose:Purpose,device:&str,shift:&str,out:&mut http::Live)->Res<String>{
         if prompt.trim().is_empty() || prompt.len() > 16384 { return Err("expected 1..16384 bytes of input".to_string()); }
         let sub = matches!(purpose, Purpose::Delegate);
-        let report = matches!(purpose, Purpose::Report);
+        let report = matches!(purpose, Purpose::Report | Purpose::Background);
         let live = !self.session.is_empty() && !sub;
         let prompt::Prepared { system, native, admin, project, available, tools, mut target, mut export, file_count } =
             self.prepare(prompt, live, device)?;
@@ -67,7 +67,7 @@ impl Run {
         let prefix = format!("{history}{}", http::message("user", prompt));
         let mut window = context::new(system, prefix);
         let mut repeated = false;
-        if live {
+        if live && !matches!(purpose, Purpose::Background) {
             out.turn = crate::now_ms();
             store::log_at(&self.session, "user", prompt, out.turn)?;
         }
@@ -270,11 +270,21 @@ fn configured(id: &str, allow: bool, access: &str, effort: &str) -> Res<Run> {
 }
 
 #[unconfined]
-pub fn scheduled(id: &str, prompt: &str) -> Res<String> {
+fn read_only(id: &str, prompt: &str, purpose: Purpose) -> Res<String> {
     let mut run = configured(id,false,"read","off")?;
-    let reply = run.report(prompt);
+    let reply = run.session_run(prompt, purpose, "", "0", &mut http::silent());
     if let Err(e) = &reply { run.trace("error", e)?; }
     reply
+}
+
+#[unconfined]
+pub fn scheduled(id: &str, prompt: &str) -> Res<String> {
+    read_only(id, prompt, Purpose::Report)
+}
+
+#[unconfined]
+pub fn background(id: &str, prompt: &str) -> Res<String> {
+    read_only(id, prompt, Purpose::Background)
 }
 
 #[unconfined]

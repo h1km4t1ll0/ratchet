@@ -1,4 +1,5 @@
 import { installedRun, numericDraft, operand, reportOperand } from './local.js'
+import { backgroundTasks, taskActive } from './tasks.js'
 import { selectQuantity } from '../hex/event-result.js'
 import { chatQuantity, openReport } from '../hex/local-reports.js'
 import { required, errorMessage } from '../dom.js'
@@ -24,6 +25,7 @@ interface ChatOptions {
 export function conversation(app: Workspace, options: ChatOptions) {
   const { api, dialog, modal, notice, render } = app
   const { quick, modes, hex, updateMessages, setDraft, thread, redraw } = options
+  const tasks = backgroundTasks(app, options)
   let resolving = false
   let pending = false
   let checkingScript = false
@@ -72,9 +74,25 @@ export function conversation(app: Workspace, options: ChatOptions) {
   }
   async function send(input: string, ordinary = false) {
     if (!input.trim() || pending || resolving) return
+    if (!ordinary && /^\/task(?:\s|$)/.test(input)) {
+      if (app.user.role !== 'admin') return notice(tr('Administrator privileges required'))
+      return tasks.open(input)
+    }
+    // A worker acquires the workspace between polls. Keep the draft in
+    // place rather than clearing it for a turn the server cannot accept.
+    if (taskActive(app.state.task)) return notice(tr('Finish the current task first'))
     if (app.state.busy) {
-      app.state.busy = (await api('state')).busy
-      if (app.state.busy) return notice(tr('Finish the current task first'))
+      const state = app.state
+      const field = $<HTMLTextAreaElement>('#compose textarea')
+      const value = field?.value
+      resolving = true
+      try {
+        state.busy = (await api('state')).busy
+      } finally {
+        resolving = false
+      }
+      if (state !== app.state || field?.value !== value || (field && !field.isConnected)) return
+      if (state.busy || taskActive(state.task)) return notice(tr('Finish the current task first'))
     }
     if (app.page !== 'chat') await render('chat')
     const admin = app.user.role === 'admin'
@@ -172,6 +190,7 @@ export function conversation(app: Workspace, options: ChatOptions) {
   }
 
   const actions: Commands = {
+    ...tasks.actions,
     limitExample() {
       const prefix = locale === 'ru' ? 'Поместится ли в 24 байта: ' : 'Does this fit in 24 UTF-8 bytes: '
       insertQuestion(prefix, locale === 'ru' ? 'Завтра в 10' : 'Tomorrow at 10')
@@ -290,6 +309,7 @@ export function conversation(app: Workspace, options: ChatOptions) {
       return hex.start('evolve', '', { feedback: { question, previous: app.messages[+k].content } })
     },
     async stop() {
+      if (!pending && taskActive(app.state.task)) return
       await api('stop')
       return notice(tr('Stop after current request'))
     },
