@@ -1,0 +1,36 @@
+// Keep tool execution and local checks on the original bytes. Only the
+// observation sent to chat and the next model step may be a partial read.
+use crate::{Res, json::Value};
+
+const WIDTH: usize = 8192;
+const INVALID: &str = "Expected an available read page from 1 to 8 as a string.";
+
+fn read(action: &Value, text: &str) -> Res<(String, bool)> {
+    let number = if action.get("page").is_err() { "1" } else { action.field("page")? };
+    if number.len() != 1 { return Err(INVALID.to_string()); }
+    let page = number.parse::<usize>().map_err(|_| INVALID.to_string())?;
+    let count = text.chars().count();
+    let last = if count == 0 { 1 } else { (count - 1) / WIDTH + 1 };
+    if !gate::read_page(page, last) { return Err(INVALID.to_string()); }
+    let mut value: String = text.chars().skip((page - 1) * WIDTH).take(WIDTH).collect();
+    if page < last {
+        value.push_str(&format!("\n[truncated] Continue with read page=\"{}\".", page + 1));
+    }
+    Ok((value, last > 1))
+}
+
+pub(super) fn render(action: &Value, tool: &str, execution: Res<String>, pages: bool, remote: bool) -> (String, bool) {
+    let result = match execution {
+        Ok(value) if tool == "read" && pages => {
+            return read(action, &value).unwrap_or_else(|e| (format!("error: {e}"), false));
+        }
+        Ok(value) if tool == "list" && value.trim().is_empty() => "No visible files in this workspace. The project root connects separately.".to_string(),
+        Ok(value) if value.trim().is_empty() => "No results. Do not retry this lookup.".to_string(),
+        Ok(value) => value,
+        Err(e) => format!("error: {e}"),
+    };
+    // MCP discovery must retain complete schemas, including the last item.
+    let limit = if tool == "mcp" && !remote { 65536 } else { WIDTH };
+    let value: String = result.chars().take(limit).collect();
+    if value.len() < result.len() { (format!("{value}\n[truncated]"), true) } else { (value, false) }
+}

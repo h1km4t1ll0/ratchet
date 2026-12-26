@@ -9,7 +9,8 @@ pub const STREAM_ERROR: &str = "The model server interrupted generation. Please 
 fn parameters(name: &str) -> &'static str {
     match name {
         "sum_csv" | "select_csv" => "path,column,filter",
-        "list" | "read" | "mkdir" | "organize" => "path",
+        "read" => "path,page",
+        "list" | "mkdir" | "organize" => "path",
         "search" | "write" | "propose" | "move" | "run_tool" | "mcp" => "path,input",
         "edit" => "path,old,input",
         "set_ini" => "path,section,key,value",
@@ -19,7 +20,7 @@ fn parameters(name: &str) -> &'static str {
 
 // The same list that describes enabled tools to the legacy protocol determines
 // the functions offered to the model, including device mode and delegated runs.
-pub fn definitions(available: &[&str], bound_path: Option<&str>, bound_column: Option<&str>, tabular: bool) -> String {
+pub fn definitions(available: &[&str], bound_path: Option<&str>, bound_column: Option<&str>, tabular: bool, pages: bool) -> String {
     let mut defs = Vec::new();
     for description in available {
         let name = description.split_whitespace().next().unwrap_or("");
@@ -27,7 +28,9 @@ pub fn definitions(available: &[&str], bound_path: Option<&str>, bound_column: O
         let mut properties = Vec::new();
         let mut required = Vec::new();
         for key in keys.split(',') {
+            if key == "page" && !pages { continue; }
             let hint = match key {
+                "page" => "Optional page number as a string from 1 to 8. Start at 1 and follow the continuation marker.",
                 "path" if name=="run_tool"=>"Exact name of an installed Rattle tool.",
                 "path" if name=="mcp"=>"Server alias to list tools, or alias/tool to request a call.",
                 "input" if name=="mcp"=>"Empty string to list tools, or a JSON object encoded as a string for a call.",
@@ -57,7 +60,7 @@ pub fn definitions(available: &[&str], bound_path: Option<&str>, bound_column: O
                 _ => String::new(),
             };
             properties.push(format!("{}:{{\"type\":\"string\",\"description\":{}{constraint}}}",q(key),q(hint)));
-            if name != "list" { required.push(q(key)); }
+            if name != "list" && key != "page" { required.push(q(key)); }
         }
         let params = format!("{{\"type\":\"object\",\"properties\":{{{}}},\"required\":[{}],\"additionalProperties\":false}}",properties.join(","),required.join(","));
         defs.push(format!("{{\"type\":\"function\",\"function\":{{\"name\":{},\"description\":{},\"parameters\":{params}}}}}",q(name),q(description)));
@@ -113,7 +116,7 @@ impl Call {
         let args = json::parse(&self.arguments).map_err(|_| INVALID.to_string())?;
         let Value::Object(fields) = &args else { return Err(INVALID.to_string()); };
         let keys = parameters(&self.name);
-        if self.name != "list" && keys.split(',').any(|key| args.field(key).is_err()) {
+        if self.name != "list" && keys.split(',').any(|key| key != "page" && args.field(key).is_err()) {
             return Err(INVALID.to_string());
         }
         let mut parts = vec![format!("\"tool\":{}",q(&self.name))];

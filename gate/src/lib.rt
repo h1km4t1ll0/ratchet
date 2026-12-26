@@ -1,5 +1,16 @@
 #![targets("x86_64-linux")]
 
+/// One-based pages of 8192 Unicode scalars in a workspace read.
+/// The caller counts pages after enforcing the 64 KiB file limit.
+#[total]
+pub fn read_page(page: usize, last: usize) -> bool
+    ensures { result ≡ ((ltb 0 page && not (ltb last page)) && not (ltb 8 last)) }
+    ensures present { result ≡ true → (ltb 0 page && not (ltb last page)) ≡ true }
+    ensures bounded { result ≡ true → ltb 8 last ≡ false }
+{
+    page > 0 && page <= last && last <= 8
+}
+
 /// The candidate must gain a pass without losing any existing pass.
 #[total]
 pub fn promote(before: usize, after: usize, lost: usize) -> bool

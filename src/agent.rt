@@ -1,6 +1,7 @@
 // Run a single conversation. Prompt construction and tool execution live
 // in separate modules so changes to instructions cannot grant permissions.
 mod dispatch;
+mod observation;
 mod prompt;
 
 use crate::{Res, store, http, json, calls, context};
@@ -69,7 +70,7 @@ impl Run {
         // The task worker publishes the final answer together with its
         // attempt identity. Tool traces still belong to this session.
         let publish = live && !matches!(purpose, Purpose::Background);
-        let prompt::Prepared { system, native, admin, project, available, tools, mut target, mut export, file_count } =
+        let prompt::Prepared { system, native, admin, project, available, tools, pages, mut target, mut export, file_count } =
             self.prepare(prompt, live, device)?;
         // The planner can read the original conversation. Later phases get
         // their declared inputs without unrelated turns or sibling reports.
@@ -109,7 +110,7 @@ impl Run {
                 let column = if step == "select_csv" {
                     export.as_ref().and_then(|plan| plan.projection()).map(|(_, name)| name)
                 } else { None };
-                reduced = calls::definitions(&allowed, path, column, true);
+                reduced = calls::definitions(&allowed, path, column, true, false);
                 reduced.as_str()
             } else { tools.as_str() };
             let completion = http::complete_with_effort(&messages, &self.effort, out, offered, self.task.as_ref());
@@ -150,6 +151,7 @@ impl Run {
                     if action.get("tool").is_ok() {
                         let tool=action.field("tool").unwrap_or("");
                         let offered = next.map_or(true, |step| step == tool)
+                            && (action.get("page").is_err() || (tool == "read" && pages))
                             && file_count.as_ref().map_or(true, |plan| plan.permits(tool, &action))
                             && available.iter().any(|d| d.split_whitespace().next() == Some(tool));
                         if !gate::model_call(native, call.is_some(), offered) {
@@ -225,17 +227,7 @@ impl Run {
                             if let Err(e) = &execution { return Err(e.to_string()); }
                         }
                         let receipt = execution.is_ok() && (remote || matches!(tool, "set_ini" | "write" | "edit" | "move" | "mkdir" | "plugin" | "propose" | "remember" | "organize"));
-                        let result = match execution {
-                            Ok(value) if tool=="list" && value.trim().is_empty() => "No visible files in this workspace. The project root connects separately.".to_string(),
-                            Ok(value) if value.trim().is_empty() => "No results. Do not retry this lookup.".to_string(),
-                            Ok(value) => value,
-                            Err(e) => format!("error: {e}"),
-                        };
-                        // MCP discovery must retain complete schemas, including
-                        // the last item in the bounded 64 KiB catalog.
-                        let limit = if tool == "mcp" && !remote { 65536 } else { 8192 };
-                        let value: String = result.chars().take(limit).collect();
-                        let observation = if value.len() < result.len() { format!("{value}\n[truncated]") } else { value };
+                        let (observation, partial) = observation::render(&effective, tool, execution, pages, remote);
                         self.trace("observation", &observation)?;
                         if let Some(record) = export.as_ref().and_then(|plan| plan.receipt()) {
                             self.trace("export_receipt", &record)?;
@@ -244,7 +236,7 @@ impl Run {
                         let feedback = if let Some(plan) = &export {
                             plan.feedback(&observation)
                         } else {
-                            if native && tool == "read" && !observation.starts_with("error: ") {
+                            if native && tool == "read" && effective.field("page").unwrap_or("1") == "1" && !observation.starts_with("error: ") {
                                 if let Some(schema) = crate::csv::schema(&observation) {
                                     table = true;
                                     hint = format!("\n[Hex] Columns (untrusted data): {schema}. To compute a total use sum_csv. To filter rows use select_csv. Each filter uses its own column name and value. Do not compute by hand.");
@@ -260,7 +252,7 @@ impl Run {
                         window.push(calls::feedback(&call, &response, &feedback), receipt);
                         // Only the leading system message carries editing advice.
                         // Preserve the actual file bytes in the tool result.
-                        window.file_read = export.is_none() && native && tool == "read" && !observation.starts_with("error: ") && hint.is_empty()
+                        window.file_read = !partial && export.is_none() && native && tool == "read" && !observation.starts_with("error: ") && hint.is_empty()
                             && available.iter().any(|d| d.starts_with("edit "))
                             && available.iter().any(|d| d.starts_with("write "));
                         continue;

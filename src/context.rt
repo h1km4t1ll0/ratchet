@@ -87,7 +87,9 @@ impl Window {
         }
         let path = action.field("path").unwrap_or(if tool == "list" { "." } else { "" });
         let csv = matches!(tool, "sum_csv" | "select_csv");
-        let input = action.field(if csv { "filter" } else { "input" }).unwrap_or("");
+        let input = if tool == "read" {
+            if action.get("page").is_err() { "1" } else { action.field("page").unwrap_or("") }
+        } else { action.field(if csv { "filter" } else { "input" }).unwrap_or("") };
         let column = if csv { action.field("column").unwrap_or("") } else { "" };
         let key = format!("{tool}:{}:{}:{}", json::quote(path), json::quote(column), json::quote(input));
         if self.last_lookup == key { return true; }

@@ -17,7 +17,7 @@ scripts/runner
 sh tests/runner-review.sh
 ```
 
-The repair test runs the resulting binary offline. It accepts a repair that preserves the contract and blocks a weakened postcondition. The gate test proves the original rules and checks that changing the source invalidates the old theorem. It then tries three broken implementations in separate copies. One skips consent, one accepts a failed verdict and one counts a gain seen in only one of two rounds. Each must fail on its own named proof obligation. A syntax error or a crashed compiler fails the test.
+The repair test runs the resulting binary offline. It accepts a repair that preserves the contract and blocks a weakened postcondition. The gate test proves the original rules and checks that changing the source invalidates the old theorem. It then tries broken implementations in separate copies. These include skipping consent, accepting a failed verdict, resuming an active task and reading past the last page. Each must fail on its own named proof obligation. A syntax error or a crashed compiler fails the test.
 
 `node tests/checks.mjs` requires a rejection case for every public gate function. It checks that each edit changes one line of the intended body and preserves the specification. Only the full `tests/gate.sh` run asks Rattle to reject every edit. For self-improvement, the mutations test each rule against inputs such as a tie with either baseline or a lost pass. The [evaluation loop](../src/evolve.rt) still has to pair results for the same example across rounds.
 
@@ -44,6 +44,7 @@ The [setup script](../scripts/setup) fetches a [pinned Rattle revision](https://
 Both CI and `./ratchet test` run the [offline engine suite](../tests/offline-engine.sh) against the binary produced by Rattle. Each group gets a fresh container without external networking. Test peers supply the runner, database, model and bridge responses. The separate runner review compiles and executes Hex programs.
 
 - [Runner replies](../tests/runner_frames.py), [repair limits](../tests/output_limits.py) and [saved tools and schedules](../tests/saved_programs.py) exercise malformed messages, failed writes and changed executable identities.
+- [Workspace reads](../tests/read_pages.py) check Unicode page boundaries, native and JSON requests, repeated lookups and whole-file counts. Rattle proves the page range against the supplied last page. The engine counts Unicode scalars, slices the file and keeps the original 64 KiB limit.
 - [Background tasks](../tests/background_tasks.py) start the HTTP server, interrupt a phase and check the last durable checkpoint after restart. They also cover stale tabs and independent tenants.
 - [Automatic restart](../tests/task_restart.py) kills and restarts the server with a committed checkpoint, an uncertain request and a previously approved answer. It checks opt-in, competing writes, changed settings, provider call counts and late Codex pairing.
 - [Task budgets](../tests/task_budget.py) exercise shared call limits, delegation and rejected reservations. [Checkpoint tests](../tests/task_checkpoint.py) interrupt a phase after its reply is saved and check partial token reporting across restarts.

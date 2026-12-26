@@ -24,6 +24,7 @@ run_group() {
         -v "$PWD/tests/saved_programs.py:/suite/saved_programs.py:ro" \
         -v "$PWD/tests/background_tasks.py:/suite/background_tasks.py:ro" \
         -v "$PWD/tests/task_peer.py:/suite/task_peer.py:ro" \
+        -v "$PWD/tests/read_pages.py:/suite/read_pages.py:ro" \
         -v "$PWD/tests/task_checkpoint.py:/suite/task_checkpoint.py:ro" \
         -v "$PWD/tests/task_dependencies.py:/suite/task_dependencies.py:ro" \
         -v "$PWD/tests/task_parallel.py:/suite/task_parallel.py:ro" \
@@ -37,7 +38,7 @@ run_group() {
         -v "$PWD/tests/receipts:/suite/receipts:ro" \
         python:3.12-slim python -B "/suite/$suite"
 }
-for suite in runner_frames.py output_limits.py saved_programs.py background_tasks.py task_checkpoint.py task_dependencies.py task_parallel.py task_review.py task_restart.py task_budget.py codex_bridge.py stream_stop.py mcp_client.py mcp_native.py; do
+for suite in runner_frames.py output_limits.py saved_programs.py background_tasks.py read_pages.py task_checkpoint.py task_dependencies.py task_parallel.py task_review.py task_restart.py task_budget.py codex_bridge.py stream_stop.py mcp_client.py mcp_native.py; do
     echo "Testing $suite"
     if [ "$suite" = task_parallel.py ]; then
         sample=$(run_group -e RATCHET_TEST_CAPTURE=1)

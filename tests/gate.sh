@@ -73,6 +73,9 @@ expect_rejection task_restart 's/ && !active && !pending/ \&\& !active/' 'replay
 expect_rejection task_restart 's/ && same && configured/ \&\& configured/' 'restarting from an obsolete revision'
 expect_rejection task_restart 's/ && same && configured/ \&\& same/' 'sending a checkpoint to a changed provider'
 expect_rejection task_restart 's/completed > 0/completed >= 0/' 'restarting without a saved phase'
+expect_rejection read_page 's/page > 0/page >= 0/' 'a zero workspace page'
+expect_rejection read_page 's/page <= last/page <= 8/' 'a workspace page past the end of the file'
+expect_rejection read_page 's/last <= 8/last <= 9/' 'a read beyond the workspace file limit'
 if [ "${1:-}" = --smoke ]; then exit 0; fi
 
 expect_rejection promote 's/^    after > before/    after >= before/' 'a first-round tie'
