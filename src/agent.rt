@@ -4,6 +4,7 @@ mod dispatch;
 mod prompt;
 
 use crate::{Res, store, http, json, calls, context};
+use crate::tasks::budget::Attempt;
 
 #[derive(Drop)]
 pub struct Run {
@@ -14,6 +15,7 @@ pub struct Run {
     pub access: String,
     pub effort: String,
     pub steps: usize,
+    pub task: Option<Attempt>,
 }
 
 // Scheduled reports and background phases need a complete answer. A phase
@@ -104,7 +106,7 @@ impl Run {
                 reduced = calls::definitions(&allowed, path, column, true);
                 reduced.as_str()
             } else { tools.as_str() };
-            let completion = http::complete_with_effort(&messages, &self.effort, out, offered);
+            let completion = http::complete_with_effort(&messages, &self.effort, out, offered, self.task.as_ref());
             // A guessed number or a printed call cannot stand in for the
             // actual read. Keep provider errors and the final-turn guard.
             if file_count.is_some() && matches!(&completion, Ok((_, None))) {
@@ -277,12 +279,18 @@ fn configured(id: &str, allow: bool, access: &str, effort: &str) -> Res<Run> {
         access: access.to_string(), effort: effort.to_string(),
         plugin: allow && !http::env("RATCHET_PLUGIN_URL", "").is_empty(),
         steps: crate::config::get()?.steps,
+        task: None,
     })
 }
 
 #[unconfined]
-fn read_only(id: &str, prompt: &str, purpose: Purpose) -> Res<String> {
+fn read_only(id: &str, prompt: &str, task: Option<Attempt>) -> Res<String> {
     let mut run = configured(id,false,"read","off")?;
+    let purpose = if let Some(attempt) = task {
+        run.steps = run.steps.min(attempt.allowance);
+        run.task = Some(attempt);
+        Purpose::Background
+    } else { Purpose::Report };
     let reply = run.session_run(prompt, purpose, "", "0", &mut http::silent());
     if let Err(e) = &reply { run.trace("error", e)?; }
     reply
@@ -290,12 +298,12 @@ fn read_only(id: &str, prompt: &str, purpose: Purpose) -> Res<String> {
 
 #[unconfined]
 pub fn scheduled(id: &str, prompt: &str) -> Res<String> {
-    read_only(id, prompt, Purpose::Report)
+    read_only(id, prompt, None)
 }
 
 #[unconfined]
-pub fn background(id: &str, prompt: &str) -> Res<String> {
-    read_only(id, prompt, Purpose::Background)
+pub fn background(id: &str, prompt: &str, attempt: Attempt) -> Res<String> {
+    read_only(id, prompt, Some(attempt))
 }
 
 #[unconfined]

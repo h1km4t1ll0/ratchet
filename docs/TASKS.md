@@ -3,7 +3,7 @@
 Use a background task when Hex needs several passes over a question. For example, ask it to compare two release checklists, find unresolved items and verify each finding against the original files.
 
 1. Connect a model. As a workspace administrator, open **Background task** from the chat tools or type `/task` followed by your goal.
-2. Choose **2 to 12 phases** and select **Start task**. The goal can contain up to 8,192 UTF-8 bytes.
+2. Choose **2 to 12 phases**. Keep the suggested **Model attempt limit** or lower it, then select **Start task**. The goal can contain up to 8,192 UTF-8 bytes.
 3. Keep the tab open to watch progress or return to the same chat later. The Rattle engine keeps working after the browser disconnects. The server and model provider must stay available.
 
 Already typed a goal in chat? Open **Background task** and choose **Insert draft**. Review the text before starting. Copying is local. **Start task** sends the goal to the configured model. If you cancel, change the goal or hit an error, the original stays in the composer.
@@ -14,7 +14,17 @@ If you switch chats, the header shows how many phases have finished. A check mar
 
 If a phase finishes while you open the chat, Hex checks that the saved reply accompanies the phase count. It can fetch the messages again without calling the model. If progress keeps changing during recovery, Hex keeps your original chat open. Select the updated count to try again. The chat view includes the latest 256 records, so older reports can fall outside this window.
 
-The first phase gathers evidence. Intermediate phases investigate open questions. The last phase summarizes the findings and unresolved issues. Each phase gets the configured model step limit, including a final turn reserved for an answer. A three-phase task with a six-step limit can use up to 18 model steps in one uninterrupted run. Resuming a partially executed phase can incur additional calls.
+The first phase gathers evidence. Intermediate phases investigate open questions. The last phase summarizes the findings and unresolved issues.
+
+## Set a limit for the whole task
+
+The suggested limit is the number of phases times the workspace step limit. For three phases with six steps each, Hex suggests 18 attempts. Set it to five and the first phase can use at most three. Hex keeps at least one attempt for each later phase. Each phase still follows the workspace step limit and reserves its final turn for an answer. With only one attempt left for a phase, Hex must answer without tools.
+
+The **Model attempts** counter includes delegated calls, operator requests, failed requests and cancellations. Hex saves each reservation in the tenant database before contacting the provider. A crash immediately after that write can consume a slot even if the request never leaves the engine. A failed reservation prevents dispatch.
+
+**Resume** keeps the original limit and the attempts already spent. Raising the workspace step limit cannot raise an existing task's budget. If the remaining attempts cannot cover every unfinished phase, start a new task after reviewing the reports. For tasks saved before this feature, accounting starts on the first explicit resume and covers only the unfinished phases.
+
+When the provider supplies token counts, the card shows their sum. For example, **760 (2 / 4)** means two of four attempts reported a combined 760 tokens. Missing usage stays unknown. The attempt limit does not cap tokens or the provider's bill.
 
 ## Follow the plan
 
@@ -62,6 +72,8 @@ Starting another task replaces the current task's resume information. The server
 The [Rattle contracts](../gate/src/tasks.rt) check phase admission against run identity, running state and budget. They also require an administrator, matching identity, resumable state and matching progress for a resume. These checks operate on the inputs supplied by the [engine](../src/tasks.rt). Workspace ownership relies on the same tenant file locks as other Ratchet operations. Use one engine per database namespace.
 
 The recovery contract requires an active attempt, matching run and attempt identities, and the same completed count the worker started from. The engine compares identifiers and checks the stored answer at runtime. The [restart tests](../tests/task_checkpoint.py) interrupt the database write after the answer is visible. They cover stale controls, a concurrent stop, an unrelated tenant and replies that must leave the count unchanged.
+
+The `task_call` contract requires a live, matching attempt and enough capacity to preserve a call for each later phase. It rejects limits above 480. The [engine](../src/tasks/budget.rt) checks the stored identity, computes how many phases remain and records usage. The [budget tests](../tests/task_budget.py) exercise those runtime boundaries, including a failed database write and a restart while a provider call is in flight.
 
 The [offline HTTP tests](../tests/background_tasks.py) exercise the compiled server with a disposable database peer and scripted provider. They cover cancellation, rejected writes, independent tenants and a provider failure. One test kills the server during phase two after a report too long for ordinary chat history. On resume, it checks that the model gets the first 1,024 characters and that the full report appears once in chat. The tests do not grade the factual accuracy of a model's answer.
 

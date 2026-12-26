@@ -103,7 +103,7 @@ fn suite() -> Res<Vec<Case>> {
 #[unconfined]
 fn answer(case: &Case, policy: &str) -> Res<String> {
     let mut agent = Run { session: String::new(), policy: policy.to_string(), write: false, plugin: false, steps: 6,
-        access: "read".to_string(), effort: "off".to_string() };
+        access: "read".to_string(), effort: "off".to_string(), task: None };
     agent.solve(&case.prompt, false)
 }
 

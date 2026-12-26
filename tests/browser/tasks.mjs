@@ -153,7 +153,7 @@ export async function checkBackgroundTask(page) {
     await page.reload()
     await card.locator('[data-act=taskResume]').waitFor()
     assert.deepEqual(changes, [
-      { op: 'taskStart', id, prompt, phases: 4 },
+      { op: 'taskStart', id, prompt, phases: 4, callLimit: 4 * Number(model.config.steps) },
       { op: 'taskStop', runId, completed: 0 },
     ])
     await page.setViewportSize({ width: 1280, height: 800 })

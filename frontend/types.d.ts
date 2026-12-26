@@ -118,6 +118,10 @@ export interface BackgroundTask {
   phases: number
   completed: number
   outline?: string[]
+  callLimit?: number
+  callsUsed?: number
+  meteredCalls?: number
+  reportedTokens?: number
   status: 'running' | 'stopping' | 'stopped' | 'failed' | 'interrupted' | 'completed'
   updated: number
   error: string

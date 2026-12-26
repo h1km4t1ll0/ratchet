@@ -31,6 +31,37 @@ class InterruptedRecords(dict):
 
 
 class TaskCheckpoint(fixture.EngineFixture):
+    def test_usage_tracks_known_tokens_across_a_partial_failure_and_restart(self):
+        class Metered(fixture.Peer):
+            def respond(self, obj, code=200, pause=None):
+                if self.path == "/model" and code == 200:
+                    # The last reply supplies no usage, not a measured zero.
+                    if len(self.server.requests) == 1:
+                        obj["usage"] = {"total_tokens": 701}
+                    elif len(self.server.requests) == 3:
+                        obj["usage"] = {"total_tokens": 59}
+                super().respond(obj, code, pause)
+
+        self.db.RequestHandlerClass = Metered
+        self.answer("Read the release notes.")
+        self.answer(None)
+        task = self.api("taskStart", **dict(fixture.CHAT, phases=3), callLimit=4)
+        failed = self.wait_for("failed")
+        self.assertEqual((failed["callsUsed"], failed["callLimit"]), (2, 4))
+        self.assertEqual((failed["meteredCalls"], failed["reportedTokens"]), (1, 701))
+        self.stop_engine()
+        self.launch()
+        self.answer("Checked the examples.")
+        self.answer("Ready to review.")
+        self.api("taskResume", runId=task["runId"], completed=1, reportedTokens=0, callsUsed=0)
+        done = self.wait_for("completed")
+        self.assertEqual((done["callsUsed"], done["callLimit"]), (4, 4))
+        self.assertEqual((done["meteredCalls"], done["reportedTokens"]), (2, 760))
+        self.assertEqual(self.api("state")["task"], done)
+        self.assertEqual(len(self.db.requests), 4)
+        for request in self.db.requests[2:]:
+            self.assertNotIn("tools", request)
+
     def stop_engine(self):
         self.process.kill()
         self.process.wait(timeout=5)

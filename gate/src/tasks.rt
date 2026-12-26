@@ -33,3 +33,15 @@ pub fn task_recover(active: bool, same_run: bool, same_attempt: bool, base: usiz
 {
     active && same_run && same_attempt && base == completed
 }
+
+/// Every dispatch, including a delegated one, leaves one attempt for
+/// each later phase. Compare before subtracting to exclude underflow.
+#[total]
+pub fn task_call(active: bool, current: bool, used: usize, limit: usize, later: usize) -> bool
+    ensures { result ≡ (((active && current) && not (ltb 480 limit)) && (ltb used limit && ltb later (limit - used))) }
+    ensures owner { result ≡ true → (active && current) ≡ true }
+    ensures bounded { result ≡ true → ltb used limit ≡ true }
+    ensures reserved { result ≡ true → ltb later (limit - used) ≡ true }
+{
+    active && current && limit <= 480 && used < limit && later < limit - used
+}

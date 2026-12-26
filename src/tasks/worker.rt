@@ -5,6 +5,7 @@ use super::{Task, control, current};
 impl Task {
     #[unconfined]
     fn ask(&self) -> Res<String> {
+        let attempt = self.billing()?;
         let phase = self.completed + 1;
         let instruction = if phase == self.phases {
             "Check the evidence from the earlier phases. Give the user a final answer and identify anything still unresolved."
@@ -41,7 +42,7 @@ impl Task {
         let row = format!("{{\"role\":\"user\",\"time\":{},\"content\":{},\"taskRun\":{},\"phase\":{phase},\"phases\":{}}}",
             now_ms(), q(&label), q(&self.run), self.phases);
         db::append(&format!("sessions/{}", self.id), &row)?;
-        agent::background(&self.id, &prompt)
+        agent::background(&self.id, &prompt, attempt)
     }
 
     #[unconfined]

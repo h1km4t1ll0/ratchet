@@ -9,7 +9,7 @@ export async function checkTaskDraft(page) {
   const copy = form.locator('button#taskDraft[type=button]')
   const start = form.locator('.primary')
   const original = '  Review this draft\n雪  '
-  const starts = [], unexpected = []
+  const starts = [], limits = [], unexpected = []
   let task = null, hold
   const handler = async route => {
     const req = route.request().postDataJSON()
@@ -19,6 +19,7 @@ export async function checkTaskDraft(page) {
     if (req.op === 'taskStatus') return reply(task)
     if (req.op === 'taskStart') {
       starts.push(req.prompt)
+      limits.push(req.callLimit)
       if (starts.length === 1) return route.fulfill({ json: { error: 'Start refused' } })
       if (hold) await hold.promise
       task = { id: req.id, prompt: req.prompt, phases: req.phases, completed: 0, status: 'running',
@@ -99,10 +100,12 @@ export async function checkTaskDraft(page) {
         hold.resolve()
       }
       await page.locator('.task-card [data-act=taskStop]').waitFor()
+      assert.equal(await page.locator('.task-card .task-usage').count(), 0, 'legacy tasks have no usage data')
       const expected = scenario === 'new draft' ? 'New private text' : scenario === 'edited goal' ? original : ''
       assert.equal(await draft.inputValue(), expected, scenario)
     }
     assert.deepEqual(starts, [original.trim(), original.trim(), 'Revised goal', original.trim()])
+    assert.deepEqual(limits, starts.map(() => 3 * Number(state.config.steps)))
     assert.deepEqual(unexpected, [])
     console.log('PASS  only a successful unchanged copied task clears the original draft')
   } finally {

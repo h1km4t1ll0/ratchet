@@ -223,6 +223,7 @@ fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Val
             _ => format!("{{\"tool\":{},\"path\":{},\"input\":{}}}", q(tool), q(arg), q(arg)),
         };
         let mut run = agent::Run {
+            task: None,
             session: id.to_string(), policy: evolve::current()?, write: writable,
             access: access.to_string(), effort: effort.to_string(),
             plugin: writable && !http::env("RATCHET_PLUGIN_URL", "").is_empty(), steps: config::get()?.steps,

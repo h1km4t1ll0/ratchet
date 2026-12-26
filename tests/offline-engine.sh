@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")/.."
 test -x build/runtime/ratchet || { echo "Run scripts/compile first." >&2; exit 1; }
 arch=$(docker version --format '{{.Server.Arch}}')
-for suite in runner_frames.py output_limits.py saved_programs.py background_tasks.py task_checkpoint.py stream_stop.py mcp_client.py mcp_native.py; do
+for suite in runner_frames.py output_limits.py saved_programs.py background_tasks.py task_checkpoint.py task_budget.py stream_stop.py mcp_client.py mcp_native.py; do
     echo "Testing $suite"
     # These suites start a second engine for a CLI check or an approval.
     # On ARM Macs both x86-64 processes need room for translation.
@@ -20,6 +20,7 @@ for suite in runner_frames.py output_limits.py saved_programs.py background_task
         -v "$PWD/tests/saved_programs.py:/suite/saved_programs.py:ro" \
         -v "$PWD/tests/background_tasks.py:/suite/background_tasks.py:ro" \
         -v "$PWD/tests/task_checkpoint.py:/suite/task_checkpoint.py:ro" \
+        -v "$PWD/tests/task_budget.py:/suite/task_budget.py:ro" \
         -v "$PWD/tests/stream_stop.py:/suite/stream_stop.py:ro" \
         -v "$PWD/tests/mcp_client.py:/suite/mcp_client.py:ro" \
         -v "$PWD/tests/mcp_native.py:/suite/mcp_native.py:ro" \

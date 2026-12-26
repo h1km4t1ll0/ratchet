@@ -1,5 +1,6 @@
 // One background task per tenant. The owner file descriptor lives in the
 // detached thread. A database row alone never starts a worker.
+pub mod budget;
 mod outline;
 mod worker;
 
@@ -19,6 +20,7 @@ struct Task {
     run: String,
     prompt: String,
     phases: usize,
+    budget: Option<budget::Budget>,
     outline: Vec<String>,
     completed: usize,
     status: String,
@@ -42,6 +44,7 @@ impl Task {
             run: store::name(value.field("runId")?)?.to_string(),
             prompt: value.field("prompt")?.to_string(),
             phases, completed,
+            budget: budget::Budget::load(&value, phases)?,
             outline: outline::stored(&value, phases, completed).unwrap_or_else(Vec::new),
             status: value.field("status")?.to_string(),
             updated: value.get("updated")?.number()?,
@@ -64,6 +67,7 @@ impl Task {
             let active = if self.active { 1 } else { 0 };
             format!(",\"active\":{active},\"attempt\":{},\"checkpoint\":{}", q(&self.attempt), q(&self.checkpoint))
         } else { String::new() };
+        if let Some(budget) = &self.budget { extra.push_str(&budget.render()); }
         if !self.outline.is_empty() {
             let names: Vec<String> = self.outline.iter().map(|name| q(name)).collect();
             extra.push_str(&format!(",\"outline\":[{}]", names.join(",")));
@@ -177,6 +181,12 @@ fn run_id() -> Res<String> {
 
 #[unconfined]
 fn launch(mut task: Task, owner: File) -> Res<String> {
+    // An explicit resume can upgrade a pre-budget task. Account for the
+    // remaining phases from here, without estimating earlier token use.
+    if task.budget.is_none() {
+        task.budget = Some(budget::Budget::new(task.phases - task.completed, None)?);
+    }
+    task.allowance()?;
     task.save("running", false, "")?;
     let result = task.render(false);
     let tenant = scope::tenant();
@@ -207,6 +217,7 @@ pub fn start(v: &Value) -> Res<String> {
     let _control = control()?;
     let owner = store::lock_named(OWNER).map_err(|_| BUSY.to_string())?;
     let _workspace = store::lock()?;
+    let budget = budget::Budget::new(phases, v.get("callLimit").ok())?;
     // A disconnected tab may know nothing about a newer paused task.
     // Require the same checkpoint the replacement warning described.
     let saved = db::optional("task", 98304)?;
@@ -224,7 +235,7 @@ pub fn start(v: &Value) -> Res<String> {
     let task = Task {
         id: id.to_string(), run: run_id()?, prompt: prompt.to_string(), phases, completed: 0,
         status: String::new(), updated: 0, error: String::new(), active: false,
-        attempt: String::new(), checkpoint: String::new(), outline: Vec::new(),
+        attempt: String::new(), checkpoint: String::new(), outline: Vec::new(), budget: Some(budget),
     };
     let title = format!("titles/{id}");
     if db::optional(&title, 1024)?.is_empty() {

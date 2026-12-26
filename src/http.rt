@@ -272,15 +272,21 @@ pub fn message(role: &str, text: &str) -> String {
 
 #[unconfined]
 pub fn complete(messages: &str) -> Res<String> {
-    Ok(complete_with_effort(messages, "off", &mut silent(), "")?.0)
+    Ok(complete_with_effort(messages, "off", &mut silent(), "", None)?.0)
 }
 
 #[unconfined]
-pub fn complete_with_effort(messages: &str, effort: &str, out: &mut Live, tools: &str) -> Res<(String,Option<calls::Call>)> {
+pub fn complete_with_effort(messages: &str, effort: &str, out: &mut Live, tools: &str,
+    task: Option<&crate::tasks::budget::Attempt>) -> Res<(String,Option<calls::Call>)> {
     if messages.len() > MAX_CONTEXT { return Err("context budget exhausted".to_string()); }
+    // A background tool must never fall through to an unmetered call.
+    if crate::scope::task() != task.is_some() { return Err("Missing task budget.".to_string()); }
     crate::relay::cancelled()?;
     let cfg = crate::config::get()?;
-    if cfg.provider == "relay" { return Ok((crate::relay::ask(messages)?,None)); }
+    if cfg.provider == "relay" {
+        if let Some(attempt) = task { attempt.reserve()?; }
+        return Ok((crate::relay::ask(messages)?,None));
+    }
     let url = cfg.endpoint()?;
     let model = json::quote(if cfg.provider == "mlx" { "default_model" } else { &cfg.model });
     let options = if cfg.muse() && matches!(effort, "low" | "medium" | "high" | "xhigh") {
@@ -291,6 +297,7 @@ pub fn complete_with_effort(messages: &str, effort: &str, out: &mut Live, tools:
     let stream = !options.is_empty() && out.socket.is_some();
     let stream_opts = if stream { "\"stream_options\":{\"include_usage\":true}," } else { "" };
     let body = format!("{{\"model\":{model},\"stream\":{stream},{stream_opts}\"temperature\":0,{options}{tools}\"messages\":[{messages}]}}");
+    if let Some(attempt) = task { attempt.reserve()?; }
     let start = std::time::Instant::now();
     let result = if stream {
         request("POST", &url, &body, &cfg.token, 4194304, true, out)
@@ -301,6 +308,7 @@ pub fn complete_with_effort(messages: &str, effort: &str, out: &mut Live, tools:
     let response = result.and_then(|raw| json::parse(&raw));
     let tokens = response.as_ref().ok().and_then(|v| v.get("usage").ok())
         .and_then(|v| v.get("total_tokens").ok()).and_then(|n| n.number().ok());
+    if let (Some(attempt), Some(count)) = (task, tokens) { attempt.record(count)?; }
     let token_count = tokens.map(|n| n.to_string()).unwrap_or("null".to_string());
     let ok = response.as_ref().ok().and_then(|v| v.get("choices").ok()).is_some();
     crate::db::append("usage", &format!("{{\"time\":{},\"provider\":{},\"elapsed\":{elapsed},\"tokens\":{token_count},\"ok\":{ok}}}",

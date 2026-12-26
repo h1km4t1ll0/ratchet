@@ -1,0 +1,128 @@
+// An attempt consumes its slot before contacting the provider. A timeout or
+// a missing reply cannot tell us whether the provider charged for the call.
+use super::{Task, control, current};
+use crate::{Res, config, json::Value};
+
+const INVALID: &str = "Check the model attempt limit.";
+const EXHAUSTED: &str = "Too few attempts left to finish. Start a new task.";
+const STALE: &str = "Background task changed.";
+
+#[derive(Drop)]
+pub(super) struct Budget {
+    limit: usize,
+    used: usize,
+    metered: usize,
+    tokens: u64,
+}
+
+impl Budget {
+    // The caller has already checked the phase range. Only a new task
+    // accepts a requested limit. Existing tasks keep their original cap.
+    #[unconfined]
+    pub(super) fn new(phases: usize, requested: Option<&Value>) -> Res<Budget> {
+        let steps = config::get()?.steps;
+        if steps == 0 || steps > 40 || phases == 0 || phases > 12 {
+            return Err(INVALID.to_string());
+        }
+        let max = phases * steps;
+        let limit = match requested {
+            Some(n) => n.number().map_err(|_| INVALID.to_string())? as usize,
+            None => max,
+        };
+        if limit < phases || limit > max { return Err(INVALID.to_string()); }
+        Ok(Budget { limit, used: 0, metered: 0, tokens: 0 })
+    }
+
+    pub(super) fn load(value: &Value, phases: usize) -> Res<Option<Budget>> {
+        // A pre-budget record has none of the four fields. A partial write
+        // must never be treated as permission to start with a fresh budget.
+        if value.get("callLimit").is_err() && value.get("callsUsed").is_err()
+            && value.get("meteredCalls").is_err() && value.get("reportedTokens").is_err() {
+            return Ok(None);
+        }
+        let limit = value.get("callLimit")?.number()? as usize;
+        let used = value.get("callsUsed")?.number()? as usize;
+        let metered = value.get("meteredCalls")?.number()? as usize;
+        let tokens = value.get("reportedTokens")?.number()?;
+        if phases > 12 || limit == 0 || limit > phases * 40 || used > limit || metered > used
+            || tokens > metered as u64 * u32::MAX as u64 {
+            return Err(INVALID.to_string());
+        }
+        Ok(Some(Budget { limit, used, metered, tokens }))
+    }
+
+    pub(super) fn render(&self) -> String {
+        format!(",\"callLimit\":{},\"callsUsed\":{},\"meteredCalls\":{},\"reportedTokens\":{}",
+            self.limit, self.used, self.metered, self.tokens)
+    }
+}
+
+// A delegated call uses the same Run and therefore the same attempt as
+// its parent. The chat name alone cannot identify a worker or its retry.
+#[derive(Drop)]
+pub struct Attempt {
+    run: String,
+    id: String,
+    pub allowance: usize,
+}
+
+impl Task {
+    pub(super) fn allowance(&self) -> Res<usize> {
+        let budget = self.budget.as_ref().ok_or_else(|| INVALID.to_string())?;
+        if self.completed >= self.phases { return Err(STALE.to_string()); }
+        let later = self.phases - self.completed - 1;
+        if !gate::tasks::task_call(true, true, budget.used, budget.limit, later) {
+            return Err(EXHAUSTED.to_string());
+        }
+        Ok(budget.limit - budget.used - later)
+    }
+
+    pub(super) fn billing(&self) -> Res<Attempt> {
+        Ok(Attempt { run: self.run.clone(), id: self.attempt.clone(), allowance: self.allowance()? })
+    }
+
+    #[unconfined]
+    fn save_usage(&mut self) -> Res<()> {
+        self.updated = crate::now_ms();
+        crate::db::save("task", &self.render(true))
+    }
+}
+
+impl Attempt {
+    fn matches(&self, task: &Task) -> bool {
+        !self.id.is_empty() && self.id == task.attempt && self.run == task.run
+    }
+
+    // Only the reservation holds control. Stop remains available during
+    // the provider call, and a delayed response cannot undo it.
+    #[unconfined]
+    pub fn reserve(&self) -> Res<()> {
+        let _control = control()?;
+        let mut task = current()?;
+        let active = task.active && task.status == "running";
+        let same = self.matches(&task);
+        if task.completed >= task.phases { return Err(STALE.to_string()); }
+        let later = task.phases - task.completed - 1;
+        let budget = task.budget.as_mut().ok_or_else(|| INVALID.to_string())?;
+        if !gate::tasks::task_call(active, same, budget.used, budget.limit, later) {
+            return Err(if active && same { EXHAUSTED } else { STALE }.to_string());
+        }
+        budget.used += 1;
+        task.save_usage()
+    }
+
+    #[unconfined]
+    pub fn record(&self, tokens: u64) -> Res<()> {
+        // An impossible usage counter is unknown, just like missing usage.
+        // 480 bounded reports also fit exactly in a browser number.
+        if tokens > u32::MAX as u64 { return Ok(()); }
+        let _control = control()?;
+        let mut task = current()?;
+        if !task.active || !task.live() || !self.matches(&task) { return Err(STALE.to_string()); }
+        let budget = task.budget.as_mut().ok_or_else(|| INVALID.to_string())?;
+        if budget.metered >= budget.used { return Err(STALE.to_string()); }
+        budget.tokens += tokens;
+        budget.metered += 1;
+        task.save_usage()
+    }
+}

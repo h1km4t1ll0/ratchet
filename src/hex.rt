@@ -275,7 +275,8 @@ fn dispatch(script:&str,id:&str,mode:Mode,input:Option<&str>,reviewed:Option<&st
     if script.trim().is_empty() || script.len()>16384 {return Err("Provide a Rattle script of up to 16 KiB.".to_string());}
     crate::relay::cancelled()?;
     let cfg=config::get()?;
-    let mut run=agent::Run {session:String::new(),policy:evolve::current()?,write:false,plugin:false,access:"read".to_string(),effort:"off".to_string(),steps:cfg.steps};
+    let mut run=agent::Run {session:String::new(),policy:evolve::current()?,write:false,plugin:false,
+        access:"read".to_string(),effort:"off".to_string(),steps:cfg.steps,task:None};
     let address=http::env("RATCHET_RUNNER","runner:7881");
     let mut pipe=TcpStream::connect(address.as_str()).map_err(|_|"Rattle runner unavailable. Run ./ratchet up.".to_string())?;
     // A cold job shares a four-minute budget for its theorem and verdict.

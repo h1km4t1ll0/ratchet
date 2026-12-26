@@ -16,6 +16,7 @@ pub fn enter(tenant: &str, role: &str) -> Res<()> {
 
 pub fn tenant() -> String { TENANT.with_borrow(|s| s.clone()) }
 pub fn scheduler() -> bool { ROLE.with_borrow(|s| s.as_str() == "scheduler") }
+pub fn task() -> bool { ROLE.with_borrow(|s| s.as_str() == "task") }
 pub fn admin() -> bool { ROLE.with_borrow(|s| s.as_str() == "admin") }
 
 #[unconfined]

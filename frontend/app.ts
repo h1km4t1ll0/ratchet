@@ -1,6 +1,6 @@
 import { conversation } from './chat/run.js'
 import { dismissMcpMatches } from './chat/mcp.js'
-import { taskMessagesBehind } from './chat/tasks.js'
+import { keepTaskUsage, taskMessagesBehind } from './chat/tasks.js'
 import { required, errorMessage } from './dom.js'
 import type { User, State, Members, Stats, Patch, Message } from './types.js'
 import { controls, locationFor } from './inside.js'
@@ -227,6 +227,7 @@ async function render(next = page, reset = false, destination?: string) {
   if (!reset && $<HTMLFormElement>('#compose')) draft = required<HTMLTextAreaElement>('#compose textarea').value
   if (page !== next) modes.choose(null)
   page = next
+  keepTaskUsage(state.task, s?.task)
   s = state
   const hash = locationFor(page, id)
   if (!routes.routing && !same && location.hash !== hash) history.pushState(null, '', hash)

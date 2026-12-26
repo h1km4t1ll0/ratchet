@@ -1,14 +1,38 @@
 import type { BackgroundTask, Message, State } from '../types.js'
 import type { Workspace, Commands } from '../app/workspace.js'
-import { tr } from '../i18n.js'
+import { locale, tr } from '../i18n.js'
 import { button, field, h, submit } from '../controls.js'
 import { errorMessage, find, required } from '../dom.js'
 import { icon } from '../art.js'
 import { formState } from '../hex/forms.js'
 
 export const taskActive = (task: State['task']) => task?.status === 'running' || task?.status === 'stopping'
-const resumable = (task: BackgroundTask) => task.completed < task.phases &&
+const paused = (task: BackgroundTask) => task.completed < task.phases &&
   ['stopped', 'interrupted', 'failed'].includes(task.status)
+const exhausted = (task: BackgroundTask) => paused(task) && task.callLimit != null && task.callsUsed != null &&
+  task.callLimit - task.callsUsed < task.phases - task.completed
+const resumable = (task: BackgroundTask) => paused(task) && !exhausted(task)
+
+function taskUsage({ callLimit, callsUsed, meteredCalls, reportedTokens }: BackgroundTask) {
+  if (callLimit == null || callsUsed == null) return ''
+  const attempts = `<span>${tr('Model attempts')} · ${h(callsUsed)} / ${h(callLimit)}</span>`
+  if (!meteredCalls || reportedTokens == null) return attempts
+  const coverage = meteredCalls < callsUsed ? ` (${meteredCalls} / ${callsUsed})` : ''
+  return attempts + `<span>${tr('Tokens by provider data')} · ${h(reportedTokens.toLocaleString(locale) + coverage)}</span>`
+}
+
+function copyUsage(task: BackgroundTask, source: BackgroundTask) {
+  const { callLimit, callsUsed, meteredCalls, reportedTokens } = source
+  Object.assign(task, { callLimit, callsUsed, meteredCalls, reportedTokens, updated: Math.max(task.updated, source.updated) })
+}
+
+// Counters never decrease within one run. A navigation read or a delayed
+// Stop response may predate a poll even when both share a timestamp.
+export function keepTaskUsage(task: State['task'], latest: State['task']) {
+  if (!task || !latest || task.id !== latest.id || task.runId !== latest.runId) return
+  if ((task.callsUsed ?? 0) < (latest.callsUsed ?? 0) || (task.meteredCalls ?? 0) < (latest.meteredCalls ?? 0) ||
+      (task.reportedTokens ?? 0) < (latest.reportedTokens ?? 0)) copyUsage(task, latest)
+}
 
 function taskLabel(status: BackgroundTask['status']) {
   return {
@@ -103,6 +127,8 @@ function taskOutline({ outline, completed, phases, status }: BackgroundTask) {
 export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, number>) {
   const { status, prompt, completed, phases, runId } = task
   const label = taskLabel(status)
+  const usage = taskUsage(task)
+  const warning = exhausted(task) ? tr('Too few attempts left to finish. Start a new task.') : ''
   const control = status === 'running' ? button('taskStop', 'stop', tr('Stop'), runId)
     : resumable(task) ? button('taskResume', 'play', tr('Resume'), runId) : ''
   const links = [...reports.values()].map(phase => button('taskReport', null, String(phase), phase,
@@ -118,9 +144,11 @@ export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, numb
     <div role="status" class="task-status"><b>${label}</b>
       <span>${tr('Phases completed')} · ${completed} / ${phases}</span></div>
     <progress max="${phases}" value="${completed}" aria-label="${h(tr('Phases completed'))}"></progress>
+    ${usage ? `<div class="task-usage task-status">${usage}</div>` : ''}
     ${taskOutline(task)}
     ${links.length ? `<div class="task-reports">${tr('Reports')}${links.join('')}</div>` : ''}
-    ${task.error ? `<p class="danger">${h(tr(task.error))}</p>` : ''}
+    ${task.error && tr(task.error) !== warning ? `<p class="danger">${h(tr(task.error))}</p>` : ''}
+    ${warning ? `<p class="danger task-budget-warning">${h(warning)}</p>` : ''}
   </section>`
 }
 
@@ -133,11 +161,15 @@ interface TaskView {
 
 type TaskCommand = 'taskStart' | 'taskResume' | 'taskStop'
 
+function samePhase(a: State['task'], b: State['task']) {
+  return a?.id === b?.id && a?.runId === b?.runId && a?.status === b?.status &&
+    a?.completed === b?.completed
+}
+
 // Returning to a chat gives us a new state object, even if the worker has
 // not moved. Suppress duplicate clicks on the same recorded checkpoint.
 function sameCheckpoint(a: State['task'], b: State['task']) {
-  return a?.id === b?.id && a?.runId === b?.runId && a?.status === b?.status &&
-    a?.completed === b?.completed && a?.updated === b?.updated
+  return samePhase(a, b) && a?.updated === b?.updated
 }
 
 // The worker owns progress. Viewing a card, polling it or reopening a chat
@@ -191,7 +223,19 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
   function show(task: BackgroundTask | null, start = false) {
     const state = app.state
     const previous = state.task
-    const changed = !sameCheckpoint(previous, task) || previous?.error !== task?.error
+    keepTaskUsage(task, previous)
+    const usageChanged = task?.callsUsed !== previous?.callsUsed || task?.callLimit !== previous?.callLimit ||
+      task?.meteredCalls !== previous?.meteredCalls || task?.reportedTokens !== previous?.reportedTokens
+    // Keep the checkpoint object alive for an in-flight message read or Stop.
+    // A provider update alone never replaces the card or loads the thread.
+    if (usageChanged && !missed && task && previous && samePhase(task, previous) && task.error === previous.error &&
+        exhausted(task) === exhausted(previous) && previous.callLimit != null && previous.callsUsed != null) {
+      copyUsage(previous, task)
+      const usage = here(task.id) && find('#feed .task-card .task-usage')
+      if (usage && usage.closest<HTMLElement>('.task-card')?.dataset.run === task.runId) usage.innerHTML = taskUsage(task)
+      return
+    }
+    const changed = usageChanged || !sameCheckpoint(previous, task) || previous?.error !== task?.error
     if (!changed && !missed) return
     if (task && here(task.id)) {
       const loaded = previous?.runId === task.runId ? pendingReports.get(previous) ?? previous.completed : 0
@@ -253,7 +297,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
     const original = required<HTMLTextAreaElement>('#compose textarea')
     const draft = !command && canCopyDraft(original.value) ? original.value : ''
     const insert = draft ? `<button id="taskDraft" type="button" class="quiet">${icon('copy', 15)}${tr('Insert draft')}</button>` : ''
-    const warning = previous && resumable(previous)
+    const warning = previous && paused(previous)
       ? `<p class="task-warning">${tr('Starting a new task replaces the paused task. Its replies stay in the chat.')}
           ${button('open', 'chat', tr('Open'), previous.id, 'quiet')}</p>` : ''
     dialog(tr('Background task'), `<form id="taskStart">
@@ -264,6 +308,9 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
       ${draft ? `<small>${tr('Provider will receive chat context upon sending.')}</small>` : ''}
       <label class="phase-limit">${tr('Phases')} · 2–12
         <input type="number" name="phases" value="3" required min="2" max="12" step="1"></label>
+      <label class="phase-limit"><span>${tr('Model attempt limit')} · <span id="taskRange"></span></span>
+        <input type="number" name="callLimit" required step="1" aria-describedby="taskLimitHint"></label>
+      <small id="taskLimitHint">${tr('Failed and cancelled calls count toward the limit.')}</small>
       ${warning}
       <div class="hex-error" role="alert"></div>
       <div class="hex-bottom">${button('close', null, tr('Cancel'), '', 'quiet')}${submit(tr('Start task'))}</div>
@@ -271,18 +318,31 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
     const form = required<HTMLFormElement>('#taskStart', modal)
     const input = required<HTMLTextAreaElement>('textarea', form)
     const phases = required<HTMLInputElement>('[name=phases]', form)
+    const limit = required<HTMLInputElement>('[name=callLimit]', form)
+    const range = required('#taskRange', form)
+    const steps = Number(app.state.config.steps)
     const start = required<HTMLButtonElement>('.primary', form)
     const meter = required('#taskBytes', form)
     const copy = form.querySelector<HTMLButtonElement>('#taskDraft')
     const current = () => here(id) && form.isConnected && modal.open && original.isConnected
     let inserted = false
+    let customLimit = false
     input.value = command?.replace(/^\/task\s*/, '') || ''
-    const update = () => {
+    const update = (event?: Event) => {
+      if (event?.target === limit) customLimit = limit.valueAsNumber !== Number(limit.max)
+      if (phases.validity.valid && (!event || event.target === phases)) {
+        const count = phases.valueAsNumber
+        limit.min = String(count)
+        limit.max = String(count * steps)
+        if (!customLimit) limit.value = limit.max
+        range.textContent = limit.min === limit.max ? limit.min : `${limit.min}–${limit.max}`
+      }
       const bytes = new TextEncoder().encode(input.value.trim()).length
       if (copy) copy.hidden = !!input.value || original.value !== draft || !canCopyDraft(draft)
       meter.textContent = bytes + ' / 8192 B'
       meter.classList.toggle('danger', bytes > 8192)
-      start.disabled = !bytes || bytes > 8192 || !phases.validity.valid
+      range.classList.toggle('danger', !limit.validity.valid)
+      start.disabled = !bytes || bytes > 8192 || !phases.validity.valid || !limit.validity.valid
     }
     form.oninput = update
     if (copy) copy.onclick = () => {
@@ -307,9 +367,11 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
       void wait(form, start, tr('Working'), async () => {
         const request = begin('taskStart')
         try {
-          const reviewed = previous && resumable(previous)
+          const reviewed = previous && paused(previous)
             ? { runId: previous.runId, completed: previous.completed } : {}
-          const task = await api('taskStart', { id, prompt, phases: phases.valueAsNumber, ...reviewed })
+          const task = await api('taskStart', {
+            id, prompt, phases: phases.valueAsNumber, callLimit: limit.valueAsNumber, ...reviewed,
+          })
           if (!task || task.id !== id) throw Error(tr('Could not confirm the task result'))
           if (!request.current()) return request.reconcile()
           if (current()) {
