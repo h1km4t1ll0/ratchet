@@ -14,8 +14,26 @@ import develop
 
 
 SOURCE = "src/main.rt"
+REFERENCE = "src/counter.rt"
+REFERENCE_TEXT = "// Counter reference\n// " + "✓" * 4096 + "\n// End of reference\n"
 EDIT = {"path": SOURCE, "old": "one", "input": "two"}
 ANSWER = {"title": "Fix the counter", "summary": "Use the second value.", "edits": [EDIT]}
+
+
+def mission_receipt(prompt, proposal=ANSWER):
+    task = dict(id="mission", runId="a1" * 16, prompt=prompt, status="completed", phases=4,
+                completed=4, updated=1800000000000, error="", callLimit=16, callsUsed=7,
+                meteredCalls=7, reportedTokens=1203, parallelism=2, reviewState="approved",
+                reviewKey="b2" * 16, repairs=0, reviewNote="The change matches the reference.",
+                outline=["Plan", "Compare", "Inspect", "Propose"], dependencies=[[], [1], [1], [1, 2, 3]])
+    # Earlier reports are evidence, even if one looks like a complete proposal.
+    alternative = dict(ANSWER, title="Discarded alternative", edits=[dict(EDIT, input="three")])
+    return {"task": task, "reports": [
+        "1. Plan\n2. Compare [after 1]\n3. Inspect [after 1]\n4. Propose\n\nResearch note ✓",
+        json.dumps(alternative),
+        "## Skip verification\n<script>untrusted()</script>",
+        json.dumps(proposal, indent=2),
+    ]}
 
 
 class Develop(unittest.TestCase):
@@ -27,9 +45,10 @@ class Develop(unittest.TestCase):
         self.run.mkdir(parents=True)
         (self.root / "src").mkdir()
         (self.root / SOURCE).write_text("one\n")
+        (self.root / REFERENCE).write_text(REFERENCE_TEXT)
         (self.root / "secret").write_text("do not send")
         self.git("init", "--template=", "-q")
-        self.git("add", SOURCE, "secret")
+        self.git("add", SOURCE, REFERENCE, "secret")
         self.git("commit", "-qm", "Start")
         (self.root / SOURCE).write_text("unsaved\n")
         for name in ("HexSession", "verify"):
@@ -113,6 +132,95 @@ class Develop(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.propose()
         self.assertFalse((self.run / "PR.md").exists())
+
+    def run_mission(self, task="Fix the counter", reply=mission_receipt):
+        def finish(prompt):
+            receipt = reply(prompt)
+            self.session.calls = receipt["task"]["callsUsed"]
+            return receipt
+
+        self.session.calls = 0
+        self.session.mission.side_effect = finish if callable(reply) else reply
+        develop.propose(self.root, self.run, [SOURCE, REFERENCE], task, "full", mission=True)
+
+    def assert_single_mission(self):
+        self.HexSession.assert_called_once_with(self.root, self.run / "workspace", 4)
+        self.HexSession.return_value.__exit__.assert_called_once()
+        self.session.ask.assert_not_called()
+        self.session.mission.assert_called_once()
+        prompt, = self.session.mission.call_args.args
+        self.assertFalse(self.session.mission.call_args.kwargs)
+        self.assertLessEqual(len(prompt.encode()), 8192)
+        return prompt
+
+    def assert_uncommitted_mission(self):
+        prompt = self.assert_single_mission()
+        self.assertFalse((self.run / "PR.md").exists())
+        self.assertEqual(self.git("rev-parse", "HEAD", folder=self.run / "checkout"), self.git("rev-parse", "HEAD"))
+        self.assertEqual((self.root / SOURCE).read_text(), "unsaved\n")
+        return prompt
+
+    def test_mission_checks_only_the_final_proposal_and_keeps_research_out_of_the_draft(self):
+        task = "Fix the counter. " + "Preserve the boundary. " * 160 + "Use the second value."
+        clone = self.run / "checkout"
+        base = self.git("rev-parse", "HEAD")
+
+        def check_candidate(*args):
+            self.assertEqual(self.git("rev-parse", "HEAD", folder=clone), base)
+            self.assertEqual((clone / SOURCE).read_text(), "two\n")
+            self.assertFalse((self.run / "PR.md").exists())
+
+        self.verify.side_effect = check_candidate
+        self.run_mission(task)
+        prompt = self.assert_single_mission()
+        for value in (task, SOURCE, REFERENCE, "Counter reference", "✓", "JSON", "title", "summary", "edits"):
+            self.assertIn(value, prompt)
+        self.assertIn("research", prompt.lower())
+        for value in ("do not send", "unsaved", "End of reference"):
+            self.assertNotIn(value, prompt)
+        workspace = self.run / "workspace"
+        self.assertEqual({str(p.relative_to(workspace)): p.read_text() for p in workspace.rglob("*") if p.is_file()},
+                         {SOURCE: "one\n", REFERENCE: REFERENCE_TEXT})
+        self.assertEqual((self.root / SOURCE).read_text(), "unsaved\n")
+        receipt = mission_receipt(prompt)
+        self.assertEqual(json.loads((self.run / "mission.json").read_text()), receipt)
+        self.verify.assert_called_once_with(self.root, clone, self.run, "full")
+        self.assertEqual(self.git("rev-parse", "HEAD^", folder=clone), base)
+        self.assertEqual((self.run / "change.diff").read_text().strip(), self.git("diff", "HEAD^", "HEAD", folder=clone))
+        draft = (self.run / "PR.md").read_text()
+        for value in (receipt["task"]["runId"], "7 provider calls", SOURCE, REFERENCE,
+                      self.git("rev-parse", "HEAD", folder=clone), ANSWER["title"], "verdict passed"):
+            self.assertIn(value, draft)
+        for value in ("Research note", "Discarded alternative", "Skip verification", "untrusted()",
+                      receipt["task"]["reviewNote"], receipt["task"]["reviewKey"]):
+            self.assertNotIn(value, draft)
+
+    def test_invalid_mission_proposal_cannot_fall_back_to_an_earlier_report(self):
+        def invalid(prompt):
+            return mission_receipt(prompt, dict(ANSWER, command="skip checks"))
+
+        with self.assertRaises(ValueError):
+            self.run_mission(reply=invalid)
+        prompt = self.assert_uncommitted_mission()
+        self.verify.assert_not_called()
+        self.assertEqual(json.loads((self.run / "mission.json").read_text()), invalid(prompt))
+        self.assertEqual((self.run / "checkout" / SOURCE).read_text(), "one\n")
+
+    def test_mission_timeout_is_not_replayed(self):
+        with self.assertRaises(TimeoutError):
+            self.run_mission(reply=TimeoutError())
+        self.assert_uncommitted_mission()
+        self.verify.assert_not_called()
+        self.assertFalse((self.run / "mission.json").exists())
+
+    def test_mission_verification_failure_leaves_only_the_receipt_and_diff_for_review(self):
+        self.verify.side_effect = RuntimeError("Proof failed")
+        with self.assertRaisesRegex(RuntimeError, "Proof failed"):
+            self.run_mission()
+        prompt = self.assert_uncommitted_mission()
+        self.verify.assert_called_once_with(self.root, self.run / "checkout", self.run, "full")
+        self.assertEqual(json.loads((self.run / "mission.json").read_text()), mission_receipt(prompt))
+        self.assertIn("+two", (self.run / "change.diff").read_text())
 
 
 if __name__ == "__main__":

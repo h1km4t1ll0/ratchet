@@ -16,6 +16,18 @@ SPEC = importlib.util.spec_from_file_location("develop_session", ROOT / "runtime
 session = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(session)
 
+MISSION = '  Inspect "input".\nUse the literal $HOME. λ  '
+
+
+def receipt(**changes):
+    task = dict(id="mission", runId="a1" * 16, prompt=MISSION, phases=4, completed=4,
+                status="completed", updated=123456, error="", callLimit=16, callsUsed=5,
+                meteredCalls=3, reportedTokens=42, dependencies=[[], [1], [1], [1, 2, 3]],
+                parallelism=2, reviewState="approved", reviewKey="b" * 32,
+                repairs=0, reviewNote="Matches the request.")
+    task.update(changes)
+    return dict(task=task, reports=["Plan", "First λ", "Second", '  {"result":"λ"}\n'])
+
 
 class SessionTests(unittest.TestCase):
     def setUp(self):
@@ -47,6 +59,9 @@ class SessionTests(unittest.TestCase):
         self.increment = 2
         self.stale = False
         self.answer = '  {"result":"λ"}\n'
+        self.missions = []
+        self.receipt = json.dumps(receipt()).encode()
+        self.mission_calls = 5
 
     def mock(self, name, **kwargs):
         stub = patch.object(session.subprocess, name, **kwargs)
@@ -59,7 +74,10 @@ class SessionTests(unittest.TestCase):
     def compose(self, cmd, *, env, cwd, timeout, input=None, **kwargs):
         self.assertEqual(cmd[:2], ["docker", "compose"])
         self.assertNotEqual(cwd, self.workspace)
-        self.assertTrue(0 < timeout <= 600)
+        if cmd[-1] == "develop-mission":
+            self.assertTrue(16 * 225 <= timeout <= 4500)
+        else:
+            self.assertTrue(0 < timeout <= 600)
         self.assertNotIn("live", env.values())
         self.assertEqual(Path(env["COMPOSE_FILE"]), self.root / "runtime/develop/compose.yaml")
         self.assertEqual(env["COMPOSE_DISABLE_ENV_FILE"], "1")
@@ -69,12 +87,25 @@ class SessionTests(unittest.TestCase):
         out = b""
         if "ps" in cmd:
             self.configured = False
+            self.calls = 0
             if self.busy:
                 out = b"previous\n"
         if "psql" in cmd:
             self.assertIn(env["HEX_GATEWAY"].encode(), input)
             self.assertNotIn(env["HEX_GATEWAY"], " ".join(cmd))
-        if "exec" in cmd and "engine" in cmd:
+        if cmd[-1] == "develop-mission":
+            self.assertEqual(cmd[cmd.index("exec"):],
+                             ["exec", "-T", "engine", "/app/bin/ratchet", "develop-mission"])
+            self.assertTrue(input.endswith(b"\n"))
+            self.assertEqual(input.count(b"\n"), 1)
+            self.missions.append(json.loads(input))
+            self.calls = self.mission_calls
+            if self.fail_at == "mission":
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            if self.fail_at == "disconnect":
+                self.bridge.poll.return_value = 1
+            out = self.receipt
+        elif "exec" in cmd and "engine" in cmd:
             request = json.loads(input)
             self.api.append(request)
             op = request["op"]
@@ -91,7 +122,7 @@ class SessionTests(unittest.TestCase):
             if self.configured:
                 config.update(provider="codex", model="Codex", toolProtocol="json",
                               tools="write" if self.stale else "list,read,search",
-                              steps="4", canPropose=False)
+                              steps=self.steps, canPropose=False)
             return dict(project="", sessions=[], plugin=False, mcpServers=[], config=config)
         if op == "models":
             return ["Codex"]
@@ -101,6 +132,8 @@ class SessionTests(unittest.TestCase):
         if op == "stats":
             return dict(usage=dict(count=self.calls, failed=0))
         self.assertIn(op, ("connection", "limits", "permissions"))
+        if op == "limits":
+            self.steps = self.api[-1]["steps"]
         if op == "connection":
             self.configured = True
         return True
@@ -196,6 +229,99 @@ class SessionTests(unittest.TestCase):
         self.assertEqual([r["op"] for r in self.api].count("chat"), 1)
         self.kill.assert_called_once_with(self.bridge.pid, signal.SIGKILL)
         self.assertIn("down", self.commands[-1])
+
+    def test_mission_needs_an_unused_four_step_session_and_bounded_text(self):
+        with self.assertRaises(RuntimeError):
+            self.open().mission(MISSION)
+        with self.open(steps=3) as agent:
+            with self.assertRaises(RuntimeError):
+                agent.mission(MISSION)
+        with self.open() as agent:
+            for prompt in (None, 42, " \n ", "λ" * 4097):
+                with self.assertRaises(ValueError):
+                    agent.mission(prompt)
+            agent.ask("Earlier request", "chat")
+            with self.assertRaises(RuntimeError):
+                agent.mission(MISSION)
+        self.assertEqual(self.missions, [])
+
+    def test_one_mission_preserves_order_and_disables_more_requests(self):
+        for repairs, calls, prompt in ((0, 5, MISSION), (1, 7, MISSION), (1, 16, "λ" * 4096)):
+            expected = receipt(repairs=repairs, callsUsed=calls, prompt=prompt)
+            self.receipt = json.dumps(expected, ensure_ascii=False).encode() + b"\n"
+            self.mission_calls = calls
+            with self.subTest(calls=calls), self.open() as agent:
+                self.assertEqual(agent.mission(prompt), expected)
+                self.assertEqual(agent.calls, calls)
+                self.assertEqual(self.missions, [dict(prompt=prompt)])
+                self.assertEqual(self.api[-1], dict(op="stats"))
+                with self.assertRaises(RuntimeError):
+                    agent.mission(prompt)
+                with self.assertRaises(RuntimeError):
+                    agent.ask("Another request", "chat")
+                self.assertEqual(len(self.missions), 1)
+                self.missions.clear()
+        self.assertNotIn("chat", [r["op"] for r in self.api])
+
+    def assert_mission_rejected(self):
+        before = len(self.missions)
+        with self.open() as agent:
+            with self.assertRaises(RuntimeError):
+                agent.mission(MISSION)
+            self.assertIn("down", self.commands[-1])
+            self.assertEqual(agent.calls, 0)
+            with self.assertRaises(RuntimeError):
+                agent.mission(MISSION)
+            with self.assertRaises(RuntimeError):
+                agent.ask("Retry", "chat")
+        self.assertEqual(len(self.missions), before + 1)
+
+    def test_invalid_or_unapproved_mission_cannot_supply_a_proposal(self):
+        for change in (
+            dict(id="other"), dict(runId="a" * 31), dict(runId="A" * 32), dict(runId=None),
+            dict(prompt=MISSION.strip()), dict(phases=3), dict(completed=3), dict(status="running"),
+            dict(reviewState="checking"), dict(repairs=2), dict(repairs=False), dict(reviewNote="  "),
+            dict(reviewNote="bad\nnote"), dict(reviewNote="λ" * 257), dict(parallelism=1),
+            dict(callLimit=17), dict(callsUsed=4), dict(callsUsed=5.0), dict(callsUsed=17),
+            dict(repairs=1, callsUsed=6), dict(error="failed"), dict(reviewDraft="private"),
+        ):
+            with self.subTest(fields=tuple(change)):
+                self.mission_calls = int(change.get("callsUsed", 5))
+                self.receipt = json.dumps(receipt(**change)).encode()
+                self.assert_mission_rejected()
+
+    def test_malformed_mission_receipt_ends_the_session(self):
+        for raw in (b"{}", b"null", b"[]", b"\xff", b"truncated", self.receipt + b"{}",
+                    b'{"task":{},' + self.receipt[1:], self.receipt.replace(
+                        b'"repairs": 0', b'"repairs": 1, "repairs": 0')):
+            self.receipt = raw
+            self.assert_mission_rejected()
+        for reports in ("1234", ["a"] * 3, ["a"] * 5, [1, "b", "c", "d"],
+                        ["a", " \n", "c", "d"], ["a", "b", "c", "λ" * 32769]):
+            self.receipt = json.dumps(dict(receipt(), reports=reports)).encode()
+            self.assert_mission_rejected()
+
+    def test_ambiguous_mission_dispatch_is_never_replayed(self):
+        for failure in ("mission", "count", "disconnect"):
+            self.fail_at = failure
+            self.mission_calls = 6 if failure == "count" else 5
+            self.assert_mission_rejected()
+
+    def test_mission_checks_pairing_before_dispatch_and_requires_usage_afterward(self):
+        with self.open() as agent:
+            self.bridge.poll.return_value = 1
+            with self.assertRaises(RuntimeError):
+                agent.mission(MISSION)
+            self.assertEqual(self.missions, [])
+            self.assertIn("down", self.commands[-1])
+        self.bridge.poll.return_value = None
+        with self.open() as agent:
+            self.fail_at = "stats"
+            with self.assertRaises(RuntimeError):
+                agent.mission(MISSION)
+            self.assertEqual(self.missions, [dict(prompt=MISSION)])
+            self.assertIn("down", self.commands[-1])
+            self.assertEqual(agent.calls, 0)
 
 
 if __name__ == "__main__":

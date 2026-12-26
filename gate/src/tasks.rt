@@ -1,3 +1,14 @@
+/// Only an approved, complete mission can leave the task worker.
+/// The caller checks each report's run and phase before counting it.
+#[total]
+pub fn mission_release(same: bool, finished: bool, approved: bool, completed: usize, reports: usize) -> bool
+    ensures { result ≡ (((same && finished) && approved) && (eqb completed 4 && eqb reports 4)) }
+    ensures reviewed { result ≡ true → (same && approved) ≡ true }
+    ensures complete { result ≡ true → (eqb completed 4 && eqb reports 4) ≡ true }
+{
+    same && finished && approved && completed == 4 && reports == 4
+}
+
 /// A worker may request a phase only for its own live task. All budgets
 /// are checked again after loading a record, including after a restart.
 #[total]

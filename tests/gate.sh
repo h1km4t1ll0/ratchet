@@ -76,6 +76,11 @@ expect_rejection task_restart 's/completed > 0/completed >= 0/' 'restarting with
 expect_rejection read_page 's/page > 0/page >= 0/' 'a zero workspace page'
 expect_rejection read_page 's/page <= last/page <= 8/' 'a workspace page past the end of the file'
 expect_rejection read_page 's/last <= 8/last <= 9/' 'a read beyond the workspace file limit'
+expect_rejection mission_release 's/^    same && finished/    finished/' 'an unrelated development mission'
+expect_rejection mission_release 's/^    same && finished/    same/' 'an unfinished development mission'
+expect_rejection mission_release 's/finished && approved/finished/' 'a proposal without review'
+expect_rejection mission_release 's/completed == 4/completed <= 4/' 'a mission missing its last checkpoint'
+expect_rejection mission_release 's/reports == 4/reports <= 4/' 'a mission missing the reviewed report'
 if [ "${1:-}" = --smoke ]; then exit 0; fi
 
 expect_rejection promote 's/^    after > before/    after >= before/' 'a first-round tie'

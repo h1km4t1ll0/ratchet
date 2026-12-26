@@ -15,6 +15,53 @@ import time
 
 TOOLS = "list,read,search"
 ASK_SECONDS = 600
+# Allow all 16 turns to run sequentially at the engine's four-minute limit.
+MISSION_SECONDS = 4200
+
+
+def _unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate mission receipt field.")
+    return fields
+
+
+def _text(value, limit):
+    return isinstance(value, str) and bool(value.strip()) and len(value.encode()) <= limit
+
+
+def _approved(task, prompt, calls):
+    # Accept only public fields from a completed, reviewed four-phase task.
+    required = dict(id="mission", prompt=prompt, phases=4, completed=4, status="completed",
+                    reviewState="approved", parallelism=2, callLimit=16, callsUsed=calls)
+    extra = {"runId", "repairs", "reviewNote", "reviewKey", "updated", "error",
+             "meteredCalls", "reportedTokens", "dependencies", "outline"}
+    if not isinstance(task, dict) or set(task) - required.keys() - extra:
+        return False
+    for key, value in required.items():
+        if type(task.get(key)) is not type(value) or task[key] != value:
+            return False
+    run = task.get("runId")
+    repairs = task.get("repairs")
+    note = task.get("reviewNote")
+    return (isinstance(run, str) and re.fullmatch(r"[a-f0-9]{32}", run)
+            and type(repairs) is int and repairs in (0, 1)
+            and 5 + 2 * repairs <= calls <= 16 and task.get("error", "") == ""
+            and _text(note, 512) and not re.search(r"[\x00-\x1f\x7f-\x9f]", note))
+
+
+def _mission_receipt(raw, prompt, calls):
+    try:
+        result = json.loads(raw.decode(), object_pairs_hook=_unique_fields)
+        if isinstance(result, dict) and set(result) == {"task", "reports"}:
+            reports = result["reports"]
+            if (isinstance(reports, list) and len(reports) == 4
+                    and all(_text(report, 65536) for report in reports)
+                    and _approved(result["task"], prompt, calls)):
+                return result
+    except (ValueError, RecursionError):
+        pass
+    raise RuntimeError("Could not confirm the approved mission and its provider requests.")
 
 
 def _check_stage(path: Path):
@@ -209,6 +256,29 @@ class HexSession:
                 raise RuntimeError("Unconfirmed assistant response or unexpected request count.")
             self.calls = count
             return answer
+        except BaseException:
+            self.close()
+            raise
+
+    def mission(self, prompt: str) -> dict:
+        """Run one reviewed mission and preserve the engine's four reports in order."""
+        if not self._ready or self.steps != 4 or self.calls:
+            raise RuntimeError("A mission requires a fresh session with a four-step limit.")
+        if not _text(prompt, 8192):
+            raise ValueError("Supply a mission prompt of up to 8 KiB.")
+        request = json.dumps({"prompt": prompt}, ensure_ascii=False) + "\n"
+        # Consume this session before dispatch. A lost response cannot tell us
+        # how many calls were made or which reports reached the database.
+        self._ready = False
+        try:
+            self._check_bridge()
+            raw = self._compose("exec", "-T", "engine", "/app/bin/ratchet", "develop-mission",
+                                data=request.encode(), timeout=MISSION_SECONDS)
+            calls = self._usage()
+            self._check_bridge()
+            receipt = _mission_receipt(raw, prompt, calls)
+            self.calls = calls
+            return receipt
         except BaseException:
             self.close()
             raise

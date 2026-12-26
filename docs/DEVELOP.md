@@ -15,12 +15,26 @@ The disposable Compose project uses cached images. On a new host, pull `postgres
 
 Repeat `--file` for up to eight existing Rattle files under `src/`. Each file can be up to 64 KiB. Choose a focused task and include the behavior that must stay unchanged. **Only select files you can send to Codex.** Filename and key-pattern checks catch some common mistakes. They cannot identify every secret. The task itself goes to Codex and may also remain in your shell history.
 
+## Give the change a research and review pass
+
+```sh
+./ratchet develop --mission --file src/tasks/outline.rt \
+  "Reject numbered plan titles containing a zero-width space. Keep valid Unicode titles intact."
+```
+
+The [development command in Rattle](../src/tasks/mission.rt) starts one four-phase task in the temporary tenant database. The planner identifies the relevant code. Two researchers can work concurrently when their plan gives them independent inputs. One looks for an exact excerpt to edit and the other checks edge cases. The final phase uses the findings and source excerpts to propose literal replacements. A fresh Codex context reviews the complete proposal. It can ask for one correction, which must pass a new review. A failed review stops the run before the checkout changes.
+
+The mission shares a limit of 16 calls, including review and correction. The host allows 70 minutes for this step. The ordinary command keeps its four-call budget. A mission needs a recent [checked engine](DEVELOPMENT.md#reuse-a-checked-engine-in-an-isolated-checkout). It never switches to the ordinary command after a failure.
+
+The mission uses the same phase checkpoints as a [chat task](TASKS.md), with a single-use database that the host removes on exit. Closing the host command cancels the run. There is no automatic replay or cross-run resume. Model approval allows the host to try the proposed edits in the private checkout. The Rattle verdict, offline tests and your review still apply.
+
 ## Review a result
 
 The command prints a private directory under `build/develop/`. In that directory:
 
 - `checkout/` contains the separate repository and its local `hex/draft-…` branch. It has no remote and starts with one snapshot of your committed tree.
 - `workspace/` contains read-only inputs for the session. `response.json` records the generated answer and confirmed provider call count.
+- For an approved mission, `mission.json` contains the exact goal, public task status, budget and four ordered reports. Only the last report supplies edits. These records may contain source text.
 - `change.diff` contains the proposed changes. Read it alongside `checks.log` and the local pull request draft in `PR.md`.
 - Treat generated text and compiler diagnostics as untrusted. Keep the directory private. Git ignores it in the parent repository.
 
@@ -41,7 +55,7 @@ The command never pushes, opens a GitHub pull request, changes a tenant or insta
 
 ## What runs
 
-The [host adapter](../runtime/develop/develop.py) starts a separate [Compose project](../runtime/develop/compose.yaml) with temporary PostgreSQL storage, an internal network and a verified Rattle engine. It pairs with the signed-in Codex CLI for this run only. It checks the provider and read-only file permissions before sending one chat request. The turn has a four-call budget, including any calls after reading a file. There is no local model fallback.
+The [host adapter](../runtime/develop/develop.py) starts a separate [Compose project](../runtime/develop/compose.yaml) with temporary PostgreSQL storage, an internal network and a verified Rattle engine. It pairs with the signed-in Codex CLI for this run only. It checks the provider and read-only file permissions before sending a chat request or starting a mission. There is no local model fallback.
 
 Hex can list, read and search the selected copies. Each read shows up to 8,192 Unicode characters. A longer file includes the number of the next page. Hex can request it with the same path and `"page":"2"`, for example. Each page uses one tool step. With four model calls, Hex can read at most three pages before its final answer. For a long module, name the function in the task so Hex can use search to locate it.
 

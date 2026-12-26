@@ -1,0 +1,92 @@
+// The development host owns the disposable checkout and the verifier.
+// The engine owns planning, task reservations, evidence and final review.
+use super::{Task, CHANGED, OWNER};
+use crate::{Res, codex, config, context, db, json, json::Value, json::quote as q, store};
+use std::io::Read;
+
+#[unconfined]
+pub(super) fn pairing() -> Res<String> {
+    let cfg = config::get()?;
+    if cfg.provider != "codex" || cfg.tools != "list,read,search" || cfg.steps != 4 {
+        return Err("Expected the read-only development profile.".to_string());
+    }
+    codex::connected()
+}
+
+#[unconfined]
+pub(super) fn admit() -> Res<String> {
+    if !db::optional("titles/mission", 1024)?.is_empty()
+        || !db::optional("sessions/mission", 16777216)?.is_empty() {
+        return Err("Expected a fresh development chat.".to_string());
+    }
+    pairing()
+}
+
+// Only the ordered assistant reports belong in the host receipt. Tool
+// output, prompt text and a rejected draft can never supply an edit.
+fn reports(task: &Task, transcript: &str) -> Res<Vec<String>> {
+    let mut result = Vec::new();
+    let mut open = false;
+    for line in transcript.lines() {
+        let row = json::parse(line)?;
+        let index = result.len();
+        match row.field("role")? {
+            "user" => {
+                if open || row.field("taskRun")? != task.run || row.get("phase")?.number()? as usize != index + 1
+                    || row.get("phases")?.number()? != 4 { return Err(CHANGED.to_string()); }
+                open = true;
+            }
+            "assistant" => {
+                if !open || row.field("taskReport")? != task.run || row.get("base")?.number()? as usize != index
+                    || row.field("attempt")?.is_empty() || row.get("decision").is_ok() || row.get("job").is_ok() {
+                    return Err(CHANGED.to_string());
+                }
+                let report = row.field("content")?;
+                context::check_report(report)?;
+                result.push(q(report));
+                open = false;
+            }
+            "action" | "observation" | "count_receipt" if open => {}
+            _ => return Err(CHANGED.to_string()),
+        }
+    }
+    if open { return Err(CHANGED.to_string()); }
+    Ok(result)
+}
+
+#[unconfined]
+fn receipt(run: &str, prompt: &str) -> Res<String> {
+    let task = super::current()?;
+    let same = task.id == "mission" && task.run == run && task.prompt == prompt && task.phases == 4;
+    let finished = task.status == "completed" && !task.active && task.error.is_empty();
+    if !same || !finished { return Err("Development mission did not complete.".to_string()); }
+    let items = reports(&task, &db::load("sessions/mission", 16777216)?)?;
+    if !gate::tasks::mission_release(same, finished, task.review.approved(), task.completed, items.len()) {
+        return Err(CHANGED.to_string());
+    }
+    Ok(format!("{{\"task\":{},\"reports\":[{}]}}", task.render(false), items.join(",")))
+}
+
+// Keep this CLI process alive for the lifetime of the task. The host gives
+// it one prompt over stdin and never retries a lost reply. No HTTP API can
+// select this mode, set the review state or replace the budget.
+#[unconfined]
+pub fn run() -> Res<String> {
+    let mut source = String::new();
+    std::io::stdin().take(65537).read_to_string(&mut source).map_err(crate::ioerr)?;
+    if source.len() > 65536 { return Err("Mission input too large.".to_string()); }
+    let input = json::parse(&source)?;
+    let prompt = input.field("prompt")?;
+    if !matches!(&input, Value::Object(fields) if fields.len() == 1) {
+        return Err("Expected only the development prompt.".to_string());
+    }
+    let request = format!("{{\"id\":\"mission\",\"prompt\":{},\"phases\":4,\"parallelism\":2,\"review\":1,\"callLimit\":16}}", q(prompt));
+    let started = json::parse(&super::begin(&json::parse(&request)?, true)?)?;
+    let run = started.field("runId")?;
+    loop {
+        if let Ok(_owner) = store::lock_named(OWNER) {
+            return receipt(run, prompt);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}

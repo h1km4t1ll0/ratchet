@@ -86,7 +86,9 @@ From a built checkout with Codex signed in, choose the committed Rattle files He
   "Make the error for a missing review reason explain what to return."
 ```
 
-Hex proposes the edit through Codex. Ratchet applies it in a separate local Git repository, runs the Rattle verdict and offline tests, then prepares a branch, diff and PR draft for review. Your working tree and running tenant stay untouched. [See the checks, data boundaries and low-memory option](docs/DEVELOP.md).
+Add `--mission` to have Hex plan the change, investigate the code and its edge cases, then submit the patch for an independent model review. The [Rattle task worker](src/tasks/mission.rt) allows one correction and at most 16 Codex calls.
+
+Ratchet applies the proposed edit in a separate local Git repository, runs the Rattle verdict and offline tests, then prepares a branch, diff and PR draft for human review. Your working tree and running tenant stay untouched. [See the checks, data boundaries and low-memory option](docs/DEVELOP.md).
 
 ## Why Rattle?
 

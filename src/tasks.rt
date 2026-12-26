@@ -2,6 +2,7 @@
 // detached thread. Only opted-in, idle checkpoints can restart at boot.
 pub mod budget;
 mod dependencies;
+pub mod mission;
 mod outline;
 mod parallel;
 mod restart;
@@ -231,7 +232,7 @@ pub fn status() -> Res<String> {
 pub fn startup() -> Res<()> { restart::start_scan() }
 
 #[unconfined]
-fn launch(mut task: Task, owner: File, automatic: bool) -> Res<String> {
+fn launch(mut task: Task, owner: File, automatic: bool, pairing: String) -> Res<String> {
     // An explicit resume can upgrade a pre-budget task. Account for the
     // remaining phases from here, without estimating earlier token use.
     if task.budget.is_none() {
@@ -251,7 +252,7 @@ fn launch(mut task: Task, owner: File, automatic: bool) -> Res<String> {
     let run = task.run;
     std::thread::spawn_detached(move || {
         let _owner = owner;
-        if let Err(e) = scope::enter(&tenant, "task").and_then(|_| worker::run(&run, &claim, waiting)) {
+        if let Err(e) = scope::enter(&tenant, "task").and_then(|_| worker::run(&run, &claim, waiting, &pairing)) {
             // If persistence fails, releasing the owner makes the last
             // durable running record interrupted. Never replay it here.
             eprintln!("background task {run}: {e}");
@@ -262,6 +263,11 @@ fn launch(mut task: Task, owner: File, automatic: bool) -> Res<String> {
 
 #[unconfined]
 pub fn start(v: &Value) -> Res<String> {
+    begin(v, false)
+}
+
+#[unconfined]
+fn begin(v: &Value, development: bool) -> Res<String> {
     if !scope::admin() { return Err("Insufficient permissions".to_string()); }
     let id = store::name(v.field("id")?)?;
     let prompt = v.field("prompt")?;
@@ -275,6 +281,9 @@ pub fn start(v: &Value) -> Res<String> {
     let _control = control()?;
     let owner = store::lock_named(OWNER).map_err(|_| BUSY.to_string())?;
     let _workspace = store::lock()?;
+    // Only the private CLI can request a development mission. Its clean
+    // workspace and provider are checked inside the same admission locks.
+    let pairing = if development { mission::admit()? } else { String::new() };
     let budget = budget::Budget::new(phases, v.get("callLimit").ok())?;
     let parallel = parallel::Parallel::new(v, phases)?;
     let review = review::Review::new(v)?;
@@ -285,6 +294,7 @@ pub fn start(v: &Value) -> Res<String> {
     let saved = db::optional("task", RECORD_BYTES)?;
     let mut revision = String::new();
     if !saved.is_empty() {
+        if development { return Err(BUSY.to_string()); }
         let mut previous = Task::parse(&saved)?;
         previous.recover()?;
         if previous.status != "completed" || v.get("runId").is_ok() || v.get("completed").is_ok()
@@ -313,7 +323,7 @@ pub fn start(v: &Value) -> Res<String> {
         let label: String = prompt.chars().take(64).collect();
         db::save(&title, &label)?;
     }
-    launch(task, owner, false)
+    launch(task, owner, false, pairing)
 }
 
 #[unconfined]
@@ -336,7 +346,7 @@ pub fn resume(v: &Value) -> Res<String> {
         || db::optional(&format!("titles/{}", task.id), 1024)?.is_empty() {
         return Err("Task cannot be resumed.".to_string());
     }
-    launch(task, owner, false)
+    launch(task, owner, false, String::new())
 }
 
 #[unconfined]

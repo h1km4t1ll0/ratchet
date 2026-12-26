@@ -132,11 +132,14 @@ impl Task {
 // The control lock is only needed around state changes. A stop request can
 // still signal a provider call in progress, just as in an interactive chat.
 #[unconfined]
-fn phase(run: &str, claim: &str) -> Res<bool> {
+fn phase(run: &str, claim: &str, pairing: &str) -> Res<bool> {
     let task = {
         let _control = control()?;
         let mut task = current()?;
         if !task.ready(run, claim)? { return Ok(false); }
+        if !pairing.is_empty() && super::mission::pairing()?.as_str() != pairing {
+            return Err("Development pairing changed.".to_string());
+        }
         if !task.restart.unchanged()? {
             task.save("failed", false, "Settings changed. Review the current connection before resuming.")?;
             return Ok(false);
@@ -224,14 +227,14 @@ fn await_pairing(run: &str, claim: &str) -> Res<bool> {
 }
 
 #[unconfined]
-pub(super) fn run(run: &str, claim: &str, waiting: bool) -> Res<()> {
+pub(super) fn run(run: &str, claim: &str, waiting: bool, pairing: &str) -> Res<()> {
     // Let other work use the tenant between phases. Do not retry a model
     // call on failure. Only waiting to acquire the workspace is retried.
     let mut waits = 0;
     loop {
         if waiting && waits == 0 && !await_pairing(run, claim)? { return Ok(()); }
         if let Ok(_workspace) = store::lock() {
-            if !phase(run, claim)? { return Ok(()); }
+            if !phase(run, claim, pairing)? { return Ok(()); }
             waits = 0;
         } else {
             if waits % 10 == 0 {

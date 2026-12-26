@@ -112,7 +112,7 @@ fn resume_checkpoint() -> Res<()> {
     if db::optional(&format!("titles/{}", task.id), 1024)?.is_empty() { return Ok(()); }
     // launch writes a fresh private revision before starting the worker.
     // A conflicting save, a missing acknowledgement or a stale claim aborts.
-    launch(task, owner, true)?;
+    launch(task, owner, true, String::new())?;
     Ok(())
 }
 
