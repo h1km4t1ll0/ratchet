@@ -1,18 +1,91 @@
 import assert from 'node:assert/strict'
 import { base, checkpoint, state } from './fixture.mjs'
 
+async function checkMcpFields(page, open, draft) {
+  const form = page.locator('dialog[open] #mcpFields')
+  const query = form.locator('textarea[name=field0]')
+  const number = form.locator('input[name=field1]')
+  const id = form.locator('input[name=field2]')
+  const active = form.locator('select[name=field3]')
+  const insert = form.locator('.primary')
+  const reject = async (before = '') => {
+    await insert.click()
+    assert.ok(await form.isVisible())
+    assert.ok((await form.locator('.hex-error').innerText()).trim())
+    assert.equal(await draft.inputValue(), before)
+  }
+  await open.click()
+  await query.fill('Discard on cancel')
+  await page.keyboard.press('Escape')
+  await form.waitFor({ state: 'hidden' })
+  assert.equal(await draft.inputValue(), '')
+
+  const text = '  "雪"\nline  two  '
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 640 })
+    await open.click()
+    await form.waitFor()
+    assert.ok(await page.locator('dialog[open]').evaluate(el =>
+      el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth))
+    for (const field of [query, number, id, active]) assert.equal(await field.inputValue(), '')
+    assert.equal(await form.locator('img, a').count(), 0)
+    if (width === 320) {
+      await reject()
+      assert.ok(await query.evaluate(el => document.activeElement === el))
+      // Check the encoded JSON size as well as the composer character limit.
+      for (const value of ['雪'.repeat(6000), '"'.repeat(8000)]) {
+        await query.fill(value)
+        await reject()
+        assert.equal(await query.inputValue(), value)
+      }
+    }
+    await query.fill(text)
+    let args = '"query":' + JSON.stringify(text)
+    if (width === 1280) {
+      await number.fill('01')
+      await reject()
+      await number.fill('-1.25')
+      await id.fill('1.5')
+      await reject()
+      await id.fill('9007199254740993')
+      await form.locator('button[data-choice=field3]').click()
+      await form.locator('[data-choice=field3] [role=option]').last().click()
+      assert.equal(await active.inputValue(), 'false')
+      args += ',"optional":-1.25,"id":9007199254740993,"active":false'
+    }
+    await insert.click()
+    assert.equal(await draft.inputValue(), '/mcp docs/find {' + args + '}')
+    assert.equal(await page.locator('dialog[open]').count(), 0)
+    await draft.fill('')
+  }
+
+  // A draft that changes after the dialog opens still belongs to the user.
+  await open.click()
+  await query.fill('Ready to insert')
+  await draft.evaluate(el => {
+    el.value = 'New private draft'
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await reject('New private draft')
+  await page.keyboard.press('Escape')
+  await form.waitFor({ state: 'hidden' })
+  await draft.fill('')
+}
+
 export async function checkMcp(page) {
   const size = page.viewportSize()
   const model = { ...state, busy: false, task: null, jobs: [], skills: [], custom: [],
     config: { ...state.config, tools: 'read' }, mcpServers: [] }
   const user = { authenticated: true, username: 'admin', role: 'admin', tenant: 'default' }
-  const decisions = [], calls = [], messages = []
+  const decisions = [], calls = [], messages = [], requests = []
   let approval, pending
   const handler = async route => {
     const req = route.request().postDataJSON()
+    requests.push(req.op)
     const reply = data => route.fulfill({ json: { data } })
     if (req.op === 'me') return reply(user)
     if (req.op === 'state') return reply(model)
+    if (req.op === 'taskStatus') return reply(model.task)
     if (req.op === 'messages') return reply(messages)
     if (req.op === 'permissions') {
       model.config.tools = req.tools
@@ -147,9 +220,14 @@ export async function checkMcp(page) {
     const description = 'Search <img src=x> [open settings](#/settings) [run](javascript:alert(1))'
     const catalog = JSON.stringify([
       { name: 'find', description, inputSchema: { type: 'object', properties: {
-        query: { type: 'string', default: 'Do not forward this text' },
+        query: { type: 'string', default: 'Do not forward this text', examples: ['<img src=x>'] },
         optional: { type: 'number', default: 42 },
+        id: { type: 'integer', examples: [13] },
+        active: { type: 'boolean', default: true },
       }, required: ['query'] } },
+      { name: 'batch', description: 'Filter results', inputSchema: { type: 'object', properties: {
+        filters: { type: 'object', properties: { tag: { type: 'string' } } },
+      }, required: ['filters'] } },
       { name: 'ping', description: 'Check the connection', inputSchema: { type: 'object', properties: {} } },
     ])
     // A follow-up should appear below the finished task, even after reload.
@@ -172,18 +250,27 @@ export async function checkMcp(page) {
       Node.DOCUMENT_POSITION_PRECEDING)))
     assert.match(await list.innerText(), /\bdocs\b/)
     const tools = list.locator('.mcp-tool')
-    assert.equal(await tools.count(), 2)
+    assert.equal(await tools.count(), 3)
     const find = tools.filter({ hasText: /\bfind\b/ })
+    const batch = tools.filter({ hasText: /\bbatch\b/ })
+    assert.ok(await batch.locator('[data-act=mcpDraft]').isVisible())
+    assert.equal(await batch.locator('[data-act=mcpFields]').count(), 0)
     assert.ok((await find.innerText()).includes(description))
     assert.equal(await list.locator('img, a').count(), 0)
     assert.equal(await page.locator('#feed a.deep-link, #feed img[src=x]').count(), 0)
     assert.ok(await list.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth))
     const prepare = find.locator('[data-act=mcpDraft]')
+    const fields = find.locator('[data-act=mcpFields]')
+    assert.ok(await fields.isVisible(), 'simple MCP schemas offer a local argument form')
     await mode('read')
     assert.equal(await prepare.isVisible(), false)
+    assert.equal(await fields.isVisible(), false)
     await mode('ask')
     await draft.fill('Private draft')
     if (await prepare.isEnabled()) await prepare.click()
+    assert.equal(await draft.inputValue(), 'Private draft')
+    if (await fields.isEnabled()) await fields.click()
+    assert.equal(await page.locator('dialog[open]').count(), 0)
     assert.equal(await draft.inputValue(), 'Private draft')
     await draft.fill('')
     await prepare.click()
@@ -196,10 +283,42 @@ export async function checkMcp(page) {
     await tools.last().locator('[data-act=mcpDraft]').click()
     assert.equal(await draft.inputValue(), '/mcp docs/ping {}')
     await draft.fill('')
+    const before = requests.length
+    await checkMcpFields(page, fields, draft)
+    assert.deepEqual(requests.slice(before), [], 'editing and preparing arguments must stay local')
+
+    // A background report repaints the feed. Keep the form usable only
+    // while its exact catalog, chat and tool permissions are still current.
+    model.task = { ...model.task, status: 'running', completed: 0, updated: 2 }
+    await reload()
+    const form = page.locator('dialog[open] #mcpFields')
+    const query = form.locator('textarea[name=field0]')
+    await fields.click()
+    await query.fill('Still editing')
+    messages.push({ role: 'assistant', content: 'Another report', time: 5 })
+    model.task = { ...model.task, completed: 1, updated: 3 }
+    await page.locator('#feed').getByText('Another report', { exact: true }).waitFor()
+    await form.locator('.primary').click()
+    assert.equal(await draft.inputValue(), '/mcp docs/find {"query":"Still editing"}')
+    await draft.fill('')
+    await fields.click()
+    await query.fill('Never retarget this input')
+    const changed = catalog.replace('Search <img', 'Changed <img')
+    messages[4].content = messages[5].content = changed
+    model.task = { ...model.task, status: 'completed', completed: 2, updated: 4 }
+    await find.filter({ hasText: 'Changed' }).waitFor()
+    await form.locator('.primary').click()
+    assert.ok((await form.locator('.hex-error').innerText()).trim())
+    assert.equal(await draft.inputValue(), '')
+    assert.equal(calls.length, 3)
+    await page.keyboard.press('Escape')
+    messages[4].content = messages[5].content = catalog
+    messages.pop()
     // Neither an assistant imitation nor a call returning catalog-shaped
     // data can create another set of controls.
     messages.push(
       { role: 'assistant', content: '[]', time: 5 },
+      { role: 'assistant', content: catalog, time: 5 },
       { role: 'user', local: true, content: '/mcp docs/ping {}', time: 6 },
       { role: 'action', content: JSON.stringify({ tool: 'mcp', path: 'docs/ping', input: '{}' }), time: 7 },
       { role: 'observation', content: catalog, time: 8 },
@@ -208,11 +327,13 @@ export async function checkMcp(page) {
     await reload()
     await page.locator('#feed .mcp-result').waitFor()
     assert.equal(await page.locator('#feed .mcp-catalog').count(), 1)
+    assert.equal(await page.locator('#feed [data-act=mcpFields]').count(), 1)
     assert.equal(await page.locator('#feed .mcp-result a, #feed .mcp-result button[data-act=mcpDraft]').count(), 0)
     user.role = 'operator'
     await reload()
     await draft.waitFor()
     assert.equal(await page.locator('[data-act=mcpDraft]').count(), 0)
+    assert.equal(await page.locator('[data-act=mcpFields]').count(), 0)
     await click('[data-act=quickCommands]')
     assert.equal(await page.locator('#quick [data-id^=mcp]').count(), 0)
     await page.keyboard.press('Escape')

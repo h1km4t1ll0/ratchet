@@ -15,8 +15,10 @@ Hex can discover tools and make a single reviewed call to a private [Model Conte
    For [Kubernetes](../deploy/README.md), prepare a private JSON file outside the checkout. Before starting the deployment, run `kubectl -n ratchet create secret generic ratchet-mcp --from-file=servers="$RATCHET_SECRETS/mcp.json"`. A running pod reads the new value on its next restart.
 
 3. As a tenant administrator, enable **Tools → MCP servers**. Choose `/mcp docs` to insert a draft, then send it to inspect the available tools.
-4. Choose **Draft call** on a tool. Hex fills an empty composer with the command and slots for required fields. Replace empty strings or `null` with the values you want. Expand **Input schema** for optional fields and types. Descriptions and example values from the server stay out of the draft.
+4. Choose **Fill in fields** on a tool, enter the required values and select **Insert draft**. For example, enter `release notes` in the `query` field. Hex puts the command in the chat composer for review. It leaves out blank optional fields and keeps explicit values such as zero and **No**. Editing the form stays local.
 5. Send the command, for example `/mcp docs/find {"query":"release notes"}`, or ask Hex to use the tool. Review the server alias, tool and exact JSON arguments. Only approval sends the invocation. **Full access** still requires a decision for each call.
+
+For nested arguments, explicit empty strings or tools without a form, choose **Draft call** and edit the JSON directly. Expand **Input schema** for the full specification. The form handles up to 16 simple text, integer, number or boolean fields. It preserves large integer IDs and never fills in examples or defaults from the server. Both actions require an empty composer.
 
 Use `/mcp` to see aliases without contacting a bridge. Each server needs an explicit tenant and a unique alias in that tenant. Use 1–64 ASCII letters, digits, underscores or hyphens for the alias. List every allowed tool by exact name. The engine accepts up to 32 entries in 64 KiB of configuration. An optional `token` field supplies a bearer token. Keep it in the deployment secret, outside source control.
 

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { commandMatches, skillDraft } from '../../web/chat/composer.js'
 import { markdown, preview } from '../../web/chat/markdown.js'
+import { fieldCommand } from '../../web/chat/mcp.js'
 import { route, locationFor } from '../../web/inside.js'
 import { readReasoning, reasoningSlot } from '../../web/chat/reasoning.js'
 import { workflow } from '../../web/hex/plans.js'
@@ -104,6 +105,45 @@ test('command search handles slash commands, localized names and all search term
   assert.ok(commandMatches('Café', 'cafe\u0301'))
   assert.equal(commandMatches('word_count use word_count', 'count skill'), false)
   assert.equal(commandMatches('Help /help', '[.*]'), false)
+})
+
+function mcpCommand(fields, ...values) {
+  const data = new FormData()
+  values.forEach((value, i) => data.set('field' + i, value))
+  return fieldCommand('docs/find', fields, data)
+}
+
+test('MCP drafts preserve numeric spelling, escaped strings and explicit false while omitting unset fields', () => {
+  const fields = [
+    { name: '__proto__', type: 'string', required: true },
+    { name: 'id', type: 'integer', required: true },
+    { name: 'price', type: 'number', required: true },
+    { name: 'scale', type: 'number', required: true },
+    { name: 'exact', type: 'boolean', required: false },
+    { name: 'archived', type: 'boolean', required: false },
+  ]
+  const query = '  "雪"\\a\nnext line  '
+  const result = mcpCommand(fields, query, '9007199254740993', '-1.2500', '6.02E+23', 'false', '')
+  assert.equal(result.text, '/mcp docs/find {"__proto__":' + JSON.stringify(query) +
+    ',"id":9007199254740993,"price":-1.2500,"scale":6.02E+23,"exact":false}')
+})
+
+test('MCP drafts reject missing values, malformed numbers and fractional integers', () => {
+  const fields = [{ name: 'limit', type: 'number', required: true }]
+  assert.ok(mcpCommand(fields).error)
+  for (const value of ['', '+1', '01', '.5', '1.', '1e', 'NaN', 'Infinity'])
+    assert.ok(mcpCommand(fields, value).error, JSON.stringify(value))
+  assert.ok(mcpCommand([{ ...fields[0], type: 'integer' }], '1.5').error)
+})
+
+test('MCP drafts fit the composer and UTF-8 limits after JSON escaping and engine re-encoding', () => {
+  const fields = [{ name: 'query', type: 'string', required: true }]
+  const room = 16000 - '/mcp docs/find {"query":""}'.length
+  assert.equal(mcpCommand(fields, 'a'.repeat(room)).text.length, 16000)
+  assert.ok(mcpCommand(fields, '"'.repeat(Math.floor(room / 2) + 1)).error)
+  assert.ok(mcpCommand(fields, '雪'.repeat(5500)).error)
+  // The engine spells each backspace as six ASCII bytes when preparing approval.
+  assert.ok(mcpCommand(fields, '\b'.repeat(2800)).error)
 })
 
 test('skills keep the full chat draft and cannot become direct slash commands', () => {

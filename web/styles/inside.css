@@ -213,7 +213,7 @@ a.deep-link,
 }
 .mcp-tool {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 6px 12px;
   padding: 14px 0;
@@ -229,21 +229,36 @@ a.deep-link,
   margin: 0;
   min-width: 0;
 }
-.mcp-tool > button {
-  grid-column: 2;
-  grid-row: 1;
-  max-width: 220px;
+.mcp-actions {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
 }
-#view:has(.mode-btn[data-mode="read"]) .mcp-tool > button {
+.mcp-actions button {
+  max-width: 100%;
+}
+#view:has(.mode-btn[data-mode="read"]) .mcp-actions {
   display: none;
 }
-@media (max-width: 540px) {
-  .mcp-tool > button {
-    grid-column: 1 / -1;
-    grid-row: auto;
-    justify-self: start;
-    max-width: 100%;
-  }
+#mcpFields :is(code, label, .hex-error) {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+#mcpFields small {
+  display: inline;
+  margin-left: 4px;
+  color: var(--dim);
+  font-weight: 400;
+}
+#mcpFields textarea {
+  min-height: 66px;
+  resize: vertical;
+}
+#mcpFields .hex-error:empty {
+  display: none;
 }
 .mcp-review code {
   display: block;

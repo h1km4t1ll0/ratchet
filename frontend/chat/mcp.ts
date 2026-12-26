@@ -1,5 +1,5 @@
 import type { Message, State } from '../types.js'
-import { button, h, ib } from '../controls.js'
+import { button, h, ib, submit } from '../controls.js'
 import { icon } from '../art.js'
 import { tr } from '../i18n.js'
 
@@ -7,6 +7,12 @@ interface Tool {
   name: string
   description: string
   inputSchema: { type: 'object'; required?: string[]; properties?: Record<string, { type?: string }> }
+}
+
+interface Argument {
+  name: string
+  type: 'string' | 'boolean' | 'number' | 'integer'
+  required: boolean
 }
 
 // Never turn model-authored JSON into controls. Bind the reply to its
@@ -40,16 +46,90 @@ function parseCatalog(text: string): Tool[] | undefined {
   } catch { return }
 }
 
+function fits(text: string) {
+  return text.length <= 16000 && new TextEncoder().encode(text).length <= 16384
+}
+
 // Build only empty slots. Never copy defaults, examples, remote commands
 // or text already present in the composer into an external request.
 function template(alias: string, entry: Tool) {
   const { required = [], properties } = entry.inputSchema
   const fields = required.map(name => [name, properties?.[name]?.type === 'string' ? '' : null])
   const text = '/mcp ' + alias + '/' + entry.name + ' ' + JSON.stringify(Object.fromEntries(fields))
-  if (text.length > 16000 || new TextEncoder().encode(text).length > 16384) return
+  if (!fits(text)) return
   const first = text.match(/:(null|"")/)
   const at = first?.index === undefined ? text.length - 1 : first.index + (first[1] === 'null' ? 1 : 2)
   return { text, at, length: first?.[1] === 'null' ? 4 : 0 }
+}
+
+// Keep the raw command available for tools that need nested or alternative
+// shapes. Field labels are untrusted text, never DOM names or selectors.
+function simpleFields(schema: Tool['inputSchema']) {
+  const { properties, required = [] } = schema
+  const complex = (spec: object) => ['$ref', 'allOf', 'anyOf', 'oneOf', 'enum', 'const'].some(k => Object.hasOwn(spec, k))
+  if (!properties || Array.isArray(properties) || complex(schema) ||
+      required.some(name => !Object.hasOwn(properties, name))) return
+  const entries = Object.entries(properties)
+  if (!entries.length || entries.length > 16) return
+  const fields: Argument[] = []
+  for (const [name, spec] of entries) {
+    if (!name.trim() || name.length > 128 || /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(name) ||
+        !spec || typeof spec !== 'object' || complex(spec)) return
+    const type = spec.type
+    if (type !== 'string' && type !== 'boolean' && type !== 'integer' && type !== 'number') return
+    fields.push({ name, type, required: required.includes(name) })
+  }
+  return fields
+}
+
+// Serializing a JS Number would silently round identifiers above 2^53.
+// Only JSON numeric tokens and literal booleans may be inserted unquoted.
+export function fieldCommand(path: string, fields: Argument[], data: FormData) {
+  const pairs: string[] = []
+  let extra = 0
+  for (const [index, field] of fields.entries()) {
+    const raw = data.get('field' + index)
+    if (raw === '' || raw === null) {
+      if (field.required) return { error: tr('Required'), index }
+      continue
+    }
+    if (typeof raw !== 'string') return { error: tr('Refresh'), index }
+    let value = raw
+    if (field.type === 'string') {
+      value = JSON.stringify(raw)
+      // The engine spells backspace and form feed as six-byte escapes.
+      extra += 4 * (raw.match(/[\b\f]/g)?.length ?? 0)
+    } else if (field.type === 'boolean') {
+      if (raw !== 'true' && raw !== 'false') return { error: tr('Choose'), index }
+    } else if (field.type === 'integer') {
+      if (!/^-?(0|[1-9]\d*)$/.test(raw)) return { error: tr('Enter a whole number.'), index }
+    } else if (!/^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(raw)) {
+      return { error: tr('Enter a valid JSON number.'), index }
+    }
+    pairs.push(JSON.stringify(field.name) + ':' + value)
+  }
+  const args = '{' + pairs.join(',') + '}'
+  const text = '/mcp ' + path + ' ' + args
+  if (!fits(text) || (extra && new TextEncoder().encode(args).length + extra > 16384))
+    return { error: tr('The draft is too large. Shorten the field values.') }
+  return { text }
+}
+
+function fieldControl(field: Argument, index: number) {
+  const attrs = 'name="field' + index + '" aria-required="' + field.required + '" autocomplete="off"'
+  const input = field.type === 'string' ? '<textarea rows="2" ' + attrs + '></textarea>'
+    : field.type === 'boolean' ? '<select ' + attrs + '><option value="">' + h(tr('Choose')) +
+      '</option><option value="true">' + h(tr('Yes')) + '</option><option value="false">' + h(tr('No')) + '</option></select>'
+    : '<input type="text" spellcheck="false" ' + attrs + '>'
+  return '<label><bdi>' + h(field.name) + '</bdi> <small>' + field.type + ' · ' +
+    h(field.required ? tr('Required') : tr('Optional')) + '</small>' + input + '</label>'
+}
+
+export function fieldsForm(path: string, fields: Argument[]) {
+  return '<form id="mcpFields"><code>' + h(path) + '</code><p>' +
+    h(tr('Only filled fields go into the draft. Review it in chat before sending.')) + '</p>' +
+    fields.map(fieldControl).join('') + '<div class="hex-error" role="alert"></div><div class="hex-bottom">' +
+    button('close', null, tr('Cancel'), '', 'quiet') + submit(tr('Insert draft')) + '</div></form>'
 }
 
 export function mcpReply(rows: Message[], index: number, session: string, enabled: boolean, state: State) {
@@ -63,8 +143,13 @@ export function mcpReply(rows: Message[], index: number, session: string, enable
   const allowed = enabled && state.config.tools.split(',').includes('mcp') && state.mcpServers?.includes(path)
   const tools = entries.map(entry => {
     const id = index + ':' + rows[index].time + ':' + path + '/' + entry.name
-    const prepare = allowed && template(path, entry)
-      ? button('mcpDraft', 'edit', tr('Draft call'), id, 'secondary', tr('Draft call') + ' · ' + entry.name) : ''
+    const guided = allowed && simpleFields(entry.inputSchema)
+    const fill = guided
+      ? button('mcpFields', 'edit', tr('Fill in fields'), id, 'secondary', tr('Fill in fields') + ' · ' + entry.name) : ''
+    const raw = allowed && template(path, entry)
+      ? button('mcpDraft', guided ? null : 'edit', tr('Draft call'), id, guided ? 'quiet' : 'secondary',
+        tr('Draft call') + ' · ' + entry.name) : ''
+    const prepare = fill || raw ? '<div class="mcp-actions">' + fill + raw + '</div>' : ''
     return '<section class="mcp-tool"><code>' + h(entry.name) + '</code> ' +
       (entry.description ? '<p>' + h(entry.description) + '</p>' : '') +
       '<details><summary>' + tr('Input schema') + '</summary><pre>' +
@@ -76,7 +161,7 @@ export function mcpReply(rows: Message[], index: number, session: string, enable
     note + '</small>' + tools.join('') + '</div>'
 }
 
-export function mcpDraft(rows: Message[], state: State, key: string) {
+function catalogTool(rows: Message[], state: State, key: string) {
   const [offset, time, path] = key.split(':')
   const index = Number(offset)
   const record = direct(rows, index)
@@ -84,5 +169,18 @@ export function mcpDraft(rows: Message[], state: State, key: string) {
   const [alias, name] = path.split('/')
   if (alias !== record.path || !state.mcpServers?.includes(alias)) return
   const tool = parseCatalog(record.text)?.find(entry => entry.name === name)
-  return tool ? template(alias, tool) : undefined
+  if (!tool || path !== alias + '/' + tool.name) return
+  return { alias, path, tool, source: record.text }
+}
+
+export function mcpDraft(rows: Message[], state: State, key: string) {
+  const entry = catalogTool(rows, state, key)
+  return entry && template(entry.alias, entry.tool)
+}
+
+export function mcpFields(rows: Message[], state: State, key: string) {
+  const entry = catalogTool(rows, state, key)
+  if (!entry) return
+  const fields = simpleFields(entry.tool.inputSchema)
+  return fields && { path: entry.path, fields, source: entry.source }
 }

@@ -1,7 +1,7 @@
 import { installedRun, numericDraft, operand, reportOperand } from './local.js'
 import { backgroundTasks, taskActive } from './tasks.js'
 import { mcpServers, mcpSetupHint } from '../ui.js'
-import { mcpDraft } from './mcp.js'
+import { fieldCommand, fieldsForm, mcpDraft, mcpFields } from './mcp.js'
 import { selectQuantity } from '../hex/event-result.js'
 import { chatQuantity, openReport } from '../hex/local-reports.js'
 import { required, errorMessage } from '../dom.js'
@@ -199,11 +199,62 @@ export function conversation(app: Workspace, options: ChatOptions) {
     field.setSelectionRange(prefix.length, prefix.length + example.length)
   }
 
+  function canDraft(key: string, button: HTMLButtonElement) {
+    return app.page === 'chat' && button.isConnected && button.dataset.id === key &&
+      commandAllowed('mcp') && button.closest<HTMLElement>('.mcp-catalog')?.dataset.chat === app.chatId
+  }
+
   const actions: Commands = {
     ...tasks.actions,
+    mcpFields(key, b) {
+      if (!b || !canDraft(key, b)) return
+      const original = required<HTMLTextAreaElement>('#compose textarea')
+      const occupied = () => original.value !== '' || pending || resolving || !!modes.current()
+      if (occupied()) return notice(tr('Send a message or clear the field first'))
+      const { chatId, user } = app
+      const entry = mcpFields(app.messages, app.state, key)
+      if (!entry) return notice(tr('Refresh'))
+      dialog(tr('Fill in fields'), fieldsForm(entry.path, entry.fields))
+      const form = required<HTMLFormElement>('#mcpFields', modal)
+      modal.addEventListener('close', function discard() {
+        if (modal.open && form.isConnected) return
+        modal.removeEventListener('close', discard)
+        form.remove()
+      })
+      const error = required('.hex-error', form)
+      form.oninput = () => { error.textContent = '' }
+      form.onsubmit = event => {
+        event.preventDefault()
+        event.stopPropagation()
+        if (!modal.open || !form.isConnected) return
+        // A task report may redraw the feed while the dialog is open.
+        // Recheck the recorded discovery, even if its old button is gone.
+        if (!original.isConnected || app.page !== 'chat' || app.chatId !== chatId || user !== app.user ||
+            !commandAllowed('mcp') || mcpFields(app.messages, app.state, key)?.source !== entry.source) {
+          error.textContent = tr('Refresh')
+          return
+        }
+        if (occupied()) {
+          error.textContent = tr('Send a message or clear the field first')
+          return
+        }
+        const result = fieldCommand(entry.path, entry.fields, new FormData(form))
+        if (!result.text) {
+          const index = result.index
+          error.textContent = (index === undefined ? '' : entry.fields[index].name + ' · ') + result.error
+          if (index !== undefined) {
+            const picker = form.querySelector<HTMLElement>('button[data-choice="field' + index + '"]')
+            const input = picker ?? form.querySelector<HTMLElement>('[name="field' + index + '"]')
+            input?.focus()
+          }
+          return
+        }
+        modal.close()
+        insertQuestion(result.text, '', '')
+      }
+    },
     mcpDraft(key, b) {
-      if (app.page !== 'chat' || !b?.isConnected || b.dataset.id !== key || !commandAllowed('mcp') ||
-          b.closest<HTMLElement>('.mcp-catalog')?.dataset.chat !== app.chatId) return
+      if (!b || !canDraft(key, b)) return
       const draft = mcpDraft(app.messages, app.state, key)
       if (!draft) return notice(tr('Refresh'))
       const { text, at, length } = draft
