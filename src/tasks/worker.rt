@@ -4,8 +4,8 @@ use super::{Task, control, current};
 
 impl Task {
     #[unconfined]
-    fn investigate(&self, phase: usize) -> Res<(String, Vec<String>)> {
-        let attempt = self.billing(phase)?;
+    fn investigate(&self, phase: usize, pairing: &str) -> Res<(String, Vec<String>)> {
+        let attempt = self.billing(phase, pairing)?;
         let instruction = if phase == self.phases {
             "Check the evidence from the earlier phases. Give the user a final answer and identify anything still unresolved."
         } else if phase == 1 {
@@ -94,10 +94,10 @@ impl Task {
     // Keep an ambiguous append recoverable. Only a confirmed failure
     // before the final write may close the attempt as failed.
     #[unconfined]
-    fn publish(&self) -> Res<Res<String>> {
+    fn publish(&self, pairing: &str) -> Res<Res<String>> {
         let key = format!("sessions/{}", self.id);
         let result = db::append(&key, &self.header())
-            .and_then(|_| self.investigate(self.completed + 1)).map(|pair| pair.0);
+            .and_then(|_| self.investigate(self.completed + 1, pairing)).map(|pair| pair.0);
         if let Ok(report) = &result {
             db::append(&key, &self.reply(report, &self.attempt))?;
         }
@@ -105,10 +105,10 @@ impl Task {
     }
 
     #[unconfined]
-    fn research(&self, tenant: &str) -> Res<()> {
+    fn research(&self, tenant: &str, pairing: &str) -> Res<()> {
         // Thread-local tenant and role are never inherited implicitly.
         scope::enter(tenant, "task")?;
-        let (report, trace) = self.investigate(self.parallel.partner)?;
+        let (report, trace) = self.investigate(self.parallel.partner, pairing)?;
         self.stage(report, trace)
     }
 
@@ -168,14 +168,14 @@ fn phase(run: &str, claim: &str, pairing: &str) -> Res<bool> {
         task.save("running", true, "")?;
         task
     };
-    if task.review_turn() { return task.review_step(); }
+    if task.review_turn() { return task.review_step(pairing); }
     // Both workers share the workspace lock and cancellation signal.
     // Join before advancing the prefix or admitting another attempt.
     let (partner, primary) = if task.parallel.partner == 0 {
-        (Ok(()), task.publish())
+        (Ok(()), task.publish(pairing))
     } else {
         let tenant = scope::tenant();
-        std::thread::join(|| task.research(&tenant), || task.publish())
+        std::thread::join(|| task.research(&tenant, pairing), || task.publish(pairing))
     };
     let result = primary?;
     let _control = control()?;

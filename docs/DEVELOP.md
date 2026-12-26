@@ -26,6 +26,8 @@ The [development command in Rattle](../src/tasks/mission.rt) starts one four-pha
 
 The mission shares a limit of 16 calls, including review and correction. The host allows 70 minutes for this step. The ordinary command keeps its four-call budget. A mission needs a recent [checked engine](DEVELOPMENT.md#reuse-a-checked-engine-in-an-isolated-checkout). It never switches to the ordinary command after a failure.
 
+The engine binds this run to the original Codex pairing. It checks the provider, read-only tool list, step limit and pairing before each reservation. If the bridge changes after a file read, the next request stops before sending the observation to a different host. Inspect the run directory before starting a new mission.
+
 The mission uses the same phase checkpoints as a [chat task](TASKS.md), with a single-use database that the host removes on exit. Closing the host command cancels the run. There is no automatic replay or cross-run resume. Model approval allows the host to try the proposed edits in the private checkout. The Rattle verdict, offline tests and your review still apply.
 
 ## Review a result

@@ -1,3 +1,13 @@
+/// A tool result from a development mission can only go back to its
+/// original host through the selected read-only Codex profile.
+#[total]
+pub fn mission_contact(pinned: bool, profile: bool, same: bool) -> bool
+    ensures { result ≡ (not pinned || (profile && same)) }
+    ensures bound { result ≡ true → pinned ≡ true → (profile && same) ≡ true }
+{
+    !pinned || (profile && same)
+}
+
 /// Only an approved, complete mission can leave the task worker.
 /// The caller checks each report's run and phase before counting it.
 #[total]

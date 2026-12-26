@@ -81,6 +81,8 @@ expect_rejection mission_release 's/^    same && finished/    same/' 'an unfinis
 expect_rejection mission_release 's/finished && approved/finished/' 'a proposal without review'
 expect_rejection mission_release 's/completed == 4/completed <= 4/' 'a mission missing its last checkpoint'
 expect_rejection mission_release 's/reports == 4/reports <= 4/' 'a mission missing the reviewed report'
+expect_rejection mission_contact 's/^    !pinned || (profile && same)/    !pinned || same/' 'a changed mission provider'
+expect_rejection mission_contact 's/^    !pinned || (profile && same)/    !pinned || profile/' 'a changed development pairing'
 if [ "${1:-}" = --smoke ]; then exit 0; fi
 
 expect_rejection promote 's/^    after > before/    after >= before/' 'a first-round tie'

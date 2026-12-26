@@ -78,6 +78,45 @@ class DevelopMission(EngineFixture):
         self.invoke(reject=True)
         self.assertEqual(self.rows, {})
 
+    def test_new_pairing_cannot_take_over_after_a_read_in_the_same_phase(self):
+        observed, release = Event(), Event()
+
+        class PauseObservation(dict):
+            def __setitem__(records, key, value):
+                super().__setitem__(key, value)
+                if key != "sessions/mission" or observed.is_set():
+                    return
+                row = json.loads(value.splitlines()[-1])
+                if row["role"] == "observation" and row["content"] == SOURCE:
+                    observed.set()  # The peer saved the read but has not acknowledged it.
+                    if not release.wait(12):
+                        self.db.unexpected.append("observation acknowledgement timed out")
+
+        self.rows = self.db.records["test"] = PauseObservation(self.rows)
+        self.pair()
+        original = self.host
+        read = json.dumps(dict(tool="read", path="src/example.rt"))
+        original.script.put((dict(ok=True, answer=read, tokens=17), False))
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            mission = pool.submit(self.invoke, reject=True)
+            try:
+                self.assertTrue(observed.wait(8), "missing first read")
+                self.assertEqual(len(original.requests), 1)
+                self.assertEqual(json.loads(self.rows["task"])["callsUsed"], 1)
+                original.disconnect()
+                self.pair()
+                # Let an incorrect dispatch fail promptly without a provider timeout.
+                self.host.script.put((dict(ok=False), False))
+                status = json.loads((self.root / ".ratchet/default-codexStatus").read_text())
+                self.assertNotEqual(status["pair"], original.requests[0]["pair"])
+            finally:
+                release.set()
+            mission.result(timeout=10)
+        self.assertEqual(self.host.requests, [])
+        task = json.loads(self.rows["task"])
+        self.assertEqual((task["callsUsed"], task["meteredCalls"], task["reportedTokens"]), (1, 1, 17))
+        self.assertEqual(task["completed"], 0)
+
     def test_only_the_scoped_configuration_can_start(self):
         self.pair()
         original = self.db.settings

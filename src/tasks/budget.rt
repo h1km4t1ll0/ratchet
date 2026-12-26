@@ -70,6 +70,9 @@ impl Budget {
 // its parent. The chat name alone cannot identify a worker or its retry.
 #[derive(Drop)]
 pub struct Attempt {
+    // This identity lives only in the worker and never crosses into a
+    // tenant record, a tool trace, the model context or a host receipt.
+    pairing: String,
     run: String,
     id: String,
     phase: usize,
@@ -99,7 +102,7 @@ impl Task {
         Ok(budget.limit - budget.used - later)
     }
 
-    pub(super) fn billing(&self, phase: usize) -> Res<Attempt> {
+    pub(super) fn billing(&self, phase: usize, pairing: &str) -> Res<Attempt> {
         let mut allowance = self.allowance()?;
         let secondary = phase == self.parallel.partner;
         if !secondary && phase != self.completed + 1 { return Err(STALE.to_string()); }
@@ -110,7 +113,7 @@ impl Task {
             let share = allowance / 2;
             allowance = if secondary { share } else { allowance - share };
         }
-        Ok(Attempt { run: self.run.clone(), id: self.attempt.clone(), phase, allowance,
+        Ok(Attempt { pairing: pairing.to_string(), run: self.run.clone(), id: self.attempt.clone(), phase, allowance,
             trace: if secondary { Some(Vec::new()) } else { None },
             isolated: self.plan.is_some() })
     }
@@ -131,7 +134,10 @@ impl Attempt {
     // Only the reservation holds control. Stop remains available during
     // the provider call, and a delayed response cannot undo it.
     #[unconfined]
-    pub fn reserve(&self) -> Res<()> {
+    pub fn reserve(&self, cfg: &config::Settings, route: &str) -> Res<()> {
+        if !gate::tasks::mission_contact(!self.pairing.is_empty(), super::mission::profile(cfg), self.pairing == route) {
+            return Err("Development pairing changed.".to_string());
+        }
         let _control = control()?;
         let mut task = current()?;
         let active = task.active && task.status == "running";

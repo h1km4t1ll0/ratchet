@@ -4,10 +4,13 @@ use super::{Task, CHANGED, OWNER};
 use crate::{Res, codex, config, context, db, json, json::Value, json::quote as q, store};
 use std::io::Read;
 
+pub(super) fn profile(cfg: &config::Settings) -> bool {
+    cfg.provider == "codex" && cfg.tools == "list,read,search" && cfg.steps == 4
+}
+
 #[unconfined]
 pub(super) fn pairing() -> Res<String> {
-    let cfg = config::get()?;
-    if cfg.provider != "codex" || cfg.tools != "list,read,search" || cfg.steps != 4 {
+    if !profile(&config::get()?) {
         return Err("Expected the read-only development profile.".to_string());
     }
     codex::connected()
