@@ -5,7 +5,7 @@ import { mountReasoning } from '../chat/reasoning.js'
 import { icon } from '../art.js'
 import { button } from '../controls.js'
 import { feed as renderFeed } from '../chat/feed.js'
-import { taskActive } from '../chat/tasks.js'
+import { taskActive, taskProgress } from '../chat/tasks.js'
 import { refreshEditLabels } from '../hex/schedule-edit.js'
 import type { Workspace } from './workspace.js'
 import * as ui from '../ui.js'
@@ -59,8 +59,10 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
     if (page !== 'chat' || sessions.some((x) => x.id === id))
       $('#top .online')?.insertAdjacentHTML('beforebegin', copyLink(locationFor(page, id)))
     if (me.role !== 'admin') $('#top [data-act="operator"]')?.remove()
-    if (task && taskActive(task) && !pending && (page !== 'chat' || task.id !== id))
-      $('#top .online')?.insertAdjacentHTML('beforebegin', button('open', 'route', '', task.id, 'icon task-link', tr('Background task')))
+    if (task && taskActive(task) && !pending && (page !== 'chat' || task.id !== id)) {
+      const { count, title } = taskProgress(task)
+      $('#top .online')?.insertAdjacentHTML('beforebegin', button('open', 'route', count, task.id, 'icon task-link', title))
+    }
     if ((pending || (s.busy && !taskActive(s.task))) && page !== 'chat' && me.role !== 'viewer')
       required('#top').insertAdjacentHTML('beforeend', button('stop', 'stop', tr('Stop task')))
   }

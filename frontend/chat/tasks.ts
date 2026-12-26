@@ -10,6 +10,20 @@ export const taskActive = (task: State['task']) => task?.status === 'running' ||
 const resumable = (task: BackgroundTask) => task.completed < task.phases &&
   ['stopped', 'interrupted', 'failed'].includes(task.status)
 
+export function taskProgress(task: BackgroundTask) {
+  const count = `${task.completed}/${task.phases}`
+  return { count, title: `${tr('Background task')} · ${tr('Phases completed')} · ${count}` }
+}
+
+function refreshTaskLink(task: BackgroundTask) {
+  const link = find('#top .task-link')
+  if (!link || link.dataset.id !== task.id) return
+  const { count, title } = taskProgress(task)
+  required('.clip', link).textContent = count
+  link.ariaLabel = title
+  link.title = title
+}
+
 export function taskCard(task: BackgroundTask) {
   const { status, prompt, completed, phases, runId } = task
   const label = {
@@ -105,6 +119,7 @@ export function backgroundTasks(app: Workspace, view: TaskView) {
     if (taskActive(previous) && !taskActive(task) && !app.pending) state.busy = false
     const navigation = taskActive(previous) !== taskActive(task) || previous?.id !== task?.id
     if (navigation) view.redraw()
+    else if (task && !here(task.id)) refreshTaskLink(task)
     if (changed && app.page === 'chat' && (navigation || task?.id === app.chatId))
       view.thread(start && task?.id === app.chatId)
     missed = false
