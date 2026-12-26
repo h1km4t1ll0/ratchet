@@ -47,6 +47,17 @@ pub fn task_resume(admin: bool, same: bool, resumable: bool, reviewed: usize, co
     admin && same && resumable && reviewed == completed
 }
 
+/// A second report can arrive without advancing the published count.
+/// Zero means there was no unpublished phase in the replacement warning.
+#[total]
+pub fn task_replace(authorized: bool, same_run: bool, shown: usize, published: usize, reviewed: usize, staged: usize) -> bool
+    ensures { result ≡ (((authorized && same_run) && eqb shown published) && eqb reviewed staged) }
+    ensures owner { result ≡ true → (authorized && same_run) ≡ true }
+    ensures progress { result ≡ true → (eqb shown published && eqb reviewed staged) ≡ true }
+{
+    authorized && same_run && shown == published && reviewed == staged
+}
+
 /// Recover only the answer for the in-flight attempt and the exact
 /// checkpoint it started from. Ownership and record parsing are external.
 #[total]

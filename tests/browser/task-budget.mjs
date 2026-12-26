@@ -156,7 +156,7 @@ async function checkPairs(page) {
     if (!['taskStart', 'taskResume', 'taskStop', 'chat'].includes(req.op)) return route.fallback()
     requests.push(req)
     if (req.op === 'taskStart') {
-      if (requests.length === 1) return route.fulfill({ json: { error: 'Start refused' } })
+      if (requests.length === 1 || req.runId) return route.fulfill({ json: { error: 'Start refused' } })
       model.busy = true
       model.task = { id: req.id, prompt, runId, phases: 4, completed: 1, status: 'running', error: '', updated: 1,
         callLimit: 5, callsUsed: 3, parallelism: 2, outline, dependencies: [[], [1], [1], [1, 2, 3]] }
@@ -270,9 +270,22 @@ async function checkPairs(page) {
     await resume.waitFor()
     assert.ok(await plan.locator('.task-staged').isVisible())
     assert.equal(await card.locator('.task-budget-warning').count(), 0)
+    await draft.fill('/task Replace the paused task')
+    await draft.press('Enter')
+    const warning = form.locator('.task-warning')
+    await warning.waitFor()
+    assert.match(await warning.innerText(), ru ? /удалит неопубликованный отчёт/ : /discards the unpublished report/)
+    await form.locator('.primary').click()
+    await form.getByText('Start refused').waitFor()
+    assert.equal(requests[2].staged, 3)
+    assert.equal(requests[2].runId, runId)
+    assert.equal(requests[2].completed, 1)
+    await page.keyboard.press('Escape')
+    assert.equal(await draft.inputValue(), '/task Replace the paused task')
+    await draft.fill('Keep this question')
     await resume.click()
     await reports.nth(1).waitFor()
-    assert.deepEqual(requests[2], { op: 'taskResume', runId, completed: 1 })
+    assert.deepEqual(requests[3], { op: 'taskResume', runId, completed: 1 })
     assert.ok(await plan.locator('li:nth-child(3) .task-staged').isVisible())
     assert.equal(await plan.locator('li[aria-current=step]').count(), 0)
     model.task = { ...model.task, staged: undefined, completed: 3, updated: 4 }
@@ -283,7 +296,7 @@ async function checkPairs(page) {
     model.task = { ...model.task, status: 'completed', completed: 4, callsUsed: 5, updated: 5 }
     await reports.nth(3).waitFor()
     assert.equal(await draft.inputValue(), 'Keep this question')
-    assert.equal(requests.length, 3)
+    assert.equal(requests.length, 4)
     console.log('PASS  paired phases require opt-in and saved reports preserve the remaining attempt budget')
   } finally {
     deliverState.resolve()

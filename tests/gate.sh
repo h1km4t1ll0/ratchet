@@ -56,6 +56,10 @@ expect_rejection task_pair 's/^    enabled \&\& supported/    (enabled || suppor
 expect_rejection task_pair 's/last < first/last <= first/' 'a worker racing its unfinished prerequisite'
 expect_rejection task_pair 's/first < other/first <= other/' 'two workers taking the same phase'
 expect_rejection task_pair 's/other < phases/other <= phases/' 'a final review racing the evidence it needs'
+expect_rejection task_replace 's/^    authorized && same_run/    same_run/' 'replacing a task without administrator privileges'
+expect_rejection task_replace 's/^    authorized && same_run/    authorized/' 'replacing a different run'
+expect_rejection task_replace 's/shown == published/shown <= published/' 'discarding an unseen checkpoint'
+expect_rejection task_replace 's/reviewed == staged/reviewed <= staged/' 'discarding an unseen second report'
 if [ "${1:-}" = --smoke ]; then exit 0; fi
 
 expect_rejection promote 's/^    after > before/    after >= before/' 'a first-round tie'

@@ -669,6 +669,7 @@
   "Start task": "启动任务",
   "Hex posts a reply after each phase. You can close this tab.": "每个阶段结束后，Hex 都会在此回复。可以关闭此标签页。",
   "Starting a new task replaces the paused task. Its replies stay in the chat.": "新任务将替换已暂停的任务。之前的回复将保留在聊天中。",
+  "Starting a new task discards the unpublished report. Replies already in chat stay there.": "启动新任务后，尚未发布的报告将被删除。之前的回复将保留在聊天中。",
   "Stopping…": "正在停止…",
   "Interrupted": "已中断",
   "Resume": "继续",

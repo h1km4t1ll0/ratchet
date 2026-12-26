@@ -669,6 +669,7 @@
   "Start task": "टास्क शुरू करें",
   "Hex posts a reply after each phase. You can close this tab.": "हर चरण के बाद Hex यहाँ जवाब देगा। आप यह टैब बंद कर सकते हैं।",
   "Starting a new task replaces the paused task. Its replies stay in the chat.": "नया टास्क रुके हुए टास्क की जगह ले लेगा। पुराने जवाब चैट में रहेंगे।",
+  "Starting a new task discards the unpublished report. Replies already in chat stay there.": "नया टास्क शुरू करने पर वह रिपोर्ट हट जाएगी जो अभी प्रकाशित नहीं हुई है। चैट में पहले से मौजूद जवाब वहीं रहेंगे।",
   "Stopping…": "रोक रहे हैं…",
   "Interrupted": "बाधित",
   "Resume": "फिर से शुरू करें",

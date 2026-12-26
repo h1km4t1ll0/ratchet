@@ -669,6 +669,7 @@
   "Start task": "Запустить задачу",
   "Hex posts a reply after each phase. You can close this tab.": "После каждого этапа Хекс напишет в этот чат. Вкладку можно закрыть.",
   "Starting a new task replaces the paused task. Its replies stay in the chat.": "Новая задача заменит приостановленную. Ответы по прежней задаче останутся в чате.",
+  "Starting a new task discards the unpublished report. Replies already in chat stay there.": "Новая задача удалит неопубликованный отчёт. Ответы в чате сохранятся.",
   "Stopping…": "Останавливаю…",
   "Interrupted": "Прервано",
   "Resume": "Продолжить",

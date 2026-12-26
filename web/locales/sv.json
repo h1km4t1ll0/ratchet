@@ -669,6 +669,7 @@
   "Start task": "Starta uppgift",
   "Hex posts a reply after each phase. You can close this tab.": "Hex svarar här efter varje fas. Du kan stänga den här fliken.",
   "Starting a new task replaces the paused task. Its replies stay in the chat.": "En ny uppgift ersätter den pausade. Tidigare svar finns kvar i chatten.",
+  "Starting a new task discards the unpublished report. Replies already in chat stay there.": "När du startar en ny uppgift tas den opublicerade rapporten bort. Tidigare svar finns kvar i chatten.",
   "Stopping…": "Stoppar…",
   "Interrupted": "Avbruten",
   "Resume": "Återuppta",

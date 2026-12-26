@@ -338,8 +338,11 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
           <input type="checkbox" class="switch" name="parallelism"></label>` : ''
     const draft = !command && canCopyDraft(original.value) ? original.value : ''
     const insert = draft ? `<button id="taskDraft" type="button" class="quiet">${icon('copy', 15)}${tr('Insert draft')}</button>` : ''
+    const staged = previous && paused(previous) ? savedPhase(previous) : 0
     const warning = previous && paused(previous)
-      ? `<p class="task-warning">${tr('Starting a new task replaces the paused task. Its replies stay in the chat.')}
+      ? `<p class="task-warning">${staged
+          ? tr('Starting a new task discards the unpublished report. Replies already in chat stay there.')
+          : tr('Starting a new task replaces the paused task. Its replies stay in the chat.')}
           ${button('open', 'chat', tr('Open'), previous.id, 'quiet')}</p>` : ''
     dialog(tr('Background task'), `<form id="taskStart">
       <div class="task-scope">${icon('shield', 16)}${tr('Read only')}</div>
@@ -416,7 +419,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
         const request = begin('taskStart')
         try {
           const reviewed = previous && paused(previous)
-            ? { runId: previous.runId, completed: previous.completed } : {}
+            ? { runId: previous.runId, completed: previous.completed, staged: staged || undefined } : {}
           const task = await api('taskStart', {
             id, prompt, phases: phases.valueAsNumber, callLimit: limit.valueAsNumber, ...parallel, ...reviewed,
           })

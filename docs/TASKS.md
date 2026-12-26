@@ -93,7 +93,9 @@ Every successful checkpoint, stop or budget change replaces the task's private r
 
 The leading worker saves its answer and checkpoint separately. Recovery needs the tagged answer in the recent chat history (up to 256 records and 4 MiB on PostgreSQL). Older versions wrote untagged answers. If the answer is missing, untagged or still in transit, check the last reply before resuming. Work without a confirmed checkpoint can repeat. The second worker's saved report, tool events and checkpoint publish in one database transaction.
 
-Starting another task replaces the current task's resume information. The server checks the run and completed count shown in the replacement warning. A stale tab cannot silently discard a newer checkpoint. Earlier replies remain in their original chat. Stop an active task before deleting that chat.
+Starting another task replaces the paused task and discards any unpublished report. Published replies stay in the original chat. If attempts remain for every unfinished phase without a report, you can resume the paused task to keep the saved result. Stop an active task before deleting its chat.
+
+The [replacement rule](../gate/src/tasks.rt) checks the run, published count and saved phase against the task you reviewed. If another tab saves a second report before you submit the form, the server refuses the replacement even when the published count has stayed the same.
 
 ## Verification
 

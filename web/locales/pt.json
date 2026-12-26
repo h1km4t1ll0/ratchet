@@ -669,6 +669,7 @@
   "Start task": "Iniciar tarefa",
   "Hex posts a reply after each phase. You can close this tab.": "Hex responde aqui após cada fase. Você pode fechar esta aba.",
   "Starting a new task replaces the paused task. Its replies stay in the chat.": "Uma nova tarefa substitui a que está em pausa. As respostas anteriores ficam no chat.",
+  "Starting a new task discards the unpublished report. Replies already in chat stay there.": "Ao iniciar uma nova tarefa, você descartará o relatório ainda não publicado. As respostas anteriores permanecerão no chat.",
   "Stopping…": "Parando…",
   "Interrupted": "Interrompida",
   "Resume": "Retomar",

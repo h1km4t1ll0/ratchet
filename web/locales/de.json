@@ -669,6 +669,7 @@
   "Start task": "Aufgabe starten",
   "Hex posts a reply after each phase. You can close this tab.": "Hex antwortet hier nach jeder Phase. Du kannst diesen Tab schließen.",
   "Starting a new task replaces the paused task. Its replies stay in the chat.": "Eine neue Aufgabe ersetzt die pausierte. Die bisherigen Antworten bleiben im Chat.",
+  "Starting a new task discards the unpublished report. Replies already in chat stay there.": "Beim Start einer neuen Aufgabe wird der unveröffentlichte Bericht gelöscht. Die bisherigen Antworten bleiben im Chat.",
   "Stopping…": "Wird gestoppt…",
   "Interrupted": "Unterbrochen",
   "Resume": "Fortsetzen",

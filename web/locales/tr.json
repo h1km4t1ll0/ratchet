@@ -669,6 +669,7 @@
   "Start task": "Görevi başlat",
   "Hex posts a reply after each phase. You can close this tab.": "Hex her aşamadan sonra buraya yanıt yazar. Bu sekmeyi kapatabilirsiniz.",
   "Starting a new task replaces the paused task. Its replies stay in the chat.": "Yeni görev, duraklatılan görevin yerini alır. Önceki yanıtlar sohbette kalır.",
+  "Starting a new task discards the unpublished report. Replies already in chat stay there.": "Yeni bir görev başlatıldığında henüz yayımlanmamış rapor silinir. Önceki yanıtlar sohbette kalır.",
   "Stopping…": "Durduruluyor…",
   "Interrupted": "Kesintiye uğradı",
   "Resume": "Devam et",

@@ -669,6 +669,7 @@
   "Start task": "Taak starten",
   "Hex posts a reply after each phase. You can close this tab.": "Hex geeft hier na elke fase antwoord. Je kunt dit tabblad sluiten.",
   "Starting a new task replaces the paused task. Its replies stay in the chat.": "Een nieuwe taak vervangt de gepauzeerde taak. De eerdere antwoorden blijven in de chat.",
+  "Starting a new task discards the unpublished report. Replies already in chat stay there.": "Als je een nieuwe taak start, wordt het nog niet gepubliceerde rapport verwijderd. Eerdere antwoorden blijven in de chat staan.",
   "Stopping…": "Bezig met stoppen…",
   "Interrupted": "Onderbroken",
   "Resume": "Hervatten",

@@ -264,10 +264,15 @@ pub fn start(v: &Value) -> Res<String> {
     if !saved.is_empty() {
         let mut previous = Task::parse(&saved)?;
         previous.recover()?;
-        if previous.status != "completed" || v.get("runId").is_ok() || v.get("completed").is_ok() {
+        if previous.status != "completed" || v.get("runId").is_ok() || v.get("completed").is_ok() || v.get("staged").is_ok() {
             let same = v.field("runId").unwrap_or("") == previous.run;
             let seen = v.get("completed").and_then(|n| n.number()).map_err(|_| CHANGED.to_string())?;
-            if !gate::tasks::task_resume(scope::admin(), same, true, seen as usize, previous.completed) {
+            let reviewed = match v.get("staged") {
+                Ok(n) => n.number().map_err(|_| CHANGED.to_string())? as usize,
+                Err(_) => 0,
+            };
+            if !gate::tasks::task_replace(scope::admin(), same, seen as usize, previous.completed,
+                reviewed, previous.parallel.staged()) {
                 return Err(CHANGED.to_string());
             }
         }

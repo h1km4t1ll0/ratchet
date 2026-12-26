@@ -368,6 +368,29 @@ class ParallelTasks(EngineFixture):
     def test_failed_first_worker_preserves_the_saved_partner(self):
         self.recover_staged(crash=False)
 
+    def test_replacement_must_acknowledge_unpublished_progress(self):
+        left = self.script(2, None, 0, hold=True)
+        right = self.script(3, B, 13, hold=True)
+        run = self.start_pair(left, right, 4)
+        right.release.set()
+        self.progress(staged=3)
+        left.release.set()
+        self.wait_for("failed")
+        self.assert_released(time.monotonic())
+        # Another tab may have reviewed the same run and published count
+        # before the second worker saved its report during a retry.
+        request = dict(id="notes", prompt=GOAL, phases=2, runId=run, completed=1)
+        for stale in ({}, dict(staged=0), dict(staged=2), dict(staged="3")):
+            self.api("taskStart", reject=True, **request, **stale)
+            self.assertEqual(self.api("taskStatus")["staged"], 3)
+        self.assertCountEqual(self.db.requests, [1, 2, 3])
+        self.script(1, A, 11)
+        self.script(2, FINAL, 23)
+        replacement = self.api("taskStart", **request, staged=3)
+        self.assertNotEqual(run, replacement["runId"])
+        self.wait_for("completed")
+        self.assertEqual(self.replies(), [PLAN, A, FINAL])
+
     def test_failed_partner_preserves_the_completed_prefix(self):
         left = self.script(2, A, 11, hold=True)
         right = self.script(3, None, 0, hold=True)
