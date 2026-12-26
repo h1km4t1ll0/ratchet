@@ -11,6 +11,7 @@ The [Rattle proofs workflow](../.github/workflows/proofs.yml) runs on pushes and
 ```sh
 scripts/compile
 sh tests/compare-repair.sh
+sh tests/offline-engine.sh
 tests/gate.sh --smoke
 scripts/runner
 sh tests/runner-review.sh
@@ -40,7 +41,7 @@ node tests/checks.mjs
 
 The [setup script](../scripts/setup) fetches a [pinned Rattle revision](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) and verifies SHA-256 digests of the [compiler distribution](https://github.com/suryarajendhran/rattle-builds). Each engine build checks [gate](../gate/src/lib.rt), builds the engine theorem, and generates the executable with a Rattle verdict. The script has no fallback if verification fails. This applies to test and patch review builds too. The first run downloads about 547 MiB of checked artifacts. The unpacked proof inputs occupy about 2.8 GiB under `build/proofkit`. Run `tests/gate.sh` to check deliberately broken implementations in temporary copies. Each must fail its named proof obligation. Mutations cover consent, custom tool access, read limits, native dispatch, excluded rows, integer overflow, strict and inclusive ranges and empty, missing or ambiguous edit excerpts. Two checks enforce the retry and final-answer budgets. Three more cover stale changes, oversized skills and missing records. Treat the [Rattle toolchain](https://github.com/anthropics/rattle#security-considerations) as experimental.
 
-After compiling the engine, `./ratchet test` runs [negative runner protocol checks](../tests/runner_frames.py) in a disposable `python:3.12-slim` container without external networking. The settings and runner peers there provide test responses only. No proof or execution can succeed in that suite. The following integration suite starts the real runner for theorems, verdicts and execution.
+Both CI and `./ratchet test` run the [offline engine suite](../tests/offline-engine.sh) against the binary produced by Rattle. Each test group gets a fresh container without external networking. The tests cover [malformed runner replies](../tests/runner_frames.py), [repair limits and helper dependencies](../tests/output_limits.py) and [saved tools and schedules](../tests/saved_programs.py). The engine is real. Test peers supply the runner and database responses, including failed writes and mismatched executable identities. The separate runner review compiles and executes Hex programs.
 
 With Go installed, `node tests/checks.mjs` also tests the [runner request parser](../runtime/runner/request.go). At `bc2ecfc`, decoding a request directly into a Go struct accepted duplicate fields, so the last mode or source could replace the first one. A null value could erase a supplied review pin. The [runner integration test](../tests/runner_review.py) first verifies two distinct programs. It then requires the runner to close malformed requests before returning even a cached verdict. The test repeats both accepted executions afterwards.
 

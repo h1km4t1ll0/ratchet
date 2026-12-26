@@ -25,6 +25,8 @@ jobs:
         run: scripts/compile
       - name: Run the verified engine against valid and weakened repairs
         run: sh tests/compare-repair.sh
+      - name: Test runner replies, repair limits and saved schedules offline
+        run: sh tests/offline-engine.sh
       - name: Reject stale proofs, missing consent, failed verdicts and one-off gains
         if: ${{ !inputs.full_gate }}
         run: tests/gate.sh --smoke
