@@ -91,9 +91,19 @@ async def close(proc):
     try:
         await asyncio.wait_for(proc.wait(), 2)
     except asyncio.TimeoutError:
+        pass
+    finally:
+        # Stop can arrive during either wait. Retire the slot only after exit.
         if proc.returncode is None:
-            proc.kill()
-        await proc.wait()
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass  # The child exited between the check and the signal.
+            try:
+                await proc.wait()
+            except asyncio.CancelledError:
+                await proc.wait()
+                raise
 
 
 async def rpc(proc, number, method, params):

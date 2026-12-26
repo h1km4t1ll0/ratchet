@@ -6,7 +6,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 
 
 path = Path(__file__).resolve().parents[1] / 'runtime/codex/bridge.py'
@@ -124,6 +124,45 @@ class CodexHost(unittest.TestCase):
             request['id'] = 7
             with self.subTest(method=request['method']), self.assertRaises(ValueError):
                 bridge.completion(iter([request, message(), finished()]), THREAD, TURN)
+
+
+class ProcessCleanup(unittest.IsolatedAsyncioTestCase):
+    async def test_cancel_while_waiting_for_exit_reaps_before_propagating(self):
+        await self.cancel_close(timed_out=False)
+
+    async def test_cancel_during_timeout_cleanup_still_reaps(self):
+        await self.cancel_close(timed_out=True)
+
+    async def cancel_close(self, *, timed_out):
+        proc = Mock(returncode=None)
+        waiting = asyncio.Event()
+
+        async def wait():
+            if timed_out and not proc.kill.called:
+                raise asyncio.TimeoutError()
+            if not waiting.is_set():
+                waiting.set()
+                await asyncio.Future()
+            self.assertTrue(proc.kill.called)
+            proc.returncode = -9
+            return proc.returncode
+
+        proc.wait = wait
+        closing = asyncio.create_task(bridge.close(proc))
+        await asyncio.wait_for(waiting.wait(), timeout=2)
+        closing.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await closing
+        proc.stdin.close.assert_called_once_with()
+        proc.kill.assert_called_once_with()
+        self.assertEqual(proc.returncode, -9)
+
+    async def test_exit_timeout_kills_and_reaps(self):
+        proc = Mock(returncode=None)
+        proc.wait = AsyncMock(side_effect=[asyncio.TimeoutError(), -9])
+        await bridge.close(proc)
+        proc.kill.assert_called_once_with()
+        self.assertEqual(proc.wait.await_count, 2)
 
 
 class HostTransport(unittest.IsolatedAsyncioTestCase):
