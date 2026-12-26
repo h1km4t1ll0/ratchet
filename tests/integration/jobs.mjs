@@ -183,6 +183,11 @@ fn run() {
   const atLimit = { script: mixedReads() }
   const eightLines = Array(8).fill('HELLO').join('\n')
   assert.equal(await root('testScript', atLimit), eightLines)
+  // The executable can pass verification while returning no user-visible report.
+  const silent = { script: 'fn run() { let _text = hex::load("text.txt"); }' }
+  assert.match((await root('verifyScript', silent)).proof, /^[a-f0-9]{64}$/)
+  await assert.rejects(root('previewScript', silent), /Add output/)
+  await assert.rejects(root('createJob', { ...job, ...silent }), /Add output/)
   const ninth = { script: mixedReads('hex::list(".");') }
   await assert.rejects(root('createJob', { ...job, ...ninth }), /Limit of eight data requests exceeded/)
   await assert.rejects(root('testScript', { script: 'fn run() { hex::post(&hex::input()); }' }), /Unknown Hex call/)

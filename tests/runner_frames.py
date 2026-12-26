@@ -57,7 +57,11 @@ class InvalidReply(StreamRequestHandler):
         if hasattr(self.server, "replies"):
             self.server.requests.append(request)
             if self.server.replies:
-                self.wfile.write(self.server.replies.pop(0))
+                reply = self.server.replies.pop(0)
+                if callable(reply):
+                    reply(self)
+                else:
+                    self.wfile.write(reply)
             return
         self.wfile.write(self.server.reply)
 

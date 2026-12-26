@@ -22,6 +22,8 @@ The repair test runs the resulting binary offline. It accepts a repair that pres
 
 The final two commands build the isolated Hex runner and exercise its [review protocol](../tests/runner_review.py) on a private loopback. A false postcondition must produce a named proof failure with no executable receipt or program output. The suite also checks two real verdicts, a mismatch between approved and actual executables, and reuse of the approved programs after rejection.
 
+The [report output contract](../gate/src/reports.rt) allows a script to proceed without visible text only for a synthetic transform probe or a pending model step. The [dispatcher](../src/hex.rt) classifies the execution mode and checks for non-whitespace text at runtime. Reading a file or a note can supply input without producing output. The [schedule tests](../tests/integration/jobs.mjs) exercise this distinction with a verified executable.
+
 The Actions summary records the Ratchet and Rattle revisions followed by the compiler and engine SHA-256 digests. It covers the engine built for that run. Generated Hex programs get separate verdicts at runtime. Select **Run workflow** and **Run every gate mutation** to run the full suite, or run `tests/gate.sh` locally.
 
 ## Build and test

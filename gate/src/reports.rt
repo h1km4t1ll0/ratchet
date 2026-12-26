@@ -1,3 +1,13 @@
+/// At the end of the script, only a synthetic transform probe or a
+/// pending model step can proceed without visible report text.
+#[total]
+pub fn report_output(probe: bool, pending_model: bool, visible: bool) -> bool
+    ensures { result ≡ ((probe || pending_model) || visible) }
+    ensures local { probe ≡ false → pending_model ≡ false → result ≡ visible }
+{
+    probe || pending_model || visible
+}
+
 /// A scheduled transform may only consume its own approved source and
 /// installation. File input also needs live workspace read permission.
 #[total]

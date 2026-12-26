@@ -24,6 +24,45 @@ def installed(handler, key, *, chat):
 
 
 class ReportChecks:
+    def test_reading_memory_does_not_count_as_report_output(self):
+        self.db.records["memory"] = "todo private note"
+        received = []
+
+        def read_then_print(text=None):
+            def exchange(peer):
+                peer.connection.settimeout(5)
+                peer.wfile.write(frame(verdict="passed", sha256=PIN) + frame(line="@hex\tmemory\ttodo"))
+                received.append(peer.rfile.readline(1024))
+                if text is not None:
+                    peer.wfile.write(frame(line=text))
+                peer.wfile.write(frame(done=True))
+            return exchange
+
+        read = 'let _note = hex::memory("todo");'
+        job = dict(id="daily", title="Daily", cron="0 6 * * *", offset="0", script="fn run() { " + read + " }")
+        for op in ("previewScript", "testScript", "createJob"):
+            self.call(op, job, [read_then_print()], "Add output")
+            self.assertNotIn("jobs/daily", self.db.records)
+        # A previous installation can still reach the execution path.
+        self.db.records["jobs/daily"] = json.dumps(dict(job, prompt="", next=0, executable=PIN))
+        request = dict(id="daily", receipt="status")
+        result = self.call("runJob", request, [read_then_print()])
+        self.pins(PIN)
+        self.assertEqual(json.loads(result), {"id": "daily", "ok": False})
+        event = json.loads(self.db.records["jobs"])
+        self.assertFalse(event["ok"])
+        self.assertIn("Add output", event["result"])
+        self.assertNotIn("private note", self.db.records["sessions/job-daily"])
+
+        for text in (" \t ", "Ready"):
+            script = 'fn run() { ' + read + ' println!("' + text + '"); }'
+            output = self.call("previewScript", dict(script=script), [read_then_print(text)],
+                               None if text.strip() else "Add output")
+            if text.strip():
+                self.assertEqual(json.loads(output), dict(proof=PIN, output="Ready"))
+        self.assertEqual(received, [b"todo private note%0A\n"] * 6)
+        self.assertFalse(self.db.requests)
+
     def test_local_report_rechecks_installation_result_and_executable(self):
         question = dict(id="minutes", input="Convert 8 hours to minutes", localOnly=True)
         replies = [answer(n * 60) for n in (8, 0, 0, 1, 23, 2**32 - 2, 2**32 - 1)]

@@ -372,9 +372,11 @@ fn dispatch(script:&str,id:&str,mode:Mode,input:Option<&str>,reviewed:Option<&st
         }
         if output.len()>65536 {return Err("Too much data for one report.".to_string());}
     }
-    // A transform can legitimately return an empty string on a synthetic
-    // input. It cannot count as evidence. Ordinary previews still require output.
-    if !matches!(mode,Mode::Probe) && model.is_empty() && output.trim().is_empty() && reads==0 {return Err("Add output with println! or hex::post.".to_string());}
+    // SDK reads can return private data to the script without printing it.
+    // A successful read alone never delivers a report.
+    if !gate::reports::report_output(matches!(mode,Mode::Probe), !model.is_empty(), !output.trim().is_empty()) {
+        return Err("Add output with println! or hex::post.".to_string());
+    }
     if checking {
         // Only include deterministic, data-free output in the draft event.
         let sample=if reads==0 && model.is_empty() && output.len()<=1024 {output}else{String::new()};
