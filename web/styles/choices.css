@@ -39,13 +39,13 @@ select.choice-source {
   text-overflow: ellipsis;
   overflow: hidden;
 }
-/* The complete predicate distinguishes blank from nonblank lines. */
-#countQuery .choice-field {
+/* Show the entire predicate or MCP argument before inserting the draft. */
+:is(#countQuery, #mcpFields) .choice-field {
   min-height: 44px;
   height: auto;
   padding-block: 9px;
 }
-#countQuery .choice-field > span {
+:is(#countQuery, #mcpFields) .choice-field > span {
   white-space: normal;
   overflow-wrap: anywhere;
 }

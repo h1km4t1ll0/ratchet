@@ -72,6 +72,70 @@ async function checkMcpFields(page, open, draft) {
   await draft.fill('')
 }
 
+const rawChoices = {
+  mixed: ['plain', 1], multiline: ['plain', 'two\nlines'], blank: [''], duplicate: ['café', 'cafe\u0301'],
+  padded: ['alpha', 'alpha '], bidi: ['a\u202eb'], long: ['x'.repeat(129)], many: Array.from({ length: 33 }, (_, i) => String(i)),
+}
+
+async function checkMcpChoices(page, tools, draft, choice, literal) {
+  for (const name of Object.keys(rawChoices)) {
+    const raw = tools.filter({ has: page.getByText(name, { exact: true }) })
+    assert.ok(await raw.locator('[data-act=mcpDraft]').isVisible())
+    assert.equal(await raw.locator('[data-act=mcpFields]').count(), 0)
+  }
+  const pick = tools.filter({ has: page.getByText('pick', { exact: true }) })
+  const open = pick.locator('[data-act=mcpFields]')
+  assert.ok(await open.isVisible(), 'string enums offer guided choices')
+  const form = page.locator('dialog[open] #mcpFields')
+  const kind = form.locator('select[name=field0]')
+  const scope = form.locator('select[name=field1]')
+  const insert = form.locator('.primary')
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 640 })
+    await open.click()
+    assert.equal(await kind.inputValue(), '')
+    assert.equal(await scope.inputValue(), '')
+    const labels = await scope.evaluate(el => Array.from(el.options, option => option.label))
+    assert.equal(new Set(labels).size, labels.length, 'omission must look distinct from a literal choice')
+    if (width === 320) {
+      await insert.click()
+      assert.match(await form.locator('.hex-error').innerText(), /kind/)
+      assert.equal(await draft.inputValue(), '')
+    }
+    const picker = form.locator('button[data-choice=field0]')
+    if (width === 320) {
+      await picker.click()
+      const option = form.getByRole('option', { name: choice, exact: true })
+      assert.ok(await option.evaluate(el => el.scrollWidth <= el.clientWidth))
+      await option.click()
+    } else {
+      await picker.press('End')
+      await picker.press('Enter')
+    }
+    assert.equal(await form.locator('img, a').count(), 0)
+    if (width === 320) {
+      const caption = picker.locator('span')
+      assert.equal(await caption.innerText(), choice)
+      assert.ok(await caption.evaluate(el => el.scrollWidth <= el.clientWidth))
+    }
+    const args = { kind: choice }
+    if (width === 1280) {
+      await scope.evaluate(select => select.add(new Option('Forged', 'forged', false, true)))
+      await insert.click()
+      assert.match(await form.locator('.hex-error').innerText(), /scope/)
+      assert.equal(await draft.inputValue(), '')
+      const scopePicker = form.locator('button[data-choice=field1]')
+      assert.ok(await scopePicker.evaluate(el => document.activeElement === el))
+      await scopePicker.click()
+      await form.getByRole('option', { name: literal, exact: true }).click()
+      args.scope = literal
+    }
+    await insert.click()
+    assert.equal(await draft.inputValue(), '/mcp docs/pick ' + JSON.stringify(args))
+    await draft.fill('')
+  }
+}
+
 export async function checkMcp(page) {
   const size = page.viewportSize()
   const model = { ...state, busy: false, task: null, jobs: [], skills: [], custom: [],
@@ -286,6 +350,23 @@ export async function checkMcp(page) {
     const before = requests.length
     await checkMcpFields(page, fields, draft)
     assert.deepEqual(requests.slice(before), [], 'editing and preparing arguments must stay local')
+
+    const choice = '雪 "A" & <img src=x> ' + 'x'.repeat(80)
+    const literal = ru ? 'Выберите' : 'Choose'
+    messages[4].content = messages[5].content = JSON.stringify([
+      { name: 'pick', description: '', inputSchema: { type: 'object', properties: {
+        kind: { type: 'string', enum: ['plain', choice], default: 'plain' },
+        scope: { type: 'string', enum: [literal, '— ' + literal, 'all'], default: 'all' },
+      }, required: ['kind'] } },
+      ...Object.entries(rawChoices).map(([name, values]) =>
+        ({ name, description: '', inputSchema: { type: 'object', properties: { kind: { type: 'string', enum: values } } } })),
+    ])
+    await reload()
+    await list.waitFor()
+    const beforeChoices = requests.length
+    await checkMcpChoices(page, tools, draft, choice, literal)
+    assert.deepEqual(requests.slice(beforeChoices), [], 'choosing MCP arguments must stay local')
+    messages[4].content = messages[5].content = catalog
 
     // A background report repaints the feed. Keep the form usable only
     // while its exact catalog, chat and tool permissions are still current.

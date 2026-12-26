@@ -18,7 +18,9 @@ Hex can discover tools and make a single reviewed call to a private [Model Conte
 4. Choose **Fill in fields** on a tool, enter the required values and select **Insert draft**. For example, enter `release notes` in the `query` field. Hex puts the command in the chat composer for review. It leaves out blank optional fields and keeps explicit values such as zero and **No**. Editing the form stays local.
 5. Send the command, for example `/mcp docs/find {"query":"release notes"}`, or ask Hex to use the tool. Review the server alias, tool and exact JSON arguments. Only approval sends the invocation. **Full access** still requires a decision for each call.
 
-For nested arguments, explicit empty strings or tools without a form, choose **Draft call** and edit the JSON directly. Expand **Input schema** for the full specification. The form handles up to 16 simple text, integer, number or boolean fields. It preserves large integer IDs and never fills in examples or defaults from the server. Both actions require an empty composer.
+The form handles up to 16 simple text, integer, number or boolean fields. It preserves large integer IDs and leaves server defaults unselected. If a string field lists choices such as `["draft", "published"]`, pick one to insert that exact string. Hex checks the choice against the catalog you opened.
+
+The picker accepts up to 32 distinct, nonempty strings of at most 128 UTF-16 code units each. For lists with ambiguous spacing, mixed types or other unsupported schemas, choose **Draft call** and edit the JSON directly. Use the same option for nested arguments or explicit empty strings. Both actions require an empty composer. Expand **Input schema** to review the full specification.
 
 Use `/mcp` to see aliases without contacting a bridge. Each server needs an explicit tenant and a unique alias in that tenant. Use 1–64 ASCII letters, digits, underscores or hyphens for the alias. List every allowed tool by exact name. The engine accepts up to 32 entries in 64 KiB of configuration. An optional `token` field supplies a bearer token. Keep it in the deployment secret, outside source control.
 

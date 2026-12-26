@@ -6,13 +6,14 @@ import { tr } from '../i18n.js'
 interface Tool {
   name: string
   description: string
-  inputSchema: { type: 'object'; required?: string[]; properties?: Record<string, { type?: string }> }
+  inputSchema: { type: 'object'; required?: string[]; properties?: Record<string, { type?: string; enum?: unknown }> }
 }
 
 interface Argument {
   name: string
   type: 'string' | 'boolean' | 'number' | 'integer'
   required: boolean
+  choices?: readonly string[]
 }
 
 // Never turn model-authored JSON into controls. Bind the reply to its
@@ -62,12 +63,25 @@ function template(alias: string, entry: Tool) {
   return { text, at, length: first?.[1] === 'null' ? 4 : 0 }
 }
 
+// Option labels collapse whitespace. Reject ambiguous labels but keep each
+// accepted value exactly as advertised, including its Unicode spelling.
+function stringChoices(values: unknown): values is string[] {
+  if (!Array.isArray(values) || !values.length || values.length > 32) return false
+  const labels = new Set<string>()
+  for (const value of values) {
+    if (typeof value !== 'string' || !value || value.length > 128 ||
+        /^ | $|  |[^\S ]/.test(value) || /[\p{C}\p{Default_Ignorable_Code_Point}\u2800]/u.test(value)) return false
+    labels.add(value.normalize('NFC'))
+  }
+  return labels.size === values.length
+}
+
 // Keep the raw command available for tools that need nested or alternative
 // shapes. Field labels are untrusted text, never DOM names or selectors.
 function simpleFields(schema: Tool['inputSchema']) {
   const { properties, required = [] } = schema
-  const complex = (spec: object) => ['$ref', 'allOf', 'anyOf', 'oneOf', 'enum', 'const'].some(k => Object.hasOwn(spec, k))
-  if (!properties || Array.isArray(properties) || complex(schema) ||
+  const complex = (spec: object) => ['$ref', 'allOf', 'anyOf', 'oneOf', 'const'].some(k => Object.hasOwn(spec, k))
+  if (!properties || Array.isArray(properties) || complex(schema) || Object.hasOwn(schema, 'enum') ||
       required.some(name => !Object.hasOwn(properties, name))) return
   const entries = Object.entries(properties)
   if (!entries.length || entries.length > 16) return
@@ -77,7 +91,12 @@ function simpleFields(schema: Tool['inputSchema']) {
         !spec || typeof spec !== 'object' || complex(spec)) return
     const type = spec.type
     if (type !== 'string' && type !== 'boolean' && type !== 'integer' && type !== 'number') return
-    fields.push({ name, type, required: required.includes(name) })
+    const field: Argument = { name, type, required: required.includes(name) }
+    if (Object.hasOwn(spec, 'enum')) {
+      if (type !== 'string' || !stringChoices(spec.enum)) return
+      field.choices = spec.enum
+    }
+    fields.push(field)
   }
   return fields
 }
@@ -96,6 +115,7 @@ export function fieldCommand(path: string, fields: Argument[], data: FormData) {
     if (typeof raw !== 'string') return { error: tr('Refresh'), index }
     let value = raw
     if (field.type === 'string') {
+      if (field.choices && !field.choices.includes(raw)) return { error: tr('Choose'), index }
       value = JSON.stringify(raw)
       // The engine spells backspace and form feed as six-byte escapes.
       extra += 4 * (raw.match(/[\b\f]/g)?.length ?? 0)
@@ -117,9 +137,14 @@ export function fieldCommand(path: string, fields: Argument[], data: FormData) {
 
 function fieldControl(field: Argument, index: number) {
   const attrs = 'name="field' + index + '" aria-required="' + field.required + '" autocomplete="off"'
-  const input = field.type === 'string' ? '<textarea rows="2" ' + attrs + '></textarea>'
-    : field.type === 'boolean' ? '<select ' + attrs + '><option value="">' + h(tr('Choose')) +
-      '</option><option value="true">' + h(tr('Yes')) + '</option><option value="false">' + h(tr('No')) + '</option></select>'
+  const option = (value: string, label = value) => '<option value="' + h(value) + '">' + h(label) + '</option>'
+  const options = field.type === 'boolean' ? option('true', tr('Yes')) + option('false', tr('No'))
+    : field.choices?.map(value => option(value)).join('')
+  // A bridge can offer the literal word "Choose" in the current locale.
+  let placeholder = tr('Choose').normalize('NFC')
+  while (field.choices?.some(label => label.normalize('NFC') === placeholder)) placeholder = '— ' + placeholder
+  const input = options ? '<select ' + attrs + '>' + option('', placeholder) + options + '</select>'
+    : field.type === 'string' ? '<textarea rows="2" ' + attrs + '></textarea>'
     : '<input type="text" spellcheck="false" ' + attrs + '>'
   return '<label><bdi>' + h(field.name) + '</bdi> <small>' + field.type + ' · ' +
     h(field.required ? tr('Required') : tr('Optional')) + '</small>' + input + '</label>'
