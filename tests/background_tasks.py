@@ -269,6 +269,49 @@ class BackgroundTasks(EngineFixture):
         self.assertIn("Phase one survived.", str(self.db.requests[-1]["messages"]))
         self.assertEqual(self.replies(), ["Phase one survived.", "Phase two recovered."])
 
+    def test_invalid_active_marker_cannot_hide_or_replay_a_saved_reply(self):
+        # Lose the append acknowledgement. The durable first reply and its
+        # matching attempt still exist, but progress has yet to advance.
+        first = "Already checked the first item."
+        saved, release = Event(), Event()
+        self.db.pause_report = first, saved, release
+        self.answer(first)
+        try:
+            run = self.api("taskStart", **CHAT)["runId"]
+            self.assertTrue(saved.wait(8))
+            self.process.kill()
+            self.process.wait(timeout=5)
+        finally:
+            release.set()
+        rows = self.db.records["test"]
+        original = rows["task"]
+        checkpoint = json.loads(original)
+        self.assertNotIn("autoResume", checkpoint)
+        self.assertEqual((checkpoint["completed"], checkpoint["active"], checkpoint["callsUsed"]), (0, 1, 1))
+        self.launch("me")
+        for marker in (2, 2**64 - 1):
+            with self.subTest(active=marker):
+                rows["task"] = json.dumps(dict(checkpoint, active=marker))
+                before = rows.copy()
+                self.api("taskStatus", reject=True)
+                self.api("taskResume", runId=run, completed=0, reject=True)
+                self.assertEqual(rows, before)
+                self.assertEqual(len(self.db.requests), 1)
+
+        # Only a well-formed active attempt can recover the report. Its
+        # inactive checkpoint must then resume at the next phase exactly once.
+        rows["task"] = original
+        recovered = self.api("taskStatus")
+        self.assertEqual((recovered["status"], recovered["completed"]), ("interrupted", 1))
+        self.assertEqual(json.loads(rows["task"])["active"], 0)
+        self.assertEqual(self.api("taskStatus"), recovered)
+        self.assertEqual(len(self.db.requests), 1)
+        self.answer("Both items checked.")
+        self.api("taskResume", runId=run, completed=1)
+        self.assertEqual(self.wait_for("completed")["callsUsed"], 2)
+        self.assertEqual(self.replies(), [first, "Both items checked."])
+        self.assertEqual(len(self.db.requests), 2)
+
     def test_restart_restores_long_report_excerpt(self):
         # The full turn exceeds the chat window. The two multibyte characters
         # straddle the 1,024-character limit of the saved excerpt.
