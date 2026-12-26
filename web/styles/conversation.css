@@ -408,6 +408,23 @@ details pre {
 .task-card p {
   margin: 10px 0 0;
 }
+.task-outline[open] bdi {
+  display: none;
+}
+.task-outline ol {
+  overflow-wrap: anywhere;
+  margin: 8px 0 0;
+  padding-inline-start: 2em;
+  line-height: 1.6;
+}
+.task-outline .task-done::after {
+  content: ' ✓';
+  color: var(--green);
+}
+.task-outline [aria-current='step'] {
+  color: #ffae80;
+  font-weight: 600;
+}
 .task-reports {
   display: flex;
   flex-wrap: wrap;

@@ -80,6 +80,26 @@ function refreshTaskLink(task: BackgroundTask) {
   link.title = title
 }
 
+// Phase titles are model output. Only the worker's count marks progress.
+function taskOutline({ outline, completed, phases, status }: BackgroundTask) {
+  if (!Array.isArray(outline) || outline.length !== phases || phases < 3 || phases > 12 ||
+      !Number.isInteger(completed) || completed < 1 || completed > phases ||
+      (status === 'completed') !== (completed === phases)) return ''
+  const encoder = new TextEncoder()
+  for (const title of outline) {
+    if (typeof title !== 'string' || title.length > 160 || encoder.encode(title).length > 160 ||
+        !/[^\s\p{Default_Ignorable_Code_Point}\u2800]/u.test(title) ||
+        /[\p{Cc}\p{Cs}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(title)) return ''
+  }
+  const focus = status === 'completed' ? '' : `<bdi> · ${h(outline[completed])}</bdi>`
+  const steps = outline.map((title, index) => {
+    const mark = index < completed ? ' class="task-done"'
+      : index === completed && status === 'running' ? ' aria-current="step"' : ''
+    return `<li${mark}>${h(title)}</li>`
+  })
+  return `<details class="task-outline"><summary>${tr('Phases')}${focus}</summary><ol>${steps.join('')}</ol></details>`
+}
+
 export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, number>) {
   const { status, prompt, completed, phases, runId } = task
   const label = taskLabel(status)
@@ -98,6 +118,7 @@ export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, numb
     <div role="status" class="task-status"><b>${label}</b>
       <span>${tr('Phases completed')} · ${completed} / ${phases}</span></div>
     <progress max="${phases}" value="${completed}" aria-label="${h(tr('Phases completed'))}"></progress>
+    ${taskOutline(task)}
     ${links.length ? `<div class="task-reports">${tr('Reports')}${links.join('')}</div>` : ''}
     ${task.error ? `<p class="danger">${h(tr(task.error))}</p>` : ''}
   </section>`

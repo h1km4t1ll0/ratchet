@@ -77,7 +77,10 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
     const reviewing = feed.querySelector('[data-task-report]:focus-within')
     const pin = !reviewing && feed.scrollHeight - feed.scrollTop - feed.clientHeight < 140
     const previousY = feed.scrollTop
-    const details = () => [...feed.querySelectorAll('details')].filter(row => !row.closest('#chatEdit'))
+    // Tool traces can arrive before the card. Only the same run may
+    // inherit an expanded outline, regardless of its position in chat.
+    const expandedRun = feed.querySelector('.task-outline[open]')?.closest<HTMLElement>('.task-card')?.dataset.run
+    const details = () => [...feed.querySelectorAll('details')].filter(row => !row.closest('#chatEdit, .task-outline'))
     const expanded = details().map(row => row.open)
     const fragment = document.createElement('template')
     fragment.innerHTML = renderFeed(s, messages, pending, me.role === 'admin', id, isChecking(), me.tenant)
@@ -107,7 +110,11 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
     if (watched && task && watched.user === me && watched.id === id && task.runId === watched.runId &&
         task.id === id && !feed.closest('[inert]') && feed.querySelector('.task-card') && taskResultLoaded(task, messages))
       watched = undefined
-    if (!force) details().forEach((el, i) => (el.open = !!expanded[i]))
+    if (!force) {
+      details().forEach((el, i) => (el.open = !!expanded[i]))
+      if (expandedRun && task?.runId === expandedRun)
+        feed.querySelector('.task-card .task-outline')?.setAttribute('open', '')
+    }
     mountReasoning(feed, id)
     bind($<HTMLFormElement>('#chatPlan'))
     repaint()

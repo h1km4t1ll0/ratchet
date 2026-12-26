@@ -117,6 +117,7 @@ export interface BackgroundTask {
   prompt: string
   phases: number
   completed: number
+  outline?: string[]
   status: 'running' | 'stopping' | 'stopped' | 'failed' | 'interrupted' | 'completed'
   updated: number
   error: string

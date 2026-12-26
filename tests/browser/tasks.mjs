@@ -87,6 +87,8 @@ export async function checkBackgroundTask(page) {
   const draft = page.locator('#compose textarea')
   const form = page.locator('dialog[open] #taskStart')
   const card = page.locator('#feed .task-card')
+  const outline = ['Identify files', 'Check sources', 'Review findings', 'Verify <img src=x> ' + 'x'.repeat(64)]
+  const plan = card.locator('.task-outline')
   const reports = card.locator('button[data-act=taskReport]')
   const reportPhases = () => reports.evaluateAll(buttons => buttons.map(button => button.dataset.id))
   const fit = box => box.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)
@@ -124,6 +126,7 @@ export async function checkBackgroundTask(page) {
     assert.equal(await card.locator('img').count(), 0)
     assert.ok((await card.innerText()).includes(prompt))
     assert.equal(await card.locator('progress').getAttribute('max'), '4')
+    assert.equal(await plan.count(), 0)
     assert.deepEqual(await reportPhases(), [])
     assert.ok(await fit(card))
     await draft.fill('Next question')
@@ -139,7 +142,7 @@ export async function checkBackgroundTask(page) {
     model.busy = false
     rows.push({ role: 'user', taskRun: runId, phase: 1, phases: 4, content: prompt, time: Date.now() },
       { role: 'assistant', content: 'First phase saved', time: Date.now() })
-    model.task = { ...model.task, status: 'stopped', completed: 1, updated: Date.now() }
+    model.task = { ...model.task, status: 'stopped', completed: 1, outline, updated: Date.now() }
     await card.locator('[data-act=taskResume]').waitFor()
     await page.getByText('First phase saved').waitFor()
     assert.match(await page.locator('.task-phase').innerText(), /1 \/ 4/)
@@ -163,6 +166,7 @@ export async function checkBackgroundTask(page) {
     await draft.fill('After reload')
     await card.locator('[data-act=taskResume]').click()
     await card.locator('[data-act=taskStop]').waitFor()
+    assert.ok((await plan.locator('summary').innerText()).includes(outline[1]))
     await page.locator('#rail [data-id=other]').click()
     await page.waitForURL('**/#/chats/other')
     await draft.fill('Other chat draft')
@@ -210,6 +214,12 @@ export async function checkBackgroundTask(page) {
     await firstView.dispose()
     assert.equal(await card.locator('progress').getAttribute('value'), '3')
     assert.match(await page.locator('.task-phase').last().innerText(), /3 \/ 4/)
+    assert.ok((await plan.locator('summary').innerText()).includes(outline[3]))
+    await plan.locator('summary').click()
+    assert.deepEqual(await plan.locator('ol:visible > li').allTextContents(), outline)
+    assert.deepEqual(await plan.locator('li[aria-current=step]').allTextContents(), [outline[3]])
+    assert.equal(await plan.locator('img, a').count(), 0)
+    assert.ok(await fit(plan) && await fit(card))
     assert.equal(await shortcut.count(), 0)
     await page.setViewportSize({ width: 1280, height: 800 })
     assert.equal(await draft.inputValue(), 'After reload')
@@ -218,9 +228,12 @@ export async function checkBackgroundTask(page) {
     model.busy = false
     model.task = { ...model.task, status: 'completed', completed: 4, updated: Date.now() }
     rows.push({ role: 'user', taskRun: runId, phase: 4, phases: 4, content: 'Phase 4 of 4', time: Date.now() },
+      { role: 'action', content: '{"tool":"list"}', time: Date.now() },
       { role: 'assistant', content: 'Final review', time: Date.now() })
     await page.getByText('Final review').waitFor()
     assert.equal(await card.getAttribute('data-status'), 'completed')
+    assert.deepEqual(await plan.locator('ol:visible > li').allTextContents(), outline)
+    assert.equal(await plan.locator('li[aria-current=step]').count(), 0)
     assert.equal(await page.locator('.msg.user').count(), 1)
     assert.match(await page.locator('.task-phase').last().innerText(), /4 \/ 4/)
     assert.equal(await card.locator('button:not([data-act=taskReport])').count(), 0)
@@ -228,15 +241,15 @@ export async function checkBackgroundTask(page) {
     assert.equal(await draft.inputValue(), 'After reload')
     assert.ok(await draft.evaluate(el => el === document.activeElement))
     assert.deepEqual(changes.slice(2), [{ op: 'taskResume', runId, completed: 1 }])
-    console.log('PASS  read-only task review, stale status after Stop, explicit resume, progress, reload and separate drafts')
-
+    console.log('PASS  read-only task review, outline, stale status after Stop, explicit resume, progress, reload and separate drafts')
     // The worker has resumed, but the response is still in flight. A fresh
     // state from navigation must let the admin stop that exact run now.
-    model.task = { ...model.task, runId: delayedId, status: 'stopped', completed: 2, updated: Date.now() }
+    model.task = { ...model.task, runId: delayedId, status: 'stopped', completed: 2, outline: [], updated: Date.now() }
     await checkpoint(page)
     await page.reload()
     await card.locator('[data-act=taskResume]').click()
     await resumed.promise
+    assert.equal(await plan.count(), 0)
     await page.locator('#rail [data-id=other]').click()
     await page.waitForURL('**/#/chats/other')
     await page.locator('#top [data-act=open]').click()

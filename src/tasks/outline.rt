@@ -1,0 +1,42 @@
+// An outline describes the existing phase budget. It never schedules a
+// phase, grants access or establishes that work has been completed.
+use crate::json::Value;
+
+fn title(text: &str) -> Option<String> {
+    let name = text.trim();
+    if name.is_empty() || name.len() > 160 || name.chars().any(|c| c.is_control() ||
+        matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')) {
+        return None;
+    }
+    Some(name.to_string())
+}
+
+// Keep the original answer in chat. Only use the numbered prefix when
+// all the titles and the first findings arrived together.
+pub(super) fn proposed(report: &str, phases: usize) -> Option<(Vec<String>, &str)> {
+    if phases < 3 { return None; }
+    let mut names = Vec::new();
+    let mut rest = report.trim_start();
+    for index in 1..=phases {
+        let (line, next) = rest.split_once('\n')?;
+        let prefix = format!("{index}. ");
+        names.push(title(line.trim().strip_prefix(prefix.as_str())?)?);
+        rest = next;
+    }
+    let (separator, findings) = rest.split_once('\n')?;
+    if !separator.trim().is_empty() || findings.trim().is_empty() { return None; }
+    Some((names, findings.trim()))
+}
+
+// Missing and malformed outlines fall back to the ordinary phase prompts.
+pub(super) fn stored(value: &Value, phases: usize, completed: usize) -> Option<Vec<String>> {
+    if phases < 3 || phases > 12 || completed == 0 { return None; }
+    let Value::Array(items) = value.get("outline").ok()? else { return None; };
+    if items.len() != phases { return None; }
+    let mut names = Vec::new();
+    for item in items {
+        let Value::Text(name) = item else { return None; };
+        names.push(title(name)?);
+    }
+    Some(names)
+}

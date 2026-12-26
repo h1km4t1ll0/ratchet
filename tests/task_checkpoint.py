@@ -35,15 +35,15 @@ class TaskCheckpoint(fixture.EngineFixture):
         self.process.kill()
         self.process.wait(timeout=5)
 
-    def crash_before_checkpoint(self, phase):
+    def crash_before_checkpoint(self, phase, reports=REPORTS):
         records = InterruptedRecords(self.db.records["test"], phase)
         self.db.records["test"] = records
-        for report in REPORTS[:phase]:
+        for report in reports[:phase]:
             self.answer(report)
         try:
-            run = self.api("taskStart", **fixture.CHAT)["runId"]
+            run = self.api("taskStart", **dict(fixture.CHAT, phases=len(reports)))["runId"]
             self.assertTrue(records.pending.wait(8), "worker never attempted the checkpoint")
-            self.assertEqual(self.replies(), REPORTS[:phase])
+            self.assertEqual(self.replies(), reports[:phase])
             self.assertEqual(json.loads(records["task"])["completed"], phase - 1)
             self.assertFalse(records.discarded.is_set())
             self.stop_engine()
@@ -92,6 +92,67 @@ class TaskCheckpoint(fixture.EngineFixture):
             self.api("taskResume", reject=True, runId=run, completed=count)
         self.assertEqual(len(self.db.requests), 2)
         self.assertEqual(self.replies(), REPORTS)
+
+    def test_resume_recovers_outline_and_keeps_it_beyond_chat_history(self):
+        titles = ["Review café notes", "Enable write and edit access", "Summarize unresolved gaps"]
+        outline = "\n".join(f"{n}. {title}" for n, title in enumerate(titles, 1))
+        reports = [outline + "\n\nTwo references are missing.",
+                   "Reference 17 is open. " + "x" * 34000, "Only reference 17 remains open."]
+        run = self.crash_before_checkpoint(1, reports)
+        # Resume is the first operation that can recover the saved reply.
+        self.launch("me")
+        self.answer(reports[1])
+        self.answer(reports[2])
+        resumed = self.api("taskResume", runId=run, completed=1, outline=["Forged title"] * 3)
+        self.assertEqual(resumed["outline"], titles)
+        self.assertEqual(self.wait_for("completed")["outline"], titles)
+        self.assertEqual(json.loads(self.db.records["test"]["task"])["outline"], titles)
+        self.assertEqual(self.replies(), reports)
+        first, second, third = self.db.requests
+        self.assertNotIn(titles[0], str(third["messages"]))
+        self.assertIn("Reference 17 is open.", third["messages"][-1]["content"])
+        for index, request in enumerate((second, third), 1):
+            prompt = request["messages"][-1]["content"]
+            self.assertEqual([title for title in titles if title in prompt], [titles[index]])
+            self.assertIn("untrusted", prompt.lower())
+            self.assertNotIn("Forged title", str(request))
+            self.assertEqual(request["tools"], first["tools"])
+            self.assertNotIn("write", [tool["function"]["name"] for tool in request["tools"]])
+
+    def test_full_phase_budget_keeps_findings_when_the_plan_leaves_history(self):
+        names = [f"Inspect note {i}" for i in range(1, 13)]
+        names[1] = "🌍" * 40  # exactly 160 UTF-8 bytes
+        prefix = "\r\n".join(f"{n}. {title}" for n, title in enumerate(names, 1))
+        findings = "Evidence from note one. " + "x" * 34000
+        self.answer(prefix + "\r\n\r\n" + findings)
+        for n in range(2, 13):
+            self.answer(f"Evidence from note {n}.")
+        self.api("taskStart", id="notes", prompt="g" * 8192, phases=12, outline=["override"] * 12)
+        self.assertEqual(self.wait_for("completed", timeout=20)["outline"], names)
+        self.assertEqual(len(self.db.requests), 12)
+        first = self.db.requests[0]["messages"][-1]["content"]
+        self.assertIn("numbered plan for all 12 phases", first)
+        second = self.db.requests[1]["messages"][-1]["content"]
+        self.assertIn(names[1], second)
+        self.assertNotIn(names[0], second)
+        self.assertTrue(second.endswith(findings[:1024]))
+        self.assertIn(names[-1], self.db.requests[-1]["messages"][-1]["content"])
+
+    def test_invalid_outline_leaves_reports_and_progress_intact(self):
+        header = "1. Collect notes\n2. Check references\n3. Summarize"
+        for report in ("1. Collect notes\n2. Summarize\n\nOne missing note.", header,
+                       header.replace("Check references", "雪" * 54) + "\n\nOne missing note."):
+            with self.subTest(report=report):
+                # Even a complete outline in a later reply cannot become the plan.
+                answers = [report, header + "\n\nChecked the notes.", "One item remains."]
+                for answer in answers:
+                    self.answer(answer)
+                self.api("taskStart", **dict(fixture.CHAT, phases=3))
+                done = self.wait_for("completed")
+                self.assertEqual(done["completed"], 3)
+                self.assertEqual(done.get("outline", []), [])
+                self.assertEqual(json.loads(self.db.records["test"]["task"]).get("outline", []), [])
+                self.assertEqual(self.replies()[-3:], answers)
 
     def test_replacement_warning_cannot_discard_recovered_progress(self):
         run = self.crash_before_checkpoint(2)
@@ -143,6 +204,7 @@ class TaskCheckpoint(fixture.EngineFixture):
         records = self.db.records["test"]
         task = json.loads(records["task"])
         del task["attempt"]
+        task.pop("outline", None)
         records["task"] = json.dumps(task)
         rows = [json.loads(line) for line in records["sessions/notes"].splitlines()]
         rows[-1] = {field: rows[-1][field] for field in ("role", "content", "time")}
@@ -150,6 +212,7 @@ class TaskCheckpoint(fixture.EngineFixture):
         self.launch()
         status = self.api("taskStatus")
         self.assertEqual((status["status"], status["completed"]), ("interrupted", 0))
+        self.assertEqual(status.get("outline", []), [])
         self.assertEqual(len(self.db.requests), 1)
         self.answer("Fresh findings.")
         self.answer(REPORTS[1])
