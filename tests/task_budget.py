@@ -35,6 +35,26 @@ class TaskBudget(fixture.EngineFixture):
         # This provider omits usage. A successful response is not a token count.
         self.assertEqual((task["meteredCalls"], task["reportedTokens"]), (0, 0))
 
+    def test_running_worker_cannot_follow_a_model_change_between_two_phases(self):
+        first = "Evidence for the selected provider."
+        entered, release = self.answer(first, hold=True)
+        self.answer("Checked the saved evidence.")
+        task = self.api("taskStart", **fixture.CHAT, callLimit=2)
+        try:
+            self.assertTrue(entered.wait(8))
+            self.db.settings = dict(fixture.SETTINGS, model="replacement")
+        finally:
+            release.set()
+        failed = self.wait_for("failed")
+        self.assert_budget(failed, 2, 1)
+        self.assertEqual(failed["completed"], 1)
+        self.assertEqual(len(self.db.requests), 1)
+        self.assertEqual(self.replies(), [first])
+        self.api("taskResume", runId=task["runId"], completed=1)
+        self.assert_budget(self.wait_for("completed"), 2, 2)
+        self.assertEqual(self.db.requests[1]["model"], "replacement")
+        self.assertIn(first, str(self.db.requests[1]["messages"]))
+
     def test_limit_must_cover_all_phases_and_fit_the_configured_steps(self):
         for limit in (-1, 0, 1, 5, 2.5, "3", True, None):
             with self.subTest(limit=limit):

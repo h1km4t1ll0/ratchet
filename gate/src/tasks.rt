@@ -8,6 +8,18 @@ pub fn mission_contact(pinned: bool, profile: bool, same: bool) -> bool
     !pinned || (profile && same)
 }
 
+/// A provider change requires a new worker admission. A Codex request
+/// must also target the exact host attached to this worker.
+#[total]
+pub fn task_contact(current: bool, codex: bool, bound: bool, same: bool) -> bool
+    ensures { result ≡ (current && ((not codex && not bound) || ((codex && bound) && same))) }
+    ensures profile { result ≡ true → current ≡ true }
+    ensures host { result ≡ true → codex ≡ true → (bound && same) ≡ true }
+    ensures route { result ≡ true → bound ≡ true → codex ≡ true }
+{
+    current && ((!codex && !bound) || (codex && bound && same))
+}
+
 /// Only an approved, complete mission can leave the task worker.
 /// The caller checks each report's run and phase before counting it.
 #[total]

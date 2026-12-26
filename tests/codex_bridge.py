@@ -3,6 +3,7 @@
 import io
 import json
 import subprocess
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from queue import Queue
@@ -112,27 +113,36 @@ class CodexBridge(EngineFixture):
         self.bridge.kill()
         self.bridge.wait(timeout=5)
 
-    def pair(self, dual=False):
+    def start_bridge(self, dual, *, owner=None, answers=()):
+        # A new host process may pair without changing the tenant settings.
+        # An automatic restart can dispatch before its first heartbeat.
+        test = self if owner is None else owner
         self.api("models", provider="codex", reject=True)
         self.dual = dual
         self.ready, self.closing = Event(), Event()
         self.polling, self.cancelled = [Event(), Event()], [Event(), Event()]
         self.requests, self.script = [], Queue()
+        for answer in answers:
+            self.script.put((dict(ok=True, answer=answer, tokens=17), False))
         self.bridge = subprocess.Popen(
-            ["/engine", "codex-bridge"], cwd=self.root, env=self.env,
+            ["/engine", "codex-bridge"], cwd=test.root, env=test.env,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8")
-        self.addCleanup(self.bridge.stdin.close)
-        self.addCleanup(self.bridge.stdout.close)
+        test.addCleanup(self.bridge.stdin.close)
+        test.addCleanup(self.bridge.stdout.close)
         pool = ThreadPoolExecutor(max_workers=1)
-        self.addCleanup(pool.shutdown)
+        test.addCleanup(pool.shutdown)
         host = pool.submit(self.host)
-        self.addCleanup(host.result, timeout=5)
-        self.addCleanup(self.disconnect)
+        test.addCleanup(host.result, timeout=5)
+        test.addCleanup(self.disconnect)
         self.assertTrue(self.ready.wait(8), "Timed out waiting for the bridge handshake")
         self.assertFalse(host.done(), "The bridge exited during pairing")
         self.assertEqual(self.api("models", provider="codex"), ["Codex"])
-        status = json.loads((self.root / ".ratchet" / "default-codexStatus").read_text())
+        status = json.loads((test.root / ".ratchet" / "default-codexStatus").read_text())
         self.assertEqual(status["slots"], 2 if dual else 1)
+        self.pair_id = status["pair"]
+
+    def pair(self, dual=False):
+        self.start_bridge(dual)
         self.assertEqual(self.requests, [])
         self.assertEqual(self.api("state")["config"]["provider"], "local")
         self.api("connection", provider="codex", model="", token="")
@@ -205,6 +215,111 @@ class CodexBridge(EngineFixture):
         self.assertEqual((done["completed"], done["callsUsed"]), (4, 4))
         self.assertEqual(self.replies(), reports)
         self.assertEqual(len(self.requests), 4)
+
+    def pause_write(self, target, matches):
+        """Hold an acknowledgement after the database has applied the write."""
+        entered, release = Event(), Event()
+        self.addCleanup(release.set)
+
+        class HeldWrite(dict):
+            def __setitem__(records, key, value):
+                super().__setitem__(key, value)
+                if key == target and not entered.is_set() and matches(json.loads(value.splitlines()[-1])):
+                    entered.set()
+                    if not release.wait(12):
+                        self.db.unexpected.append("write acknowledgement timed out")
+
+        self.db.records["test"] = HeldWrite(self.db.records["test"])
+        return entered, release
+
+    def wait_until(self, matches):
+        deadline = time.monotonic() + 8
+        while True:
+            task = self.api("taskStatus")
+            if matches(task):
+                return task
+            self.assertLess(time.monotonic(), deadline, task)
+            time.sleep(0.05)
+
+    def assert_replacement_blocked(self, replacement):
+        task = self.wait_until(lambda row: row["status"] != "running")
+        self.assertEqual(replacement.requests, [])
+        self.assertEqual(task["status"], "failed")
+        return task
+
+    def test_only_explicit_resume_can_move_a_read_to_another_host(self):
+        self.pair(dual=True)
+        text = "Private findings from guide.txt"
+        (self.root / "workspace" / "guide.txt").write_text(text)
+        first = "Inventory complete."
+        read = json.dumps(dict(tool="read", path="guide.txt"))
+        for answer in (first, read):
+            self.script.put((dict(ok=True, answer=answer, tokens=17), False))
+        observed, release = self.pause_write(
+            "sessions/notes", lambda row: row["role"] == "observation" and row["content"] == text)
+        run = self.api("taskStart", id="notes", prompt="Inspect guide.txt.", phases=2, callLimit=3)["runId"]
+        second = CodexBridge()
+        try:
+            self.assertTrue(observed.wait(8), "missing file observation")
+            self.assertEqual(len(self.requests), 2)
+            self.assertNotIn(self.pair_id, str(self.db.records))
+            self.disconnect()
+            second.start_bridge(False, owner=self, answers=["Reviewed the inventory."])
+            self.assertNotEqual(second.pair_id, self.pair_id)
+        finally:
+            release.set()
+        failed = self.assert_replacement_blocked(second)
+        self.assertEqual((failed["completed"], failed["callsUsed"], failed["reportedTokens"]), (1, 2, 34))
+        self.assertEqual(self.replies(), [first])
+
+        self.api("taskResume", runId=run, completed=1)
+        done = self.wait_for("completed")
+        self.assertEqual((done["runId"], done["callsUsed"], done["reportedTokens"]), (run, 3, 51))
+        self.assertEqual(len(second.requests), 1)
+        self.assertIn(first, str(second.requests[0]["messages"]))
+        self.assertNotIn(text, str(second.requests))
+        self.assertEqual(self.replies(), [first, "Reviewed the inventory."])
+        for pair in (self.pair_id, second.pair_id):
+            self.assertNotIn(pair, str(self.db.records))
+            self.assertNotIn(pair, str(self.db.saved))
+
+    def test_boot_can_wait_for_a_new_pairing_but_cannot_switch_again(self):
+        self.pair()
+        first = "Inventory complete."
+        self.script.put((dict(ok=True, answer=first, tokens=17), False))
+        saved, release = self.pause_write("task", lambda row: row["completed"] == 1)
+        request = dict(id="notes", prompt="Compare the notes.", phases=3, callLimit=3, autoResume=1)
+        run = self.api("taskStart", **request)["runId"]
+        try:
+            self.assertTrue(saved.wait(8), "missing first checkpoint")
+            self.process.kill()
+            self.process.wait(timeout=5)
+            self.disconnect()
+        finally:
+            release.set()
+        # Keep the saved provider and DB intact across the engine restart.
+        saved, release = self.pause_write("task", lambda row: row["completed"] == 2)
+        super().launch("me")
+        waiting = self.wait_until(lambda row: row.get("waitingForCodex") == 1)
+        self.assertEqual((waiting["status"], waiting["callsUsed"]), ("running", 1))
+        second, third = CodexBridge(), CodexBridge()
+        try:
+            second.start_bridge(True, owner=self, answers=["Checked the notes."])
+            self.assertTrue(saved.wait(8), "missing second checkpoint")
+            self.assertEqual(len(second.requests), 1)
+            self.assertIn(first, str(second.requests[0]["messages"]))
+            self.assertNotIn(second.pair_id, str(self.db.records))
+            second.disconnect()
+            third.start_bridge(True, owner=self, answers=["Unexpected transfer."])
+            self.assertEqual(len({self.pair_id, second.pair_id, third.pair_id}), 3)
+        finally:
+            release.set()
+        failed = self.assert_replacement_blocked(third)
+        self.assertEqual((failed["runId"], failed["completed"], failed["callsUsed"]), (run, 2, 2))
+        self.assertEqual(self.replies(), [first, "Checked the notes."])
+        for pair in (self.pair_id, second.pair_id, third.pair_id):
+            self.assertNotIn(pair, str(self.db.records))
+            self.assertNotIn(pair, str(self.db.saved))
 
     def start_parallel(self):
         self.pair(dual=True)

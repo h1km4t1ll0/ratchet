@@ -99,6 +99,8 @@ After about an hour of contention, check the task and choose **Resume** if neede
 
 For Codex, restart `./ratchet codex` on the host. A resumed task can wait for pairing without spending an attempt. **Stop** works while waiting. A final answer that already has a saved approval can publish without waiting for Codex or spending another call.
 
+While a task runs, Hex keeps the same model settings and Codex session. If the connection changes, Hex stops before sending the next request. Check the new connection before selecting **Resume**. The blocked request costs no attempt. After an opted-in engine restart, Hex trusts the first paired host. Verify the account on the host before connecting.
+
 ## Stop and resume
 
 **Stop** requests cancellation. A report saved before cancellation still counts toward progress. If the HTTP model has gone quiet, Hex checks for cancellation every half second while waiting for headers or reply data. It closes the connection and discards any partial reply. **Resume** starts with the first unfinished phase.

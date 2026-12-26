@@ -1,6 +1,7 @@
 // A reviewed task uses the last phase for synthesis and review. Each
 // transition has its own durable record and its own provider reservation.
 // Only the approved answer crosses into the conversation.
+use super::contact::Contact;
 use crate::{Res, context, fresh_id, http, json::Value, json::quote as q, relay};
 use super::{Task, CHANGED, budget::Budget, control, current};
 
@@ -174,7 +175,7 @@ impl Task {
     // draft, never the first decision or the earlier draft. Do not truncate
     // an answer to fit the verifier. The HTTP context bound still applies.
     #[unconfined]
-    fn review_request(&self, pairing: &str) -> Res<String> {
+    fn review_request(&self, contact: &Contact) -> Res<String> {
         let review = &self.review;
         let instruction = match review.state.as_str() {
             "requested" => "Synthesize the final answer in the language of the goal. Ground every conclusion in the findings. Identify unresolved work honestly.",
@@ -188,15 +189,15 @@ impl Task {
         if !review.draft.is_empty() { input.push_str(&format!("\nDraft: {}", q(&review.draft))); }
         if review.state == "repairing" { input.push_str(&format!("\nFeedback: {}", q(&review.note))); }
         let messages = format!("{},{}", http::message("system", &system), http::message("user", &input));
-        let attempt = self.billing(self.phases, pairing)?;
+        let attempt = self.billing(self.phases, contact)?;
         let (answer, call) = http::complete_with_effort(&messages, "off", &mut http::silent(), "", Some(&attempt))?;
         if call.is_some() { return Err(INVALID.to_string()); }
         Ok(answer)
     }
 
     #[unconfined]
-    pub(super) fn review_step(&self, pairing: &str) -> Res<bool> {
-        let reply = self.review_request(pairing);
+    pub(super) fn review_step(&self, contact: &Contact) -> Res<bool> {
+        let reply = self.review_request(contact);
         let _control = control()?;
         let mut task = current()?;
         if task.run != self.run || task.attempt != self.attempt || !task.active || !task.live()

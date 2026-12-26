@@ -1,5 +1,6 @@
 // An attempt consumes its slot before contacting the provider. A timeout or
 // a missing reply cannot tell us whether the provider charged for the call.
+use super::contact::Contact;
 use super::{Task, control, current};
 use crate::{Res, config, json::Value};
 
@@ -72,7 +73,7 @@ impl Budget {
 pub struct Attempt {
     // This identity lives only in the worker and never crosses into a
     // tenant record, a tool trace, the model context or a host receipt.
-    pairing: String,
+    contact: Contact,
     run: String,
     id: String,
     phase: usize,
@@ -102,7 +103,7 @@ impl Task {
         Ok(budget.limit - budget.used - later)
     }
 
-    pub(super) fn billing(&self, phase: usize, pairing: &str) -> Res<Attempt> {
+    pub(super) fn billing(&self, phase: usize, contact: &Contact) -> Res<Attempt> {
         let mut allowance = self.allowance()?;
         let secondary = phase == self.parallel.partner;
         if !secondary && phase != self.completed + 1 { return Err(STALE.to_string()); }
@@ -113,7 +114,7 @@ impl Task {
             let share = allowance / 2;
             allowance = if secondary { share } else { allowance - share };
         }
-        Ok(Attempt { pairing: pairing.to_string(), run: self.run.clone(), id: self.attempt.clone(), phase, allowance,
+        Ok(Attempt { contact: contact.for_attempt(), run: self.run.clone(), id: self.attempt.clone(), phase, allowance,
             trace: if secondary { Some(Vec::new()) } else { None },
             isolated: self.plan.is_some() })
     }
@@ -135,9 +136,7 @@ impl Attempt {
     // the provider call, and a delayed response cannot undo it.
     #[unconfined]
     pub fn reserve(&self, cfg: &config::Settings, route: &str) -> Res<()> {
-        if !gate::tasks::mission_contact(!self.pairing.is_empty(), super::mission::profile(cfg), self.pairing == route) {
-            return Err("Development pairing changed.".to_string());
-        }
+        self.contact.check(cfg, route)?;
         let _control = control()?;
         let mut task = current()?;
         let active = task.active && task.status == "running";

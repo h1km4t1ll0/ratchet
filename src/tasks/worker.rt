@@ -1,11 +1,12 @@
+use super::contact::Contact;
 use crate::{Res, agent, db, now_ms, relay, scope, store};
 use crate::json::quote as q;
 use super::{Task, control, current};
 
 impl Task {
     #[unconfined]
-    fn investigate(&self, phase: usize, pairing: &str) -> Res<(String, Vec<String>)> {
-        let attempt = self.billing(phase, pairing)?;
+    fn investigate(&self, phase: usize, contact: &Contact) -> Res<(String, Vec<String>)> {
+        let attempt = self.billing(phase, contact)?;
         let instruction = if phase == self.phases {
             "Check the evidence from the earlier phases. Give the user a final answer and identify anything still unresolved."
         } else if phase == 1 {
@@ -94,10 +95,10 @@ impl Task {
     // Keep an ambiguous append recoverable. Only a confirmed failure
     // before the final write may close the attempt as failed.
     #[unconfined]
-    fn publish(&self, pairing: &str) -> Res<Res<String>> {
+    fn publish(&self, contact: &Contact) -> Res<Res<String>> {
         let key = format!("sessions/{}", self.id);
         let result = db::append(&key, &self.header())
-            .and_then(|_| self.investigate(self.completed + 1, pairing)).map(|pair| pair.0);
+            .and_then(|_| self.investigate(self.completed + 1, contact)).map(|pair| pair.0);
         if let Ok(report) = &result {
             db::append(&key, &self.reply(report, &self.attempt))?;
         }
@@ -105,10 +106,10 @@ impl Task {
     }
 
     #[unconfined]
-    fn research(&self, tenant: &str, pairing: &str) -> Res<()> {
+    fn research(&self, tenant: &str, contact: &Contact) -> Res<()> {
         // Thread-local tenant and role are never inherited implicitly.
         scope::enter(tenant, "task")?;
-        let (report, trace) = self.investigate(self.parallel.partner, pairing)?;
+        let (report, trace) = self.investigate(self.parallel.partner, contact)?;
         self.stage(report, trace)
     }
 
@@ -132,20 +133,22 @@ impl Task {
 // The control lock is only needed around state changes. A stop request can
 // still signal a provider call in progress, just as in an interactive chat.
 #[unconfined]
-fn phase(run: &str, claim: &str, pairing: &str) -> Res<bool> {
+fn phase(run: &str, claim: &str, contact: &Contact) -> Res<bool> {
     let task = {
         let _control = control()?;
         let mut task = current()?;
         if !task.ready(run, claim)? { return Ok(false); }
-        if !pairing.is_empty() && super::mission::pairing()?.as_str() != pairing {
-            return Err("Development pairing changed.".to_string());
-        }
         if !task.restart.unchanged()? {
             task.save("failed", false, "Settings changed. Review the current connection before resuming.")?;
             return Ok(false);
         }
         if db::optional(&format!("titles/{}", task.id), 1024)?.is_empty() {
             task.save("failed", false, "Task chat no longer exists.")?;
+            return Ok(false);
+        }
+        let publishing = task.review.approved() || task.parallel.staged() == task.completed + 1;
+        if let Err(error) = contact.check_phase(publishing) {
+            task.save("failed", false, &error)?;
             return Ok(false);
         }
         if task.review.approved() {
@@ -168,14 +171,14 @@ fn phase(run: &str, claim: &str, pairing: &str) -> Res<bool> {
         task.save("running", true, "")?;
         task
     };
-    if task.review_turn() { return task.review_step(pairing); }
+    if task.review_turn() { return task.review_step(contact); }
     // Both workers share the workspace lock and cancellation signal.
     // Join before advancing the prefix or admitting another attempt.
     let (partner, primary) = if task.parallel.partner == 0 {
-        (Ok(()), task.publish(pairing))
+        (Ok(()), task.publish(contact))
     } else {
         let tenant = scope::tenant();
-        std::thread::join(|| task.research(&tenant, pairing), || task.publish(pairing))
+        std::thread::join(|| task.research(&tenant, contact), || task.publish(contact))
     };
     let result = primary?;
     let _control = control()?;
@@ -208,7 +211,7 @@ fn phase(run: &str, claim: &str, pairing: &str) -> Res<bool> {
 // A paired host can reconnect after the engine starts. Waiting consumes
 // neither a model reservation nor the workspace lock. Stop still wins.
 #[unconfined]
-fn await_pairing(run: &str, claim: &str) -> Res<bool> {
+fn await_pairing(run: &str, claim: &str, contact: &mut Contact) -> Res<bool> {
     loop {
         {
             let _control = control()?;
@@ -220,21 +223,21 @@ fn await_pairing(run: &str, claim: &str) -> Res<bool> {
             }
             // Commit a paid, ready sibling before waiting for a future call.
             if !task.restart.waiting || task.parallel.staged() == task.completed + 1
-                || crate::codex::connected().is_ok() { return Ok(true); }
+                || contact.attach() { return Ok(true); }
         }
         std::thread::sleep(std::time::Duration::from_secs(1));
     }
 }
 
 #[unconfined]
-pub(super) fn run(run: &str, claim: &str, waiting: bool, pairing: &str) -> Res<()> {
+pub(super) fn run(run: &str, claim: &str, waiting: bool, mut contact: Contact) -> Res<()> {
     // Let other work use the tenant between phases. Do not retry a model
     // call on failure. Only waiting to acquire the workspace is retried.
     let mut waits = 0;
     loop {
-        if waiting && waits == 0 && !await_pairing(run, claim)? { return Ok(()); }
+        if waiting && waits == 0 && !await_pairing(run, claim, &mut contact)? { return Ok(()); }
         if let Ok(_workspace) = store::lock() {
-            if !phase(run, claim, pairing)? { return Ok(()); }
+            if !phase(run, claim, &contact)? { return Ok(()); }
             waits = 0;
         } else {
             if waits % 10 == 0 {

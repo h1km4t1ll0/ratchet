@@ -1,6 +1,7 @@
 // One background task per tenant. The owner file descriptor lives in the
 // detached thread. Only opted-in, idle checkpoints can restart at boot.
 pub mod budget;
+mod contact;
 mod dependencies;
 pub mod mission;
 mod outline;
@@ -245,6 +246,7 @@ fn launch(mut task: Task, owner: File, automatic: bool, pairing: String) -> Res<
     if !task.review.approved() { task.allowance()?; }
     let claim = task.restart.claim(automatic, task.review.approved())?;
     let waiting = task.restart.waiting;
+    let contact = contact::Contact::new(&crate::config::get()?, pairing, waiting, task.review.approved())?;
     task.review.rotate()?;
     task.save("running", false, "")?;
     let result = task.render(false);
@@ -252,7 +254,7 @@ fn launch(mut task: Task, owner: File, automatic: bool, pairing: String) -> Res<
     let run = task.run;
     std::thread::spawn_detached(move || {
         let _owner = owner;
-        if let Err(e) = scope::enter(&tenant, "task").and_then(|_| worker::run(&run, &claim, waiting, &pairing)) {
+        if let Err(e) = scope::enter(&tenant, "task").and_then(|_| worker::run(&run, &claim, waiting, contact)) {
             // If persistence fails, releasing the owner makes the last
             // durable running record interrupted. Never replay it here.
             eprintln!("background task {run}: {e}");

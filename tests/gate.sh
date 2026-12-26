@@ -83,6 +83,10 @@ expect_rejection mission_release 's/completed == 4/completed <= 4/' 'a mission m
 expect_rejection mission_release 's/reports == 4/reports <= 4/' 'a mission missing the reviewed report'
 expect_rejection mission_contact 's/^    !pinned || (profile && same)/    !pinned || same/' 'a changed mission provider'
 expect_rejection mission_contact 's/^    !pinned || (profile && same)/    !pinned || profile/' 'a changed development pairing'
+expect_rejection task_contact 's/^    current && /    /' 'a changed worker profile'
+expect_rejection task_contact 's/!codex && !bound/!codex/' 'a Codex worker falling back to HTTP'
+expect_rejection task_contact 's/codex && bound && same/codex \&\& same/' 'an unpaired Codex worker'
+expect_rejection task_contact 's/codex && bound && same/codex \&\& bound/' 'a different host inheriting a task'
 if [ "${1:-}" = --smoke ]; then exit 0; fi
 
 expect_rejection promote 's/^    after > before/    after >= before/' 'a first-round tie'

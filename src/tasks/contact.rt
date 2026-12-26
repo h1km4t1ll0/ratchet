@@ -1,0 +1,66 @@
+// Each worker has one provider profile and at most one live Codex host.
+// The pairing is ephemeral. It never belongs to a database checkpoint.
+use crate::{Res, codex, config};
+use super::mission;
+
+const CHANGED: &str = "The model connection changed. Check the connection before resuming.";
+
+#[derive(Drop)]
+pub(super) struct Contact {
+    settings: String,
+    pairing: String,
+    development: bool,
+}
+
+fn settings(cfg: &config::Settings) -> String {
+    format!("{}:{}", cfg.revision, cfg.public())
+}
+
+impl Contact {
+    #[unconfined]
+    pub(super) fn new(cfg: &config::Settings, development_pair: String, wait: bool, approved: bool) -> Res<Contact> {
+        let development = !development_pair.is_empty();
+        let pairing = if development {
+            if !mission::profile(cfg) || codex::connected()? != development_pair {
+                return Err(CHANGED.to_string());
+            }
+            development_pair
+        } else if cfg.provider == "codex" && !wait && !approved {
+            codex::connected()?
+        } else { String::new() };
+        Ok(Contact { settings: settings(cfg), pairing, development })
+    }
+
+    // Only an automatic boot admission can start without its Codex host.
+    // After the first handshake a second process cannot inherit this task.
+    #[unconfined]
+    pub(super) fn attach(&mut self) -> bool {
+        if self.pairing.is_empty() {
+            let Ok(pair) = codex::connected() else { return false; };
+            self.pairing = pair;
+        }
+        true
+    }
+
+    pub(super) fn for_attempt(&self) -> Contact {
+        Contact { settings: self.settings.clone(), pairing: self.pairing.clone(), development: self.development }
+    }
+
+    #[unconfined]
+    pub(super) fn check_phase(&self, publishing: bool) -> Res<()> {
+        if publishing && !self.development { return Ok(()); }
+        let cfg = config::get()?;
+        let pair = if cfg.provider == "codex" { codex::connected()? } else { String::new() };
+        self.check(&cfg, &pair)
+    }
+
+    pub(super) fn check(&self, cfg: &config::Settings, route: &str) -> Res<()> {
+        let same = self.pairing == route;
+        if !gate::tasks::mission_contact(self.development, mission::profile(cfg), same)
+            || !gate::tasks::task_contact(self.settings == settings(cfg), cfg.provider == "codex",
+                !self.pairing.is_empty(), same) {
+            return Err(CHANGED.to_string());
+        }
+        Ok(())
+    }
+}
