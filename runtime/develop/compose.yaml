@@ -1,0 +1,72 @@
+# A single disposable CLI session. Only the host bridge talks to Codex.
+services:
+  db:
+    image: postgres:16-alpine
+    pull_policy: never
+    environment:
+      POSTGRES_DB: ratchet
+      POSTGRES_PASSWORD: ${HEX_PG:?start a HexSession}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "ratchet"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - type: tmpfs
+        target: /var/lib/postgresql/data
+        tmpfs:
+          size: 335544320
+      - type: bind
+        source: ../../deploy/postgres/init.sql
+        target: /docker-entrypoint-initdb.d/ratchet.sql
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ../../deploy/postgres/reports.psql
+        target: /docker-entrypoint-initdb.d/reports.psql
+        read_only: true
+        bind: {create_host_path: false}
+
+  dbapi:
+    image: postgrest/postgrest:v13.0.7
+    pull_policy: never
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      PGRST_DB_URI: postgres://ratchet_gateway:${HEX_GATEWAY:?start a HexSession}@db:5432/ratchet
+      PGRST_DB_ANON_ROLE: ratchet_api
+      PGRST_DB_SCHEMAS: public
+
+  engine:
+    image: ubuntu:24.04
+    platform: linux/amd64
+    pull_policy: never
+    working_dir: /app
+    entrypoint: ["/bin/sleep", "infinity"]
+    user: "${HEX_UID:?start a HexSession}:${HEX_GID:?start a HexSession}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 96
+    mem_limit: 512m
+    environment:
+      RATCHET_KEY: ${HEX_KEY:?start a HexSession}
+      RATCHET_NAMESPACE: ${COMPOSE_PROJECT_NAME:?start a HexSession}
+      RATCHET_DB_URL: http://dbapi:3000/rpc/ratchet
+    volumes:
+      - type: bind
+        source: ../../build/runtime/ratchet
+        target: /app/bin/ratchet
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${HEX_WORKSPACE:?start a HexSession}
+        target: /app/workspace
+        read_only: true
+        bind: {create_host_path: false}
+    tmpfs:
+      - /app/.ratchet:uid=${HEX_UID},gid=${HEX_GID},mode=0700,noexec,nodev,nosuid,size=16m
+
+networks:
+  default:
+    internal: true

@@ -2,7 +2,12 @@
 # Exercise the verdict-produced engine with disposable peers and no external network.
 set -eu
 cd "$(dirname "$0")/.."
-test -x build/runtime/ratchet || { echo "Run scripts/compile first." >&2; exit 1; }
+engine=$PWD/build/runtime/ratchet
+if [ "$#" -ne 0 ]; then
+    [ "$#" -eq 2 ] && [ "$1" = --engine ] && [ "${2#/}" != "$2" ] || exit 2
+    engine=$2
+fi
+test -x "$engine" || { echo "Run scripts/compile first." >&2; exit 1; }
 arch=$(docker version --format '{{.Server.Arch}}')
 run_group() {
     # These suites start a second engine for a CLI check or an approval.
@@ -11,9 +16,9 @@ run_group() {
     case "$arch:$suite" in
         arm64:background_tasks.py|arm64:task_checkpoint.py|arm64:task_dependencies.py|arm64:task_parallel.py|arm64:task_review.py|arm64:codex_bridge.py|arm64:mcp_client.py) memory=512m ;;
     esac
-    docker run --rm --platform linux/amd64 --network none --read-only --pids-limit 64 --memory="$memory" \
+    docker run --rm --init --platform linux/amd64 --network none --read-only --pids-limit 64 --memory="$memory" \
         --cap-drop=ALL --security-opt=no-new-privileges --user "$(id -u):$(id -g)" "$@" \
-        --tmpfs /tmp:rw,size=8m -w /tmp -v "$PWD/build/runtime/ratchet:/engine:ro" \
+        --tmpfs /tmp:rw,size=8m -w /tmp -v "$engine:/engine:ro" \
         -v "$PWD/tests/runner_frames.py:/suite/runner_frames.py:ro" \
         -v "$PWD/tests/output_limits.py:/suite/output_limits.py:ro" \
         -v "$PWD/tests/saved_programs.py:/suite/saved_programs.py:ro" \
@@ -46,7 +51,7 @@ done
 
 # Test the real transaction as well as the engine's behavior on a lost
 # acknowledgement. Only the throwaway cluster sees the rollback trigger.
-printf '%s\n' "$sample" "$final" | docker run --rm -i --network none --read-only --memory=384m --pids-limit 64 \
+printf '%s\n' "$sample" "$final" | docker run --rm --init -i --network none --read-only --memory=384m --pids-limit 64 \
     --cap-drop=ALL --security-opt=no-new-privileges --user postgres \
     --tmpfs /tmp:rw,size=192m,mode=1777 -e PGDATA=/tmp/cluster -e PGHOST=/tmp \
     -v "$PWD/deploy/postgres:/schema:ro" -v "$PWD/tests/receipts:/suite:ro" \

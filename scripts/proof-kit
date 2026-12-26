@@ -19,7 +19,7 @@ rm -f "$stamp"
   done <../scripts/library-archives
 )
 cp build/logic.hashes gate/proofs/Lib.antt "$kit/"
-docker run --rm --platform linux/amd64 --network none \
+docker run --rm --init --platform linux/amd64 --network none \
   -v "$PWD/.rattle:/upstream:ro" -v "$PWD/.toolchain/rattle:/rattle:ro" \
   -v "$PWD/build:/out:ro" -v "$PWD/$kit:/proof" -w /proof ubuntu:24.04 sh -ec '
   mkdir -p logic

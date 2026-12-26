@@ -2,6 +2,8 @@
 
 Use your ChatGPT sign-in on the Docker Compose host. Codex runs inference remotely. You can leave local model servers off.
 
+To work on Ratchet itself, [ask Hex for a local development branch](DEVELOP.md). That command creates a disposable pairing independent of your chat tenant.
+
 ## Connect
 
 1. Install the [Codex CLI](https://developers.openai.com/codex/cli/) and Python 3.10 or later on the host. Run `codex login` and choose ChatGPT.

@@ -1,0 +1,48 @@
+# Give Hex a Ratchet issue
+
+Use `./ratchet develop` on a trusted host checkout. Each run starts from the committed `HEAD`, including when the working tree has unsaved edits. A separate local repository holds the branch. You decide whether to publish it.
+
+## First run
+
+Use the [normal build prerequisites](../README.md#quick-start), Python 3.10 or later, Git 2.29 or later and the [Codex CLI](CODEX.md). Run `codex login` and `./ratchet codex check` once. The command needs a previously verified `build/runtime/ratchet`. Run `scripts/compile` to build it. A running chat tenant and a separate foreground bridge are optional.
+
+The disposable Compose project uses cached images. On a new host, pull `postgres:16-alpine`, `postgrest/postgrest:v13.0.7` and the Linux amd64 variant of `ubuntu:24.04`. Full offline tests also use Linux amd64 `python:3.12-slim`. Preparing the compiler and proof kit can download pinned dependencies.
+
+```sh
+./ratchet develop --file src/tasks/review.rt \
+  "Make the error for a missing review reason explain what to return."
+```
+
+Repeat `--file` for up to eight existing Rattle files under `src/`. Each file can be up to 64 KiB. Choose a focused task and include the behavior that must stay unchanged. **Only select files you can send to Codex.** Filename and key-pattern checks catch some common mistakes. They cannot identify every secret. The task itself goes to Codex and may also remain in your shell history.
+
+## Review a result
+
+The command prints a private directory under `build/develop/`. In that directory:
+
+- `checkout/` contains the separate repository and its local `hex/draft-…` branch. It has no remote and starts with one snapshot of your committed tree.
+- `workspace/` contains read-only inputs for the session. `response.json` records the generated answer and confirmed provider call count.
+- `change.diff` contains the proposed changes. Read it alongside `checks.log` and the local pull request draft in `PR.md`.
+- Treat generated text and compiler diagnostics as untrusted. Keep the directory private. Git ignores it in the parent repository.
+
+By default, the host builds the candidate with the [Rattle verifier](../scripts/verify-engine) and runs the [offline engine tests](../tests/offline-engine.sh) on that executable. The candidate runs in containers without external networking. Its executable is discarded. Review the intended behavior, look for weakened contracts and add an independent regression test. A successful verdict covers the stated contracts.
+
+On a memory-constrained host, add `--verify interface`. This exports the gate and engine interfaces and produces **an unverified draft**. It skips the engine proof, verdict and runtime tests. Have a reviewer run the full build and tests on the exact candidate before adopting it.
+
+To inspect a candidate, set `run` to the printed directory. Review before fetching. The final commands bring the branch into the original repository without switching branches or merging.
+
+```sh
+git -C "$run/checkout" show --stat HEAD
+git -C "$run/checkout" diff HEAD^ HEAD
+branch=$(git -C "$run/checkout" branch --show-current)
+git fetch --no-tags "$run/checkout" "refs/heads/$branch:refs/heads/$branch"
+```
+
+The command never pushes, opens a GitHub pull request, changes a tenant or installs a new engine. The regular GitHub workflows check a branch after you publish it.
+
+## What runs
+
+The [host adapter](../runtime/develop/develop.py) starts a separate [Compose project](../runtime/develop/compose.yaml) with temporary PostgreSQL storage, an internal network and a verified Rattle engine. It pairs with the signed-in Codex CLI for this run only. It checks the provider and read-only file permissions before sending one chat request. The turn has a four-call budget, including any calls after reading a file. There is no local model fallback.
+
+Hex can list, read and search the selected copies. It returns literal replacements and a proposed commit message. The host rejects ambiguous matches, overlapping edits and out-of-scope paths. It checks the checkout and original revision again before committing. The model cannot select commands, change the verifier or write to the source repository. The Python adapter, Git, Docker and Codex are outside Rattle's proof.
+
+If the model disconnects or times out, inspect the run directory before retrying. The provider may already have counted the call. Failed checks leave the diff for inspection without a successful draft. Start a new run after a change to the original `HEAD`. Each run is independent.

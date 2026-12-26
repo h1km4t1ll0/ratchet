@@ -77,6 +77,17 @@ cd ratchet
 
 Compose starts a separate PostgreSQL database. Run `./ratchet down` to stop the stack. Back up the database, workspace directories and generated `.env` together. The key in `.env` is required to recover saved provider credentials.
 
+### Ask Hex to change Ratchet
+
+From a built checkout with Codex signed in, choose the committed Rattle files Hex can see and edit.
+
+```sh
+./ratchet develop --file src/tasks/review.rt \
+  "Make the error for a missing review reason explain what to return."
+```
+
+Hex proposes the edit through Codex. Ratchet applies it in a separate local Git repository, runs the Rattle verdict and offline tests, then prepares a branch, diff and PR draft for review. Your working tree and running tenant stay untouched. [See the checks, data boundaries and low-memory option](docs/DEVELOP.md).
+
 ## Why Rattle?
 
 An agent that edits its own code needs an independent way to check its work. **Rattle makes proof checking part of the build.** We can state a rule once, then let the compiler check every proposed implementation against it.
