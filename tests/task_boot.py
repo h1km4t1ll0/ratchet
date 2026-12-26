@@ -40,6 +40,25 @@ class DuplicateTenant(ClaimUnavailable):
 
 
 class TaskBoot(fixture.RestartFixture):
+    def test_bad_pairing_wait_cannot_start_a_new_worker(self):
+        saved = self.checkpoint()
+        self.rows["task"] = json.dumps(dict(saved, waitingForCodex=0))
+        before = self.rows.copy()
+        self.restart()
+        self.assertEqual(self.rows, before)
+        self.api("taskStatus", reject=True)
+        for flag in (None, True, "1", 0, 2, [], {}):
+            with self.subTest(flag=flag):
+                self.rows["task"] = json.dumps(dict(saved, waitingForCodex=flag))
+                self.api("taskStatus", reject=True)
+                self.api("taskResume", runId=saved["runId"], completed=1, reject=True)
+        self.rows["task"] = json.dumps({**{k: v for k, v in saved.items()
+                                           if k not in ("autoResume", "resumeOwner", "resumeConfig")},
+                                       "waitingForCodex": 1})
+        self.api("taskStatus", reject=True)
+        self.assertEqual(len(self.db.requests), 1)
+        self.assertEqual(self.replies(), [fixture.FIRST])
+
     @contextmanager
     def workspace_lock(self):
         # Hold the same file lock as an interactive request.
@@ -214,6 +233,51 @@ class TaskBoot(fixture.RestartFixture):
         self.assertEqual(len(self.db.requests), 15)
         for n in range(1, 12):
             self.assertIn(f"Finding from part {n}.", str(self.db.requests[-1]["messages"]))
+
+    def assert_legacy_review_waits(self, state, verdict):
+        self.db.settings = dict(self.db.settings, steps="3")
+        for reply in (fixture.FIRST, fixture.FINAL, verdict + "\nCheck the inventory."):
+            self.answer(reply)
+        request = dict(fixture.CHAT, autoResume=1, review=1, callLimit=5)
+        started = self.crash_after_save(fixture.ADMIN, request, dict(reviewState=state))
+        clean = self.rows["task"]
+        record = json.loads(clean)
+        self.assertEqual((record["status"], record["active"], record["callsUsed"]), ("running", 0, 3))
+        self.assertEqual(record["reviewDraft"], fixture.FINAL)
+        for separator in ("\u2028", "\u2029"):
+            with self.subTest(separator=ascii(separator)):
+                note = "Check the inventory." + separator + "One more line."
+                self.rows["task"] = json.dumps(dict(record, reviewNote=note), ensure_ascii=False)
+                try:
+                    self.assert_idle_restart()
+                    task = self.api("taskStatus")
+                    self.assert_public(task)
+                    self.assertEqual((task["runId"], task["reviewState"], task["reviewNote"]),
+                                     (started["runId"], state, note))
+                    self.assertNotIn("reviewDraft", task)
+                    self.assertEqual(self.replies(), [fixture.FIRST])
+                    self.assertEqual(len(self.db.requests), 3)
+                finally:
+                    self.kill()
+
+        # The same checkpoint with its original reason must still qualify for automatic restart.
+        self.rows["task"] = clean
+        answer = fixture.FINAL
+        if state == "repairing":
+            answer = "Seven issues remain open in the inventory."
+            self.answer(answer)
+            self.answer("PASS\nMatches the inventory.")
+        self.restart()
+        done = self.wait_for("completed")
+        self.assertEqual(done["runId"], started["runId"])
+        self.assertEqual(self.replies(), [fixture.FIRST, answer])
+        self.assertEqual(len(self.db.requests), 5 if state == "repairing" else 3)
+
+    def test_boot_cannot_publish_a_legacy_multiline_approval(self):
+        self.assert_legacy_review_waits("approved", "PASS")
+
+    def test_boot_cannot_send_legacy_multiline_feedback_to_the_model(self):
+        self.assert_legacy_review_waits("repairing", "REVISE")
 
     def test_waiter_cannot_switch_to_a_different_revision_of_the_same_run(self):
         saved = self.checkpoint()

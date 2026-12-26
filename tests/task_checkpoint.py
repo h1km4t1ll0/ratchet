@@ -1,17 +1,24 @@
 """Restart the isolated HTTP engine after a report is durable but its task write is lost."""
 
 import json
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
 import background_tasks as fixture
+import task_restart
 
 
 REPORTS = ["First report survived.", "Final report survived."]
 
-TITLE_CASES = (("\u200b", False), ("check\u200bsource", False),
-               ("Café 👩\u200d💻", True), ("排查依赖", True))
+TITLE_CASES = (
+    ("\u200b", False), ("\u200d \u2060\u2800\ufeff", False),
+    ("\u00ad\u034f\u115f\u17b4\u180f\u3164\ufe0f\uffa0\ufff0\U0001bca0\U0001d173\U000e0100", False),
+    ("check\u202esource", False), ("check\u2028source", False),
+    # A break opportunity or a joiner inside visible text can be intentional.
+    ("check\u200bsource", True), ("Café 👩\u200d💻", True), ("排查依赖", True),
+)
 
 
 class InterruptedRecords(dict):
@@ -184,7 +191,42 @@ class TaskCheckpoint(fixture.EngineFixture):
                 expected = ["Plan", label, "Verify"] if valid else []
                 self.assertEqual(self.replies()[-3:], answers)
                 self.assertEqual(done.get("outline", []), expected)
-                self.assertEqual(json.loads(self.db.records["test"]["task"]).get("outline", []), expected)
+                stored = json.loads(self.db.records["test"]["task"])
+                self.assertEqual(stored.get("outline", []), expected)
+                self.assertEqual(stored["evidence"][0], "Initial findings.")
+                prompt = self.db.requests[-2]["messages"][-1]["content"]
+                self.assertEqual("Planned focus" in prompt, valid)
+                if valid:
+                    self.assertIn(label, prompt)
+                self.assert_released(time.monotonic())
+
+    def test_long_plan_with_a_hidden_title_keeps_first_findings_after_a_crash(self):
+        names = [f"Review part {n} " + "x" * 115 for n in range(1, 13)]
+        names[2] += " [after 1]"
+        names[10] = "\u200b"
+        header = "\n".join(f"{n}. {title}" for n, title in enumerate(names, 1))
+        self.assertGreater(len(header), 1024)
+        finding = "The release lacks a migration check."
+        reports = [header + "\n\n" + finding] + [f"Evidence for part {n}." for n in range(2, 13)]
+        run = self.crash_before_checkpoint(1, reports)
+        self.launch()
+        paused = self.wait_for("interrupted")
+        self.assertNotIn("outline", paused)
+        self.assertEqual(paused["dependencies"], [[], *[[n] for n in range(1, 11)], list(range(1, 12))])
+        self.assertEqual(json.loads(self.db.records["test"]["task"])["checkpoint"], finding)
+        for report in reports[1:]:
+            self.answer(report)
+        self.api("taskResume", runId=run, completed=1)
+        self.assertEqual(self.wait_for("completed", timeout=20)["callsUsed"], 12)
+        self.assertEqual(self.replies(), reports)
+        self.assertEqual(len(self.db.requests), 12)
+        prompts = [req["messages"][-1]["content"] for req in self.db.requests[1:]]
+        for prompt in prompts:
+            self.assertNotIn("Planned focus", prompt)
+            self.assertNotIn(names[0], prompt)
+        self.assertTrue(prompts[0].endswith(finding))
+        self.assertTrue(prompts[1].endswith(reports[1]))
+        self.assertIn(finding, prompts[-1])
 
     def test_restored_outline_filters_hidden_titles_without_extra_calls(self):
         for reply in ("Initial findings.", "More findings.", "Done."):
@@ -319,6 +361,32 @@ class TaskCheckpoint(fixture.EngineFixture):
                     self.assertEqual(len(self.db.requests), 1)
                 finally:
                     self.stop_engine()
+
+
+class RestoredOutline(task_restart.RestartFixture):
+    def test_boot_filters_an_old_title_without_replanning_saved_dependencies(self):
+        reports = ["1. Plan\n2. Code\n3. Docs [after 1]\n4. Verify\n\nOriginal inventory.",
+                   "Code finding.", "Docs finding.", "Verified."]
+        self.answer(reports[0])
+        request = dict(fixture.CHAT, phases=4, callLimit=4, autoResume=1)
+        started = self.crash_after_save(fixture.ADMIN, request, dict(completed=1))
+        saved = json.loads(self.rows["task"])
+        self.assertEqual(saved["dependencies"], [[], [1], [1], [1, 2, 3]])
+        saved["outline"][2] = "\u2060"
+        self.rows["task"] = json.dumps(saved)
+        for report in reports[1:]:
+            self.answer(report)
+        self.restart()
+        done = self.wait_for("completed")
+        self.assertEqual((done["runId"], done["callsUsed"]), (started["runId"], 4))
+        self.assertNotIn("outline", done)
+        self.assertEqual(done["dependencies"], saved["dependencies"])
+        self.assertEqual(self.replies(), reports)
+        self.assertEqual(len(self.db.requests), 4)
+        third = self.db.requests[2]["messages"][-1]["content"]
+        self.assertNotIn("Planned focus", third)
+        self.assertIn("Original inventory.", third)
+        self.assertNotIn("Code finding.", third)
 
 
 if __name__ == "__main__":

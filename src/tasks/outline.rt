@@ -3,10 +3,22 @@
 use crate::json::Value;
 use super::dependencies::Plan;
 
+// Match the chat plan's visibility test. Unicode Default_Ignorable_Code_Point
+// and the blank braille cell cannot be the whole title. Keep them intact
+// alongside visible text, including joiners in emoji and word boundaries.
+fn visible(c: char) -> bool {
+    !c.is_whitespace() && !matches!(c,
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}' | '\u{17b4}'..='\u{17b5}' |
+        '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' |
+        '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' |
+        '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fff8}' | '\u{1bca0}'..='\u{1bca3}' |
+        '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
+}
+
 fn title(text: &str) -> Option<String> {
     let name = text.trim();
-    if name.is_empty() || name.len() > 160 || name.chars().any(|c| c.is_control() ||
-        matches!(c, '\u{061c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')) {
+    if name.len() > 160 || !name.chars().any(visible) || name.chars().any(|c| c.is_control() ||
+        matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')) {
         return None;
     }
     Some(name.to_string())
@@ -22,19 +34,22 @@ pub(super) fn proposed(report: &str, phases: usize) -> Option<(Vec<String>, Plan
     for index in 1..=phases {
         let (line, next) = rest.split_once('\n')?;
         let prefix = format!("{index}. ");
-        let label = line.trim().strip_prefix(prefix.as_str())?;
-        if let Some((name, links)) = label.split_once("[after") {
-            // A missing title or separator invalidates the numbered plan.
-            names.push(title(name.strip_suffix(' ')?)?);
+        let label = line.trim_start().strip_prefix(prefix.as_str())?.trim_end();
+        let text = if let Some((name, links)) = label.split_once("[after") {
             tags.push(format!("[after{links}"));
+            name.strip_suffix(' ')?
         } else {
-            names.push(title(label)?);
             tags.push(String::new());
-        }
+            label
+        };
+        if let Some(name) = title(text) { names.push(name); }
         rest = next;
     }
     let (separator, findings) = rest.split_once('\n')?;
     if !separator.trim().is_empty() || findings.trim().is_empty() { return None; }
+    // A complete header can exceed the evidence window. Even if a title
+    // invalidates the plan, checkpoint the findings after the blank line.
+    if names.len() != phases { return Some((Vec::new(), Plan::sequential(phases), findings.trim())); }
     Some((names, Plan::proposed(&tags), findings.trim()))
 }
 
