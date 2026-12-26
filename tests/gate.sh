@@ -6,7 +6,7 @@ case "$#:$*" in
     0:|1:--smoke) ;;
     *) echo "Usage: tests/gate.sh [--smoke]" >&2; exit 2 ;;
 esac
-scripts/prove
+./ratchet prove
 tmp=$(mktemp -d build/broken-gate.XXXXXXXX)
 trap 'rm -rf "$tmp"' EXIT
 cp -R gate/src gate/proofs "$tmp/"

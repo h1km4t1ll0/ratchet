@@ -28,6 +28,16 @@ if [ "${1:-}" = compare-repair ]; then
 fi
 
 cd "$(dirname "$0")"
+# This target proves the bundled gate only. Never report that result for
+# a source file supplied on the command line or initialize a live workspace.
+if [ "${1:-}" = prove ]; then
+    if [ "$#" -ne 1 ]; then
+        echo "Usage: ./ratchet prove (checks the Ratchet gate only)" >&2
+        exit 2
+    fi
+    exec scripts/prove
+fi
+
 export RATCHET_UID=$(id -u) RATCHET_GID=$(id -g)
 for key in RATCHET_PG_PASSWORD RATCHET_GATEWAY_PASSWORD RATCHET_KEY; do
     if ! grep -qs "^$key=" .env; then printf '\n%s=%s\n' "$key" "$(openssl rand -hex 32)" >>.env; fi
@@ -40,7 +50,6 @@ case "${1:-up}" in
   computer) shift; exec scripts/computer "$@" ;;
   mlx) exec scripts/mlx ;;
   test) exec scripts/test ;;
-  prove) exec scripts/prove ;;
   review) shift; exec scripts/review "$@" ;;
   up|serve)
     scripts/web

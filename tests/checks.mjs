@@ -36,6 +36,7 @@ for (const path of [...files, ...modules]) {
 }
 // Validate the mutation guard without a compiler. The full gate suite
 // must still prove the original and reject every mutated implementation.
+execFileSync('sh', ['tests/prove-cli.sh'], { stdio: 'inherit' })
 const gate = read('gate/src/lib.rt')
 const mutate = (rule, edit) => spawnSync('sh', ['tests/gate-mutation.sh', rule, edit], { encoding: 'utf8' })
 const mutations = read('tests/gate.sh').split('\n').filter(line => line.startsWith('expect_rejection '))
