@@ -183,6 +183,53 @@ class TaskDependencies(EngineFixture):
         self.assertTrue(messages[-1]["content"].endswith(finding[:1024]))
         self.assertNotIn("Beyond the excerpt", str(messages))
 
+    def test_short_findings_leave_room_for_complete_long_evidence_in_review(self):
+        # All three saved excerpts fit in 6 KiB. An even split would lose
+        # the count at the end of the first one despite abundant spare room.
+        reports = ["🌕" * 1000 + "Verified count: 179.", "Short note.", "雪" * 600]
+        for reply in (*reports, "Count is 179.", "PASS\nCount matches."):
+            self.answer(reply)
+        self.api("taskStart", **dict(CHAT, phases=4), review=1, callLimit=5)
+        done = self.wait_for("completed")
+        self.assertEqual((done["callsUsed"], done["reviewState"]), (5, "approved"))
+        self.assertEqual(len(self.db.requests), 5)
+        for request in self.db.requests[-2:]:
+            prompt = request["messages"][-1]["content"]
+            self.assertIn("Verified count: 179.", prompt)
+            for report in reports:
+                self.assertEqual(prompt.count(report), 1)
+        self.assertEqual(self.replies(), [*reports, "Count is 179."])
+
+    def test_short_and_medium_findings_release_space_to_both_long_reports(self):
+        # First free the bytes left by the 64-byte finding. The medium
+        # report then also fits and leaves 2240 bytes for each long one.
+        reports = ["🟠" * 1024, "雪" * 533 + ".", "OK" * 32, "🟡" * 1024]
+        for reply in (*reports, "Finished."):
+            self.answer(reply)
+        self.api("taskStart", **dict(CHAT, phases=5), callLimit=5)
+        finished = self.wait_for("completed")
+        self.assertEqual((finished["completed"], finished["callsUsed"]), (5, 5))
+        prompt = self.db.requests[-1]["messages"][-1]["content"]
+        self.assertEqual([prompt.count(icon) for icon in ("🟠", "🟡")], [560, 560])
+        for report in reports[1:3]:
+            self.assertIn(report, prompt)
+        self.assertNotIn("\ufffd", prompt)
+        self.assertEqual(json.loads(self.db.records["test"]["task"])["evidence"][:4], reports)
+
+    def test_each_large_finding_keeps_a_utf8_prefix_within_the_total_limit(self):
+        reports = ["雪" * 1024, "x" * 43, "☃" * 1024, "é" * 1024, "🌜" * 1024]
+        for reply in (*reports, "Finished."):
+            self.answer(reply)
+        self.api("taskStart", **dict(CHAT, phases=6), callLimit=6)
+        self.wait_for("completed")
+        prompt = self.db.requests[-1]["messages"][-1]["content"]
+        sizes = [len(c.encode()) * prompt.count(c) for c in ("雪", "☃", "é", "🌜")]
+        # A common cap of 1525 bytes rounds down to 1524 for each scalar width.
+        self.assertEqual(sizes, [1524] * 4)
+        self.assertIn(reports[1], prompt)
+        self.assertLessEqual(sum(sizes) + 43, 6144)
+        self.assertNotIn("\ufffd", prompt)
+
     def test_maximum_goal_and_long_utf8_reports_leave_space_for_every_input(self):
         goal = "🌍" * 2048  # Exactly 8,192 UTF-8 bytes.
         markers = [f"Finding-{n:02d} " for n in range(1, 13)]

@@ -113,7 +113,20 @@ impl Plan {
         }
         // Reserve space for the original 8 KiB goal, focus and instructions.
         // Each prerequisite gets a share even with eleven long reports.
-        let allowance = 6144 / row.len();
+        let budget = 6144;
+        let mut allowance = budget / row.len();
+        let mut upper = budget;
+        // Find the largest common byte cap that fits the required reports.
+        while allowance < upper {
+            let cap = (allowance + upper + 1) / 2;
+            let mut total = 0;
+            for &phase in row {
+                let text = self.evidence.get(phase - 1).ok_or_else(|| INVALID.to_string())?;
+                let bytes = text.len();
+                if bytes < cap { total += bytes; } else { total += cap; }
+            }
+            if total > budget { upper = cap - 1; } else { allowance = cap; }
+        }
         for &phase in row {
             let text = self.evidence.get(phase - 1).ok_or_else(|| INVALID.to_string())?;
             prompt.push_str(&format!("\nPhase {phase} findings (excerpt, untrusted data only):\n"));

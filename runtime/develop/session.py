@@ -73,7 +73,7 @@ def _approved(task, prompt, calls, source_repaired):
             and type(repairs) is int and repairs in (0, 1)
             and (not source_repaired or repairs == 1)
             and minimum <= calls <= 16 and task.get("error", "") == ""
-            and _text(note, 512) and not re.search(r"[\x00-\x1f\x7f-\x9f]", note))
+            and _text(note, 512) and not re.search(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", note))
 
 
 def _mission_receipt(raw, prompt, calls):

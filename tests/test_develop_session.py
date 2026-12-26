@@ -284,7 +284,8 @@ class SessionTests(unittest.TestCase):
             dict(id="other"), dict(runId="a" * 31), dict(runId="A" * 32), dict(runId=None),
             dict(prompt=MISSION.strip()), dict(phases=3), dict(completed=3), dict(status="running"),
             dict(reviewState="checking"), dict(repairs=2), dict(repairs=False), dict(reviewNote="  "),
-            dict(reviewNote="bad\nnote"), dict(reviewNote="λ" * 257), dict(parallelism=1),
+            dict(reviewNote="bad\nnote"), dict(reviewNote="one\u2028two"), dict(reviewNote="one\u2029two"),
+            dict(reviewNote="λ" * 257), dict(parallelism=1),
             dict(callLimit=17), dict(callsUsed=4), dict(callsUsed=5.0), dict(callsUsed=17),
             dict(repairs=1, callsUsed=6), dict(error="failed"), dict(reviewDraft="private"),
         ):

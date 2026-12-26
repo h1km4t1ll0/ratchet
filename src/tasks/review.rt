@@ -36,9 +36,15 @@ fn snapshot(draft: &str, check: &patch::Check) -> Res<String> {
     db::task_digest(&format!("[{},{},{}]", q(draft), check.edits, q(&check.context)))
 }
 
-fn valid_note(note: &str) -> bool {
+// Older checkpoints permitted Unicode separators. Keep those notes readable
+// so the owner can inspect or replace the task without changing its history.
+fn stored_note(note: &str) -> bool {
     !note.trim().is_empty() && note.len() <= 512 && !note.chars().any(|c| c.is_control())
         && !context::printed_call(note)
+}
+
+fn valid_note(note: &str) -> bool {
+    stored_note(note) && !note.chars().any(|c| c == '\u{2028}' || c == '\u{2029}')
 }
 
 fn decision(text: &str) -> Res<(bool, String)> {
@@ -87,6 +93,14 @@ impl Review {
     #[unconfined]
     pub(super) fn matches_source(&self, draft: &str, check: &patch::Check) -> Res<bool> {
         Ok(self.matched == snapshot(draft, check)?)
+    }
+
+    pub(super) fn check_resume(&self) -> Res<()> {
+        if self.rejected() { return Err("Task cannot be resumed.".to_string()); }
+        if !self.note.is_empty() && !valid_note(&self.note) {
+            return Err("This review used a multiline reason. Start a new task.".to_string());
+        }
+        Ok(())
     }
 
     pub(super) fn reserved(&self) -> usize {
@@ -151,7 +165,7 @@ impl Review {
         }
         if v.get("reviewNote").is_ok() {
             review.note = v.field("reviewNote")?.to_string();
-            if !valid_note(&review.note) { return Err(INVALID.to_string()); }
+            if !stored_note(&review.note) { return Err(INVALID.to_string()); }
         }
         if local {
             if v.get("missionRepair")?.number()? != 1 || (review.state != "repairing" && review.repairs != 1) {
