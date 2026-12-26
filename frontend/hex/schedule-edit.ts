@@ -1,7 +1,8 @@
 import type { Api, Job, Plan } from '../types.js'
 import { tr } from '../i18n.js'
 import { h } from '../controls.js'
-import { errorMessage, required } from '../dom.js'
+import { required } from '../dom.js'
+import { Refusal } from '../app/client.js'
 import { zone, frequency } from './calendar.js'
 
 const fields = ['title', 'cron', 'script'] as const
@@ -115,14 +116,15 @@ function compare(form: HTMLFormElement, base: Definition, mine: Draft, saved: De
 
 export async function saveEdit(form: HTMLFormElement, api: Api, active: () => boolean, refresh: () => void) {
   const base = sessions.get(form)?.base
-  const conflict = tr('Task changed. Reopen it before saving.')
-  if (!base) throw Error(conflict)
+  const conflict = 'Task changed. Reopen it before saving.'
+  if (!base) throw Error(tr(conflict))
   const mine = { title: read(form, 'title'), cron: read(form, 'cron'), script: scriptSource(form) }
   try {
     await api('editJob', { id: base.id, prompt: base.prompt, offset: base.offset, ...mine, base })
     return true
   } catch (error) {
-    if (!active() || errorMessage(error) !== conflict) throw error
+    // The language can change while the save is in flight.
+    if (!active() || !(error instanceof Refusal) || error.reason !== conflict) throw error
     const job = (await api('state')).jobs.find(j => j.id === base.id)
     if (!active()) return false
     if (!job || fields.some(key => typeof job[key] !== 'string' || !job[key]) ||

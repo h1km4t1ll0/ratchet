@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { base } from './fixture.mjs'
 
 const conflict = 'Task changed. Reopen it before saving.'
@@ -13,6 +14,14 @@ export async function checkRecovery(page, click, form) {
   const changed = '\r\nfn run() {\r\n  hex::post("Saved");\r\n}'
   const calls = []
   const checks = []
+  const inline = form === '#chatEdit'
+  let release
+  const pending = new Promise(resolve => { release = resolve })
+  const switchTo = async language => {
+    await click('#top .language')
+    await click('[data-language=' + language + ']')
+    await page.waitForSelector('html[lang=' + language + ']')
+  }
   let current
   let conflictPending = false
   const handler = async route => {
@@ -20,6 +29,7 @@ export async function checkRecovery(page, click, form) {
     if (req.op === 'verifyScript' || req.op === 'previewScript') checks.push(req.script)
     if (req.op === 'editJob') {
       calls.push(req)
+      if (inline && calls.length === 1) await pending
       conflictPending = true
       current ??= { ...req.base, script: changed, cron: '15 11 * * *', offset: '330',
         executable: 'b'.repeat(64), prompt: '<img src=x>' }
@@ -44,9 +54,23 @@ export async function checkRecovery(page, click, form) {
   }
   try {
     await title.fill('Mine <em>draft</em>')
+    const sent = page.waitForRequest(r => r.url() === base + '/api' && r.postDataJSON().op === 'editJob')
     await save()
+    await sent
+    if (inline) {
+      await switchTo('ru')
+      assert.equal(await box.getAttribute('aria-busy'), 'true')
+      release()
+    }
+    await box.locator(':scope > .schedule-review, :scope > .hex-error:not(:empty)').first().waitFor()
+    assert.equal(await review.count(), 1, 'Server conflicts must open a review in the current language')
     await review.waitFor()
     await assertFit()
+    if (inline) {
+      const ru = JSON.parse(readFileSync('web/locales/ru.json'))
+      assert.equal(await review.locator('h3').textContent(), ru['Task changed elsewhere'])
+      assert.equal(calls.length, 1)
+    }
     assert.equal(await apply.isEnabled(), true)
     assert.match(await review.innerText(), /Mine <em>draft<\/em>/)
     assert.equal(await review.locator('em').count(), 0)
@@ -54,6 +78,7 @@ export async function checkRecovery(page, click, form) {
     assert.match(await review.innerText(), /UTC\+05:30/)
     assert.equal(await review.locator('[type=radio]').count(), 0)
     await review.locator('.quiet').click()
+    if (inline) await switchTo('en')
     assert.equal(await title.inputValue(), 'Mine <em>draft</em>')
     assert.equal(await code.inputValue(), calls[0].base.script)
     await save()
@@ -110,6 +135,7 @@ export async function checkRecovery(page, click, form) {
     assert.equal(calls[3].title, 'Mine <em>draft</em>')
     assert.equal(calls[0].base.title, original)
   } finally {
+    release()
     await page.unroute(base + '/api', handler)
   }
   console.log('PASS  schedule review, exact script, repeat conflict and explicit save at', width)

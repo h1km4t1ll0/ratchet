@@ -9,7 +9,11 @@ interface ClientHooks {
 }
 
 // Distinguish an explicit server refusal from an unreadable or lost reply.
-export class Refusal extends Error {}
+export class Refusal extends Error {
+  constructor(readonly reason: string) {
+    super(tr(reason))
+  }
+}
 
 export function client(hooks: ClientHooks): Api {
   return async function api<K extends string>(op: K, args: Record<string, unknown> = {}, question?: Message): Promise<Result<K>> {
@@ -29,7 +33,7 @@ export function client(hooks: ClientHooks): Api {
     }
     if (result.error) {
       hooks.onRefusal(op, args, result.error)
-      throw new Refusal(tr(result.error))
+      throw new Refusal(result.error)
     }
     return result.data
   }

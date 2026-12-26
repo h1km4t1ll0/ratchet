@@ -19,6 +19,7 @@ for (const key of [
   'Another tool already uses this name. No program was run.',
   'The result did not match the requested rule. Nothing was enabled.',
   'Insufficient permissions',
+  'Task changed. Reopen it before saving.',
   'Previous report recovered. No new run started.',
   'Report delivery interrupted. Check run history before starting again.',
 ]) assert.ok(reference[key], 'Missing server message: ' + key)
