@@ -318,8 +318,35 @@ class Develop(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             self.run_mission(reply=TimeoutError())
         self.assert_uncommitted_mission()
+        self.assertFalse((self.run / "failure.json").exists())
         self.verify.assert_not_called()
         self.assertFalse((self.run / "mission.json").exists())
+
+    def test_confirmed_review_rejection_leaves_local_evidence_but_no_candidate(self):
+        self.run = self.run.with_name("draft-evidence")
+        self.run.mkdir(mode=0o700)
+
+        def rejected(prompt):
+            task = dict(mission_receipt(prompt)["task"], status="failed", completed=3, reviewState="rejected",
+                        reviewNote="private feedback", repairs=1, workerCalls=[1, 1, 1, 2, 2])
+            raise develop.MissionRejected(task, 7)
+
+        self.session.mission.side_effect = rejected
+        with self.assertRaisesRegex(RuntimeError, r"reviewer rejected both.*draft-evidence/failure.json") as error:
+            develop.propose(self.root, self.run, [SOURCE, REFERENCE], "Fix the counter", "full", mission=True, watch=True)
+        self.assert_uncommitted_mission()
+        self.verify.assert_not_called()
+        self.assertFalse((self.run / "mission.json").exists())
+        self.assertFalse((self.run / "change.diff").exists())
+        self.assertFalse((self.run / "response.json").exists())
+        failure = (self.run / "failure.json").read_text()
+        self.assertEqual(json.loads(failure)["kind"], "reviewer")
+        view = json.loads((self.run / "progress.json").read_text())
+        self.assertEqual((view["stage"], view["task"]["reviewState"]), ("stopped", "rejected"))
+        self.assertEqual(view["reviewNote"], str(error.exception))
+        self.assertNotIn("private feedback", json.dumps(view))
+        for value in (SOURCE, "private feedback", "Fix the counter"):
+            self.assertNotIn(value, failure + str(error.exception))
 
     def test_mission_verification_failure_leaves_only_the_receipt_and_diff_for_review(self):
         self.verify.side_effect = RuntimeError("Proof failed")

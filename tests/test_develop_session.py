@@ -104,6 +104,8 @@ class SessionTests(unittest.TestCase):
             self.calls = self.mission_calls
             if self.fail_at == "mission":
                 raise subprocess.TimeoutExpired(cmd, timeout)
+            if self.fail_at == "exit":
+                raise subprocess.CalledProcessError(1, cmd)
             if self.fail_at == "disconnect":
                 self.bridge.poll.return_value = 1
             out = self.receipt
@@ -119,6 +121,8 @@ class SessionTests(unittest.TestCase):
         return subprocess.CompletedProcess(cmd, 0, stdout=out)
 
     def handle(self, op):
+        if op == "taskStatus":
+            return self.final_task
         if op == "state":
             config = dict(provider="offline", model="", key=False)
             if self.configured:
@@ -394,6 +398,37 @@ class SessionTests(unittest.TestCase):
             self.fail_at = failure
             self.mission_calls = 6 if failure == "count" else 5
             self.assert_mission_rejected()
+        self.assertNotIn("taskStatus", [request["op"] for request in self.api])
+
+    def test_explicit_rejection_reconciles_usage_before_teardown_without_replay(self):
+        self.fail_at = "exit"
+        self.final_task = dict(receipt()["task"], status="failed", completed=3, reviewState="rejected",
+                               repairs=1, workerCalls=[1, 1, 1, 2, 0], reviewNote="private note")
+        with self.open() as agent:
+            with self.assertRaises(session.MissionRejected) as error:
+                agent.mission(MISSION)
+            self.assertEqual(error.exception.task, self.final_task)
+            self.assertEqual(error.exception.calls, 5)
+            self.assertNotIn("private note", str(error.exception))
+            self.assertNotIn(MISSION, str(error.exception))
+            self.assertIn("down", self.commands[-1])
+            self.assertEqual([x["op"] for x in self.api[-2:]], ["taskStatus", "stats"])
+            self.assertEqual(len(self.missions), 1)
+
+    def test_failed_dispatch_needs_a_matching_terminal_record_and_usage(self):
+        self.fail_at = "exit"
+        rejected = dict(receipt()["task"], status="failed", completed=3, reviewState="rejected",
+                        repairs=1, workerCalls=[1, 1, 1, 2, 0])
+        for task in (None, {}, dict(rejected, prompt="old"), dict(rejected, status="running"),
+                     dict(rejected, reviewState="checking"), dict(rejected, workerCalls=[1, 1, 2, 2, 0]), rejected):
+            with self.subTest(task=task), self.open() as agent:
+                self.final_task = task
+                self.mission_calls = 6 if task == rejected else 5
+                with self.assertRaisesRegex(RuntimeError, "command failed") as error:
+                    agent.mission(MISSION)
+                self.assertNotIsInstance(error.exception, session.MissionRejected)
+                self.assertIn("down", self.commands[-1])
+        self.assertEqual(len(self.missions), 7)
 
     def test_mission_checks_pairing_before_dispatch_and_requires_usage_afterward(self):
         with self.open() as agent:

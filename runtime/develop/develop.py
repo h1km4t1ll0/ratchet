@@ -12,8 +12,9 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "runtime/develop"))
 from checkout import Checkout
+from failures import record_rejection
 from progress import Progress
-from session import HexSession, MISSION_WORKERS, check_stage
+from session import HexSession, MISSION_WORKERS, MissionRejected, check_stage
 from verify import verify
 
 
@@ -188,8 +189,16 @@ def _prepare(root, run, candidate, sources, prompt, mode, mission, progress):
     with HexSession(root, workspace, 4) as session:
         if mission:
             check_stage(workspace, sources)
-            with progress.observe(session) if progress else nullcontext():
-                receipt = session.mission(prompt)
+            try:
+                with progress.observe(session) if progress else nullcontext():
+                    receipt = session.mission(prompt)
+            except MissionRejected as rejection:
+                reason = record_rejection(run, candidate.base, candidate.files, rejection.task, prompt, rejection.calls)
+                if reason:
+                    if progress:
+                        progress.update("stopped", task=rejection.task, reviewNote=reason)
+                    raise RuntimeError(reason) from None
+                raise
             if progress:
                 progress.update("applying", task=receipt["task"], reviewNote=receipt["task"]["reviewNote"])
             (run / "mission.json").write_text(json.dumps(receipt, ensure_ascii=False), encoding="utf-8")

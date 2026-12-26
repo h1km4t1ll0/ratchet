@@ -59,6 +59,12 @@ Suppose Hex wants to replace `return false;` in a file where it occurs twice. Th
 
 The checker matches every edit against the original files. Adjacent ranges are valid, overlapping ranges fail. The reviewer sees up to 80 characters on each side of a match. The host independently verifies the selected files and byte ranges before applying the edits. An exact match can still be the wrong change.
 
+### Learn from rejected patches
+
+When both the initial patch and the correction fail, Hex checks the final rejection against the recorded calls. It can distinguish two source mismatches, two reviewer objections or one of each. A private `failure.json` in the run directory holds the outcome, run ID, call counts and a digest of the selected paths and Git revision. It omits prompts, source text and feedback.
+
+If two distinct runs on the same revision and selected files fail the same way, Hex suggests a regression test and points to both records. The local search examines up to 256 directory entries. A timeout or uncertain provider response leaves no diagnosis. The suggestion never changes a rule, reruns the mission or applies a patch.
+
 The engine binds this run to the original Codex pairing. It checks the provider, read-only tool list, step limit and pairing before each reservation. If the bridge changes after a file read, the next request stops before sending the observation to a different host. Inspect the run directory before starting a new mission.
 
 The mission uses the same phase checkpoints as a [chat task](TASKS.md), with a single-use database that the host removes on exit. Closing the host command cancels the run. There is no automatic replay or cross-run resume. Model approval allows the host to try the proposed edits in the private checkout. The Rattle verdict, offline tests and your review still apply.

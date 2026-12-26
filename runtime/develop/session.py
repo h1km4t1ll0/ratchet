@@ -153,6 +153,19 @@ def _remaining(deadline):
     return seconds
 
 
+class _MissionExit(RuntimeError):
+    """The CLI exited with an application error. The reason is still unknown."""
+
+
+class MissionRejected(RuntimeError):
+    """Private, terminal evidence for the host. Keep model text out of the error."""
+
+    def __init__(self, task, calls):
+        super().__init__("The corrected patch did not pass review.")
+        self.task = task
+        self.calls = calls
+
+
 class HexSession:
     """One trusted checkout, one staged workspace and a private, single-use DB."""
 
@@ -222,7 +235,10 @@ class HexSession:
                                     cwd=self._cwd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
             raise RuntimeError("Disposable Ratchet command timed out.") from None
-        except (OSError, subprocess.CalledProcessError):
+        except (OSError, subprocess.CalledProcessError) as error:
+            if (args[-1] == "develop-mission" and isinstance(error, subprocess.CalledProcessError)
+                    and error.returncode == 1):
+                raise _MissionExit("Disposable Ratchet command failed (exec).") from None
             raise RuntimeError(f"Disposable Ratchet command failed ({args[0]}).") from None
         return result.stdout
 
@@ -330,6 +346,23 @@ class HexSession:
             self.close()
             raise
 
+    def _rejection(self, prompt):
+        # A nonzero exit alone proves nothing. Read the one-shot database
+        # before teardown and preserve the original error on any uncertainty.
+        try:
+            self._check_bridge()
+            task = self._api("taskStatus", timeout=5)
+            if (isinstance(task, dict) and task.get("id") == "mission" and task.get("prompt") == prompt
+                    and task.get("status") == "failed" and task.get("reviewState") == "rejected"
+                    and task.get("repairs") == 1 and valid_worker_calls(task)):
+                calls = self._usage(timeout=5)
+                self._check_bridge()
+                if calls == task["callsUsed"]:
+                    return MissionRejected(task, calls)
+        except (OSError, RuntimeError, ValueError, RecursionError):
+            pass
+        return None
+
     def mission(self, prompt: str) -> dict:
         """Run one reviewed mission and preserve the engine's four reports in order."""
         if not self._ready or self.steps != 4 or self.calls:
@@ -343,8 +376,14 @@ class HexSession:
         self._ready = False
         try:
             self._check_bridge()
-            raw = self._compose("exec", "-T", "engine", "/app/bin/ratchet", "develop-mission",
-                                data=request.encode(), timeout=MISSION_SECONDS)
+            try:
+                raw = self._compose("exec", "-T", "engine", "/app/bin/ratchet", "develop-mission",
+                                    data=request.encode(), timeout=MISSION_SECONDS)
+            except _MissionExit:
+                rejection = self._rejection(prompt)
+                if rejection is not None:
+                    raise rejection from None
+                raise
             calls = self._usage()
             self._check_bridge()
             receipt = _mission_receipt(raw, prompt, calls)
