@@ -1,6 +1,7 @@
 """Exercise two read-only task phases with independently held provider replies."""
 
 import json
+import os
 import re
 import time
 import unittest
@@ -302,12 +303,15 @@ class ParallelTasks(EngineFixture):
     def test_lost_publication_ack_never_replays_a_staged_tool_trace(self):
         committed, release = Event(), Event()
         publications = []
+        captures = []
 
         class PausedPeer(PhasePeer):
             def task_publish(self, rows, data):
+                prior = rows["task"]
                 verdict = super().task_publish(rows, data)
                 publications.append(verdict)
                 if verdict == "saved":
+                    captures.append((prior, data["k"], data["v"]))
                     # The transaction is visible but the worker still has
                     # no acknowledgement and cannot begin final review.
                     committed.set()
@@ -355,6 +359,11 @@ class ParallelTasks(EngineFixture):
         self.assertEqual(after[:-2], rows)
         self.assertEqual([row["role"] for row in after].count("action"), 1)
         self.assertEqual([row["role"] for row in after].count("observation"), 1)
+        if os.environ.get("RATCHET_TEST_CAPTURE") == "1":
+            # Only these synthetic records cross into the throwaway SQL
+            # container. Hex encoding preserves every newline and escape.
+            prior, key, batch = captures[0]
+            print(prior.encode().hex(), key, batch.encode().hex(), sep="\t")
 
     def test_failed_first_worker_preserves_the_saved_partner(self):
         self.recover_staged(crash=False)
