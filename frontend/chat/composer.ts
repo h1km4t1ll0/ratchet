@@ -211,7 +211,9 @@ export function composer({ state, user, api, notice, tools, allowed, picker }: C
     const rows = Object.entries(tools).filter(([k]) => k !== 'organize' || state().project).map(([k, [ic, title]]) => {
       const disabled = unavailable(state(), k)
       const enabled = c.tools.split(',').includes(k) && !(k === 'mcp' && disabled)
-      return `<label class="inline-tool">${icon(ic, 16)}<span class="grow">${h(title)}</span><input type="checkbox" class="switch" data-quick="${k}" ${enabled ? 'checked' : ''} ${disabled ? 'disabled' : ''}></label>`
+      const setup = k === 'mcp' && disabled
+        ? `<a class="quick-link" href="#/tools/mcp">${icon('right', 16)}${h(tr('MCP setup guide'))}</a>` : ''
+      return `<label class="inline-tool">${icon(ic, 16)}<span class="grow">${h(title)}</span><input type="checkbox" class="switch" data-quick="${k}" ${enabled ? 'checked' : ''} ${disabled ? 'disabled' : ''}></label>${setup}`
     })
     open(
       'permission',

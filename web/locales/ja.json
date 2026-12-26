@@ -689,6 +689,8 @@
   "Input schema": "入力スキーマ",
   "Invalid MCP request. Deny this call.": "MCP リクエストが無効です。この呼び出しを拒否してください。",
   "MCP is not configured for this workspace.": "このワークスペースでは MCP が設定されていません。",
+  "Check RATCHET_MCP_SERVERS for this tenant on the engine. Then enable MCP servers in Tools.": "エンジンでこのテナントの RATCHET_MCP_SERVERS を確認し、「ツール」で MCP サーバーを有効にしてください。",
+  "MCP setup guide": "MCP 設定ガイド",
   "MCP server or tool is not allowed.": "MCP サーバーまたはツールが許可されていません。",
   "MCP arguments must be a JSON object up to 16 KiB.": "MCP の引数は 16 KiB 以内の JSON オブジェクトにしてください。",
   "MCP tool outcome is unknown. Check the bridge before retrying.": "MCP ツールの実行結果が不明です。ブリッジを確認してから再試行してください。",

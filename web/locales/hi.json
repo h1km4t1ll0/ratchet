@@ -689,6 +689,8 @@
   "Input schema": "इनपुट स्कीमा",
   "Invalid MCP request. Deny this call.": "MCP अनुरोध अमान्य है। इस कॉल को अस्वीकार करें।",
   "MCP is not configured for this workspace.": "इस वर्कस्पेस के लिए MCP सेट अप नहीं है।",
+  "Check RATCHET_MCP_SERVERS for this tenant on the engine. Then enable MCP servers in Tools.": "इंजन पर इस टेनेंट के लिए RATCHET_MCP_SERVERS की जाँच करें। फिर टूल्स में MCP सर्वर चालू करें।",
+  "MCP setup guide": "MCP सेटअप गाइड",
   "MCP server or tool is not allowed.": "MCP सर्वर या टूल की अनुमति नहीं है।",
   "MCP arguments must be a JSON object up to 16 KiB.": "MCP आर्ग्युमेंट 16 KiB तक के JSON ऑब्जेक्ट में होने चाहिए।",
   "MCP tool outcome is unknown. Check the bridge before retrying.": "MCP टूल का नतीजा अज्ञात है। फिर से कोशिश करने से पहले ब्रिज जाँचें।",

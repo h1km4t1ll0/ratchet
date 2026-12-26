@@ -689,6 +689,8 @@
   "Input schema": "Schéma vstupu",
   "Invalid MCP request. Deny this call.": "Neplatný požadavek MCP. Odmítněte toto volání.",
   "MCP is not configured for this workspace.": "Pro tento pracovní prostor není MCP nastaveno.",
+  "Check RATCHET_MCP_SERVERS for this tenant on the engine. Then enable MCP servers in Tools.": "Na serveru enginu zkontrolujte RATCHET_MCP_SERVERS pro tohoto tenanta. Pak v Nástrojích povolte servery MCP.",
+  "MCP setup guide": "Průvodce nastavením MCP",
   "MCP server or tool is not allowed.": "Server nebo nástroj MCP není povolen.",
   "MCP arguments must be a JSON object up to 16 KiB.": "Argumenty MCP musí být objekt JSON o velikosti nejvýše 16 KiB.",
   "MCP tool outcome is unknown. Check the bridge before retrying.": "Výsledek volání MCP není znám. Před dalším pokusem zkontrolujte most.",

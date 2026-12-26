@@ -689,6 +689,8 @@
   "Input schema": "Схема вхідних даних",
   "Invalid MCP request. Deny this call.": "Некоректний запит MCP. Відхиліть цей виклик.",
   "MCP is not configured for this workspace.": "Для цього робочого простору не налаштовано MCP.",
+  "Check RATCHET_MCP_SERVERS for this tenant on the engine. Then enable MCP servers in Tools.": "Перевірте RATCHET_MCP_SERVERS для цього тенанта на сервері Ratchet. Потім увімкніть «Сервери MCP» у розділі «Інструменти».",
+  "MCP setup guide": "Як налаштувати MCP",
   "MCP server or tool is not allowed.": "Сервер або інструмент MCP не дозволено.",
   "MCP arguments must be a JSON object up to 16 KiB.": "Аргументи MCP мають бути об’єктом JSON обсягом до 16 КіБ.",
   "MCP tool outcome is unknown. Check the bridge before retrying.": "Результат виклику MCP невідомий. Перевірте міст перед повторною спробою.",

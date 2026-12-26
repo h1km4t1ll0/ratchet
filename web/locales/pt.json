@@ -689,6 +689,8 @@
   "Input schema": "Esquema de entrada",
   "Invalid MCP request. Deny this call.": "Solicitação MCP inválida. Recuse esta chamada.",
   "MCP is not configured for this workspace.": "O MCP não está configurado para este espaço de trabalho.",
+  "Check RATCHET_MCP_SERVERS for this tenant on the engine. Then enable MCP servers in Tools.": "Verifique RATCHET_MCP_SERVERS para este locatário no mecanismo. Em seguida, ative os servidores MCP em Ferramentas.",
+  "MCP setup guide": "Guia de configuração do MCP",
   "MCP server or tool is not allowed.": "Servidor ou ferramenta MCP não permitido.",
   "MCP arguments must be a JSON object up to 16 KiB.": "Os argumentos MCP devem ser um objeto JSON de até 16 KiB.",
   "MCP tool outcome is unknown. Check the bridge before retrying.": "O resultado da chamada MCP é desconhecido. Verifique a ponte antes de tentar novamente.",

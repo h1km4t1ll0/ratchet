@@ -44,6 +44,10 @@ export function mcpServers(s: State) {
   return (s.mcpServers || []).filter(alias => /^[A-Za-z0-9_-]{1,64}$/.test(alias))
 }
 
+export function mcpSetupHint() {
+  return tr('Check RATCHET_MCP_SERVERS for this tenant on the engine. Then enable MCP servers in Tools.')
+}
+
 export function unavailable(s: State, key: string) {
   return (key === 'mcp' && !mcpServers(s).length) || (key === 'plugin' && !s.plugin) ||
     (key === 'propose' && !s.config.canPropose)
@@ -58,7 +62,11 @@ function toolRow(s: State, key: string, readOnly: boolean) {
   const toggle = `<input type="checkbox" class="switch" aria-label="${h(title)}" data-tool="${key}"
     ${enabled ? 'checked' : ''} ${disabled ? 'disabled' : ''}>`
   const row = item(ic, title + ' · ' + key, note, copyLink('#/tools/' + key) + toggle)
-  if (key !== 'mcp' || disabled || readOnly) return row
+  if (key !== 'mcp') return row
+  if (disabled) return row + `<p class="mcp-setup">${h(mcpSetupHint())}
+    <a href="https://github.com/h1km4t1ll0/ratchet/blob/main/docs/MCP.md" target="_blank" rel="noopener noreferrer">${h(tr('MCP setup guide'))}</a>
+  </p>`
+  if (readOnly) return row
   const aliases = mcpServers(s).map(alias => button('insert', 'search', '/mcp ' + alias, 'mcp ' + alias))
   return row + `<section class="mcp-servers" ${enabled ? '' : 'hidden'}>
     <p>${tr('Choose a server to list its tools in chat.')}</p>${aliases.join('')}

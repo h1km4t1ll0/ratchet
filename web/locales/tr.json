@@ -689,6 +689,8 @@
   "Input schema": "Girdi şeması",
   "Invalid MCP request. Deny this call.": "Geçersiz MCP isteği. Bu çağrıyı reddedin.",
   "MCP is not configured for this workspace.": "Bu çalışma alanı için MCP yapılandırılmamış.",
+  "Check RATCHET_MCP_SERVERS for this tenant on the engine. Then enable MCP servers in Tools.": "Motorda bu kiracı için RATCHET_MCP_SERVERS ayarını kontrol edin. Ardından Araçlar bölümünde MCP sunucularını etkinleştirin.",
+  "MCP setup guide": "MCP kurulum kılavuzu",
   "MCP server or tool is not allowed.": "MCP sunucusuna veya aracına izin verilmiyor.",
   "MCP arguments must be a JSON object up to 16 KiB.": "MCP bağımsız değişkenleri en fazla 16 KiB boyutunda bir JSON nesnesi olmalıdır.",
   "MCP tool outcome is unknown. Check the bridge before retrying.": "MCP aracı çağrısının sonucu bilinmiyor. Yeniden denemeden önce köprüyü kontrol edin.",

@@ -1,6 +1,6 @@
 import { installedRun, numericDraft, operand, reportOperand } from './local.js'
 import { backgroundTasks, taskActive } from './tasks.js'
-import { mcpServers } from '../ui.js'
+import { mcpServers, mcpSetupHint } from '../ui.js'
 import { mcpDraft } from './mcp.js'
 import { selectQuantity } from '../hex/event-result.js'
 import { chatQuantity, openReport } from '../hex/local-reports.js'
@@ -103,7 +103,7 @@ export function conversation(app: Workspace, options: ChatOptions) {
       if (!admin) return notice(tr('Administrator privileges required'))
       if (quick.readOnly()) return notice(tr('Read only'))
       if (!commandAllowed('mcp')) return notice(mcpServers(app.state).length
-        ? tr('MCP server or tool is not allowed.') : tr('MCP is not configured for this workspace.'))
+        ? [tr('Tools'), tr('MCP servers'), tr('Enable')].join(' → ') : mcpSetupHint())
       if (modes.current()) return notice(tr('Send a message or clear the field first'))
     }
     let intent: string | undefined

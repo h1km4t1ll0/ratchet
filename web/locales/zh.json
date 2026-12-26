@@ -689,6 +689,8 @@
   "Input schema": "输入架构",
   "Invalid MCP request. Deny this call.": "MCP 请求无效。请拒绝此次调用。",
   "MCP is not configured for this workspace.": "此工作区尚未配置 MCP。",
+  "Check RATCHET_MCP_SERVERS for this tenant on the engine. Then enable MCP servers in Tools.": "在引擎上检查此租户的 RATCHET_MCP_SERVERS 配置，然后在「工具」中启用 MCP 服务器。",
+  "MCP setup guide": "MCP 配置指南",
   "MCP server or tool is not allowed.": "不允许使用该 MCP 服务器或工具。",
   "MCP arguments must be a JSON object up to 16 KiB.": "MCP 参数必须是大小不超过 16 KiB 的 JSON 对象。",
   "MCP tool outcome is unknown. Check the bridge before retrying.": "MCP 工具调用结果未知。请先检查网桥再重试。",

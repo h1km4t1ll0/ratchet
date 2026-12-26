@@ -689,6 +689,8 @@
   "Input schema": "Indataschema",
   "Invalid MCP request. Deny this call.": "Ogiltig MCP-begäran. Neka det här anropet.",
   "MCP is not configured for this workspace.": "MCP är inte konfigurerat för den här arbetsytan.",
+  "Check RATCHET_MCP_SERVERS for this tenant on the engine. Then enable MCP servers in Tools.": "Kontrollera RATCHET_MCP_SERVERS för den här klienten i motorn. Aktivera sedan MCP-servrar under Verktyg.",
+  "MCP setup guide": "Guide för att konfigurera MCP",
   "MCP server or tool is not allowed.": "MCP-servern eller verktyget är inte tillåtet.",
   "MCP arguments must be a JSON object up to 16 KiB.": "MCP-argumenten måste vara ett JSON-objekt på högst 16 KiB.",
   "MCP tool outcome is unknown. Check the bridge before retrying.": "Resultatet av MCP-anropet är okänt. Kontrollera bryggan innan du försöker igen.",

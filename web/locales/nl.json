@@ -689,6 +689,8 @@
   "Input schema": "Invoerschema",
   "Invalid MCP request. Deny this call.": "Ongeldig MCP-verzoek. Weiger deze aanroep.",
   "MCP is not configured for this workspace.": "MCP is niet ingesteld voor deze werkruimte.",
+  "Check RATCHET_MCP_SERVERS for this tenant on the engine. Then enable MCP servers in Tools.": "Controleer RATCHET_MCP_SERVERS voor deze tenant op de engine. Schakel daarna MCP-servers in onder Tools.",
+  "MCP setup guide": "Handleiding voor het instellen van MCP",
   "MCP server or tool is not allowed.": "MCP-server of tool is niet toegestaan.",
   "MCP arguments must be a JSON object up to 16 KiB.": "MCP-argumenten moeten een JSON-object van maximaal 16 KiB vormen.",
   "MCP tool outcome is unknown. Check the bridge before retrying.": "De uitkomst van de MCP-aanroep is onbekend. Controleer de bridge voordat je het opnieuw probeert.",

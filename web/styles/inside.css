@@ -1,4 +1,5 @@
-a.deep-link {
+a.deep-link,
+.mcp-setup a {
   color: #ffab7b;
   display: inline;
   text-decoration: underline;
@@ -11,7 +12,8 @@ a.deep-link {
   display: inline;
   vertical-align: middle;
 }
-.deep-link:hover {
+.deep-link:hover,
+.mcp-setup a:hover {
   color: #ffd4b7;
 }
 #intent:not([hidden]) {
@@ -173,6 +175,11 @@ a.deep-link {
   display: flex;
   flex-wrap: wrap;
   max-width: 100%;
+}
+.mcp-setup {
+  margin: 14px 0 3px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 .mcp-servers:not([hidden]) {
   display: flex;
