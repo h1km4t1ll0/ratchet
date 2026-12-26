@@ -30,7 +30,29 @@ def _text(value, limit):
     return isinstance(value, str) and bool(value.strip()) and len(value.encode()) <= limit
 
 
-def _approved(task, prompt, calls):
+def _source_check(check):
+    """Validate the receipt shape before matching the ranges against the committed tree."""
+    if (not isinstance(check, dict) or set(check) != {"repaired", "edits"}
+            or type(check["repaired"]) is not bool
+            or not isinstance(check["edits"], list) or not 1 <= len(check["edits"]) <= 32):
+        return False
+    ranges = {}
+    for edit in check["edits"]:
+        if not isinstance(edit, dict) or set(edit) != {"path", "start", "end", "line"}:
+            return False
+        path, start, end, line = edit["path"], edit["start"], edit["end"], edit["line"]
+        if (not _text(path, 512) or not re.fullmatch(r"src/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.rt", path)
+                or any(type(n) is not int for n in (start, end, line))
+                or not 0 <= start < end <= 65536 or not 1 <= line <= start + 1):
+            return False
+        spans = ranges.setdefault(path, [])
+        if any(start < high and end > low for low, high in spans):
+            return False
+        spans.append((start, end))
+    return True
+
+
+def _approved(task, prompt, calls, source_repaired):
     # Accept only public fields from a completed, reviewed four-phase task.
     required = dict(id="mission", prompt=prompt, phases=4, completed=4, status="completed",
                     reviewState="approved", parallelism=2, callLimit=16, callsUsed=calls)
@@ -44,36 +66,56 @@ def _approved(task, prompt, calls):
     run = task.get("runId")
     repairs = task.get("repairs")
     note = task.get("reviewNote")
+    # A failed local match consumes the one correction. The initial reviewer
+    # call is skipped, but a fresh verdict is still required on the revision.
+    minimum = 6 if source_repaired else 7 if repairs else 5
     return (isinstance(run, str) and re.fullmatch(r"[a-f0-9]{32}", run)
             and type(repairs) is int and repairs in (0, 1)
-            and 5 + 2 * repairs <= calls <= 16 and task.get("error", "") == ""
+            and (not source_repaired or repairs == 1)
+            and minimum <= calls <= 16 and task.get("error", "") == ""
             and _text(note, 512) and not re.search(r"[\x00-\x1f\x7f-\x9f]", note))
 
 
 def _mission_receipt(raw, prompt, calls):
     try:
         result = json.loads(raw.decode(), object_pairs_hook=_unique_fields)
-        if isinstance(result, dict) and set(result) == {"task", "reports"}:
+        if isinstance(result, dict) and set(result) == {"task", "reports", "sourceCheck"}:
             reports = result["reports"]
+            check = result["sourceCheck"]
             if (isinstance(reports, list) and len(reports) == 4
                     and all(_text(report, 65536) for report in reports)
-                    and _approved(result["task"], prompt, calls)):
+                    and _source_check(check)
+                    and _approved(result["task"], prompt, calls, check["repaired"])):
                 return result
     except (ValueError, RecursionError):
         pass
     raise RuntimeError("Could not confirm the approved mission and its provider requests.")
 
 
-def _check_stage(path: Path):
-    """Only independent copies belong in the read-only workspace."""
-    for item in path.iterdir():
-        info = item.lstat()
-        if item.name.casefold() == ".git":
-            raise ValueError("The staged workspace contains Git metadata.")
-        if stat.S_ISDIR(info.st_mode):
-            _check_stage(item)
-        elif not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-            raise ValueError("Stage ordinary file copies without links or devices.")
+def check_stage(path: Path, sources=None):
+    """Only independent, unchanged copies belong in the read-only workspace."""
+    changed = "Staged sources no longer match the selected revision."
+    if path.resolve() != path.absolute() or not path.is_dir():
+        raise ValueError(changed)
+    remaining = None if sources is None else sources.copy()
+
+    def visit(directory):
+        for item in directory.iterdir():
+            info = item.lstat()
+            if item.name.casefold() == ".git":
+                raise ValueError("The staged workspace contains Git metadata.")
+            if stat.S_ISDIR(info.st_mode):
+                visit(item)
+            elif not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise ValueError("Stage ordinary file copies without links or devices.")
+            elif remaining is not None:
+                text = remaining.pop(item.relative_to(path).as_posix(), None)
+                if text is None or info.st_size > 65536 or item.read_bytes() != text.encode():
+                    raise ValueError(changed)
+
+    visit(path)
+    if remaining:
+        raise ValueError(changed)
 
 
 def _remaining(deadline):
@@ -108,7 +150,7 @@ class HexSession:
         if self._used:
             raise RuntimeError("Open a new disposable session.")
         self._used = True
-        _check_stage(self.workspace)
+        check_stage(self.workspace)
         binary = self.root / "build/runtime/ratchet"
         if binary.is_symlink() or not binary.is_file() or not os.access(binary, os.X_OK):
             raise RuntimeError("The verified Ratchet executable is missing or unavailable.")
@@ -266,7 +308,8 @@ class HexSession:
             raise RuntimeError("A mission requires a fresh session with a four-step limit.")
         if not _text(prompt, 8192):
             raise ValueError("Supply a mission prompt of up to 8 KiB.")
-        request = json.dumps({"prompt": prompt}, ensure_ascii=False) + "\n"
+        # Older engines reject unknown fields before dispatching any model call.
+        request = json.dumps({"prompt": prompt, "checkEdits": 1}, ensure_ascii=False) + "\n"
         # Consume this session before dispatch. A lost response cannot tell us
         # how many calls were made or which reports reached the database.
         self._ready = False

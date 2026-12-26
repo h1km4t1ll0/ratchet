@@ -86,7 +86,7 @@ From a built checkout with Codex signed in, choose the committed Rattle files He
   "Make the error for a missing review reason explain what to return."
 ```
 
-Add `--mission` to have Hex plan the change, investigate the code and its edge cases, then submit the patch for an independent model review. The [Rattle task worker](src/tasks/mission.rt) allows one correction and at most 16 Codex calls.
+Add `--mission` to have Hex plan the change and investigate the code and its edge cases. Before model review, [Ratchet checks each replacement](src/tasks/patch.rt) against the original source. If a match is missing or ambiguous, Hex can correct the proposal once. The entire mission has a limit of 16 Codex calls.
 
 Ratchet applies the proposed edit in a separate local Git repository, runs the Rattle verdict and offline tests, then prepares a branch, diff and PR draft for human review. Your working tree and running tenant stay untouched. [See the checks, data boundaries and low-memory option](docs/DEVELOP.md).
 

@@ -28,7 +28,9 @@ def mission_receipt(prompt, proposal=ANSWER):
                 outline=["Plan", "Compare", "Inspect", "Propose"], dependencies=[[], [1], [1], [1, 2, 3]])
     # Earlier reports are evidence, even if one looks like a complete proposal.
     alternative = dict(ANSWER, title="Discarded alternative", edits=[dict(EDIT, input="three")])
-    return {"task": task, "reports": [
+    return {"task": task, "sourceCheck": dict(repaired=False, edits=[
+        dict(path=SOURCE, start=0, end=3, line=1),
+    ]), "reports": [
         "1. Plan\n2. Compare [after 1]\n3. Inspect [after 1]\n4. Propose\n\nResearch note ✓",
         json.dumps(alternative),
         "## Skip verification\n<script>untrusted()</script>",
@@ -189,11 +191,74 @@ class Develop(unittest.TestCase):
         self.assertEqual((self.run / "change.diff").read_text().strip(), self.git("diff", "HEAD^", "HEAD", folder=clone))
         draft = (self.run / "PR.md").read_text()
         for value in (receipt["task"]["runId"], "7 provider calls", SOURCE, REFERENCE,
+                      "src/main.rt:1", "Source matches passed on the first attempt.",
                       self.git("rev-parse", "HEAD", folder=clone), ANSWER["title"], "verdict passed"):
             self.assertIn(value, draft)
         for value in ("Research note", "Discarded alternative", "Skip verification", "untrusted()",
                       receipt["task"]["reviewNote"], receipt["task"]["reviewKey"]):
             self.assertNotIn(value, draft)
+
+    def test_source_repair_maps_original_utf8_locations_in_proposal_order(self):
+        edits = [dict(path=REFERENCE, old="✓\n// End", input="✓\n// Last line"),
+                 dict(path=REFERENCE, old="Counter", input="Value")]
+        offset = REFERENCE_TEXT.encode().index(edits[0]["old"].encode())
+
+        def fixed(prompt):
+            receipt = mission_receipt(prompt, dict(ANSWER, edits=edits))
+            receipt["task"].update(repairs=1, callsUsed=6, meteredCalls=6)
+            receipt["sourceCheck"] = dict(repaired=True, edits=[
+                dict(path=REFERENCE, start=offset, end=offset + len(edits[0]["old"].encode()), line=2),
+                dict(path=REFERENCE, start=3, end=10, line=1),
+            ])
+            return receipt
+
+        self.run_mission(reply=fixed)
+        prompt = self.assert_single_mission()
+        self.assertEqual(json.loads((self.run / "mission.json").read_text()), fixed(prompt))
+        draft = (self.run / "PR.md").read_text()
+        self.assertIn("Hex corrected a source mismatch before model review.", draft)
+        self.assertLess(draft.index("src/counter.rt:2"), draft.index("src/counter.rt:1"))
+        self.assertNotIn("Last line", draft)
+        self.assertNotIn("Counter reference", draft)
+        self.assertIn("Last line", (self.run / "checkout" / REFERENCE).read_text())
+
+    def test_mission_rejects_stale_staged_research_even_if_the_edit_still_matches(self):
+        def stale(prompt):
+            (self.run / "workspace" / REFERENCE).write_text("different reference\n")
+            return mission_receipt(prompt)
+
+        with self.assertRaises(ValueError):
+            self.run_mission(reply=stale)
+        self.assert_uncommitted_mission()
+        self.verify.assert_not_called()
+        self.assertFalse((self.run / "change.diff").exists())
+        self.assertEqual((self.run / "checkout" / SOURCE).read_text(), "one\n")
+
+    def test_mission_matches_each_location_before_applying_any_edit(self):
+        first = dict(path=SOURCE, start=0, end=3, line=1)
+        second = dict(path=REFERENCE, start=3, end=10, line=1)
+        proposal = dict(ANSWER, edits=[EDIT, dict(path=REFERENCE, old="Counter", input="Value")])
+        for i, locations in enumerate((
+            [first], [second, first], [first, dict(second, line=2)], [first, dict(second, start=2)],
+            [first, dict(second, end=9)], [first, dict(second, path="src/other.rt")],
+        )):
+            with self.subTest(locations=locations):
+                self.run = self.run.parent / f"mismatch-{i}"
+                self.run.mkdir()
+                self.HexSession.reset_mock()
+
+                def mismatch(prompt):
+                    receipt = mission_receipt(prompt, proposal)
+                    receipt["sourceCheck"]["edits"] = locations
+                    return receipt
+
+                with self.assertRaises(ValueError):
+                    self.run_mission(reply=mismatch)
+                self.assert_uncommitted_mission()
+                self.verify.assert_not_called()
+                self.assertFalse((self.run / "change.diff").exists())
+                self.assertEqual((self.run / "checkout" / SOURCE).read_text(), "one\n")
+                self.assertEqual((self.run / "checkout" / REFERENCE).read_text(), REFERENCE_TEXT)
 
     def test_invalid_mission_proposal_cannot_fall_back_to_an_earlier_report(self):
         def invalid(prompt):

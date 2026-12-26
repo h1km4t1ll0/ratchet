@@ -1,0 +1,152 @@
+// Check every literal against the original staged file before asking for
+// a verdict. The checkout still belongs to the host. This code never writes
+// a file or interprets a proposal as a command.
+use crate::{Res, json, json::Value, json::quote as q, store};
+
+const PROPOSAL: &str = "Return one JSON object with only title, summary and edits.";
+const EDITS: &str = "Supply 1 to 32 edits with only path, old and input as strings.";
+const SCOPE: &str = "Use an existing selected Rattle source file under src/.";
+const LIMIT: usize = 65536;
+
+#[derive(Drop)]
+pub(super) struct Check {
+    pub(super) edits: String,
+    pub(super) context: String,
+}
+
+#[derive(Drop)]
+struct Span {
+    start: usize,
+    end: usize,
+    input: String,
+}
+
+#[derive(Drop)]
+struct Source {
+    path: String,
+    text: String,
+    spans: Vec<Span>,
+}
+
+fn heading(value: &str, limit: usize) -> bool {
+    !value.trim().is_empty() && value.len() <= limit
+        && !value.chars().any(|c| c.is_control() || (c != ' ' && c.is_whitespace()))
+}
+
+fn valid_path(path: &str) -> bool {
+    let Some(relative) = path.strip_prefix("src/").and_then(|name| name.strip_suffix(".rt")) else { return false; };
+    if path.len() > 512 || !relative.split('/').all(|part| !part.is_empty()
+        && part.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))) {
+        return false;
+    }
+    !relative.to_lowercase().split(['/', '_', '-']).any(|word| matches!(word,
+        "secret" | "secrets" | "credential" | "credentials" | "password" | "passwords" |
+        "key" | "keys" | "token" | "tokens"))
+}
+
+fn valid_text(text: &str) -> bool {
+    text.len() <= LIMIT && !text.chars().any(|c| (c < ' ' && !matches!(c, '\r' | '\n' | '\t')) || c == '\x7f')
+}
+
+// Match the checkout's splitlines() for the separators allowed in source
+// text. A trailing separator ends a line, and CRLF counts just once.
+fn line_count(text: &str) -> usize {
+    let mut count = 0;
+    let mut cr = false;
+    let mut open = false;
+    for c in text.chars() {
+        open = !matches!(c, '\r' | '\n' | '\u{85}' | '\u{2028}' | '\u{2029}');
+        if !open && !(cr && c == '\n') { count += 1; }
+        cr = c == '\r';
+    }
+    if open { count + 1 } else { count }
+}
+
+impl Source {
+    #[unconfined]
+    fn load(path: &str) -> Res<Source> {
+        if !valid_path(path) { return Err(SCOPE.to_string()); }
+        let file = store::path(path, false).map_err(|_| SCOPE.to_string())?;
+        let text = store::load(&file, LIMIT).map_err(|_| SCOPE.to_string())?;
+        if !valid_text(&text) { return Err(SCOPE.to_string()); }
+        Ok(Source { path: path.to_string(), text, spans: Vec::new() })
+    }
+
+    fn locate(&mut self, number: usize, old: &str, input: &str, context: &mut String) -> Res<String> {
+        if old.is_empty() || old == input || !valid_text(old) || !valid_text(input) {
+            return Err(format!("Edit {number} needs nonempty old text and a different replacement in valid source text."));
+        }
+        if !store::unique_literal(&self.text, old) {
+            return Err(format!("Edit {number} must match exactly once. Copy a unique excerpt including the original whitespace."));
+        }
+        let start = self.text.find(old).ok_or_else(|| EDITS.to_string())?;
+        let end = start + old.len();
+        let mut position = 0;
+        for span in &self.spans {
+            if !gate::tasks::mission_disjoint(start, end, span.start, span.end) {
+                return Err(format!("Edit {number} overlaps an earlier replacement. Combine the two edits."));
+            }
+            if span.start < start { position += 1; }
+        }
+        self.spans.insert(position, Span { start, end, input: input.to_string() });
+        // Offsets are bytes. Bound the surrounding context by characters
+        // so neither side of a match can split a UTF-8 code point.
+        let prefix = &self.text[..start];
+        let line = 1 + prefix.bytes().filter(|b| *b == b'\n').count();
+        let before: String = prefix.chars().skip(prefix.chars().count().saturating_sub(80)).collect();
+        let after: String = self.text[end..].chars().take(80).collect();
+        let path = q(&self.path);
+        context.push_str(&format!("\nEdit {number} file {path} line {line}, before: {}, after: {}", q(&before), q(&after)));
+        Ok(format!("{{\"path\":{path},\"start\":{start},\"end\":{end},\"line\":{line}}}"))
+    }
+
+    // Two individually valid replacements can cancel each other out.
+    // Assemble the candidate in memory in original byte order.
+    fn validate(&self) -> Res<()> {
+        let mut result = String::new();
+        let mut cursor = 0;
+        for span in &self.spans {
+            result.push_str(&self.text[cursor..span.start]);
+            result.push_str(&span.input);
+            cursor = span.end;
+        }
+        result.push_str(&self.text[cursor..]);
+        if result == self.text { return Err("The combined edits must change each selected file they touch.".to_string()); }
+        if result.len() > LIMIT || line_count(&result) > 500 {
+            return Err("Keep each edited file within 64 KiB and 500 lines.".to_string());
+        }
+        Ok(())
+    }
+}
+
+#[unconfined]
+pub(super) fn check(draft: &str) -> Res<Check> {
+    if draft.len() > LIMIT { return Err(PROPOSAL.to_string()); }
+    let proposal = json::parse(draft).map_err(|_| PROPOSAL.to_string())?;
+    if !matches!(&proposal, Value::Object(fields) if fields.len() == 3) { return Err(PROPOSAL.to_string()); }
+    if !heading(proposal.field("title").unwrap_or(""), 120) || !heading(proposal.field("summary").unwrap_or(""), 800) {
+        return Err("Use a single-line title up to 120 bytes and summary up to 800 bytes.".to_string());
+    }
+    let Ok(Value::Array(items)) = proposal.get("edits") else { return Err(EDITS.to_string()); };
+    if items.is_empty() || items.len() > 32 { return Err(EDITS.to_string()); }
+    let mut files: Vec<Source> = Vec::new();
+    let mut anchors = Vec::new();
+    let mut context = "Source matches (untrusted, in edit order):".to_string();
+    for (index, item) in items.iter().enumerate() {
+        if !matches!(item, Value::Object(fields) if fields.len() == 3) { return Err(EDITS.to_string()); }
+        let path = item.field("path").map_err(|_| EDITS.to_string())?;
+        let old = item.field("old").map_err(|_| EDITS.to_string())?;
+        let input = item.field("input").map_err(|_| EDITS.to_string())?;
+        let file = match files.iter().position(|source| source.path.as_str() == path) {
+            Some(found) => found,
+            None => {
+                if files.len() == 8 { return Err(SCOPE.to_string()); }
+                files.push(Source::load(path)?);
+                files.len() - 1
+            }
+        };
+        anchors.push(files[file].locate(index + 1, old, input, &mut context)?);
+    }
+    for source in &files { source.validate()?; }
+    Ok(Check { edits: format!("[{}]", anchors.join(",")), context })
+}

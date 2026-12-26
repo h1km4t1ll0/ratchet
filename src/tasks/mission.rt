@@ -1,6 +1,6 @@
 // The development host owns the disposable checkout and the verifier.
 // The engine owns planning, task reservations, evidence and final review.
-use super::{Task, CHANGED, OWNER};
+use super::{Task, CHANGED, OWNER, patch};
 use crate::{Res, codex, config, context, db, json, json::Value, json::quote as q, store};
 use std::io::Read;
 
@@ -46,7 +46,7 @@ fn reports(task: &Task, transcript: &str) -> Res<Vec<String>> {
                 }
                 let report = row.field("content")?;
                 context::check_report(report)?;
-                result.push(q(report));
+                result.push(report.to_string());
                 open = false;
             }
             "action" | "observation" | "count_receipt" if open => {}
@@ -64,15 +64,20 @@ fn receipt(run: &str, prompt: &str) -> Res<String> {
     let finished = task.status == "completed" && !task.active && task.error.is_empty();
     if !same || !finished { return Err("Development mission did not complete.".to_string()); }
     let items = reports(&task, &db::load("sessions/mission", 16777216)?)?;
-    if !gate::tasks::mission_release(same, finished, task.review.approved(), task.completed, items.len()) {
+    let proposal = items.last().ok_or_else(|| CHANGED.to_string())?;
+    let check = patch::check(proposal)?;
+    let matched = task.review.matches_source(proposal, &check)?;
+    if !gate::tasks::mission_release(same, finished, task.review.approved(), matched, task.completed, items.len()) {
         return Err(CHANGED.to_string());
     }
-    Ok(format!("{{\"task\":{},\"reports\":[{}]}}", task.render(false), items.join(",")))
+    let reports: Vec<String> = items.iter().map(|text| q(text)).collect();
+    let source = format!("{{\"repaired\":{},\"edits\":{}}}", task.review.locally_repaired(), check.edits);
+    Ok(format!("{{\"task\":{},\"reports\":[{}],\"sourceCheck\":{source}}}", task.render(false), reports.join(",")))
 }
 
 // Keep this CLI process alive for the lifetime of the task. The host gives
-// it one prompt over stdin and never retries a lost reply. No HTTP API can
-// select this mode, set the review state or replace the budget.
+// it one prompt over stdin and never retries a lost reply. Require the
+// source-check protocol before dispatch so a stale peer fails immediately.
 #[unconfined]
 pub fn run() -> Res<String> {
     let mut source = String::new();
@@ -80,8 +85,8 @@ pub fn run() -> Res<String> {
     if source.len() > 65536 { return Err("Mission input too large.".to_string()); }
     let input = json::parse(&source)?;
     let prompt = input.field("prompt")?;
-    if !matches!(&input, Value::Object(fields) if fields.len() == 1) {
-        return Err("Expected only the development prompt.".to_string());
+    if !matches!(&input, Value::Object(fields) if fields.len() == 2) || input.get("checkEdits")?.number()? != 1 {
+        return Err("Expected a development prompt with source checks enabled.".to_string());
     }
     let request = format!("{{\"id\":\"mission\",\"prompt\":{},\"phases\":4,\"parallelism\":2,\"review\":1,\"callLimit\":16}}", q(prompt));
     let started = json::parse(&super::begin(&json::parse(&request)?, true)?)?;

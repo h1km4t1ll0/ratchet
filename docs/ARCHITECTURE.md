@@ -295,6 +295,12 @@ External adapters must implement `task-finish` for reviewed tasks. It uses the r
 
 The [contracts](../gate/src/tasks.rt) constrain when the engine can request a correction or publish an approved draft. The reviewer is a separate call to the configured model and can miss errors. The model's judgment and the database transaction have their own tests outside the Rattle proof.
 
+### Source checks in development missions
+
+Only the [development worker](../src/tasks/mission.rt) validates a final draft as a set of literal source edits. The host passes `checkEdits: 1` with the prompt over stdin. The worker checks the original files in the scoped read-only workspace. The [range contract](../gate/src/tasks.rt) allows disjoint, nonempty byte ranges in either order. The [matcher](../src/tasks/patch.rt) supplies the offsets, validates the combined file in memory and quotes adjacent text for the reviewer. A mismatch spends no reviewer call. The same one-correction limit applies to a local error and a model objection.
+
+The worker uses the database's `task-route` digest operation on a JSON array containing the exact draft, ordered locations and source excerpts. Only the digest enters the private `missionSource` field. Before returning a receipt, the engine repeats the check on the published report and compares digests. The [host](../runtime/develop/develop.py) checks the selected copies against the pinned Git revision, recomputes each match independently and still requires its own checkout checks. The [scripted development tests](../tests/develop_mission.py) cover an altered replacement that keeps the same location, a rejected correction and matching across Unicode boundaries.
+
 ## Improving behavior
 
 Feedback drafts a rule and example for review. The separate [evaluation loop](../src/evolve.rt) compares instructions on saved examples, checks regressions across repeated runs and records the decision. At least one specific case must fail both baseline runs and pass both candidate runs. Any baseline pass must survive both candidate runs. The decision records the number of reproducible gains in `repeat.confirmed`. Holdouts participate in evaluation but stay out of the optimizer prompt. [changes.rt](../src/changes.rt) creates reviewable source replacements. Installation remains a separate human step.

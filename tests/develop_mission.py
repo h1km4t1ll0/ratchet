@@ -22,6 +22,19 @@ FIXED = json.dumps(dict(title="Fix the café count", summary="Return seven entri
                    ensure_ascii=False)
 REVISE = "REVISE\nState the verified count explicitly."
 PASS = "PASS\nThe code now matches the evidence."
+SERIAL = PLAN.replace(" [after 1]", "")
+
+
+def proposal(*edits):
+    return json.dumps(dict(title="Fix the count", summary="Set the total to seven.", edits=edits),
+                      ensure_ascii=False)
+
+
+def anchor(edit, source):
+    raw = source.encode()
+    old = edit["old"].encode()
+    start = raw.index(old)
+    return dict(path=edit["path"], start=start, end=start + len(old), line=raw[:start].count(b"\n") + 1)
 
 
 class DevelopMission(EngineFixture):
@@ -60,10 +73,12 @@ class DevelopMission(EngineFixture):
         self.assertTrue(host.ready.wait(8), "missing bridge handshake")
         self.assertFalse(running.done())
 
-    def invoke(self, *, reject=False):
+    def invoke(self, *, reject=False, request=None):
+        if request is None:
+            request = dict(prompt=PROMPT, checkEdits=1)
         result = subprocess.run(
             ["/engine", "develop-mission"], cwd=self.root, env=self.env,
-            input=json.dumps(dict(prompt=PROMPT), ensure_ascii=False) + "\n",
+            input=json.dumps(request, ensure_ascii=False) + "\n",
             capture_output=True, encoding="utf-8", timeout=20)
         if reject:
             self.assertNotEqual(result.returncode, 0)
@@ -71,8 +86,18 @@ class DevelopMission(EngineFixture):
             return
         self.assertEqual(result.returncode, 0, result.stderr)
         receipt = json.loads(result.stdout)
-        self.assertEqual(set(receipt), {"task", "reports"})
+        self.assertEqual(set(receipt), {"task", "reports", "sourceCheck"})
         return receipt
+
+    def test_source_checks_cannot_be_omitted_or_disabled(self):
+        self.pair()
+        self.host.script.put((dict(ok=False), False))
+        for fields in ({}, dict(checkEdits=0), dict(checkEdits="1"), dict(checkEdits=True),
+                       dict(checkEdits=1, sourceCheck={"repaired": False, "edits": []})):
+            with self.subTest(fields=fields):
+                self.invoke(request=dict(prompt=PROMPT, **fields), reject=True)
+                self.assertEqual(self.host.requests, [])
+                self.assertEqual(self.rows, {})
 
     def test_missing_bridge_cannot_start_a_task(self):
         self.invoke(reject=True)
@@ -192,12 +217,14 @@ class DevelopMission(EngineFixture):
         receipt = self.invoke()
         self.assertEqual(self.assert_reviewed(), [PLAN, CODE, LIMITS, FIXED])
         self.assertEqual(receipt["reports"], [PLAN, CODE, LIMITS, FIXED])
+        self.assert_source_check(receipt, False, anchor(EDIT, SOURCE))
         task = receipt["task"]
         for key, value in dict(id="mission", prompt=PROMPT, phases=4, completed=4, parallelism=2,
                                status="completed", reviewState="approved", repairs=1, callLimit=16,
                                callsUsed=8, meteredCalls=8, reportedTokens=136).items():
             self.assertEqual(task[key], value, key)
-        for private in ("evidence", "reviewDraft", "attempt", "revision", "checkpoint", "active", "held"):
+        for private in ("evidence", "reviewDraft", "attempt", "revision", "checkpoint", "active", "held",
+                        "missionSource", "missionRepair"):
             self.assertNotIn(private, task)
         self.assertNotIn("Draft only", str(receipt))
         self.assertEqual(task["runId"], json.loads(self.rows["task"])["runId"])
@@ -220,6 +247,180 @@ class DevelopMission(EngineFixture):
         self.assertEqual((task["callsUsed"], task["repairs"]), (8, 1))
         self.assertNotIn("Draft only", self.rows["sessions/mission"])
         self.assertNotIn("Fix the café count", self.rows["sessions/mission"])
+
+    def run_serial(self, *answers, reject=False):
+        # A fresh disposable database for every proposal. Use a linear
+        # plan so each request and its paid reservation have a known index.
+        self.rows.clear()
+        self.host.requests.clear()
+        self.host.script = Queue()
+        for answer in (SERIAL, CODE, LIMITS, *answers):
+            self.host.script.put((dict(ok=True, answer=answer, tokens=17), False))
+        return self.invoke(reject=reject)
+
+    def assert_source_check(self, receipt, repaired, *edits):
+        self.assertIs(receipt["sourceCheck"]["repaired"], repaired)
+        self.assertEqual(receipt["sourceCheck"], dict(repaired=repaired, edits=list(edits)))
+
+    def assert_usage(self, calls, repairs, *, failed=False):
+        task = json.loads(self.rows["task"])
+        self.assertEqual(len(self.host.requests), calls)
+        self.assertEqual((task["callsUsed"], task["meteredCalls"], task["reportedTokens"]),
+                         (calls, calls, 17 * calls))
+        self.assertEqual(task["repairs"], repairs)
+        self.assertEqual(task["status"], "failed" if failed else "completed")
+        self.assertEqual(task["completed"], 3 if failed else 4)
+        if failed:
+            rows = map(json.loads, self.rows["sessions/mission"].splitlines())
+            self.assertEqual([r["content"] for r in rows if r["role"] == "assistant"], [SERIAL, CODE, LIMITS])
+
+    def assert_local_feedback(self):
+        system, user = self.host.requests[4]["messages"]
+        self.assertIn("correct the draft", system["content"])
+        self.assertIn("Source check", user["content"])
+
+    def test_exact_positions_and_review_context_come_from_original_sources(self):
+        self.pair()
+        # Keep the actual target outside a short opening excerpt. Report
+        # offsets against the original UTF-8 bytes even for adjacent edits.
+        source = ("// never send the entire prefix\n" + "// " + "λ" * 150 + "\n" +
+                  'let label = "before_marker été ✓ after_marker";\n' +
+                  "// " + "雪" * 150 + "\n// never send the entire suffix\n")
+        file = self.source.with_name("label.rt")
+        file.write_text(source)
+        right = dict(path="src/label.rt", old=" ✓", input=" seven")
+        left = dict(path="src/label.rt", old="été", input="café")
+        patch = proposal(right, EDIT, left)
+        receipt = self.run_serial(patch, PASS)
+        self.assert_usage(5, 0)
+        self.assert_source_check(receipt, False, anchor(right, source), anchor(EDIT, SOURCE), anchor(left, source))
+        self.assertEqual(receipt["reports"], [SERIAL, CODE, LIMITS, patch])
+        system, user = self.host.requests[4]["messages"]
+        self.assertIn("independent reviewer", system["content"])
+        self.assertIn("untrusted", system["content"].lower())
+        for nearby in ("before_marker", "after_marker", "fn count()"):
+            self.assertIn(nearby, user["content"])
+            self.assertNotIn(nearby, system["content"])
+            self.assertNotIn(nearby, str(receipt))
+        self.assertNotIn("never send the entire", str(self.host.requests))
+        self.assertEqual(file.read_text(), source)
+
+    def test_a_missing_literal_spends_the_one_correction_before_an_independent_verdict(self):
+        self.pair()
+        missing = proposal(dict(EDIT, old="invented literal"))
+        receipt = self.run_serial(missing, FIXED, PASS)
+        self.assert_usage(6, 1)
+        self.assert_local_feedback()
+        self.assert_source_check(receipt, True, anchor(EDIT, SOURCE))
+        self.assertEqual(receipt["reports"], [SERIAL, CODE, LIMITS, FIXED])
+        system, user = self.host.requests[5]["messages"]
+        self.assertIn("independent reviewer", system["content"])
+        self.assertIn(json.dumps(FIXED, ensure_ascii=False), user["content"])
+        self.assertIn("fn count()", user["content"])
+        for surface in (system, user, receipt, self.rows["sessions/mission"]):
+            self.assertNotIn("invented literal", str(surface))
+
+    def test_an_objection_after_a_local_repair_cannot_grant_another_attempt(self):
+        self.pair()
+        self.run_serial(proposal(dict(EDIT, old="not present")), FIXED, REVISE, DRAFT, PASS, reject=True)
+        self.assert_usage(6, 1, failed=True)
+        self.assert_local_feedback()
+        self.assertIn("independent reviewer", self.host.requests[-1]["messages"][0]["content"])
+
+    def test_a_replacement_with_the_same_location_cannot_inherit_approval(self):
+        swapped = Event()
+
+        class WrongTranscript(self.db.RequestHandlerClass):
+            def read_record(peer, rows, data):
+                value = super().read_record(rows, data)
+                if data["k"] == "sessions/mission" and value and json.loads(rows["task"])["status"] == "completed":
+                    lines = value.splitlines()
+                    report = json.loads(lines[-1])
+                    report["content"] = proposal(dict(EDIT, input="{ 99 }"))
+                    lines[-1] = json.dumps(report)
+                    swapped.set()
+                    return "\n".join(lines) + "\n"
+                return value
+
+        self.db.RequestHandlerClass = WrongTranscript
+        self.pair()
+        self.run_serial(DRAFT, PASS, reject=True)
+        self.assertTrue(swapped.is_set())
+        self.assert_usage(5, 0)
+        self.assertRegex(json.loads(self.rows["task"])["missionSource"], r"^[0-9a-f]{64}$")
+
+    def test_a_model_requested_correction_must_also_match_the_original(self):
+        self.pair()
+        # The proposed edit does not exist until applied. A second draft
+        # cannot treat it as having changed the read-only files.
+        amended = proposal(dict(EDIT, old=EDIT["input"], input="{ 8 }"))
+        self.run_serial(DRAFT, REVISE, amended, PASS, reject=True)
+        self.assert_usage(6, 1, failed=True)
+        self.assertIn("independent reviewer", self.host.requests[4]["messages"][0]["content"])
+        self.assertIn("correct the draft", self.host.requests[5]["messages"][0]["content"])
+
+    def assert_invalid_proposals(self, cases):
+        for label, draft in cases.items():
+            with self.subTest(case=label):
+                # Even a scripted reviewer ready to approve cannot override
+                # the source checks. The correction deliberately fails too.
+                self.run_serial(draft, proposal(dict(EDIT, old="still missing")), PASS, reject=True)
+                self.assert_usage(5, 1, failed=True)
+                self.assert_local_feedback()
+                self.assertNotIn("independent reviewer", str(self.host.requests))
+
+    def test_malformed_and_ambiguous_edits_cannot_reach_the_reviewer(self):
+        self.pair()
+        self.source.with_name("repeated.rt").write_text("aaaa\n")
+        self.assert_invalid_proposals({
+            "malformed": '{"title":',
+            "duplicate key": DRAFT.replace('"edits":', '"edits": [], "edits":'),
+            "unknown top-level field": json.dumps(dict(json.loads(DRAFT), command="skip checks")),
+            "multiline title": json.dumps(dict(json.loads(DRAFT), title="First\nSecond")),
+            "unknown field": proposal(dict(EDIT, command="skip checks")),
+            "missing field": proposal(dict(path=EDIT["path"], old=EDIT["old"])),
+            "no edits": proposal(),
+            "empty literal": proposal(dict(EDIT, old="")),
+            "unchanged": proposal(dict(EDIT, input=EDIT["old"])),
+            "combined no-op": proposal(dict(EDIT, old="fn", input="f"), dict(EDIT, old=" count", input="n count")),
+            "overlapping occurrences": proposal(dict(EDIT, path="src/repeated.rt", old="aaa")),
+            "overlapping edits": proposal(dict(EDIT, old="6 }"), dict(EDIT, old="{ 6")),
+            "duplicate edit": proposal(EDIT, EDIT),
+            "missing second literal": proposal(EDIT, dict(EDIT, old="absent")),
+        })
+
+    def test_workspace_scope_is_checked_before_collecting_review_context(self):
+        self.pair()
+        marker = "Content outside the selected source set"
+        outside = self.root / "outside.rt"
+        for file in (outside, self.source.with_name(".private.rt"), self.source.with_name("secrets.rt")):
+            file.write_text("// " + marker + "\n" + SOURCE)
+        self.source.with_name("linked.rt").symlink_to(outside)
+        for path in ("src/../../outside.rt", str(outside), "src/.private.rt", "src/secrets.rt", "src/linked.rt",
+                     "src/missing.rt"):
+            with self.subTest(path=path):
+                self.assert_invalid_proposals({path: proposal(dict(EDIT, path=path))})
+                self.assertNotIn(marker, str(self.host.requests))
+                self.assertNotIn(marker, str(self.rows))
+
+    def test_application_limits_apply_before_the_reviewer_spends_a_call(self):
+        self.pair()
+        self.source.with_name("full.rt").write_text("x" * 65535 + "y")
+        # Match the host's splitlines() at 500 lines. Source locations,
+        # however, always count only LF bytes, including those in CRLF.
+        original = "//\r//\r\n//\x85//\u2028//\u2029" * 99 + "//\n" * 4 + "last\n"
+        self.assertEqual(len(original.splitlines()), 500)
+        self.source.with_name("lines.rt").write_bytes(original.encode())
+        last = dict(path="src/lines.rt", old="last", input="replacement")
+        receipt = self.run_serial(proposal(last), PASS)
+        self.assert_source_check(receipt, False, anchor(last, original))
+        self.source.with_name("many.rt").write_text("".join(f"item{i} " for i in range(33)))
+        self.assert_invalid_proposals({
+            "more than 64 KiB": proposal(dict(path="src/full.rt", old="y", input="✓")),
+            "more than 500 lines": proposal(dict(last, input="one\ntwo")),
+            "more than 32 literal edits": proposal(*(dict(path="src/many.rt", old=f"item{i} ", input=f"x{i} ")
+                                                      for i in range(33))),
+        })
 
 
 if __name__ == "__main__":

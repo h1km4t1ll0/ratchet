@@ -2,8 +2,8 @@
 // transition has its own durable record and its own provider reservation.
 // Only the approved answer crosses into the conversation.
 use super::contact::Contact;
-use crate::{Res, context, fresh_id, http, json::Value, json::quote as q, relay};
-use super::{Task, CHANGED, budget::Budget, control, current, inspection::Inspection};
+use crate::{Res, context, db, fresh_id, http, json::Value, json::quote as q, relay};
+use super::{Task, CHANGED, budget::Budget, control, current, inspection::Inspection, patch};
 
 const INVALID: &str = "Invalid final review checkpoint.";
 const DECISION: &str = "The reviewer did not return a valid decision.";
@@ -18,6 +18,22 @@ pub(super) struct Review {
     note: String,
     repairs: usize,
     source: Inspection,
+    // Only the private development worker can create these fields.
+    // Keep a digest instead of a second copy of the proposed code.
+    matched: String,
+    local_repair: bool,
+}
+
+#[derive(Drop)]
+struct Reply {
+    answer: String,
+    matched: String,
+    mismatch: bool,
+}
+
+#[unconfined]
+fn snapshot(draft: &str, check: &patch::Check) -> Res<String> {
+    db::task_digest(&format!("[{},{},{}]", q(draft), check.edits, q(&check.context)))
 }
 
 fn valid_note(note: &str) -> bool {
@@ -36,7 +52,7 @@ fn decision(text: &str) -> Res<(bool, String)> {
 impl Review {
     fn empty() -> Review {
         Review { state: String::new(), key: String::new(), draft: String::new(), note: String::new(),
-            repairs: 0, source: Inspection::off() }
+            repairs: 0, source: Inspection::off(), matched: String::new(), local_repair: false }
     }
 
     #[unconfined]
@@ -66,6 +82,13 @@ impl Review {
     pub(super) fn approved(&self) -> bool { self.state == "approved" }
     pub(super) fn rejected(&self) -> bool { self.state == "rejected" }
 
+    pub(super) fn locally_repaired(&self) -> bool { self.local_repair }
+
+    #[unconfined]
+    pub(super) fn matches_source(&self, draft: &str, check: &patch::Check) -> Res<bool> {
+        Ok(self.matched == snapshot(draft, check)?)
+    }
+
     pub(super) fn reserved(&self) -> usize {
         if matches!(self.state.as_str(), "requested" | "repairing") { 1 } else { 0 }
     }
@@ -93,12 +116,20 @@ impl Review {
         if private && !self.draft.is_empty() {
             fields.push_str(&format!(",\"reviewDraft\":{}", q(&self.draft)));
         }
+        if private && self.local_repair { fields.push_str(",\"missionRepair\":1"); }
+        if private && !self.matched.is_empty() {
+            fields.push_str(&format!(",\"missionSource\":{}", q(&self.matched)));
+        }
         fields.push_str(&self.source.render(private, self.approved() || self.rejected()));
         fields
     }
 
     pub(super) fn load(v: &Value) -> Res<Review> {
         let source = Inspection::load(v, v.field("reviewState").unwrap_or(""))?;
+        let matched = v.get("missionSource").is_ok();
+        let local = v.get("missionRepair").is_ok();
+        if (matched || local) && (v.field("id")? != "mission" || v.get("phases")?.number()? != 4
+            || source.enabled() || v.get("reviewState").is_err()) { return Err(INVALID.to_string()); }
         if v.get("reviewState").is_err() {
             if v.get("reviewKey").is_ok() || v.get("reviewDraft").is_ok() || v.get("reviewNote").is_ok()
                 || v.get("repairs").is_ok() { return Err(INVALID.to_string()); }
@@ -122,11 +153,24 @@ impl Review {
             review.note = v.field("reviewNote")?.to_string();
             if !valid_note(&review.note) { return Err(INVALID.to_string()); }
         }
+        if local {
+            if v.get("missionRepair")?.number()? != 1 || (review.state != "repairing" && review.repairs != 1) {
+                return Err(INVALID.to_string());
+            }
+            review.local_repair = true;
+        }
+        if matched {
+            review.matched = v.field("missionSource")?.to_string();
+            if !review.approved() || review.matched.len() != 64 || !review.matched.chars().all(|c| c.is_ascii_hexdigit()) {
+                return Err(INVALID.to_string());
+            }
+        }
         Ok(review)
     }
 
     #[unconfined]
-    fn accept(&mut self, answer: String, budget: &Budget) -> Res<()> {
+    fn accept(&mut self, reply: Reply, budget: &Budget) -> Res<()> {
+        let answer = reply.answer;
         match self.state.as_str() {
             "requested" => {
                 context::check_report(&answer)?;
@@ -142,6 +186,8 @@ impl Review {
                 self.state = if passed { "approved" }
                     else if budget.can_repair(self.state == "checking", !passed, self.repairs) { "repairing" }
                     else { "rejected" }.to_string();
+                if passed { self.matched = reply.matched; }
+                if reply.mismatch && self.state == "repairing" { self.local_repair = true; }
             }
             "repairing" => {
                 if self.repairs != 0 || answer.trim() == self.draft.trim() || context::check_report(&answer).is_err() {
@@ -198,7 +244,7 @@ impl Task {
     // draft, never the first decision or the earlier draft. Do not truncate
     // an answer to fit the verifier. The HTTP context bound still applies.
     #[unconfined]
-    fn review_request(&self, contact: &Contact) -> Res<String> {
+    fn review_request(&self, contact: &Contact) -> Res<Reply> {
         let review = &self.review;
         let instruction = match review.state.as_str() {
             "requested" => "Synthesize the final answer in the language of the goal. Ground every conclusion in the findings. Identify unresolved work honestly.",
@@ -213,11 +259,27 @@ impl Task {
         if review.state == "repairing" { input.push_str(&format!("\nFeedback: {}", q(&review.note))); }
         let budget = self.budget.as_ref().ok_or_else(|| INVALID.to_string())?;
         review.source.prompt(budget, review.state == "checking", review.repairs, &mut system, &mut input)?;
+        let mut matched = String::new();
+        if contact.development() && review.state == "checking" {
+            // A mismatch uses the same bounded correction as a reviewer's
+            // objection. Never spend a verdict call on an inapplicable patch.
+            let check = match patch::check(&review.draft) {
+                Ok(check) => check,
+                Err(reason) => return Ok(Reply {
+                    answer: format!("REVISE\nSource check failed. {reason}"),
+                    matched: String::new(), mismatch: true,
+                }),
+            };
+            matched = snapshot(&review.draft, &check)?;
+            system.push_str(" Check each proposed replacement in the surrounding original code. The source matches establish locations only. Reject incorrect behavior or weaker contracts.");
+            input.push('\n');
+            input.push_str(&check.context);
+        }
         let messages = format!("{},{}", http::message("system", &system), http::message("user", &input));
         let attempt = self.billing(self.phases, contact)?;
         let (answer, call) = http::complete_with_effort(&messages, "off", &mut http::silent(), "", Some(&attempt))?;
         if call.is_some() { return Err(INVALID.to_string()); }
-        Ok(answer)
+        Ok(Reply { answer, matched, mismatch: false })
     }
 
     #[unconfined]

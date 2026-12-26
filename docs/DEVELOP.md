@@ -24,7 +24,13 @@ Repeat `--file` for up to eight existing Rattle files under `src/`. Each file ca
 
 The [development command in Rattle](../src/tasks/mission.rt) starts one four-phase task in the temporary tenant database. The planner identifies the relevant code. Two researchers can work concurrently when their plan gives them independent inputs. One looks for an exact excerpt to edit and the other checks edge cases. The final phase uses the findings and source excerpts to propose literal replacements. A fresh Codex context reviews the complete proposal. It can ask for one correction, which must pass a new review. A failed review stops the run before the checkout changes.
 
-The mission shares a limit of 16 calls, including review and correction. The host allows 70 minutes for this step. The ordinary command keeps its four-call budget. A mission needs a recent [checked engine](DEVELOPMENT.md#reuse-a-checked-engine-in-an-isolated-checkout). It never switches to the ordinary command after a failure.
+The mission shares a limit of 16 calls, including review and correction. The host allows 70 minutes for this step. The ordinary command keeps its four-call budget. Use a [checked engine](DEVELOPMENT.md#reuse-a-checked-engine-in-an-isolated-checkout) built from the same revision. The private command requires the source check protocol before spending a call.
+
+### How a missed match gets corrected
+
+Suppose Hex wants to replace `return false;` in a file where it occurs twice. The [Rattle source check](../src/tasks/patch.rt) tells Hex which edit needs a unique excerpt. Hex gets one chance to include enough surrounding text to identify the right occurrence. This uses the same correction that a reviewer can request. The engine checks the replacement again and asks a fresh reviewer to judge it in context. A second failure ends the mission.
+
+The checker matches every edit against the original files. Adjacent ranges are valid, overlapping ranges fail. The reviewer sees up to 80 characters on each side of a match. The host independently verifies the selected files and byte ranges before applying the edits. An exact match can still be the wrong change.
 
 The engine binds this run to the original Codex pairing. It checks the provider, read-only tool list, step limit and pairing before each reservation. If the bridge changes after a file read, the next request stops before sending the observation to a different host. Inspect the run directory before starting a new mission.
 
@@ -36,7 +42,7 @@ The command prints a private directory under `build/develop/`. In that directory
 
 - `checkout/` contains the separate repository and its local `hex/draft-…` branch. It has no remote and starts with one snapshot of your committed tree.
 - `workspace/` contains read-only inputs for the session. `response.json` records the generated answer and confirmed provider call count.
-- For an approved mission, `mission.json` contains the exact goal, public task status, budget and four ordered reports. Only the last report supplies edits. These records may contain source text.
+- For an approved mission, `mission.json` contains the exact goal, public task status, budget and four ordered reports. Only the last report supplies edits. The `sourceCheck` field lists the original file, line and half-open UTF-8 byte range for each edit in proposal order. Its `repaired` flag records whether a local check prompted the correction. These records may contain source text.
 - `change.diff` contains the proposed changes. Read it alongside `checks.log` and the local pull request draft in `PR.md`.
 - Treat generated text and compiler diagnostics as untrusted. Keep the directory private. Git ignores it in the parent repository.
 

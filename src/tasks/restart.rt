@@ -17,13 +17,7 @@ pub(super) struct Restart {
 pub(super) fn identity(settings: &config::Settings) -> Res<String> {
     let route = match settings.provider.as_str() {
         "codex" | "relay" | "offline" => String::new(),
-        _ => {
-            let digest = db::rpc("task-route", "", &settings.endpoint()?)?;
-            if digest.len() != 64 || !digest.chars().all(|c| c.is_ascii_hexdigit()) {
-                return Err("The database adapter needs task-route support.".to_string());
-            }
-            digest
-        }
+        _ => db::task_digest(&settings.endpoint()?)?,
     };
     Ok(format!("{}:{route}:{}", settings.revision, settings.public()))
 }

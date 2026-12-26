@@ -17,6 +17,17 @@ pub fn rpc(op: &str, key: &str, value: &str) -> Res<String> {
 #[unconfined]
 pub fn health() -> Res<String> { rpc("health", "", "") }
 
+// The task-route operation returns a SHA-256 digest of the supplied UTF-8
+// bytes. Adapters must not log or persist the input.
+#[unconfined]
+pub fn task_digest(value: &str) -> Res<String> {
+    let digest = rpc("task-route", "", value)?;
+    if digest.len() != 64 || !digest.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("The database adapter needs task-route support.".to_string());
+    }
+    Ok(digest)
+}
+
 #[unconfined]
 pub fn optional(key: &str, limit: usize) -> Res<String> {
     let text = rpc("get", key, "")?;

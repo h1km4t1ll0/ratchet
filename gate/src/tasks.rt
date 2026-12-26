@@ -20,15 +20,26 @@ pub fn task_contact(current: bool, codex: bool, bound: bool, same: bool) -> bool
     current && ((!codex && !bound) || (codex && bound && same))
 }
 
-/// Only an approved, complete mission can leave the task worker.
-/// The caller checks each report's run and phase before counting it.
+/// Two replacements on one original file may touch at an endpoint.
+/// The byte ranges are half open and each must remove at least one byte.
 #[total]
-pub fn mission_release(same: bool, finished: bool, approved: bool, completed: usize, reports: usize) -> bool
-    ensures { result ≡ (((same && finished) && approved) && (eqb completed 4 && eqb reports 4)) }
-    ensures reviewed { result ≡ true → (same && approved) ≡ true }
+pub fn mission_disjoint(a: usize, b: usize, c: usize, d: usize) -> bool
+    ensures { result ≡ ((ltb a b && ltb c d) && (not (ltb c b) || not (ltb a d))) }
+    ensures nonempty { result ≡ true → (ltb a b && ltb c d) ≡ true }
+    ensures separated { result ≡ true → (ltb c b && ltb a d) ≡ false }
+{
+    a < b && c < d && (b <= c || d <= a)
+}
+
+/// Only an approved, complete mission can leave the task worker. The
+/// caller compares the published edits with the locations seen at review.
+#[total]
+pub fn mission_release(same: bool, finished: bool, approved: bool, matched: bool, completed: usize, reports: usize) -> bool
+    ensures { result ≡ ((((same && finished) && approved) && matched) && (eqb completed 4 && eqb reports 4)) }
+    ensures reviewed { result ≡ true → ((same && approved) && matched) ≡ true }
     ensures complete { result ≡ true → (eqb completed 4 && eqb reports 4) ≡ true }
 {
-    same && finished && approved && completed == 4 && reports == 4
+    same && finished && approved && matched && completed == 4 && reports == 4
 }
 
 /// A worker may request a phase only for its own live task. All budgets

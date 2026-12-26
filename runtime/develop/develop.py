@@ -11,7 +11,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "runtime/develop"))
 from checkout import Checkout
-from session import HexSession
+from session import HexSession, check_stage
 from verify import verify
 
 
@@ -78,6 +78,25 @@ Allowed files and their opening excerpts follow.
                               for path, text in sources.items())
 
 
+def _match_locations(sources, edits, locations):
+    """Recompute every range in proposal order against the original UTF-8 bytes."""
+    if len(edits) != len(locations):
+        raise ValueError("Missing or unexpected edit locations.")
+    for edit, location in zip(edits, locations):
+        if not isinstance(edit, dict) or set(edit) != {"path", "old", "input"}:
+            raise ValueError("Expected only path, old and input.")
+        name, old = edit["path"], edit["old"]
+        if not isinstance(name, str) or name not in sources or not isinstance(old, str) or not old:
+            raise ValueError("Expected a literal edit to a selected source.")
+        original, literal = sources[name].encode(), old.encode()
+        start = original.find(literal)
+        if start < 0 or start != original.rfind(literal):
+            raise ValueError("Literal edit must match exactly once.")
+        line = 1 + original.count(b"\n", 0, start)
+        if location != dict(path=name, start=start, end=start + len(literal), line=line):
+            raise ValueError("The reviewed edit location differs from the selected revision.")
+
+
 def _draft(candidate, revision, proposal, calls, mode, receipt=None):
     evidence = ("Rattle verdict passed. The resulting executable passed the offline engine suite."
                 if mode == "full" else
@@ -87,15 +106,29 @@ def _draft(candidate, revision, proposal, calls, mode, receipt=None):
     if receipt is not None:
         result = receipt["task"]
         allowed = ", ".join(f"`{path}`" for path in candidate.files)
+        check = receipt["sourceCheck"]
+        origin = ("Hex corrected a source mismatch before model review." if check["repaired"] else
+                  "Source matches passed on the first attempt.")
+        locations = "\n".join(f'- `{edit["path"]}:{edit["line"]}` · bytes [{edit["start"]}, {edit["end"]})'
+                              for edit in check["edits"])
+        review = ("The reviewer requested one correction and approved the revision."
+                  if result["repairs"] and not check["repaired"] else
+                  "The independent reviewer approved the proposed edit.")
         details = f"""
 ## Development mission
 
-The independent reviewer accepted the proposed edit after {result["repairs"]} corrections.
+{origin} {review}
 The host recorded the four reports in `mission.json` for local review.
 
 - Run ID `{result["runId"]}`
 - Source scope {allowed}
 - Attempt limit {result["callLimit"]}
+
+### Matched locations in the base revision
+
+Lines start at 1. UTF-8 byte ranges start at 0 and exclude the end.
+
+{locations}
 """
     return f"""# Local draft for review
 
@@ -134,6 +167,7 @@ def propose(root, run, files, task, mode, mission=False):
     print(f"Asking Hex through Codex at {candidate.base[:12]} ({label})...", flush=True)
     with HexSession(root, workspace, 4) as session:
         if mission:
+            check_stage(workspace, sources)
             receipt = session.mission(prompt)
             (run / "mission.json").write_text(json.dumps(receipt, ensure_ascii=False), encoding="utf-8")
             answer = receipt["reports"][-1]
@@ -144,6 +178,9 @@ def propose(root, run, files, task, mode, mission=False):
     # timeouts, parse errors or failed checks. All generated text is data.
     (run / "response.json").write_text(json.dumps({"calls": calls, "answer": answer}), encoding="utf-8")
     proposal = parse(answer)
+    if receipt is not None:
+        check_stage(workspace, sources)
+        _match_locations(sources, proposal["edits"], receipt["sourceCheck"]["edits"])
     candidate.apply(proposal["edits"])
     diff = candidate.diff()
     (run / "change.diff").write_bytes(diff.encode())

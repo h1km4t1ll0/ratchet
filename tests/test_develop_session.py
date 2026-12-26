@@ -17,6 +17,7 @@ session = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(session)
 
 MISSION = '  Inspect "input".\nUse the literal $HOME. λ  '
+LOCATION = dict(path="src/main.rt", start=0, end=3, line=1)
 
 
 def receipt(**changes):
@@ -26,7 +27,8 @@ def receipt(**changes):
                 parallelism=2, reviewState="approved", reviewKey="b" * 32,
                 repairs=0, reviewNote="Matches the request.")
     task.update(changes)
-    return dict(task=task, reports=["Plan", "First λ", "Second", '  {"result":"λ"}\n'])
+    return dict(task=task, reports=["Plan", "First λ", "Second", '  {"result":"λ"}\n'],
+                sourceCheck=dict(repaired=False, edits=[LOCATION]))
 
 
 class SessionTests(unittest.TestCase):
@@ -253,7 +255,8 @@ class SessionTests(unittest.TestCase):
             with self.subTest(calls=calls), self.open() as agent:
                 self.assertEqual(agent.mission(prompt), expected)
                 self.assertEqual(agent.calls, calls)
-                self.assertEqual(self.missions, [dict(prompt=prompt)])
+                self.assertEqual(self.missions, [dict(prompt=prompt, checkEdits=1)])
+                self.assertIs(type(self.missions[0]["checkEdits"]), int)
                 self.assertEqual(self.api[-1], dict(op="stats"))
                 with self.assertRaises(RuntimeError):
                     agent.mission(prompt)
@@ -301,6 +304,44 @@ class SessionTests(unittest.TestCase):
             self.receipt = json.dumps(dict(receipt(), reports=reports)).encode()
             self.assert_mission_rejected()
 
+    def test_only_a_source_correction_skips_an_initial_model_review(self):
+        self.mission_calls = 6
+        expected = receipt(repairs=1, callsUsed=6)
+        expected["sourceCheck"]["repaired"] = True
+        self.receipt = json.dumps(expected).encode()
+        with self.open() as agent:
+            self.assertEqual(agent.mission(MISSION), expected)
+            self.assertEqual(agent.calls, 6)
+        for repairs, calls in ((0, 6), (1, 5)):
+            self.mission_calls = calls
+            expected["task"].update(repairs=repairs, callsUsed=calls)
+            self.receipt = json.dumps(expected).encode()
+            self.assert_mission_rejected()
+
+    def test_unchecked_or_malformed_edit_locations_end_the_session(self):
+        old = receipt()
+        check = old.pop("sourceCheck")
+        for invalid in (
+            old, dict(receipt(), unchecked=True), dict(old, sourceCheck=None),
+            dict(old, sourceCheck=dict(check, repaired=0)), dict(old, sourceCheck=dict(check, raw="one")),
+            dict(old, sourceCheck=dict(edits=[LOCATION])), dict(old, sourceCheck=dict(repaired=False)),
+        ):
+            self.receipt = json.dumps(invalid).encode()
+            self.assert_mission_rejected()
+        for edits in (
+            [], {}, [None], [dict(LOCATION, input="two")], [dict(path="src/a.rt", start=0, end=1)],
+            [dict(LOCATION, path="../src/main.rt")], [dict(LOCATION, path="src/main.rt\n")],
+            [dict(LOCATION, path="src/.hidden.rt")], [dict(LOCATION, path=None)],
+            [dict(LOCATION, start=-1)], [dict(LOCATION, start=False)], [dict(LOCATION, start=3)],
+            [dict(LOCATION, end=3.0)], [dict(LOCATION, end=65537)], [dict(LOCATION, line=0)],
+            [dict(LOCATION, line=2)], [dict(LOCATION, line=True)],
+            [LOCATION, dict(LOCATION, start=2, end=4)],
+            [dict(LOCATION, start=i, end=i+1) for i in range(33)],
+        ):
+            with self.subTest(edits=edits):
+                self.receipt = json.dumps(dict(old, sourceCheck=dict(check, edits=edits))).encode()
+                self.assert_mission_rejected()
+
     def test_ambiguous_mission_dispatch_is_never_replayed(self):
         for failure in ("mission", "count", "disconnect"):
             self.fail_at = failure
@@ -319,7 +360,7 @@ class SessionTests(unittest.TestCase):
             self.fail_at = "stats"
             with self.assertRaises(RuntimeError):
                 agent.mission(MISSION)
-            self.assertEqual(self.missions, [dict(prompt=MISSION)])
+            self.assertEqual(self.missions, [dict(prompt=MISSION, checkEdits=1)])
             self.assertIn("down", self.commands[-1])
             self.assertEqual(agent.calls, 0)
 

@@ -17,6 +17,10 @@ fn settings(cfg: &config::Settings) -> String {
 }
 
 impl Contact {
+    // Only the private development CLI can set this when the worker is
+    // admitted. A task id or a saved review cannot select this profile.
+    pub(super) fn development(&self) -> bool { self.development }
+
     #[unconfined]
     pub(super) fn new(cfg: &config::Settings, development_pair: String, wait: bool, approved: bool) -> Res<Contact> {
         let development = !development_pair.is_empty();
