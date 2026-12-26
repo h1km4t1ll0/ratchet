@@ -91,7 +91,7 @@ Background tasks run with a read-only role in the originating tenant. Hex can us
 
 The first phase can use the conversation. Later phases get the original goal, their focus and their required excerpts. Hex leaves unrelated chat messages out of those requests. If you add information in chat while a task is paused, start a new task to incorporate it. Tasks that already had progress before this feature keep their original history and last checkpoint.
 
-The chat keeps the full reports. For each phase, Hex saves the first 1,024 characters of findings after any initial plan. The input excerpts share 6 KiB equally, so a final review of eleven long reports gets their beginnings. Check the full reports for details that may have fallen outside that limit.
+The chat keeps the full reports. For each phase, Hex saves the first 1,024 characters of findings after any initial plan. The required excerpts share 6 KiB. Short excerpts leave more room for longer ones. For example, if one excerpt uses 1 KiB, two longer ones can each use up to 2.5 KiB. Hex keeps whole Unicode characters. Check the full reports for details outside the saved excerpts.
 
 Select a number under **Reports** to jump to that phase's answer. Select **Background task** below the answer to return to the controls. Both shortcuts stay in the chat and preserve your draft. Numbers appear only for completed phases whose replies are loaded. If a phase ran twice after an interruption, the shortcut leads to the latest attempt.
 

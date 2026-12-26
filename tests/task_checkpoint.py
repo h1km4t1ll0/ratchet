@@ -10,6 +10,9 @@ import background_tasks as fixture
 
 REPORTS = ["First report survived.", "Final report survived."]
 
+TITLE_CASES = (("\u200b", False), ("check\u200bsource", False),
+               ("Café 👩\u200d💻", True), ("排查依赖", True))
+
 
 class InterruptedRecords(dict):
     """Block one task PUT before the disposable peer applies it."""
@@ -168,6 +171,36 @@ class TaskCheckpoint(fixture.EngineFixture):
         self.assertNotIn(names[0], second)
         self.assertTrue(second.endswith(findings[:1024]))
         self.assertIn(names[-1], self.db.requests[-1]["messages"][-1]["content"])
+
+    def test_hidden_title_falls_back_without_losing_valid_unicode(self):
+        for label, valid in TITLE_CASES:
+            with self.subTest(label=label):
+                header = f"1. Plan\n2. {label}\n3. Verify\n\nInitial findings."
+                answers = [header, "Second finding.", "Summary."]
+                for answer in answers:
+                    self.answer(answer)
+                self.api("taskStart", **dict(fixture.CHAT, phases=3))
+                done = self.wait_for("completed")
+                expected = ["Plan", label, "Verify"] if valid else []
+                self.assertEqual(self.replies()[-3:], answers)
+                self.assertEqual(done.get("outline", []), expected)
+                self.assertEqual(json.loads(self.db.records["test"]["task"]).get("outline", []), expected)
+
+    def test_restored_outline_filters_hidden_titles_without_extra_calls(self):
+        for reply in ("Initial findings.", "More findings.", "Done."):
+            self.answer(reply)
+        self.api("taskStart", **dict(fixture.CHAT, phases=3))
+        done = self.wait_for("completed")
+        self.stop_engine()
+        records = self.db.records["test"]
+        saved = json.loads(records["task"])
+        self.launch("me")
+        for label, valid in TITLE_CASES:
+            with self.subTest(label=label):
+                names = ["Plan", label, "Verify"]
+                records["task"] = json.dumps(dict(saved, outline=names), ensure_ascii=False)
+                self.assertEqual(self.api("taskStatus"), dict(done, outline=names) if valid else done)
+        self.assertEqual(len(self.db.requests), 3)
 
     def test_invalid_outline_leaves_reports_and_progress_intact(self):
         header = "1. Collect notes\n2. Check references\n3. Summarize"

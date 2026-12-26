@@ -6,7 +6,7 @@ use super::dependencies::Plan;
 fn title(text: &str) -> Option<String> {
     let name = text.trim();
     if name.is_empty() || name.len() > 160 || name.chars().any(|c| c.is_control() ||
-        matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')) {
+        matches!(c, '\u{061c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')) {
         return None;
     }
     Some(name.to_string())
