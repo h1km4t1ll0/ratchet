@@ -2,9 +2,9 @@ import { reportSource, runQuantity } from './local-reports.js'
 import { proofBadge } from './proof.js'
 import type { State, Plan, Job, Review, Message, RunReceipt, RunReport } from '../types.js'
 import { frequency, offset, zone, runDate } from './calendar.js'
-import { dayPicker } from './schedule-time.js'
+import { dayPicker, presetNames } from './schedule-time.js'
 import { tr, localized } from '../i18n.js'
-import { h, button, ib, date } from '../controls.js'
+import { h, button, ib, date, liveLabel } from '../controls.js'
 import { copyLink } from '../inside.js'
 import { icon } from '../art.js'
 
@@ -139,29 +139,29 @@ export function planCard(plan: Plan, edit = false, inline = false) {
   const summary = /[\r\0]/.test(plan.script) ? '' : reviewResult(plan)
   const shift = plan.offset ?? offset()
   return `<form id="${inline ? (edit ? 'chatEdit' : 'chatPlan') : 'jobPlan'}" class="hex-panel ${inline ? 'in-plan' : ''}" data-token="${h(plan.token || '')}" data-offset="${h(shift)}" data-job="${h(plan.id || plan.token)}">
- ${inline && edit ? `<div class="plan-head"><strong>${tr('Edit task')}</strong>${ib('cancelEdit', 'close', tr('Cancel'))}</div>` : inline ? `<div class="plan-head">${icon('clock', 18)}<strong>${tr('Hex plan')}</strong>${button('revisePlan', 'chat', tr('Edit'), plan.token, 'quiet')}${ib('cancelPlan', 'close', tr('Cancel'), plan.token)}</div>` : ''}
- <label>${tr('Name')}<input name="title" value="${h(plan.title)}" maxlength="95" required></label>
+ ${inline && edit ? `<div class="plan-head"><strong>${liveLabel('Edit task')}</strong>${ib('cancelEdit', 'close', tr('Cancel'))}</div>` : inline ? `<div class="plan-head">${icon('clock', 18)}<strong>${tr('Hex plan')}</strong>${button('revisePlan', 'chat', tr('Edit'), plan.token, 'quiet')}${ib('cancelPlan', 'close', tr('Cancel'), plan.token)}</div>` : ''}
+ <label>${liveLabel('Name')}<input name="title" value="${h(plan.title)}" maxlength="95" required></label>
  <div class="plan-time"><div class="job-icon">${icon('clock', 20)}</div><div><strong id="freq">${h(frequency(plan.cron))}</strong><small>${zone(shift)} · ${tr('Fixed timezone')}</small></div></div>
  <div id="nextDates" aria-live="polite"></div>
  <div id="jobSummary" aria-live="polite">${summary}</div>
- <details><summary>${tr('Edit schedule')}</summary>
- <div class="cron-picks">${[tr('On weekdays'), tr('Every day'), tr('Hourly')].map((x, i) => button('cronPreset', null, x, i, 'quiet')).join('')}</div>
+ <details><summary>${liveLabel('Edit schedule')}</summary>
+ <div class="cron-picks">${presetNames().map((x, i) => button('cronPreset', null, x, i, 'quiet')).join('')}</div>
  ${dayPicker()}
- <label id="timeLabel">${tr('Run time')}<input id="localTime" type="time"></label>
- <details><summary>${tr('Cron expression')}</summary>
+ <label id="timeLabel">${liveLabel('Run time')}<input id="localTime" type="time"></label>
+ <details><summary>${liveLabel('Cron expression')}</summary>
  <label>Cron<input name="cron" value="${h(plan.cron)}" placeholder="0 9 * * 1-5" maxlength="128" required></label>
  </details></details>
- <details ${!plan.prompt ? 'open' : ''}><summary>${tr('Rattle script')}</summary>
- <label>${tr('Task code')}<textarea spellcheck="false" name="script" rows="5" required>\n${h(plan.script)}</textarea></label>
+ <details ${!plan.prompt ? 'open' : ''}><summary>${liveLabel('Rattle script')}</summary>
+ <label>${liveLabel('Task code')}<textarea spellcheck="false" name="script" rows="5" required>\n${h(plan.script)}</textarea></label>
  <div class="verify-row">${button('verifyJob', 'shield', tr('Verify without running'), '', 'secondary')}</div>
- <small><code>fn run()</code> · ${tr('Up to 8 reads per run')}<br>
- ${tr('Find changes')} — <code>hex::diff(".")</code><br>
- ${tr('List files')} — <code>hex::files(".")</code><br>
- ${tr('Read file')} — <code>hex::load("TODO.md")</code><br>
- ${tr('Find in memory')} — <code>hex::memory("…")</code><br>
- ${tr('Message')} — <code>println!("…")</code></small>
+ <small><code>fn run()</code> · ${liveLabel('Up to 8 reads per run')}<br>
+ ${liveLabel('Find changes')} — <code>hex::diff(".")</code><br>
+ ${liveLabel('List files')} — <code>hex::files(".")</code><br>
+ ${liveLabel('Read file')} — <code>hex::load("TODO.md")</code><br>
+ ${liveLabel('Find in memory')} — <code>hex::memory("…")</code><br>
+ ${liveLabel('Message')} — <code>println!("…")</code></small>
  </details>
- <div class="hex-hint">${icon('chat', 16)} ${tr('Reports will appear in a separate Hex chat.')}</div>
+ <div class="hex-hint">${icon('chat', 16)} ${liveLabel('Reports will appear in a separate Hex chat.')}</div>
  <div class="hex-error" role="alert"></div>
  <div class="dry-run pre" hidden></div>
  <div class="hex-bottom">${button('testJob', 'play', tr('Test run'), '', 'quiet')}<button class="primary">${edit ? tr('Save') : tr('Enable')}</button></div>

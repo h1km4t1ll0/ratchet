@@ -3,7 +3,7 @@ import type { InstalledTool } from './toolcases.js'
 import type { Review } from '../types.js'
 import { proofDigest, toolCases } from './toolcases.js'
 import { tr } from '../i18n.js'
-import { button, h } from '../controls.js'
+import { button, h, liveLabel } from '../controls.js'
 import { icon } from '../art.js'
 
 // Legacy drafts may include an SDK trace without a verified executable.
@@ -11,15 +11,15 @@ export function proofBadge(digest: unknown, mode?: 'verify' | 'preview', check?:
   if (!proofDigest(digest)) return ''
   // Only saved plan evidence belongs here. A fresh standalone verdict
   // says nothing about a tool's behavior on additional inputs.
-  const evidence = mode ? '' : check === 'input' ? tr('Hex reproduced a different result on another input.')
-    : check === 'report' ? tr('Hex traced the report to the function result.') : ''
-  const state = mode === 'verify' ? tr('Not executed') : mode === 'preview' ? tr('Test run') : ''
+  const evidence = mode ? '' : check === 'input' ? liveLabel('Hex reproduced a different result on another input.')
+    : check === 'report' ? liveLabel('Hex traced the report to the function result.') : ''
+  const state = mode === 'verify' ? liveLabel('Not executed') : mode === 'preview' ? liveLabel('Test run') : ''
   return `<details class="proof">
-    <summary class="build-ok">${icon('shield', 17)}<strong>${tr('Verified by Rattle')}</strong>${state ? `<span>${state}</span>` : ''}${icon('down', 14)}${evidence ? `<span class="output-check">${evidence}</span>` : ''}</summary>
+    <summary class="build-ok">${icon('shield', 17)}${liveLabel('Verified by Rattle', 'strong')}${state}${icon('down', 14)}${evidence ? `<span class="output-check">${evidence}</span>` : ''}</summary>
     <div class="proof-info">
       <div class="proof-steps">${icon('check', 15)} theorem ${icon('right', 13)} ${icon('check', 15)} verdict</div>
-      <p>${tr('Rattle verified program safety and the declared contracts for this build.')}</p>
-      <small>SHA-256 · ${tr('Executable')}</small>
+      <p>${liveLabel('Rattle verified program safety and the declared contracts for this build.')}</p>
+      <small>SHA-256 · ${liveLabel('Executable')}</small>
       <code>${digest}</code>
     </div>
   </details>`
@@ -30,11 +30,11 @@ export function proofError(message: string): string {
   const match = /^(?:Task not enabled\. )?rattle build: (theorem|verdict)\b/.exec(message)
   if (!match) return h(message)
   const goal = match[1] === 'theorem' && /error: `([A-Za-z_][A-Za-z_0-9]*)` has goals\b/.exec(message)
-  const title = goal ? tr('Contract not proved') : tr('Verification failed')
+  const title = goal ? liveLabel('Contract not proved') : liveLabel('Verification failed')
   return `<div class="proof-failure">
     <strong>${icon('close', 16)}${title}</strong>
-    <div>${goal ? `<code>${h(goal[1])}</code> · ` : ''}${match[1]} · ${tr('Not executed')}</div>
-    <details><summary>${tr('Compiler details')}</summary><pre>${h(message)}</pre></details>
+    <div>${goal ? `<code>${h(goal[1])}</code> · ` : ''}${match[1]} · ${liveLabel('Not executed')}</div>
+    <details><summary>${liveLabel('Compiler details')}</summary><pre>${h(message)}</pre></details>
   </div>`
 }
 

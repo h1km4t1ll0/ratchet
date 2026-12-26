@@ -1,9 +1,10 @@
 import type { Api, Job, Plan } from '../types.js'
-import { tr } from '../i18n.js'
-import { h } from '../controls.js'
+import { localized, tr } from '../i18n.js'
+import { h, liveLabel } from '../controls.js'
 import { required } from '../dom.js'
 import { Refusal } from '../app/client.js'
 import { zone, frequency } from './calendar.js'
+import { refreshTimeLabels } from './schedule-time.js'
 
 const fields = ['title', 'cron', 'script'] as const
 type Field = (typeof fields)[number]
@@ -46,8 +47,36 @@ function read(form: HTMLFormElement, key: Field) {
 }
 export const scriptSource = (form: HTMLFormElement) => read(form, 'script')
 
+const actions = localized(() => ({
+  cancelEdit: [tr('Cancel'), ''],
+  verifyJob: [tr('Verify without running'), tr('Verifying…')],
+  testJob: [tr('Test run'), tr('Executing')],
+  save: [tr('Save'), tr('Saving')],
+}))
+
+export function refreshEditButton(b: HTMLButtonElement) {
+  const action = b.dataset.act ?? 'save'
+  if (!Object.hasOwn(actions, action)) return
+  const [label, busy] = actions[action as keyof typeof actions]
+  if (action !== 'save') b.ariaLabel = b.title = label
+  const spinner = b.querySelector('.spin')
+  if (spinner) b.replaceChildren(spinner, busy)
+  else if (action === 'save') b.textContent = label
+  else if (action !== 'cancelEdit') required('.clip', b).textContent = label
+}
+
+// Keep the original controls, session and comparison handlers. Reopening the
+// task would replace the base revision, discarding the user's conflict choices.
+export function refreshEditLabels(form: HTMLFormElement) {
+  for (const el of form.querySelectorAll<HTMLElement>('[data-label]')) el.textContent = tr(el.dataset.label!)
+  for (const el of form.querySelectorAll<HTMLElement>('[data-frequency]')) el.textContent = frequency(el.dataset.frequency!)
+  for (const b of form.querySelectorAll<HTMLButtonElement>('.plan-head button, .verify-row button, :scope > .hex-bottom button'))
+    refreshEditButton(b)
+  refreshTimeLabels(form)
+}
+
 function display(key: Field, value: string, offset: string) {
-  if (key === 'cron') return h(frequency(value)) + ' · ' + zone(offset) + '<code>' + h(value) + '</code>'
+  if (key === 'cron') return `<span data-frequency="${h(value)}">${h(frequency(value))}</span> · ${zone(offset)}<code>${h(value)}</code>`
   if (key === 'title') return h(value)
   return '<code>' + h(value.replaceAll('\r', '␍').replaceAll('\0', '␀')) + '</code>'
 }
@@ -55,7 +84,7 @@ function display(key: Field, value: string, offset: string) {
 function compare(form: HTMLFormElement, base: Definition, mine: Draft, saved: Definition, refresh: () => void) {
   const panel = document.createElement('section')
   panel.className = 'schedule-review'
-  const labels = { title: tr('Name'), cron: tr('Schedule'), script: tr('Rattle script') }
+  const labels = { title: liveLabel('Name'), cron: liveLabel('Schedule'), script: liveLabel('Rattle script') }
   const merged = { ...mine }
   const conflicts: Field[] = []
   const rows: string[] = []
@@ -66,26 +95,26 @@ function compare(form: HTMLFormElement, base: Definition, mine: Draft, saved: De
     if (mine[key] !== base[key] && saved[key] !== base[key] && mine[key] !== saved[key]) {
       conflicts.push(key)
       rows.push(`<fieldset data-field="${key}"><legend>${labels[key]}</legend>
-        <label><input type="radio" name="resolve-${key}" value="draft"><span><b>${tr('Draft')}</b>${draftValue}</span></label>
-        <label><input type="radio" name="resolve-${key}" value="saved"><span><b>${tr('Saved')}</b>${savedValue}</span></label></fieldset>`)
+        <label><input type="radio" name="resolve-${key}" value="draft"><span><b>${liveLabel('Draft')}</b>${draftValue}</span></label>
+        <label><input type="radio" name="resolve-${key}" value="saved"><span><b>${liveLabel('Saved')}</b>${savedValue}</span></label></fieldset>`)
     } else {
       const current = saved[key] !== base[key]
       if (current) merged[key] = saved[key]
-      rows.push(`<div data-field="${key}"><small>${labels[key]} · ${current ? tr('Saved') : tr('Draft')}</small>${current ? savedValue : draftValue}</div>`)
+      rows.push(`<div data-field="${key}"><small>${labels[key]} · ${current ? liveLabel('Saved') : liveLabel('Draft')}</small>${current ? savedValue : draftValue}</div>`)
     }
   }
   if (saved.offset !== base.offset)
-    rows.push(`<div><small>${tr('Fixed timezone')}</small>${zone(base.offset)} → ${zone(saved.offset)}</div>`)
+    rows.push(`<div><small>${liveLabel('Fixed timezone')}</small>${zone(base.offset)} → ${zone(saved.offset)}</div>`)
   if (saved.prompt !== base.prompt)
-    rows.push(`<div><small>${tr('Assignment')} · ${tr('Saved')}</small>${h(saved.prompt) || '—'}</div>`)
+    rows.push(`<div><small>${liveLabel('Assignment')} · ${liveLabel('Saved')}</small>${h(saved.prompt) || '—'}</div>`)
   if (saved.script === base.script && saved.executable !== base.executable)
-    rows.push(`<div><small>${tr('Verified program changed')}</small><code>${h(saved.executable) || '—'}</code></div>`)
+    rows.push(`<div><small>${liveLabel('Verified program changed')}</small><code>${h(saved.executable) || '—'}</code></div>`)
 
-  panel.innerHTML = `<h3 tabindex="-1">${tr('Task changed elsewhere')}</h3>
-    <p>${conflicts.length ? tr('Choose which version to keep for each conflict.') : tr('The changes fit together.')}
-    ${tr('Review the draft before saving.')}</p>${rows.join('')}
-    <div class="hex-bottom"><button type="button" class="quiet">${tr('Back')}</button>
-      <button type="button" class="primary" ${conflicts.length ? 'disabled' : ''}>${tr('Apply to draft')}</button></div>`
+  panel.innerHTML = `<h3 tabindex="-1">${liveLabel('Task changed elsewhere')}</h3>
+    <p>${conflicts.length ? liveLabel('Choose which version to keep for each conflict.') : liveLabel('The changes fit together.')}
+    ${liveLabel('Review the draft before saving.')}</p>${rows.join('')}
+    <div class="hex-bottom"><button type="button" class="quiet">${liveLabel('Back')}</button>
+      <button type="button" class="primary" ${conflicts.length ? 'disabled' : ''}>${liveLabel('Apply to draft')}</button></div>`
   form.append(panel)
   form.classList.add('comparing')
   const apply = required<HTMLButtonElement>('.primary', panel)

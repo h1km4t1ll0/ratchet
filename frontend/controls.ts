@@ -1,4 +1,4 @@
-import { locale } from './i18n.js'
+import { locale, tr } from './i18n.js'
 import { icon as i } from './art.js'
 export const h = (s: unknown) =>
   String(s ?? '').replace(
@@ -8,6 +8,12 @@ export const h = (s: unknown) =>
 export const button = (act: string, icon: string | null, text = '', id: string | number = '', cls = 'secondary', title = text) =>
   `<button type="button" class="${cls}" data-act="${act}" data-id="${h(id)}" aria-label="${h(title)}" title="${h(title)}">${icon ? i(icon) : ''}${text ? `<span class="clip">${h(text)}</span>` : ''}</button>`
 export const ib = (a: string, ic: string, t: string, id: string | number = '') => button(a, ic, '', id, 'icon', t)
+
+// Only mark literal interface text. A retained form may also contain source,
+// user input and runner output that happen to match a translation key.
+export const liveLabel = (key: string, tag: 'strong' | 'span' = 'span') =>
+  `<${tag} data-label="${h(key)}">${h(tr(key))}</${tag}>`
+
 export function date(t: number) {
   const value = new Date(t)
   if (!Number.isFinite(t) || !Number.isFinite(value.getTime())) return ''

@@ -15,6 +15,7 @@ export async function checkRecovery(page, click, form) {
   const calls = []
   const checks = []
   const inline = form === '#chatEdit'
+  const ru = JSON.parse(readFileSync('web/locales/ru.json'))
   let release
   const pending = new Promise(resolve => { release = resolve })
   const switchTo = async language => {
@@ -60,6 +61,7 @@ export async function checkRecovery(page, click, form) {
     if (inline) {
       await switchTo('ru')
       assert.equal(await box.getAttribute('aria-busy'), 'true')
+      assert.equal(await box.locator(':scope > .hex-bottom .primary').textContent(), ru.Saving)
       release()
     }
     await box.locator(':scope > .schedule-review, :scope > .hex-error:not(:empty)').first().waitFor()
@@ -67,9 +69,12 @@ export async function checkRecovery(page, click, form) {
     await review.waitFor()
     await assertFit()
     if (inline) {
-      const ru = JSON.parse(readFileSync('web/locales/ru.json'))
       assert.equal(await review.locator('h3').textContent(), ru['Task changed elsewhere'])
+      assert.equal(await box.locator(':scope > .hex-bottom .primary').textContent(), ru.Save)
       assert.equal(calls.length, 1)
+      await switchTo('en')
+      assert.equal(await review.locator('h3').textContent(), 'Task changed elsewhere')
+      assert.equal(await apply.textContent(), 'Apply to draft')
     }
     assert.equal(await apply.isEnabled(), true)
     assert.match(await review.innerText(), /Mine <em>draft<\/em>/)
@@ -78,7 +83,6 @@ export async function checkRecovery(page, click, form) {
     assert.match(await review.innerText(), /UTC\+05:30/)
     assert.equal(await review.locator('[type=radio]').count(), 0)
     await review.locator('.quiet').click()
-    if (inline) await switchTo('en')
     assert.equal(await title.inputValue(), 'Mine <em>draft</em>')
     assert.equal(await code.inputValue(), calls[0].base.script)
     await save()
@@ -114,6 +118,13 @@ export async function checkRecovery(page, click, form) {
     await name.focus()
     await name.press('Space')
     if (form === '#chatEdit') {
+      await switchTo('ru')
+      assert.equal(await name.isChecked(), true)
+      assert.equal(await apply.isDisabled(), true)
+      assert.equal(await apply.textContent(), ru['Apply to draft'])
+      assert.equal(await review.locator('[data-field=script] legend').textContent(), ru['Rattle script'])
+      assert.match(await review.innerText(), /Mine <em>draft<\/em>/)
+      await switchTo('en')
       await click('.live-job [data-act=runJob]')
       await page.waitForFunction(() => document.querySelector('#toast').textContent === 'Task failed with an error')
       assert.equal(await name.isChecked(), true)

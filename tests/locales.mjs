@@ -8,7 +8,7 @@ const locales = readdirSync(new URL('locales/', web)).filter((file) => file.ends
 const reference = JSON.parse(read('locales/ru.json'))
 const labels = new Set()
 for (const file of modules) {
-  for (const [, key] of read('../frontend/' + file).matchAll(/\btr\(\s*'([^']+)'/g)) labels.add(key)
+  for (const [, key] of read('../frontend/' + file).matchAll(/\b(?:tr|liveLabel)\(\s*'([^']+)'/g)) labels.add(key)
 }
 assert.ok(labels.size > 0)
 for (const key of labels) assert.ok(reference[key], 'Missing label: ' + key)

@@ -1,6 +1,7 @@
 import type { Context } from '../types.js'
 import { required, errorMessage } from '../dom.js'
-import { tr } from '../i18n.js'
+import { locale, tr } from '../i18n.js'
+import { refreshEditButton } from './schedule-edit.js'
 import { proofError } from './proof.js'
 
 // Shared lifecycle for asynchronous forms. Never put a result in a new
@@ -11,6 +12,7 @@ export function formState({ modal, notice }: Pick<Context, 'modal' | 'notice'>) 
     if (f.ariaBusy === 'true') return
     const target = required('.hex-error', f)
     const saved = btn.innerHTML
+    const language = locale
     target.textContent = ''
     f.ariaBusy = 'true'
     btn.innerHTML = `<span class="spin"></span>${text}`
@@ -33,6 +35,7 @@ export function formState({ modal, notice }: Pick<Context, 'modal' | 'notice'>) 
     } finally {
       f.ariaBusy = 'false'
       btn.innerHTML = saved
+      if (f.id === 'chatEdit' && language !== locale) refreshEditButton(btn)
       controls.forEach((b) => (b.disabled = false))
     }
   }

@@ -5,6 +5,7 @@ import { mountReasoning } from '../chat/reasoning.js'
 import { icon } from '../art.js'
 import { button } from '../controls.js'
 import { feed as renderFeed } from '../chat/feed.js'
+import { refreshEditLabels } from '../hex/schedule-edit.js'
 import type { Workspace } from './workspace.js'
 import * as ui from '../ui.js'
 import { find as $ } from '../dom.js'
@@ -33,8 +34,10 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
     editor.remove()
     return () => {
       const thread = $('#feed .thread')
-      if (thread && app.page === 'chat' && app.chatId === chat && app.user.role === 'admin')
+      if (thread && app.page === 'chat' && app.chatId === chat && app.user.role === 'admin') {
         placeEditor(thread, editor)
+        if (editor.isConnected) refreshEditLabels(editor)
+      }
     }
   }
 

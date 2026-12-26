@@ -251,7 +251,9 @@ Hex reserves a scheduled occurrence before it starts. While you see **Waiting fo
 
 Both **Run** buttons refer to the displayed version of the task. If another session changes the task or a run starts, the old button refreshes the card without starting a second action. Look at the current program and its latest report before deciding to start another run. See [recovery and retries](SCHEDULE_RECOVERY.md).
 
-If the task changed in another tab, Hex shows a comparison and keeps both versions. For example, your new title can be combined with a schedule updated elsewhere. If the same field changed in both tabs, choose **Draft** or **Saved** for that field. **Back** returns to your original draft. **Apply to draft** lets you review the result and test the script. Only **Save** updates the task. Pausing the task or reaching its next run does not cause a conflict. In a chat, **Run** uses the saved program and leaves the inline editor open. The draft stays in this conversation while it is open. Navigating away or reloading the page can discard it.
+If the task changed in another tab, Hex shows a comparison and keeps both versions. For example, your new title can be combined with a schedule updated elsewhere. If the same field changed in both tabs, choose **Draft** or **Saved** for that field. **Back** returns to your original draft. **Apply to draft** lets you review the result and test the script. Only **Save** updates the task. Pausing the task or reaching its next run does not cause a conflict.
+
+In chat, **Run** uses the saved program and leaves the editor open. Switching languages updates the controls and dates while keeping your draft, proof and comparison choices. Navigating away or reloading the page can discard the draft.
 
 When you save a task, Hex checks the schedule and UTC offset before sending the script to the runner. If a scheduled time passes during verification, Hex skips it and waits for the next one.
 
