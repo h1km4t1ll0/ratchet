@@ -7,6 +7,7 @@
 **A self-hosted agent written in Rattle. The engine and every generated tool and script must pass Rattle verification before they can run.**
 
 [![Checks](https://github.com/h1km4t1ll0/ratchet/actions/workflows/checks.yml/badge.svg)](https://github.com/h1km4t1ll0/ratchet/actions/workflows/checks.yml)
+[![Rattle proofs](https://github.com/h1km4t1ll0/ratchet/actions/workflows/proofs.yml/badge.svg?branch=main)](https://github.com/h1km4t1ll0/ratchet/actions/workflows/proofs.yml)
 [![Core](https://img.shields.io/badge/core-Rattle-FF884D?style=flat-square&labelColor=25282D)](https://github.com/anthropics/rattle)
 [![License](https://img.shields.io/badge/license-Apache--2.0-5472AE?style=flat-square&labelColor=25282D)](LICENSE)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white&labelColor=25282D)](deploy/postgres/init.sql)

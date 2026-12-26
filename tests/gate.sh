@@ -2,6 +2,10 @@
 # Each mutation must fail its own proof obligation, not just parsing or typing.
 set -eu
 cd "$(dirname "$0")/.."
+case "$#:$*" in
+    0:|1:--smoke) ;;
+    *) echo "Usage: tests/gate.sh [--smoke]" >&2; exit 2 ;;
+esac
 scripts/prove
 tmp=$(mktemp -d build/broken-gate.XXXXXXXX)
 trap 'rm -rf "$tmp"' EXIT
@@ -24,9 +28,11 @@ expect_rejection() {
     echo "PASS  Rattle rejected $description"
 }
 expect_rejection permit 's/ \&\& confirmed$//' 'the missing consent check'
+expect_rejection runner_verdict 's/fields == 2 \&\& passed/fields == 2/' 'a failed verdict'
+if [ "${1:-}" = --smoke ]; then exit 0; fi
+
 expect_rejection runner_verdict 's/terminated \&\& fields == 2/fields == 2/' 'a truncated verdict'
 expect_rejection runner_verdict 's/fields == 2 \&\& passed/fields >= 2 \&\& passed/' 'an ambiguous verdict receipt'
-expect_rejection runner_verdict 's/fields == 2 \&\& passed/fields == 2/' 'a failed verdict'
 expect_rejection runner_verdict 's/bytes == 64 \&\& hex/bytes <= 64 \&\& hex/' 'a short executable digest'
 expect_rejection runner_verdict 's/bytes == 64 \&\& hex/bytes == 64/' 'a non-hex executable digest'
 expect_rejection runner_frame 's/terminated \&\& fields == 1/fields == 1/' 'a truncated runner frame'

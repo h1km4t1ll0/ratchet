@@ -4,6 +4,20 @@ Run commands from the repository root. Start with the [local setup](../README.md
 
 See [the local agent comparison](AGENT_TASKS.md#reproduce) to replay both agents against the same model and file fixtures. CI checks the scorer without downloading weights.
 
+## Reproduce the engine proof
+
+The [Rattle proofs workflow](../.github/workflows/proofs.yml) runs on pushes and pull requests. It uses a fresh Linux runner with no restored proof cache. The pinned compiler uses `--untracked` during theorem generation, so reusing a theorem from another source tree could miss changes to inputs. The build generates the theorem and checks the executable verdict in the same temporary directory.
+
+```sh
+scripts/compile
+sh tests/compare-repair.sh
+tests/gate.sh --smoke
+```
+
+The second command runs the resulting binary offline. It accepts a repair that preserves the contract and blocks a weakened postcondition. The last command proves the original decision rules, then removes the consent check and the verdict status check in separate copies. Each must fail on its own named proof obligation. A syntax error or a crashed compiler fails the test.
+
+The Actions summary records the Ratchet and Rattle revisions followed by the compiler and engine SHA-256 digests. It covers the engine built for that run. Generated Hex programs get separate verdicts at runtime. Select **Run workflow** and **Run every gate mutation** to run the full suite, or run `tests/gate.sh` locally.
+
 ## Build and test
 
 ```sh

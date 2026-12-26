@@ -1,0 +1,43 @@
+name: Rattle proofs
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      full_gate:
+        description: Run every gate mutation
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      # Use a clean workspace. Never restore generated theorems from a cache.
+      - name: Prove the gate and build the engine with Rattle verdict
+        run: scripts/compile
+      - name: Run the verified engine against valid and weakened repairs
+        run: sh tests/compare-repair.sh
+      - name: Reject missing consent and failed verdicts
+        if: ${{ !inputs.full_gate }}
+        run: tests/gate.sh --smoke
+      - name: Check every gate mutation
+        if: ${{ inputs.full_gate }}
+        run: tests/gate.sh
+      - name: Record the checked revision, compiler and executable
+        run: |
+          {
+            echo '### Rattle engine verdict passed'
+            echo '~~~'
+            git rev-parse HEAD
+            git -C .rattle rev-parse HEAD
+            sha256sum .toolchain/rattle build/runtime/ratchet
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
