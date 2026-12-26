@@ -232,7 +232,7 @@ fn launch(mut task: Task, owner: File) -> Res<String> {
     // Admission runs under exclusive ownership. A crashed worker has no
     // remaining reservation. Only a durably staged report saves a call.
     task.parallel.partner = 0;
-    if task.review.rejected() { return Err("Task cannot be resumed.".to_string()); }
+    task.review.check_resume()?;
     if !task.review.approved() { task.allowance()?; }
     task.review.rotate()?;
     task.save("running", false, "")?;

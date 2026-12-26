@@ -217,7 +217,7 @@ class TaskReview(EngineFixture):
             prior, revision, batch = self.db.captures[0]
             print(prior.encode().hex(), revision, batch.encode().hex(), sep="\t")
 
-    def test_approval_survives_restart_without_a_spare_model_call(self):
+    def restart_before_publication(self):
         for reply in (FINDING, DRAFT, PASS):
             self.answer(reply)
         pending, release = Event(), Event()
@@ -233,9 +233,58 @@ class TaskReview(EngineFixture):
         self.assert_review(paused, "approved", 0)
         self.assert_private(paused, DRAFT)
         self.assert_usage(paused, 3)
+        return paused
+
+    def test_approval_survives_restart_without_a_spare_model_call(self):
+        paused = self.restart_before_publication()
         self.resume(paused)
         self.assert_approved(self.wait_for("completed"), DRAFT)
         self.assertEqual(len(self.db.requests), 3)
+
+    def assert_legacy_approvals(self, original, published):
+        rows = self.db.records["test"]
+        record, history = json.loads(rows["task"]), rows["sessions/notes"]
+        for separator in ("\u2028", "\u2029"):
+            with self.subTest(separator=ascii(separator)):
+                # Only the stored note predates the stricter single-line rule.
+                note = "Checked the count." + separator + "It matches."
+                saved = json.dumps(dict(record, reviewNote=note), ensure_ascii=False)
+                rows["task"] = saved
+                task = self.api("taskStatus")
+                self.assertEqual(task, dict(original, reviewNote=note))
+                self.assertEqual(self.api("state")["task"], task)
+                if published:
+                    self.assert_approved(task, DRAFT, reason=note)
+                else:
+                    error = self.resume(task, reject=True)
+                    self.assertEqual(error, "This review used a multiline reason. Start a new task.")
+                    self.assert_private(task, DRAFT)
+                self.assertEqual((rows["task"], rows["sessions/notes"]), (saved, history))
+                self.assertEqual(len(self.db.requests), 3)
+        prior = [FINDING, DRAFT] if published else [FINDING]
+        self.assertEqual(self.replies(), prior)
+        replacement = dict(CHAT)
+        if not published:
+            replacement.update(runId=original["runId"], completed=1)
+            self.api("taskStart", reject=True, **replacement)
+            replacement["reviewKey"] = original["reviewKey"]
+        self.answer("New first report.")
+        self.answer("New final answer.")
+        self.api("taskStart", **replacement)
+        self.wait_for("completed")
+        self.assertEqual(self.replies(), prior + ["New first report.", "New final answer."])
+        self.assertEqual(len(self.db.requests), 5)
+
+    def test_completed_legacy_approval_is_readable_and_replaceable(self):
+        for reply in (FINDING, DRAFT, PASS):
+            self.answer(reply)
+        self.start(3)
+        done = self.wait_for("completed")
+        self.assert_released(time.monotonic())
+        self.assert_legacy_approvals(done, published=True)
+
+    def test_unpublished_legacy_approval_allows_replacement_but_cannot_resume(self):
+        self.assert_legacy_approvals(self.restart_before_publication(), published=False)
 
     def test_stop_during_review_preserves_draft_and_requires_the_latest_key(self):
         self.answer(FINDING)
