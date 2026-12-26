@@ -27,6 +27,20 @@ The [report output contract](../gate/src/reports.rt) allows a script to proceed 
 
 The Actions summary records the Ratchet and Rattle revisions followed by the compiler and engine SHA-256 digests. It covers the engine built for that run. Generated Hex programs get separate verdicts at runtime. Select **Run workflow** and **Run every gate mutation** to run the full suite, or run `tests/gate.sh` locally.
 
+### Reuse a checked engine in an isolated checkout
+
+After a successful push or manual run, **Rattle proofs** keeps the tested Linux amd64 executable for seven days. Pick a trusted push in this repository. Check the commit and executable hash in the job summary. The artifact includes both revisions, checksums and license notices. CI compares the executable with the original verdict output after testing.
+
+In a separate checkout of the exact source revision, set `run` to that successful workflow run ID. Use an empty build directory. This does not update a running installation.
+
+```sh
+sha=$(git rev-parse HEAD)
+gh run download "$run" -n "ratchet-linux-amd64-$sha" -D build/checked-engine
+(cd build/checked-engine && test "$(cat revision)" = "$sha" && shasum -a 256 -c SHA256SUMS)
+```
+
+Compare the SHA-256 of `build/checked-engine/ratchet` with the job summary before use. The bundled checksums alone cannot establish provenance. After checking, run `mkdir -p build/runtime` and `install -m 0555 build/checked-engine/ratchet build/runtime/ratchet`. Each new candidate still needs its own proof and offline tests.
+
 ## Build and test
 
 Run `./ratchet prove` on a fresh checkout to check the bundled gate with Rattle. It downloads missing proof inputs and writes build artifacts without creating a workspace, tenant directories or `.env`. It rejects extra arguments. A green gate check covers neither an arbitrary source file nor the engine executable.

@@ -22,7 +22,9 @@ jobs:
           persist-credentials: false
       # Use a clean workspace. Never restore generated theorems from a cache.
       - name: Prove the gate and build the engine with Rattle verdict
-        run: scripts/compile
+        run: |
+          scripts/compile
+          sha256sum build/runtime/ratchet > "$RUNNER_TEMP/engine.sha256"
       - name: Run the verified engine against valid and weakened repairs
         run: sh tests/compare-repair.sh
       - name: Test runner replies, repair limits and saved schedules offline
@@ -39,6 +41,7 @@ jobs:
           sh tests/runner-review.sh
       - name: Record the checked revision, compiler and executable
         run: |
+          sha256sum -c "$RUNNER_TEMP/engine.sha256"
           {
             echo '### Rattle engine verdict passed'
             echo '~~~'
@@ -46,4 +49,25 @@ jobs:
             git -C .rattle rev-parse HEAD
             sha256sum .toolchain/rattle build/runtime/ratchet
             echo '~~~'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Package the exact tested engine for isolated development
+        if: github.event_name != 'pull_request'
+        run: |
+          out=build/checked-engine
+          mkdir "$out"
+          mkdir -p "$out/licenses/ratchet" "$out/licenses/rattle"
+          cp LICENSE NOTICE "$out/licenses/ratchet/"
+          cp .rattle/LICENSE .rattle/NOTICE "$out/licenses/rattle/"
+          cp -R .toolchain/notices/rattle "$out/licenses/rattle/rattle"
+          cp build/runtime/ratchet "$out/ratchet"
+          cmp build/runtime/ratchet "$out/ratchet"
+          git rev-parse HEAD > "$out/revision"
+          git -C .rattle rev-parse HEAD > "$out/rattle-revision"
+          (cd "$out" && sha256sum ratchet revision rattle-revision > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'pull_request'
+        with:
+          name: ratchet-linux-amd64-${{ github.sha }}
+          path: build/checked-engine/
+          if-no-files-found: error
+          retention-days: 7
