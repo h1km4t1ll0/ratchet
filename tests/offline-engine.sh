@@ -3,9 +3,16 @@
 set -eu
 cd "$(dirname "$0")/.."
 test -x build/runtime/ratchet || { echo "Run scripts/compile first." >&2; exit 1; }
+arch=$(docker version --format '{{.Server.Arch}}')
 for suite in runner_frames.py output_limits.py saved_programs.py background_tasks.py stream_stop.py mcp_client.py mcp_native.py; do
     echo "Testing $suite"
-    docker run --rm --platform linux/amd64 --network none --read-only --pids-limit 64 --memory=256m \
+    # These suites start a second engine for a CLI check or an approval.
+    # On ARM Macs both x86-64 processes need room for translation.
+    memory=256m
+    case "$arch:$suite" in
+        arm64:background_tasks.py|arm64:mcp_client.py) memory=512m ;;
+    esac
+    docker run --rm --platform linux/amd64 --network none --read-only --pids-limit 64 --memory="$memory" \
         --cap-drop=ALL --security-opt=no-new-privileges --user "$(id -u):$(id -g)" \
         --tmpfs /tmp:rw,size=8m -w /tmp -v "$PWD/build/runtime/ratchet:/engine:ro" \
         -v "$PWD/tests/runner_frames.py:/suite/runner_frames.py:ro" \

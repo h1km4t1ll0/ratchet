@@ -96,7 +96,7 @@ class Peer(BaseHTTPRequestHandler):
         elif op == "list":
             result = "\n".join(k[len(key):] for k in rows.copy() if k.startswith(key))
         elif op == "load-settings":
-            result = json.dumps(SETTINGS)
+            result = json.dumps(getattr(self.server, "settings", SETTINGS))
         elif op == "memory-state":
             result = json.dumps(dict(text="", revision="new"))
         elif op == "session-list":
@@ -135,7 +135,9 @@ class EngineFixture(unittest.TestCase):
         self.assertEqual(self.db.unexpected, [])
 
     def launch(self):
-        process = subprocess.Popen(["/engine", "serve"], env=self.env, cwd=self.root, stdout=subprocess.DEVNULL)
+        with (self.root / "engine.log").open("ab") as log:
+            process = subprocess.Popen(["/engine", "serve"], env=self.env, cwd=self.root,
+                                       stdout=log, stderr=subprocess.STDOUT)
         self.process = process
         self.addCleanup(process.wait, timeout=5)
         self.addCleanup(process.kill)
@@ -149,8 +151,8 @@ class EngineFixture(unittest.TestCase):
                 time.sleep(0.05)
         self.fail("engine did not start")
 
-    def api(self, op, ticket=ADMIN, reject=False, **fields):
-        conn = HTTPConnection("127.0.0.1", 7000, timeout=4)
+    def api(self, op, ticket=ADMIN, reject=False, timeout=4, **fields):
+        conn = HTTPConnection("127.0.0.1", 7000, timeout=timeout)
         try:
             headers = {"X-Ratchet": "1", "Cookie": "ratchet_session=" + ticket}
             conn.request("POST", "/api", json.dumps(dict(op=op, **fields)), headers)
