@@ -20,7 +20,13 @@ if [ "${1:-}" = compare-repair ]; then
     # Preserve the first excess byte so the engine can reject oversized inputs.
     head -c 16385 < "$2" > "$dir/base.rt"
     head -c 16385 < "$3" > "$dir/candidate.rt"
-    docker run --rm --platform linux/amd64 --network none --read-only --pids-limit 32 --memory=128m \
+    # Translating the amd64 engine on an ARM64 Docker host also uses container memory.
+    arch=$(docker version --format '{{.Server.Arch}}')
+    case "$arch" in
+        arm64|aarch64) memory=256m ;;
+        *) memory=128m ;;
+    esac
+    docker run --rm --platform linux/amd64 --network none --read-only --pids-limit 32 --memory="$memory" \
         --cap-drop=ALL --security-opt=no-new-privileges --user "$(id -u):$(id -g)" \
         -v "$root/build/runtime/ratchet:/engine:ro" -v "$dir:/review:ro" -w /review \
         ubuntu:24.04 /engine compare-repair
