@@ -1,6 +1,7 @@
 import type { BackgroundTask, Message, State } from '../types.js'
 import type { Workspace, Commands } from '../app/workspace.js'
-import { locale, tr } from '../i18n.js'
+import { tr } from '../i18n.js'
+import { shortGoal, taskUsage } from './mission.js'
 import { button, field, h, submit } from '../controls.js'
 import { errorMessage, find, required } from '../dom.js'
 import { icon } from '../art.js'
@@ -21,14 +22,6 @@ const exhausted = (task: BackgroundTask) => paused(task) && task.callLimit != nu
   task.callLimit - task.callsUsed < remainingAttempts(task, savedPhase(task))
 const resumable = (task: BackgroundTask) => !task.workerCalls && paused(task) && task.reviewState !== 'rejected' &&
   !legacyFeedback(task.reviewNote) && !exhausted(task)
-
-function taskUsage({ callLimit, callsUsed, meteredCalls, reportedTokens }: BackgroundTask) {
-  if (callLimit == null || callsUsed == null) return ''
-  const attempts = `<span>${tr('Model attempts')} · ${h(callsUsed)} / ${h(callLimit)}</span>`
-  if (!meteredCalls || reportedTokens == null) return attempts
-  const coverage = meteredCalls < callsUsed ? ` (${meteredCalls} / ${callsUsed})` : ''
-  return attempts + `<span>${tr('Tokens by provider data')} · ${h(reportedTokens.toLocaleString(locale) + coverage)}</span>`
-}
 
 function copyUsage(task: BackgroundTask, source: BackgroundTask) {
   const { callLimit, callsUsed, meteredCalls, reportedTokens, workerCalls } = source
@@ -178,7 +171,7 @@ export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, numb
         <div class="task-scope">${icon('shield', 14)}${tr('Read only')}</div></div>
       ${control}
     </div>
-    <div class="task-goal pre">${h(goal ?? prompt)}</div>
+    <div class="task-goal pre">${h(goal ? shortGoal(goal) : prompt)}</div>
     ${goal ? `<details class="mission-input"><summary>${tr('Request context')}</summary><pre dir="ltr">${h(prompt)}</pre></details>` : ''}
     <div role="status" class="task-status"><b>${taskLabel(task, workingPartner(task))}</b>
       <span>${tr('Phases completed')} · ${completed} / ${phases}</span>

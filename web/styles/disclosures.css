@@ -83,6 +83,52 @@ details pre {
   color: #b4b8c2;
   font-weight: 400;
 }
+.task-phase .mission-role {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.task-card .mission-roles {
+  flex: 1 0 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 1px;
+  padding: 1px;
+  list-style: none;
+  border-radius: 11px;
+  background: #35383d;
+  margin: 8px 0 0;
+  overflow: hidden;
+}
+.task-card .mission-roles li {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+  background: #1b1d20;
+  margin: 0;
+  padding: 9px 10px;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.task-card .mission-roles strong {
+  white-space: nowrap;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 560;
+}
+@media (max-width: 670px), (min-width: 801px) and (max-width: 975px) {
+  .task-card .mission-roles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .task-card .mission-roles li {
+    padding-block: 6px;
+    flex-direction: row;
+    align-items: center;
+  }
+}
 .thread > details.tool-trace > summary {
   display: flex;
   align-items: flex-start;

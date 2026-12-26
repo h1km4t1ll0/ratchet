@@ -4,7 +4,8 @@ import { base, state, checkpoint } from './fixture.mjs'
 
 async function checkMissionChat(page) {
   const id = 'mission', runId = 'c'.repeat(32)
-  const goal = 'Fix the <img data-untrusted> counter'
+  const headline = 'Fix the <img data-untrusted> counter'
+  const goal = headline + '\n\nPreserve the contract. Check empty input and a single item.'
   const path = 'src/main.rt'
   const old = '// <img data-untrusted>\nfn before() {}'
   const input = '// </pre><button data-untrusted>change</button> ' + 'x'.repeat(180) + '\nfn after() {}'
@@ -20,7 +21,8 @@ async function checkMissionChat(page) {
     callLimit: 16, callsUsed: 5, workerCalls: [1, 1, 1, 1, 1], updated: 1, error: '',
     reviewState: 'approved', reviewKey: 'a'.repeat(32), repairs: 0, reviewNote: 'Matches the source.',
     outline: ['Plan', 'Inspect', 'Review', 'Propose'], dependencies: [[], [1], [1], [1, 2, 3]] }
-  const model = { ...state, busy: false, jobs: [], sessions: [{ id, title: 'Mission' }], task }
+  const generated = prompt.slice(0, 64)
+  const model = { ...state, busy: false, jobs: [], sessions: [{ id, title: generated }], task }
   const rows = ['Plan', 'Inspect', 'Review', answer].flatMap((content, index) => [
     { role: 'user', taskRun: runId, phase: index + 1, phases: 4, time: index * 2 + 1,
       content: index ? 'Phase ' + (index + 1) + ' of 4' : prompt },
@@ -42,6 +44,26 @@ async function checkMissionChat(page) {
   const original = page.locator('#feed details.mission-input')
   const edit = patch.locator('details.mission-edit')
   const raw = report.locator('details.mission-json')
+  const roles = card.locator('.task-usage .mission-roles li')
+  const headers = page.locator('#feed .task-phase .mission-role')
+  const checkTitle = async expected => {
+    assert.deepEqual(await page.locator('#top > .clip').allTextContents(), [expected])
+    assert.deepEqual(await page.locator('#rail .recent [data-id=mission] .clip').allTextContents(), [expected])
+    assert.equal(await page.locator('#top [data-untrusted], #rail [data-untrusted]').count(), 0)
+  }
+  const checkRoles = async counts => {
+    const names = await page.evaluate(async () => {
+      const { tr } = await import('/i18n.js')
+      return ['Planner', 'Source researcher', 'Boundary researcher', 'Implementer', 'Reviewer'].map(tr)
+    })
+    const usage = await roles.allTextContents()
+    assert.equal(usage.length, names.length)
+    for (const [i, name] of names.entries()) {
+      assert.ok(usage[i].includes(name), usage[i])
+      assert.deepEqual(usage[i].match(/\d+ \/ \d+/g), [counts[i] + ' / ' + (i < 3 ? 4 : 2)])
+    }
+    assert.deepEqual((await headers.allTextContents()).map(text => text.trim()), names.slice(0, 4))
+  }
   const reload = async () => {
     await checkpoint(page)
     await page.reload()
@@ -51,8 +73,10 @@ async function checkMissionChat(page) {
   try {
     await page.goto(base + '/#/chats/mission')
     await reload()
+    await checkTitle(headline)
+    await checkRoles(task.workerCalls)
     assert.equal(await page.locator('#feed .msg.user > span').textContent(), goal)
-    assert.equal(await card.locator('.task-goal').textContent(), goal)
+    assert.equal(await card.locator('.task-goal').textContent(), headline)
     assert.equal(await patch.locator('strong').textContent(), title)
     assert.ok((await patch.innerText()).includes(summary))
     for (const [disclosure, expected] of [[original, prompt], [raw, answer]]) {
@@ -69,7 +93,7 @@ async function checkMissionChat(page) {
     assert.equal(await page.locator('#feed [data-untrusted]').count(), 0)
     for (const viewport of [{ width: 320, height: 640 }, { width: 1280, height: 800 }]) {
       await page.setViewportSize(viewport)
-      assert.ok(await page.locator('#feed, .mission-patch, .mission-input, .mission-edit, .mission-json')
+      assert.ok(await page.locator('#feed, .mission-patch, .mission-input, .mission-edit, .mission-json, .mission-roles, .task-phase')
         .evaluateAll(nodes => nodes.every(el => el.scrollWidth <= el.clientWidth + 1 &&
           el.getBoundingClientRect().right <= innerWidth + 1)))
       await card.locator('.task-reports [data-id="4"]').press('Enter')
@@ -77,10 +101,20 @@ async function checkMissionChat(page) {
       await report.locator('[data-act=taskOverview]').press('Enter')
       assert.ok(await card.evaluate(el => el === document.activeElement))
     }
+    // User-assigned chat names survive a fresh read of a valid mission.
+    model.sessions[0].title = 'Manual <img data-untrusted> title'
+    model.task = { ...task, callsUsed: 8, workerCalls: [1, 3, 2, 1, 1] }
+    await reload()
+    await checkTitle(model.sessions[0].title)
+    await checkRoles(model.task.workerCalls)
+    model.sessions[0].title = generated
     // An ordinary task can reuse the chat ID, copy the exact prompt and reply with proposal JSON.
     for (const workerCalls of [undefined, [1, 1, 1, 2, 1]]) {
       model.task = { ...task, workerCalls }
       await reload()
+      await checkTitle(generated)
+      assert.equal(await roles.count(), 0)
+      assert.equal(await headers.count(), 0)
       assert.equal(await card.locator('.task-goal').textContent(), prompt)
       assert.equal(await original.count(), 0)
       assert.equal(await patch.count(), 0)

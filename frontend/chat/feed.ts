@@ -1,3 +1,4 @@
+import { missionGoal, missionPatch, phaseRole } from './mission.js'
 import { operand, installedRun, reportOperand } from './local.js'
 import { taskCard, taskReports } from './tasks.js'
 import { mcpReply } from './mcp.js'
@@ -64,53 +65,6 @@ function welcome(s: State, admin: boolean) {
   </div>`
 }
 
-// Only the private CLI supplies worker reservations. A chat name, the
-// prompt text and a model's JSON alone cannot identify a development run.
-export function missionGoal(task: State['task']): string | undefined {
-  const calls = task?.workerCalls
-  if (!task || task.id !== 'mission' || !/^[a-f0-9]{32}$/.test(task.runId) || task.phases !== 4 ||
-      task.parallelism !== 2 || task.callLimit !== 16 || !task.reviewState || task.autoResume ||
-      !Array.isArray(calls) || calls.length !== 5 || !calls.every((count, i) =>
-        Number.isInteger(count) && count >= (i < task.completed ? 1 : 0) && count <= (i < 3 ? 4 : 2)) ||
-      calls.reduce((sum, n) => sum + n, 0) !== task.callsUsed) return
-  const start = 'Prepare a small Rattle source edit for human review in the Ratchet repository.\nTask: '
-  const end = '\nThe host will apply your proposed literal replacements in a separate branch and run checks.\n'
-  const files = '\nAllowed files and their opening excerpts follow.\n'
-  const prompt = task.prompt
-  if (typeof prompt !== 'string' || !prompt.startsWith(start)) return
-  const boundary = prompt.indexOf(end)
-  if (boundary <= start.length || boundary !== prompt.lastIndexOf(end) || prompt.indexOf(files) < boundary) return
-  const goal = prompt.slice(start.length, boundary).trim()
-  return goal || undefined
-}
-
-// Keep the provider's original JSON accessible. A model review only
-// releases a draft, not proof of the candidate or a change to the checkout.
-function missionPatch(raw: string) {
-  if (raw.length > 65536) return
-  let proposal
-  try { proposal = JSON.parse(raw) } catch { return }
-  const heading = (value: unknown, limit: number) => typeof value === 'string' && value.trim() &&
-    !/[\p{Cc}\p{Cs}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(value) && new TextEncoder().encode(value).length <= limit
-  if (!proposal || Object.keys(proposal).length !== 3 || !heading(proposal.title, 120) ||
-      !heading(proposal.summary, 800) || !Array.isArray(proposal.edits)) return
-  const { title, summary, edits } = proposal
-  // Count every string token, including field names. JSON.parse alone
-  // silently discards duplicate keys, including escaped spellings.
-  if (!edits.length || edits.length > 32 || raw.match(/"(?:[^"\\]|\\.)*"/g)?.length !== 5 + edits.length * 6) return
-  const changes = []
-  for (const edit of edits) {
-    if (!edit || Object.keys(edit).length !== 3 || typeof edit.path !== 'string' || edit.path.length > 512 ||
-        !/^src\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.rt$/.test(edit.path) ||
-        typeof edit.old !== 'string' || !edit.old || typeof edit.input !== 'string' || edit.input === edit.old) return
-    changes.push('<details class="mission-edit"><summary><code>' + h(edit.path) + '</code></summary>' +
-      editPreview(edit.old, edit.input) + '</details>')
-  }
-  return '<section class="mission-patch"><small>' + tr('Draft') + ' · Rattle</small><strong>' + h(title) +
-    '</strong><div>' + h(summary) + '</div>' + changes.join('') +
-    '<details class="mission-json"><summary>JSON</summary><pre dir="ltr">' + h(raw) + '</pre></details></section>'
-}
-
 export function feed(s: State, messages: Message[], waiting: boolean, admin: boolean, session: string, checkingScript = false, tenant = 'default') {
   const current = admin && s.task?.id === session ? s.task : null
   // Keep the summary with the last phase. A later question or a tool
@@ -149,7 +103,9 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
             m.phase! > 0 && m.phase! <= m.phases! && m.phases! <= 12) {
           const label = mission && n === 0 ? h(mission) : text
           const goal = m.phase === 1 ? `<div class="msg user pre"><span>${label}</span></div>` : ''
-          return `${goal}<div class="task-phase">${i('route', 15)}${tr('Background task')} · ${m.phase} / ${m.phases}</div>`
+          const role = mission && current && m.taskRun === current.runId && m.phases === current.phases
+            ? phaseRole(m.phase!) : tr('Background task')
+          return `${goal}<div class="task-phase">${i('route', 15)}${role} · ${m.phase} / ${m.phases}</div>`
         }
         const reuse = m.local === true && admin && !m.content.trimStart().startsWith('/')
           ? ib('reuseLocal', 'refresh', tr('Reuse query'), n) : ''

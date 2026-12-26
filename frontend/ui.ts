@@ -1,3 +1,4 @@
+import { missionSessions } from './chat/mission.js'
 import type { User, State, Version } from './types.js'
 import { tr, localized, languageButton } from './i18n.js'
 import { connection } from './models.js'
@@ -109,7 +110,7 @@ export function page(s: State, key: string, readOnly = false) {
     case 'history':
       return layout(
         tr('Conversation history in this workspace.'),
-        `<input id="filter" type="search" aria-label="${tr('Search chats')}" placeholder="${tr('Search by name')}">${s.sessions.map((x) => `<div class="item"><button class="grow" data-act="open" data-id="${h(x.id)}">${i('chat')}<span class="grow clip">${h(x.title || x.id)}</span></button>${ib('rename', 'edit', tr('Rename'), x.id)}${ib('deleteChat', 'trash', tr('Delete chat'), x.id)}</div>`).join('') || `<p>${tr('No chats yet.')}</p>`}`,
+        `<input id="filter" type="search" aria-label="${tr('Search chats')}" placeholder="${tr('Search by name')}">${missionSessions(s.sessions, s.task).map((x) => `<div class="item"><button class="grow" data-act="open" data-id="${h(x.id)}">${i('chat')}<span class="grow clip">${h(x.title || x.id)}</span></button>${ib('rename', 'edit', tr('Rename'), x.id)}${ib('deleteChat', 'trash', tr('Delete chat'), x.id)}</div>`).join('') || `<p>${tr('No chats yet.')}</p>`}`,
       )
     case 'tool':
       return layout(
