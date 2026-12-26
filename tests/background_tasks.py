@@ -88,6 +88,14 @@ class Peer(BaseHTTPRequestHandler):
             rows[key] = value
         elif op == "append":
             rows[key] = rows.get(key, "") + value
+            if data["ns"] == "test" and key == "sessions/notes" and self.server.pause_report:
+                expected, saved, release = self.server.pause_report
+                row = json.loads(value)
+                if row["role"] == "assistant" and row["content"] == expected:
+                    self.server.pause_report = None
+                    saved.set()
+                    if not release.wait(12):
+                        return self.respond({}, 503)
         elif op == "delete":
             rows.pop(key, None)
         elif op == "delete-chat":
@@ -120,6 +128,7 @@ class EngineFixture(unittest.TestCase):
         self.root = Path(directory.name)
         self.db = ThreadingHTTPServer(("127.0.0.1", 0), Peer)
         self.db.records = {"test": {}}
+        self.db.pause_report = None
         self.db.answers = Queue()
         self.db.requests = []
         self.db.unexpected = []
@@ -235,6 +244,33 @@ class BackgroundTasks(EngineFixture):
 
     def test_stop_during_partial_response_body(self):
         self.stop_stalled_provider(partial=True)
+
+    def test_stop_after_report_saved_before_append_returns(self):
+        reports = ["First report saved.", "Final report saved."]
+        for completed, target in enumerate(("stopped", "completed")):
+            saved, release = Event(), Event()
+            self.addCleanup(release.set)
+            self.db.pause_report = reports[completed], saved, release
+            self.answer(reports[completed])
+            if completed == 0:
+                run = self.api("taskStart", **CHAT)["runId"]
+            else:
+                stale = self.api("taskResume", reject=True, runId=run, completed=0)
+                self.assertIn("Task progress changed", stale)
+                self.api("taskResume", runId=run, completed=1)
+            self.assertTrue(saved.wait(8))
+            # The report is visible in chat while progress still shows the previous phase.
+            self.assertEqual(self.replies(), reports[:completed + 1])
+            stop = self.api("taskStop", runId=run, completed=completed)
+            self.assertEqual((stop["status"], stop["completed"]), ("stopping", completed))
+            release.set()
+            task = self.wait_for(target)
+            self.assert_released(time.monotonic())
+            self.assertEqual((task["runId"], task["completed"]), (run, completed + 1))
+            self.assertEqual(self.replies(), reports[:completed + 1])
+            self.assertEqual(len(self.db.requests), completed + 1)
+        rows = self.api("messages", id="notes")
+        self.assertEqual([row["phase"] for row in rows if row.get("taskRun") == run], [1, 2])
 
     def test_delayed_response_is_not_retried(self):
         first = self.answer("Slow headers.", hold=True)
