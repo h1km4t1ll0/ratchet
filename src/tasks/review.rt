@@ -19,7 +19,8 @@ pub(super) struct Review {
 }
 
 fn valid_note(note: &str) -> bool {
-    !note.trim().is_empty() && note.len() <= 512 && !note.chars().any(|c| c.is_control())
+    !note.trim().is_empty() && note.len() <= 512
+        && !note.chars().any(|c| c.is_control() || c == '\u{2028}' || c == '\u{2029}')
         && !context::printed_call(note)
 }
 
