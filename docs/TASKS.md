@@ -18,7 +18,7 @@ Only one background task can run per tenant. A phase holds the workspace lock du
 
 ## Stop and resume
 
-**Stop** cancels the current phase and keeps completed reports. If the HTTP model has gone quiet, Hex checks for cancellation every half second while waiting for headers or reply data. It closes the connection and discards any partial reply. **Resume** continues from the last saved phase.
+**Stop** requests cancellation. A report saved before cancellation still counts toward progress. If the HTTP model has gone quiet, Hex checks for cancellation every half second while waiting for headers or reply data. It closes the connection and discards any partial reply. **Resume** starts with the first unfinished phase.
 
 The provider may continue computing after the connection closes. Connecting, sending a request, running a tool and saving progress can still delay a stop. A slow reply alone never causes Hex to resend the request. The idle timeout for model replies is two minutes.
 
@@ -39,6 +39,6 @@ Starting another task replaces the current task's resume information. The server
 
 The [Rattle contracts](../gate/src/tasks.rt) check phase admission against run identity, running state and budget. They also require an administrator, matching identity, resumable state and matching progress for a resume. These checks operate on the inputs supplied by the [engine](../src/tasks.rt). Workspace ownership relies on the same tenant file locks as other Ratchet operations. Use one engine per database namespace.
 
-The [offline HTTP tests](../tests/background_tasks.py) exercise the compiled server with a disposable database peer and scripted provider. They cover cancellation, rejected writes, independent tenants, a provider failure and recovery after killing the server. They also check what reaches the model and what appears in chat. The tests do not grade the factual accuracy of a model's answer.
+The [offline HTTP tests](../tests/background_tasks.py) exercise the compiled server with a disposable database peer and scripted provider. They cover cancellation, rejected writes, independent tenants and a provider failure. One test kills the server during phase two after a report too long for ordinary chat history. On resume, it checks that the model gets the first 1,024 characters and that the full report appears once in chat. The tests do not grade the factual accuracy of a model's answer.
 
 Run `./ratchet prove` for the contracts. After [building the engine](DEVELOPMENT.md#build-and-test), run `sh tests/offline-engine.sh` for the HTTP tests.

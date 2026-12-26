@@ -325,6 +325,34 @@ class BackgroundTasks(EngineFixture):
         self.assertIn("Phase one survived.", str(self.db.requests[-1]["messages"]))
         self.assertEqual(self.replies(), ["Phase one survived.", "Phase two recovered."])
 
+    def test_restart_restores_long_report_excerpt(self):
+        # The full turn exceeds the chat window. The two multibyte characters
+        # straddle the 1,024-character limit of the saved excerpt.
+        report = "Check item 419. ".ljust(1023, "x") + "界雪" + "y" * 34000
+        self.answer(report)
+        started, release = self.answer("Interrupted reply.", hold=True)
+        run = self.api("taskStart", **CHAT)["runId"]
+        self.assertTrue(started.wait(8))
+        self.process.kill()
+        self.process.wait(timeout=5)
+        release.set()
+        self.launch()
+        interrupted = self.wait_for("interrupted")
+        self.assertEqual((interrupted["runId"], interrupted["completed"]), (run, 1))
+        self.assertEqual(len(self.db.requests), 2)
+
+        self.answer("Checked item 419.")
+        self.api("taskResume", runId=run, completed=1)
+        self.assertEqual(self.wait_for("completed")["completed"], 2)
+        self.assertEqual(len(self.db.requests), 3)
+        messages = self.db.requests[-1]["messages"]
+        self.assertEqual(messages[-1]["content"].rsplit("\n", 1)[-1], report[:1024])
+        self.assertNotIn("雪", str(messages))
+        self.assertEqual(self.replies(), [report, "Checked item 419."])
+        rows = self.api("messages", id="notes")
+        self.assertEqual(str(rows).count("Check item 419."), 1)
+        self.assertNotIn("Interrupted reply.", str(rows))
+
     def test_long_report_continues_without_logging_model_instructions(self):
         # Beyond the normal 32 KiB chat window, the next phase needs the
         # checkpoint. The full answer should still appear exactly once.
