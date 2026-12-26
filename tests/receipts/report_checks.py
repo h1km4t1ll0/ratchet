@@ -2,6 +2,8 @@
 
 from hashlib import sha256
 import json
+from unittest.mock import patch
+from uuid import UUID
 from runner_frames import frame
 
 PIN = "a" * 64
@@ -77,6 +79,7 @@ class ReportChecks:
                    executable=PIN, localTool=name)
         bound = dict(tool=name, proof=PIN, generation=VERSION, minutes="120", input="9", sourceKind="input")
         request = dict(id="daily", receipt="status")
+        expected_messages = []
 
         def attempt(replies=(), message=None, plan=bound, public=job):
             self.db.records["jobs/daily"] = json.dumps(public)
@@ -86,11 +89,19 @@ class ReportChecks:
             self.assertEqual(result, {"id": "daily", "ok": message is None})
             row = json.loads(self.db.records["jobs"].splitlines()[-1])
             self.assertEqual(row["ok"], message is None)
-            self.assertIn(message or "540", row["result"])
+            if message is None:
+                self.assertEqual(row["result"], "540")
+            else:
+                self.assertIn(message, row["result"])
+            self.assertNotIn("480", row["result"])
+            expected_messages.append(dict(content=row["result"], role="assistant" if row["ok"] else "error",
+                                          runId=row["runId"]))
             self.assertEqual(self.db.requests, [])
 
         attempt([answer(540)])
-        attempt([answer(480)], "did not match the requested rule")
+        # A run ID can contain the rejected number even when the report never did.
+        with patch("receipts.peer.uuid4", return_value=UUID("48000000-0000-4000-8000-000000000001")):
+            attempt([answer(480)], "did not match the requested rule")
         attempt([answer(540, "b" * 64)], "The verified program changed")
         attempt(message="expired or changed", plan=dict(bound, tool="hours_to_seconds"))
         attempt(message="expired or changed", public=dict(job, minutes="1"))
@@ -102,7 +113,8 @@ class ReportChecks:
         attempt(message="approved tool changed")
         self.db.records.pop("custom/" + name)
         attempt(message="approved tool changed")
-        self.assertNotIn("480", self.db.records["sessions/job-daily"])
+        messages = [json.loads(line) for line in self.db.records["sessions/job-daily"].splitlines()]
+        self.assertEqual(messages, expected_messages)
 
     def check_chat_origin(self, name):
         # A stale preview must stop before touching the runner. Even a
