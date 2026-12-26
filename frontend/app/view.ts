@@ -5,7 +5,7 @@ import { mountReasoning } from '../chat/reasoning.js'
 import { icon } from '../art.js'
 import { button } from '../controls.js'
 import { feed as renderFeed } from '../chat/feed.js'
-import { taskActive, taskProgress } from '../chat/tasks.js'
+import { taskActive, taskLink, taskResultLoaded } from '../chat/tasks.js'
 import { refreshEditLabels } from '../hex/schedule-edit.js'
 import type { Workspace } from './workspace.js'
 import * as ui from '../ui.js'
@@ -28,6 +28,9 @@ function placeEditor(thread: Element, editor: HTMLFormElement) {
 }
 
 export function workspaceView(app: Workspace, { drafts, isChecking, bind, repaint }: View) {
+  // Only announce a run observed in this tab under this login. Keep no chat content.
+  let watched: { user: Workspace['user']; id: string; runId: string } | undefined
+
   function holdEditor() {
     const editor = $<HTMLFormElement>('#feed .thread > #chatEdit')
     if (!editor) return
@@ -59,10 +62,11 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
     if (page !== 'chat' || sessions.some((x) => x.id === id))
       $('#top .online')?.insertAdjacentHTML('beforebegin', copyLink(locationFor(page, id)))
     if (me.role !== 'admin') $('#top [data-act="operator"]')?.remove()
-    if (task && taskActive(task) && !pending && (page !== 'chat' || task.id !== id)) {
-      const { count, title } = taskProgress(task)
-      $('#top .online')?.insertAdjacentHTML('beforebegin', button('open', 'route', count, task.id, 'icon task-link', title))
-    }
+    if (task && taskActive(task)) watched = { user: me, id: task.id, runId: task.runId }
+    else if (!task || watched?.user !== me || watched.id !== task.id || watched.runId !== task.runId)
+      watched = undefined
+    if (task && watched && !pending && (page !== 'chat' || task.id !== id))
+      $('#top .online')?.insertAdjacentHTML('beforebegin', taskLink(task))
     if ((pending || (s.busy && !taskActive(s.task))) && page !== 'chat' && me.role !== 'viewer')
       required('#top').insertAdjacentHTML('beforeend', button('stop', 'stop', tr('Stop task')))
   }
@@ -97,6 +101,11 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
       }
       if (editor) placeEditor(current, editor)
     } else feed.replaceChildren(fragment.content)
+    // A click can fail to load the chat. Only dismiss a result we rendered.
+    const task = s.task
+    if (watched && task && watched.user === me && watched.id === id && task.runId === watched.runId &&
+        task.id === id && !feed.closest('[inert]') && feed.querySelector('.task-card') && taskResultLoaded(task, messages))
+      watched = undefined
     if (!force) details().forEach((el, i) => (el.open = !!expanded[i]))
     mountReasoning(feed, id)
     bind($<HTMLFormElement>('#chatPlan'))

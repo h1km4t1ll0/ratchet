@@ -13,7 +13,8 @@ export async function checkBackgroundTask(page) {
   const delayedId = 'd'.repeat(32)
   const resumed = Promise.withResolvers()
   const deliverResume = Promise.withResolvers()
-  const deliverMessages = Promise.withResolvers()
+  let deliverMessages = Promise.withResolvers()
+  let failMessages = false
   let heldRows
   let release, ready
   const held = new Promise(resolve => { release = resolve })
@@ -23,6 +24,10 @@ export async function checkBackgroundTask(page) {
     const req = route.request().postDataJSON()
     const reply = data => route.fulfill({ json: { data } })
     if (req.op === 'state') return reply(model)
+    if (req.op === 'messages' && req.id === id && failMessages) {
+      failMessages = false
+      return route.fulfill({ json: { error: 'Could not load conversation' } })
+    }
     if (req.op === 'messages' && req.id === id && heldRows) {
       const snapshot = heldRows
       heldRows = undefined
@@ -239,6 +244,96 @@ export async function checkBackgroundTask(page) {
     await card.locator('[data-act=taskResume]').waitFor()
     assert.equal(changes.length, 5)
     console.log('PASS  Stop survives chat navigation and a delayed Resume response for the same run')
+
+    // A result already seen on its own card needs no notification. A run
+    // that finishes elsewhere should stay reachable until the card is opened.
+    const other = page.locator('#rail [data-id=other]')
+    await other.click()
+    await page.waitForURL('**/#/chats/other')
+    assert.equal(await shortcut.count(), 0)
+    for (const [run, status, completed, style, label] of [
+      ['e', 'completed', 4, 'task-done', ru ? 'Готово' : 'Done'],
+      ['f', 'interrupted', 2, 'task-paused', ru ? 'Прервано' : 'Interrupted'],
+      ['1', 'stopped', 2, 'task-paused', ru ? 'Остановлено' : 'Stopped'],
+      ['2', 'failed', 2, 'task-paused', ru ? 'Задача завершилась с ошибкой' : 'Task failed with an error'],
+    ]) {
+      model.busy = true
+      model.task = { ...model.task, runId: run.repeat(32), status: 'running', completed: 2, updated: Date.now() }
+      await page.locator('#rail [data-id=task-chat]').click()
+      await card.locator('[data-act=taskStop]').waitFor()
+      await other.click()
+      await page.waitForURL('**/#/chats/other')
+      assert.equal((await shortcut.innerText()).trim(), '2/4')
+      await page.setViewportSize({ width: 320, height: 640 })
+      await draft.fill('Keep this draft')
+      model.busy = false
+      model.task = { ...model.task, status, completed, updated: Date.now() }
+      if (status === 'completed') rows.push(
+        { role: 'user', taskRun: model.task.runId, phase: 4, phases: 4, content: 'Phase 4 of 4', time: Date.now() },
+        { role: 'assistant', content: 'Review finished while away', time: Date.now() })
+
+      const result = page.locator('#top .task-link.' + style)
+      const tally = completed + '/4'
+      const title = (ru ? 'Фоновая задача' : 'Background task') + ' · ' + label + ' · ' + tally
+      await result.waitFor()
+      assert.ok(await result.and(page.getByRole('button', { name: title, exact: true })).isVisible())
+      assert.equal((await result.innerText()).trim(), tally)
+      assert.ok(await fit(page.locator('#top')))
+      assert.ok(await fit(result))
+      assert.ok(await fit(result.getByText(tally, { exact: true })))
+      assert.equal(await draft.inputValue(), 'Keep this draft')
+      assert.ok(await draft.evaluate(el => el === document.activeElement))
+      assert.equal(await card.count(), 0)
+      if (status === 'completed') {
+        failMessages = true
+        await result.click()
+        await page.locator('#toast', { hasText: 'Could not load conversation' }).waitFor()
+        assert.equal(new URL(page.url()).hash, '#/chats/other')
+        assert.equal(await draft.inputValue(), 'Keep this draft')
+        assert.equal(await card.count(), 0)
+        assert.ok(await result.and(page.getByRole('button', { name: title, exact: true })).isVisible())
+      }
+      await result.click()
+      await page.waitForURL('**/#/chats/' + id)
+      assert.equal(await card.getAttribute('data-status'), status)
+      if (status === 'completed') await page.getByText('Review finished while away').waitFor()
+      else await card.locator('[data-act=taskResume]').waitFor()
+      assert.equal(await shortcut.count(), 0)
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await other.click()
+      await page.waitForURL('**/#/chats/other')
+      assert.equal(await draft.inputValue(), 'Keep this draft')
+      assert.equal(await shortcut.count(), 0)
+      assert.equal(changes.length, 5)
+    }
+    console.log('PASS  completed, interrupted, stopped and failed task links keep drafts intact until review')
+
+    // The engine appends the phase header before the model replies. Leave
+    // while the completed report is in flight, then return via the shortcut.
+    model.busy = true
+    model.task = { ...model.task, runId: 'a'.repeat(32), status: 'running', completed: 3, updated: Date.now() }
+    rows.push({ role: 'user', taskRun: model.task.runId, phase: 4, phases: 4, content: 'Phase 4 of 4', time: Date.now() })
+    await page.locator('#rail [data-id=task-chat]').click()
+    await card.locator('[data-act=taskStop]').waitFor()
+    deliverMessages = Promise.withResolvers()
+    rows.push({ role: 'assistant', content: 'Delayed final report', time: Date.now() })
+    heldRows = rows.slice()
+    const report = page.waitForRequest(r => r.url() === base + '/api' && r.postDataJSON().op === 'messages' &&
+      r.postDataJSON().id === id)
+    model.busy = false
+    model.task = { ...model.task, status: 'completed', completed: 4, updated: Date.now() }
+    await report
+    await other.click()
+    await page.waitForURL('**/#/chats/other')
+    deliverMessages.resolve()
+    assert.ok(await page.locator('#top .task-link.task-done').isVisible())
+    await shortcut.click()
+    await page.getByText('Delayed final report').waitFor()
+    await other.click()
+    await page.waitForURL('**/#/chats/other')
+    assert.equal(await shortcut.count(), 0)
+    assert.equal(changes.length, 5)
+    console.log('PASS  a phase header alone cannot dismiss the link to a delayed final report')
   } finally {
     release()
     deliverMessages.resolve()

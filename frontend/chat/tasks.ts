@@ -10,9 +10,35 @@ export const taskActive = (task: State['task']) => task?.status === 'running' ||
 const resumable = (task: BackgroundTask) => task.completed < task.phases &&
   ['stopped', 'interrupted', 'failed'].includes(task.status)
 
-export function taskProgress(task: BackgroundTask) {
+function taskLabel(status: BackgroundTask['status']) {
+  return {
+    running: tr('Working'), stopping: tr('Stopping…'), stopped: tr('Stopped'),
+    failed: tr('Task failed with an error'), interrupted: tr('Interrupted'), completed: tr('Done'),
+  }[status]
+}
+
+function taskProgress(task: BackgroundTask) {
   const count = `${task.completed}/${task.phases}`
-  return { count, title: `${tr('Background task')} · ${tr('Phases completed')} · ${count}` }
+  const label = taskActive(task) ? tr('Phases completed') : taskLabel(task.status)
+  return { count, title: `${tr('Background task')} · ${label} · ${count}` }
+}
+
+export function taskLink(task: BackgroundTask) {
+  const { count, title } = taskProgress(task)
+  const [glyph, style] = taskActive(task) ? ['route', '']
+    : task.status === 'completed' ? ['check', ' task-done'] : ['pause', ' task-paused']
+  return button('open', glyph, count, task.id, 'icon task-link' + style, title)
+}
+
+// The worker writes the phase header before requesting the answer. A
+// cached header, or a reply to a later question, cannot confirm delivery.
+export function taskResultLoaded(task: BackgroundTask, messages: Message[]) {
+  if (taskActive(task)) return false
+  if (task.status !== 'completed') return true
+  const last = messages.findLastIndex(m => m.role === 'user' && m.taskRun === task.runId && m.phase === task.phases)
+  if (last < 0) return false
+  const reply = messages.find((m, n) => n > last && (m.role === 'user' || m.role === 'assistant'))
+  return reply?.role === 'assistant'
 }
 
 function refreshTaskLink(task: BackgroundTask) {
@@ -26,10 +52,7 @@ function refreshTaskLink(task: BackgroundTask) {
 
 export function taskCard(task: BackgroundTask) {
   const { status, prompt, completed, phases, runId } = task
-  const label = {
-    running: tr('Working'), stopping: tr('Stopping…'), stopped: tr('Stopped'),
-    failed: tr('Task failed with an error'), interrupted: tr('Interrupted'), completed: tr('Done'),
-  }[status]
+  const label = taskLabel(status)
   const control = status === 'running' ? button('taskStop', 'stop', tr('Stop'), runId)
     : resumable(task) ? button('taskResume', 'play', tr('Resume'), runId) : ''
   return `<section class="task-card" data-status="${h(status)}" tabindex="-1" aria-label="${h(tr('Background task'))}">
@@ -117,7 +140,8 @@ export function backgroundTasks(app: Workspace, view: TaskView) {
     if (!changed && !missed) return
     state.task = task
     if (taskActive(previous) && !taskActive(task) && !app.pending) state.busy = false
-    const navigation = taskActive(previous) !== taskActive(task) || previous?.id !== task?.id
+    const navigation = taskActive(previous) !== taskActive(task) || previous?.id !== task?.id ||
+      previous?.runId !== task?.runId || (!taskActive(task) && previous?.status !== task?.status)
     if (navigation) view.redraw()
     else if (task && !here(task.id)) refreshTaskLink(task)
     if (changed && app.page === 'chat' && (navigation || task?.id === app.chatId))

@@ -6,6 +6,8 @@ Use a background task when Hex needs several passes over a question. For example
 2. Choose **2 to 12 phases** and select **Start task**. The goal can contain up to 8,192 UTF-8 bytes.
 3. Keep the tab open to watch progress or return to the same chat later. The Rattle engine keeps working after the browser disconnects. The server and model provider must stay available.
 
+If you switch chats, the header shows how many phases have finished. A check mark means the final answer is ready. A pause icon means the task stopped, failed or was interrupted. Select the count to open the chat and review the result. This shortcut stays in the current tab until you view the result, reload the page or replace the task. Opening it never resumes a task.
+
 The first phase gathers evidence. Intermediate phases investigate open questions. The last phase summarizes the findings and unresolved issues. Each phase gets the configured model step limit, including a final turn reserved for an answer. A three-phase task with a six-step limit can use up to 18 model steps in one uninterrupted run. Resuming a partially executed phase can incur additional calls.
 
 ## What Hex can access

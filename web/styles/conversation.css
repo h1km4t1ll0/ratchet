@@ -353,6 +353,9 @@ details pre {
   gap: 4px;
   padding-inline: 5px;
 }
+#top .task-link.task-done {
+  color: var(--green);
+}
 #top .task-link .clip {
   font-size: 13px;
   line-height: 1.4;
