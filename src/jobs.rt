@@ -124,10 +124,30 @@ pub fn pause(id:&str,paused:bool)->Res<()> {
     persist(id,&job,paused,!paused,identity(&job)?)
 }
 
+// A damaged script record must never fall through to the prompt dispatcher.
+// Check the key and program again when reading under the workspace lock.
+fn stored_job(id: &str, source: &str) -> Res<Value> {
+    if source.len() > 32768 { return Err("Task record is too large.".to_string()); }
+    let job = json::parse(source)?;
+    if !gate::reports::task_record(
+        job.field("id").ok() == Some(id), job.get("localTool").is_ok(),
+        job.get("cron").is_ok(), job.get("executable").is_ok(),
+        job.get("script").is_ok(), job.field("script").is_ok_and(|s| !s.trim().is_empty()),
+    ) {
+        return Err("Invalid task definition.".to_string());
+    }
+    Ok(job)
+}
+
 #[unconfined]
 pub fn run(id:&str,scheduled:bool,guard:Option<&str>)->Res<bool> {
+    // Delivery belongs to the previous reservation, even if the current
+    // definition can no longer be parsed. Recovery never starts a new run.
+    if !scheduled && receipt::recover(id)? {
+        return Err("Previous report recovered. No new run started.".to_string());
+    }
     let source=db::load(&path(id)?,32768)?;
-    let job=json::parse(&source)?;
+    let job=stored_job(id,&source)?;
     let prompt=job.field("prompt")?;
     if job.get("revoked").is_ok() { return Err("The scheduled tool was revoked. Create a new report.".to_string()); }
     let session=format!("job-{id}");
@@ -135,8 +155,6 @@ pub fn run(id:&str,scheduled:bool,guard:Option<&str>)->Res<bool> {
     if scheduled {
         let next=job.get("next")?.number()?;
         if next==0 || next>start {return Ok(false);}
-    } else if receipt::recover(id)? {
-        return Err("Previous report recovered. No new run started.".to_string());
     }
     let token=receipt::reserve(id,&source,&job,scheduled,start,guard)?;
     let _=fs::remove_file(&crate::scope::temp("stop"));
@@ -166,9 +184,18 @@ pub fn tick()->Res<()> {
     }
     for id in db::list("jobs")? {
         if pending.contains(&id) {continue;}
-        let source=db::optional(&path(&id)?,32768)?;
+        // A database outage stops the scan. A malformed record only skips
+        // that task, so later jobs in the same tenant can still run.
+        let Ok(file) = path(&id) else {
+            eprintln!("scheduler: invalid task identifier");
+            continue;
+        };
+        let source=db::rpc("get",&file,"")?;
         if source.is_empty() {continue;}
-        let next=json::parse(&source)?.get("next")?.number()?;
+        let next = match stored_job(&id,&source).and_then(|job| job.get("next")?.number()) {
+            Ok(value) => value,
+            Err(error) => { eprintln!("job {id}: {error}"); continue; }
+        };
         if next==0 || next>now_ms(){continue;}
         let _guard=store::lock()?;
         if let Err(e)=run(&id,true,None){eprintln!("job {id}: {e}");}

@@ -407,19 +407,19 @@ class SavedPrograms(Interruptions, ReportChecks, CalendarChecks, unittest.TestCa
             self.call("resumeJob", SCHEDULE, error="executable" if not isinstance(digest, str) else "Invalid stored")
             self.assertEqual(self.db.records["jobs/daily"], record)
 
-    def test_interrupted_report_does_not_repeat_a_reserved_occurrence(self):
-        def serve_until(observed):
-            process = subprocess.Popen(["/engine", "serve"], env=self.env, stdout=subprocess.DEVNULL)
-            try:
-                deadline = time.monotonic() + 40
-                while not observed() and time.monotonic() < deadline:
-                    self.assertIsNone(process.poll())
-                    time.sleep(0.2)
-                self.assertTrue(observed())
-            finally:
-                process.terminate()
-                process.wait(timeout=10)
+    def serve_until(self, observed):
+        process = subprocess.Popen(["/engine", "serve"], env=self.env, stdout=subprocess.DEVNULL)
+        try:
+            deadline = time.monotonic() + 40
+            while not observed() and time.monotonic() < deadline:
+                self.assertIsNone(process.poll())
+                time.sleep(0.2)
+            self.assertTrue(observed())
+        finally:
+            process.terminate()
+            process.wait(timeout=10)
 
+    def test_interrupted_report_does_not_repeat_a_reserved_occurrence(self):
         # Keep the real next occurrence well outside the restart window.
         schedule = dict(SCHEDULE, cron=f"0 {(time.gmtime().tm_hour + 6) % 24} * * *")
         self.call("createJob", schedule, [report()])
@@ -429,7 +429,7 @@ class SavedPrograms(Interruptions, ReportChecks, CalendarChecks, unittest.TestCa
         self.peer.replies = [report(OLD, "first occurrence")]
         self.db.refuse = "sessions/job-daily"
         self.db.refusals = 0
-        serve_until(lambda: self.db.refusals > 0)
+        self.serve_until(lambda: self.db.refusals > 0)
         self.pins(OLD)
         next_run = json.loads(self.db.records["jobs/daily"])["next"]
         self.assertGreater(next_run, 1)
@@ -437,7 +437,7 @@ class SavedPrograms(Interruptions, ReportChecks, CalendarChecks, unittest.TestCa
         self.db.refuse = None
         self.db.records["jobs/second"] = json.dumps(dict(job, id="second", next=1))
         self.peer.replies = [report(OLD, "second occurrence")]
-        serve_until(lambda: "second occurrence" in self.db.records.get("jobs", ""))
+        self.serve_until(lambda: "second occurrence" in self.db.records.get("jobs", ""))
         self.pins(OLD, OLD)
         self.assertEqual(json.loads(self.db.records["jobs/daily"])["next"], next_run)
         events = [json.loads(row) for row in self.db.records["jobs"].splitlines()]
@@ -461,16 +461,7 @@ class SavedPrograms(Interruptions, ReportChecks, CalendarChecks, unittest.TestCa
         self.db.records["jobs/daily"] = json.dumps(dict(job, next=1))
         self.peer.requests = []
         self.peer.replies = [report(NEW, "unreviewed")]
-        process = subprocess.Popen(["/engine", "serve"], env=self.env, stdout=subprocess.DEVNULL)
-        try:
-            deadline = time.monotonic() + 40
-            while "jobs" not in self.db.records and time.monotonic() < deadline:
-                self.assertIsNone(process.poll())
-                time.sleep(0.2)
-            self.assertIn("jobs", self.db.records)
-        finally:
-            process.terminate()
-            process.wait(timeout=10)
+        self.serve_until(lambda: "jobs" in self.db.records)
         self.pins(OLD)
         advanced = json.loads(self.db.records["jobs/daily"])
         self.assertGreater(advanced["next"], 1)

@@ -1,3 +1,19 @@
+/// Classify a stored task before reserving a run. A cron record needs
+/// nonblank source. An executable field alone cannot authorize a prompt.
+#[total]
+pub fn task_record(same: bool, local: bool, cron: bool, pinned: bool, script: bool, nonblank: bool) -> bool
+    ensures { result ≡ (same && ((local && ((not cron && not script) && pinned)) || (not local && ((script && nonblank) || (not script && (not cron && not pinned)))))) }
+    ensures identity { result ≡ true → same ≡ true }
+    ensures scheduled { result ≡ true → cron ≡ true → (script && nonblank) ≡ true }
+    ensures prompt { result ≡ true → (not local && not script) ≡ true → (not cron && not pinned) ≡ true }
+    ensures report { result ≡ true → local ≡ true → (pinned && not script) ≡ true }
+{
+    if !same { false }
+    else if local { !cron && !script && pinned }
+    else if script { nonblank }
+    else { !cron && !pinned }
+}
+
 /// At the end of the script, only a synthetic transform probe or a
 /// pending model step can proceed without visible report text.
 #[total]

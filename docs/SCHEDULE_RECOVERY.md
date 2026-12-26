@@ -22,6 +22,10 @@ An unknown outcome is never shown as a successful report. Its machine-readable s
 
 The next scheduler pass reconciles pending records before processing due tasks, including entries whose task has since been paused or removed. It skips any other occurrence of the recovered job until a later pass. A manual request that finds a stranded receipt delivers it and returns without running again. A new explicit run after delivery is a separate action. A future scheduled occurrence is also independent.
 
+If one task record is unreadable, oversized or belongs to a different task ID, the scheduler logs the problem and continues scanning the tenant. It leaves the record in place. A missing or malformed script on a cron task cannot turn its description into an agent request. Both **Run** and the scheduler check for an outstanding receipt before reading the current definition, so damage to that definition cannot hide a recorded report. A database error while listing or fetching tasks still stops the scan until the next poll.
+
+The [task record contract](../gate/src/reports.rt) checks the decision given the parsed fields. A cron task needs nonblank script text. A local report needs an executable field and cannot also carry a cron expression or script. A plain interval prompt carries neither script nor executable. The engine checks the actual fields again under the workspace lock. Parsing, digest validation, database availability and delivery are separate runtime checks.
+
 ### Guarantee and boundary
 
 The [Rattle gate](../gate/src/lib.rt) proves the dispatch decision given binding, token validity, freshness and recorded state. Recovery cannot dispatch. A fresh recorded result cannot be admitted. The engine still builds through theorem and verdict. SQL transaction semantics, comparison inputs, storage availability and actual side effects require independent tests. The approval digest identifies the expected build. It does not establish that the job finished.
