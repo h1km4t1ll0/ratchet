@@ -8,7 +8,8 @@
 }
 .thought-toggle {
   gap: 9px;
-  padding: 2px 6px 2px 2px;
+  padding: 4px 11px 4px 3px;
+  min-height: 44px;
   border-radius: 12px;
   font-size: 14px;
   line-height: 1.35;
@@ -16,8 +17,19 @@
   max-width: 100%;
 }
 .thought-toggle .hex {
-  height: 34px;
+  height: 36px;
   margin-right: 2px;
+}
+.thought-label {
+  overflow-wrap: anywhere;
+}
+.thought-toggle[aria-expanded='true'] {
+  color: var(--ink);
+  background-color: #ffffff07;
+}
+.thought-toggle:hover {
+  color: var(--ink);
+  background-color: #ffffff0f;
 }
 .thought-toggle time {
   font-variant-numeric: tabular-nums;
@@ -28,12 +40,13 @@
 }
 .thought-toggle svg {
   color: #a7aab2;
+  transform: rotate(-90deg);
 }
 .thought-toggle[aria-expanded='true'] svg {
-  transform: rotate(180deg);
+  transform: rotate(0);
 }
-.thought.is-thinking .hex {
-  height: 46px;
+.thought-toggle:is(:hover, [aria-expanded='true']) svg {
+  color: var(--hot);
 }
 .thought.is-thinking .thought-label {
   color: #ffb389;
@@ -71,8 +84,8 @@
   animation-delay: -0.15s;
 }
 .thought-body {
-  margin: 6px 0 7px 12px;
-  padding: 3px 14px 5px 19px;
+  margin: 9px 0 7px 15px;
+  padding: 3px 14px 5px 21px;
   max-height: min(32dvh, 15rem);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -92,9 +105,7 @@
   outline-offset: 3px;
 }
 .thought.is-thinking .thought-body {
-  margin-left: 16px;
   border-inline-start-color: #a86441;
-  padding-inline-start: 24px;
 }
 .thought.is-thinking:not(.writing) .thought-body::after {
   content: '';
@@ -108,7 +119,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .thought-toggle svg {
-    transition: transform 150ms ease-out;
+    transition: color 140ms, transform 160ms ease-out;
   }
   .thought-body:not([hidden]) {
     animation: disclose 160ms ease-out;
@@ -139,7 +150,7 @@
   .thought-toggle {
     gap: 7px;
   }
-  .thought.is-thinking .thought-body {
+  .thought-body {
     padding-inline: 16px 3px;
   }
 }

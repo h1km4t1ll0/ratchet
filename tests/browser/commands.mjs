@@ -3,13 +3,68 @@ import { checkCountEditor } from './counts.mjs'
 import { checkFilters } from './tables.mjs'
 import { base, requests } from './fixture.mjs'
 
+async function checkNavigation(page) {
+  const menu = page.locator('#top [data-act=menu]')
+  const rail = page.locator('#rail')
+  const close = rail.locator('[data-act=menu]')
+  const on = locator => locator.evaluate(el => document.activeElement === el)
+  const expanded = async value => {
+    await page.waitForFunction(value =>
+      document.querySelector('#top [data-act=menu]')?.getAttribute('aria-expanded') === String(value), value)
+    assert.equal(await rail.evaluate(el => el.inert), !value)
+  }
+  await expanded(true)
+  assert.equal(await menu.getAttribute('aria-controls'), 'rail')
+  assert.equal(await rail.locator('.recent .active[aria-current=page]').count(), 1)
+  const composer = page.locator('#compose textarea')
+  await composer.focus()
+  await page.keyboard.press('Control+b')
+  await expanded(false)
+  assert.ok(await on(composer), 'collapsing navigation preserves the draft focus')
+  await menu.click()
+  await expanded(true)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 320, height: 550 })
+  await expanded(false)
+  assert.ok(await page.locator('#top').evaluate(el => el.scrollWidth <= el.clientWidth))
+  await menu.click()
+  await expanded(true)
+  assert.ok(await on(close))
+  assert.ok(await page.locator('main').evaluate(el => el.inert))
+  assert.ok(await rail.evaluate(el => !el.getAnimations().length && el.scrollWidth <= el.clientWidth))
+  await page.keyboard.press('Shift+Tab')
+  assert.ok(await on(rail.locator('.account')))
+  // A background poll replaces the rail's children with a fresh template.
+  await rail.evaluate(el => {
+    const fresh = el.cloneNode(true)
+    el.querySelector('.agent-nav').open = true
+    el.replaceChildren(...fresh.childNodes)
+  })
+  assert.ok(await on(rail.locator('.account')), 'a poll retains the focused control')
+  assert.ok(await rail.locator('.agent-nav').evaluate(el => el.open))
+  await page.keyboard.press('Tab')
+  assert.ok(await on(close))
+  await page.keyboard.press('Escape')
+  await expanded(false)
+  assert.ok(await on(menu))
+  await menu.click()
+  await expanded(true)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.waitForSelector('body:not(.open) main:not([inert])')
+  await expanded(true)
+  await page.emulateMedia({ reducedMotion: null })
+  console.log('PASS  sidebar shortcuts, mobile focus, resize and reduced motion')
+}
+
 export async function checkCommands(page, click) {
   await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 1280, height: 800 })
   await click('[data-act=backChat]')
   await page.waitForSelector('.author')
   assert.equal(await page.locator('.thought-toggle').count(), 0, 'reasoning is ephemeral')
+  await checkNavigation(page)
   await click('#rail [data-id=access]')
+  await page.waitForSelector('#rail .account[aria-current=page]')
   await click('[data-act=manageMember]')
   assert.equal(await page.inputValue('#changeRole [name=username]'), 'reader')
   await page.keyboard.press('Escape')

@@ -52,9 +52,49 @@ function holdReportLink(feed: HTMLElement) {
   }
 }
 
+// A poll can insert earlier steps, replace a task card or change a tool's
+// output. Match the request, never just the position or the visible title.
+function disclosureKey(row: HTMLDetailsElement) {
+  if (row.matches('.task-outline')) return 'task:' + row.closest<HTMLElement>('.task-card')?.dataset.run
+  if (row.dataset.trace) return 'trace:' + row.dataset.trace + ':' + row.querySelector('pre')?.textContent
+  const plan = row.closest<HTMLElement>('[data-token]')?.dataset.token
+  const label = row.querySelector('summary')?.textContent
+  return JSON.stringify([row.className, plan, plan ? label : row.textContent])
+}
+
+function keepDisclosures(current: Element, next: Element, feed: HTMLElement) {
+  const previous = new Map<string, HTMLDetailsElement[]>()
+  for (const row of current.querySelectorAll('details')) {
+    if (row.closest('#chatEdit')) continue
+    const key = disclosureKey(row)
+    if (!previous.has(key)) previous.set(key, [])
+    previous.get(key)!.push(row)
+  }
+  let restore: (() => void) | undefined
+  for (const row of next.querySelectorAll('details')) {
+    const original = previous.get(disclosureKey(row))?.shift()
+    if (!original) continue
+    // Set before the DOM comparison. An open child alone should never
+    // cause a parent to be replaced or reset a scrolled tool result.
+    row.open = original.open
+    const active = original.querySelector<HTMLElement>(':scope > summary:focus')
+    if (!active || feed.closest('[inert]')) continue
+    const top = active.getBoundingClientRect().top
+    restore = () => {
+      if (feed.closest('[inert]') || (document.activeElement !== active && document.activeElement !== document.body)) return
+      const target = active.isConnected ? active : row.querySelector<HTMLElement>(':scope > summary')
+      if (!target?.isConnected) return
+      target.focus({ preventScroll: true })
+      feed.scrollTop += target.getBoundingClientRect().top - top
+    }
+  }
+  return restore
+}
+
 export function workspaceView(app: Workspace, { drafts, isChecking, bind, repaint }: View) {
   // Only announce a run observed in this tab under this login. Keep no chat content.
   let watched: { user: Workspace['user']; id: string; runId: string } | undefined
+  let rendered: { user: Workspace['user']; id: string } | undefined
 
   function holdEditor() {
     const editor = $<HTMLFormElement>('#feed .thread > #chatEdit')
@@ -99,19 +139,18 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
     const { state: s, user: me, chatId: id, pending, messages } = app
     const feed = $('#feed')
     if (!feed) return
-    const restoreLink = force ? undefined : holdReportLink(feed)
-    const reviewing = restoreLink || feed.querySelector('[data-task-report]:focus-within')
+    // Sending a new question forces a scroll to the end of the same chat.
+    // Only an actual change of chat or user resets its disclosures.
+    const current = rendered?.user === me && rendered.id === id ? feed.querySelector('.thread') : null
+    rendered = { user: me, id }
+    const restoreLink = current && !force ? holdReportLink(feed) : undefined
+    const reviewing = restoreLink || feed.querySelector('[data-task-report]:focus-within, details:focus-within, .thought:focus-within')
     const pin = !reviewing && feed.scrollHeight - feed.scrollTop - feed.clientHeight < 140
     const previousY = feed.scrollTop
-    // Tool traces can arrive before the card. Only the same run may
-    // inherit an expanded outline, regardless of its position in chat.
-    const expandedRun = feed.querySelector('.task-outline[open]')?.closest<HTMLElement>('.task-card')?.dataset.run
-    const details = () => [...feed.querySelectorAll('details')].filter(row => !row.closest('#chatEdit, .task-outline'))
-    const expanded = details().map(row => row.open)
     const fragment = document.createElement('template')
     fragment.innerHTML = renderFeed(s, messages, pending, me.role === 'admin', id, isChecking(), me.tenant)
-    const current = feed.querySelector('.thread'),
-      next = fragment.content.querySelector('.thread')
+    const next = fragment.content.querySelector('.thread')
+    const restoreSummary = current && next ? keepDisclosures(current, next, feed) : undefined
     if (current && next) {
       // A schedule editor is local to this thread, not a message. Keep the
       // original node (including focus, base and pending comparisons) only
@@ -123,11 +162,7 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
         if (!to[i]) from[i].remove()
         else if (!from[i]) current.append(to[i])
         else if (from[i].getAttribute('data-thought') && from[i].getAttribute('data-thought') === to[i].getAttribute('data-thought')) continue
-        else if (
-          !from[i].isEqualNode(to[i]) &&
-          !(from[i].hasAttribute('open') && to[i].tagName === 'DETAILS' && from[i].innerHTML === to[i].innerHTML)
-        )
-          from[i].replaceWith(to[i])
+        else if (!from[i].isEqualNode(to[i])) from[i].replaceWith(to[i])
       }
       if (editor) placeEditor(current, editor)
     } else feed.replaceChildren(fragment.content)
@@ -136,16 +171,12 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
     if (watched && task && watched.user === me && watched.id === id && task.runId === watched.runId &&
         task.id === id && !feed.closest('[inert]') && feed.querySelector('.task-card') && taskResultLoaded(task, messages))
       watched = undefined
-    if (!force) {
-      details().forEach((el, i) => (el.open = !!expanded[i]))
-      if (expandedRun && task?.runId === expandedRun)
-        feed.querySelector('.task-card .task-outline')?.setAttribute('open', '')
-    }
     mountReasoning(feed, id)
     bind($<HTMLFormElement>('#chatPlan'))
     repaint()
     restrict()
     feed.scrollTop = pin || force ? feed.scrollHeight : previousY
+    if (!force) restoreSummary?.()
     restoreLink?.()
     const send = $<HTMLButtonElement>('.send')
     if (!send) return

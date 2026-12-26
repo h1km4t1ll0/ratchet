@@ -1,26 +1,78 @@
 /* Conversations occupy the scrollable middle of the rail. */
 #rail {
-  padding: 0 12px 10px;
+  padding: env(safe-area-inset-top) 12px max(10px, env(safe-area-inset-bottom));
   width: 264px;
   max-width: 89vw;
+  border-right-color: #ffffff10;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 #rail .brand {
   height: 64px;
-  font-size: 19px;
+  font-size: 20px;
   letter-spacing: -0.7px;
   gap: 9px;
+  padding-inline: 10px 0;
 }
 #rail .brand img {
-  width: 24px;
+  width: 25px;
+  height: 25px;
+}
+#rail :is(button, summary):focus-visible {
+  outline: 2px solid var(--hot);
+  outline-offset: -2px;
+}
+#rail button:not(.icon),
+#rail summary {
+  border-radius: 9px;
+  gap: 11px;
+}
+#rail button:not(.new):hover,
+#rail summary:hover {
+  color: var(--ink);
+  background: #ffffff0f;
+}
+#rail button:hover svg,
+#rail summary:hover svg {
+  color: inherit;
 }
 #rail .new {
-  margin-bottom: 4px;
-  border: 0;
-  border-radius: 11px;
+  margin-bottom: 5px;
+  min-height: 43px;
+  padding: 8px 10px;
+  background: #ff8a4c10;
+  border: 1px solid #ff8a4c30;
+  color: #ffbf9b;
+  font-weight: 550;
+  flex: none;
+}
+#rail .new:hover {
+  border-color: #ff8a4c56;
+  background: #ff8a4c1c;
+  color: #ffd2b8;
+}
+#rail .new kbd {
+  color: #c9b9af;
+  background: #15121159;
+  border: 1px solid #ffe2cc24;
+  border-radius: 5px;
+  padding: 1px 5px;
+  white-space: nowrap;
+  font: 500 11px/1.5 system-ui, sans-serif;
 }
 #rail .navtitle {
-  margin-top: 20px;
-  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 12px 8px;
+  color: var(--dim);
+  font-weight: 550;
+}
+#rail .navtitle::after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: #ffffff12;
 }
 .recent,
 .agent-nav > div,
@@ -29,18 +81,35 @@
   scrollbar-width: thin;
   overscroll-behavior: contain;
 }
-.recent button {
-  font-size: 14px;
-  min-height: 37px;
-  display: flex;
-  border-radius: 10px;
+.recent {
+  scrollbar-gutter: stable;
 }
-.recent button.active {
-  background: #2b2c2f;
+#rail .recent button {
+  position: relative;
+  display: flex;
+  min-height: 38px;
+  font-size: 14px;
+  padding-inline: 13px 10px;
+}
+#rail button[aria-current='page'] {
+  background: #ffffff12;
+  color: var(--ink);
+  font-weight: 550;
+}
+#rail .recent button.active::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  width: 3px;
+  height: 15px;
+  background: var(--hot);
+  border-radius: 2px;
 }
 #rail .foot {
+  flex: none;
   margin-top: 8px;
-  padding-top: 6px;
+  padding-top: 8px;
+  border-color: #ffffff12;
 }
 .agent-nav {
   border: 0;
@@ -54,15 +123,9 @@
   display: flex;
   align-items: center;
   padding: 10px 12px;
-  gap: 12px;
-  border-radius: 9px;
 }
 .agent-nav summary::-webkit-details-marker {
   display: none;
-}
-.agent-nav summary:hover {
-  background: #ffffff0d;
-  color: white;
 }
 .agent-nav summary svg {
   color: #999fa6;
@@ -70,21 +133,125 @@
 .agent-nav[open] summary svg:last-child {
   transform: rotate(180deg);
 }
+.agent-nav:has(.active) summary svg:first-child {
+  color: var(--hot);
+}
 .agent-nav > div {
   max-height: min(248px, 33dvh);
   overflow: auto;
-  padding-left: 9px;
+  margin-left: 20px;
+  border-left: 1px solid var(--line);
+  padding-left: 8px;
 }
 .agent-nav button {
   min-height: 36px;
-  padding: 8px 12px;
+  padding: 8px 10px;
   font-size: 13px;
 }
 #rail .account {
+  margin-top: 6px;
+  padding: 9px;
+}
+#rail .account small {
+  color: var(--dim);
   margin-top: 2px;
 }
-#top .clip {
+#rail .avatar {
+  min-width: 34px;
+  height: 34px;
+  background: #ff8a4c1c;
+  border: 1px solid #ff8a4c33;
+}
+
+/* The title yields space first. Keep task counters and buttons usable. */
+#top {
+  gap: 8px;
+  padding-inline: clamp(14px, 1.65vw, 26px);
+  border-color: #ffffff10;
+}
+#top > .clip {
   font-size: 15px;
+  letter-spacing: -0.2px;
+  line-height: 1.5;
+}
+#top button.icon,
+#top button.language {
+  min-height: 36px;
+  border-radius: 9px;
+}
+#top button.language {
+  border-color: #ffffff17;
+}
+#top button:is(.icon, .language):hover {
+  background: #ffffff10;
+  color: var(--ink);
+}
+#top .task-link {
+  background: #ff8a4c10;
+  padding-inline: 8px;
+}
+#top .task-link.task-done {
+  background: #70c9a011;
+}
+@media (min-width: 1050px) {
+  #top .online {
+    margin-inline: 9px;
+  }
+}
+@media (max-width: 800px) {
+  #rail .brand button {
+    padding: 11px;
+  }
+  #top {
+    gap: 4px;
+    padding-inline: 10px;
+  }
+  #rail .new kbd {
+    display: none;
+  }
+  body.open #rail {
+    box-shadow: 12px 0 38px #0004;
+    /* Make the close control focusable before the first slide-in frame. */
+    transition-property: transform;
+  }
+}
+@media (max-width: 550px), (min-width: 801px) and (max-width: 1049px) {
+  #top {
+    gap: 3px;
+    padding-inline: 6px;
+  }
+  #top .online {
+    gap: 0;
+    margin-inline: 6px;
+    font-size: 0;
+  }
+  #top .secondary .clip {
+    display: none;
+  }
+  #top button.secondary {
+    padding-inline: 7px;
+  }
+  #top .icon {
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 420px) {
+  #top button.language svg {
+    display: none;
+  }
+  #top button:is(.icon, .secondary, .language) {
+    padding-inline: 5px;
+    min-width: 30px;
+  }
+  #top > .clip {
+    font-size: 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #rail, #rail *, #top button, #veil {
+    transition: none;
+    animation: none;
+  }
 }
 #feed .suggestions button {
   border-radius: 20px;

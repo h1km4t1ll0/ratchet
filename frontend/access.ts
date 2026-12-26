@@ -29,7 +29,7 @@ const layout = (title: string, desc: string, body: string) =>
   `<div class="scroll"><div class="page"><h1>${title}</h1><p>${desc}</p>${body}</div></div>`
 export function login(setup: boolean) {
   return `<div class="auth-wrap">${languageButton()}<div class="auth-panel">
- <div class="brand"><img src="/mark.svg" alt="">Ratchet<span class="hex" aria-hidden="true"></span></div>
+ <div class="brand"><img src="/ratchet-3d.webp" width="56" height="56" alt="">Ratchet</div>
  <form id="${setup ? 'bootstrap' : 'login'}">
  <h1>${setup ? tr('Create your account') : tr('Sign in to Ratchet')}</h1>
  <p>${setup ? tr('You will become the administrator of this workspace.') : tr('Sign in to your workspace.')}</p>

@@ -13,6 +13,7 @@ import { h, button, ib, date } from '../controls.js'
 import { csvAction, exportCard, csvReadback } from './exports.js'
 import { fileCount } from '../hex/counts.js'
 import { toolPlan, packingBreakdown } from '../hex/preview.js'
+import { tools } from '../ui.js'
 
 export function chat() {
   const trigger = 'type="button" aria-haspopup="dialog" aria-controls="quick" aria-expanded="false"'
@@ -37,6 +38,32 @@ function verificationShortcut() {
   </button>`
 }
 
+function welcome(s: State, admin: boolean) {
+  const offline = s.config.provider === 'offline'
+  const files = s.config.tools.split(',').includes('list')
+  const shortcuts = [
+    admin ? button('limitExample', null, tr('Check a text limit')) : '',
+    button('chatSchedule', null, tr('Schedule a task')),
+    files ? button('run', null, s.project ? tr('Project root') : tr('Show files'), s.project ? '/project' : '/list') : '',
+    offline ? button('picker', null, tr('Connect model')) : button('commands', null, tr('All commands')),
+    admin ? verificationShortcut() : '',
+  ]
+  return `<div class="empty">
+    <div class="greeting">
+      <button type="button" class="hex-play" data-act="hex" title="${tr('Hex · Ferret mechanic')}" aria-label="${tr('Change Hex’s pose')}">
+        <span class="hex" data-pose="ready" aria-hidden="true"></span>
+        <picture aria-hidden="true">
+          <source media="(prefers-reduced-motion: no-preference)" srcset="/ratchet-turn.webp">
+          <img width="112" height="112" src="/ratchet-3d.webp" alt="">
+        </picture>
+      </button>
+      <h1>${tr('What can Hex do for you?')}</h1>
+      <p>${offline ? tr('Start with tools or connect a model.') : tr('Ask a question or schedule a recurring task.')}</p>
+    </div>
+    <div class="suggestions">${shortcuts.join('')}</div>
+  </div>`
+}
+
 export function feed(s: State, messages: Message[], waiting: boolean, admin: boolean, session: string, checkingScript = false, tenant = 'default') {
   const current = admin && s.task?.id === session ? s.task : null
   // Keep the summary with the last phase. A later question or a tool
@@ -46,12 +73,7 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
   const next = last < 0 ? -1 : messages.findIndex((m, n) => n > last && m.role === 'user')
   const reports = current && (!done || last >= 0) ? taskReports(current, messages) : null
   const task = current && reports ? taskCard(current, reports) : ''
-  if (!messages.length && !waiting && !task)
-    return `<div class="empty">
-   <button type="button" class="hex-play" data-act="hex" title="${tr('Hex · Ferret mechanic')}" aria-label="${tr('Change Hex’s pose')}"><span class="hex" data-pose="ready" aria-hidden="true"></span></button>
-   <h1>${tr('What can Hex do for you?')}</h1>
-   <p>${s.config.provider === 'offline' ? tr('Start with tools or connect a model.') : tr('Ask a question or schedule a recurring task.')}</p>
-   <div class="suggestions">${admin ? verificationShortcut() + button('limitExample', 'tool', tr('Check a text limit')) : ''}${button('chatSchedule', 'clock', tr('Schedule a task'))}${s.config.tools.split(',').includes('list') ? (s.project ? button('run', 'folder', tr('Project root'), '/project') : button('run', 'folder', tr('Show files'), '/list')) : ''}${s.config.provider === 'offline' ? button('picker', 'model', tr('Connect model')) : button('commands', 'terminal', tr('All commands'))}</div></div>`
+  if (!messages.length && !waiting && !task) return welcome(s, admin)
   return `<div class="thread">${messages
     .map((m, n) => {
       const text = h(m.content)
@@ -117,7 +139,7 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
       let path = ''
       try {
         const action = JSON.parse(m.content)
-        tool = action.tool
+        tool = typeof action.tool === 'string' ? action.tool : ''
         if (m.role === 'action' && operand(messages, n) &&
           (observation === 'true' || observation === 'false' || /^(?:0|[1-9]\d{0,15})$/.test(observation))) {
           if (tool === 'preview_tool' && messages[n + 2]?.role === 'plan') return ''
@@ -148,10 +170,18 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
         }
         path = typeof action.path === 'string' ? action.path : tool === 'list' ? '.' : ''
       } catch {}
-      const outside = path.startsWith('/') && observation.startsWith('error: ')
-      const label = path === '.' ? 'workspace' : path
+      const failed = observation.startsWith('error: ')
+      const outside = path.startsWith('/') && failed
+      const label = path === '.' ? tr('Workspace') : path
       const warning = outside ? `<div class="msg danger pre">${h(tr(observation.slice(7)))}</div>` : ''
-      return `<details><summary>${tr('Tool')} · ${h(tool)}${label ? ' · ' + h(label) : ''}</summary><pre>${text}</pre><pre>${h(observation)}</pre></details>${warning}`
+      const [glyph, title] = Object.hasOwn(tools, tool) ? tools[tool] : ['tool', tool || tr('Tool')]
+      const status = failed ? `<small class="danger">${tr('Error')}</small>` : ''
+      const output = observation
+        ? `<small>${tr('Actual output')}</small><pre dir="auto"${failed ? ' class="danger"' : ''}>${h(observation)}</pre>` : ''
+      return `<details class="tool-trace" data-trace="${h(m.time)}">
+        <summary>${i(glyph, 16)}<span><bdi>${h(title)}</bdi>${status}${label ? `<bdi class="trace-target">${h(label)}</bdi>` : ''}</span></summary>
+        <div class="trace-data"><small>${tr('Input')}</small><pre dir="ltr">${text}</pre>${output}</div>
+      </details>${warning}`
     })
     .join('')}${next < 0 ? task : ''}${waiting ? `<p class="row" role="status"><span class="hex" data-pose="dive" aria-hidden="true"></span>${checkingScript ? tr('Writing and checking the script') : tr('Working on it…')}</p>` : ''}</div>`
 }

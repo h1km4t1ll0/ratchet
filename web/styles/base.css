@@ -5,16 +5,17 @@
   color-scheme: dark;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
-  --bg: #18191b;
-  --panel: #202225;
-  --rail: #121315;
+  --bg: #18191c;
+  --panel: #212327;
+  --rail: #121316;
   --line: #303236;
-  --dim: #a3a6ae;
+  --dim: #adb1ba;
   --ink: #f4f4f5;
   --hot: #ff884d;
   --green: #70c9a0;
   font:
-    14px/1.5 -apple-system,
+    14px/1.5 system-ui,
+    -apple-system,
     BlinkMacSystemFont,
     'Segoe UI',
     Arial,
@@ -231,9 +232,11 @@ header .clip {
   color: #e3e4e6;
 }
 .primary {
-  background: var(--hot);
+  background: linear-gradient(#ff975f, var(--hot));
   color: #271408;
   font-weight: 600;
+  border-radius: 11px;
+  box-shadow: inset 0 1px #ffffff33;
 }
 .primary:hover {
   background: #ffa06b;

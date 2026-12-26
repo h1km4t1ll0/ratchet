@@ -13,6 +13,8 @@ interface Turn {
   live: boolean
   writing: boolean
   open: boolean
+  toggled?: boolean
+  readingAt?: number
   truncated?: boolean
   text: string
 }
@@ -30,7 +32,7 @@ function update(turn: Turn) {
   const feed = root.closest('#feed')!
   const pin = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 72
   const body = root.querySelector<HTMLElement>('.thought-body')!
-  const follow = body.scrollHeight - body.scrollTop - body.clientHeight < 24
+  const follow = !body.hidden && body.scrollHeight - body.scrollTop - body.clientHeight < 24
   root.classList.toggle('is-thinking', turn.live)
   root.classList.toggle('writing', turn.writing)
   const title = turn.live ? (turn.writing ? tr('Preparing the answer') : tr('Thinking')) : tr('Reasoning')
@@ -44,12 +46,15 @@ function update(turn: Turn) {
   clock.hidden = elapsed < 100
   const formatted = turn.format!.format(elapsed / 1000)
   if (clock.textContent !== formatted) clock.textContent = formatted
+  const opening = turn.open && body.hidden
+  if (!turn.open && !body.hidden) turn.readingAt = turn.toggled ? body.scrollTop : 0
   body.hidden = !turn.open
   // Plain text only. Never interpret provider output as markup or controls.
   const text = body.firstChild as Text
   if (text.length < turn.text.length) text.appendData(turn.text.slice(text.length))
-  if (follow && turn.open) body.scrollTop = body.scrollHeight
-  if (pin && turn.live) feed.scrollTop = feed.scrollHeight
+  if (opening) body.scrollTop = turn.readingAt ?? 0
+  else if (follow && turn.open && turn.live) body.scrollTop = body.scrollHeight
+  if (pin && turn.live && !root.matches(':focus-within')) feed.scrollTop = feed.scrollHeight
 }
 
 export function mountReasoning(feed: HTMLElement, session: string) {
@@ -71,6 +76,7 @@ export function mountReasoning(feed: HTMLElement, session: string) {
       <div class="thought-body" id="reason-${turn.time}" tabindex="0" role="region" aria-label="${tr('Reasoning')}" dir="auto"></div>`
     root.querySelector<HTMLElement>('.thought-body')!.append(document.createTextNode(''))
     root.querySelector<HTMLElement>('button')!.onclick = () => {
+      turn.toggled = true
       turn.open = !turn.open
       update(turn)
     }
@@ -139,7 +145,9 @@ export async function readReasoning(res: Response, session: string, question: Me
     reader.releaseLock()
     if (turn) {
       pause(turn)
-      turn.live = turn.open = turn.writing = false
+      turn.live = turn.writing = false
+      // Collapse the automatic preview, never a trace the reader reopened.
+      if (!turn.toggled && !turn.element?.deref()?.querySelector('.thought-body:focus')) turn.open = false
       update(turn)
     }
   }

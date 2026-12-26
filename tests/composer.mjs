@@ -48,6 +48,71 @@ export async function openEmptyChat(page, click) {
     document.querySelector('#view:not([inert]) #compose textarea') !== null, previous)
 }
 
+// Replay a poll with a newly arrived tool call ahead of the one being read.
+// Keep the fixture's actual conversation and composer intact.
+async function checkDisclosures(page) {
+  const size = page.viewportSize()
+  await page.setViewportSize({ width: 320, height: 600 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const sample = await page.evaluateHandle(async () => {
+    const { workspaceView } = await import('/app/view.js')
+    const feed = document.querySelector('#feed')
+    const saved = [...feed.childNodes]
+    feed.replaceChildren()
+    const action = time => ({
+      role: 'action', time, content: JSON.stringify({ tool: 'read', path: 'example/'.repeat(6) + '<img>.txt' }),
+    })
+    const reply = { role: 'observation', time: 23, content: '<svg onload=alert(1)>\n' + 'output\n'.repeat(50) }
+    const app = {
+      state: { config: { tools: 'read' } }, user: { role: 'admin' }, chatId: 'trace',
+      messages: [{ role: 'user', content: 'Request\n'.repeat(15), time: 1 }, action(22), reply],
+    }
+    const { thread } = workspaceView(app, { isChecking: () => false, bind() {}, repaint() {} })
+    thread()
+    return {
+      refresh() {
+        app.messages.splice(1, 0, action(12), { ...reply, time: 13 })
+        thread()
+      },
+      send() {
+        app.messages.push({ role: 'user', time: 24, content: 'Next message' })
+        thread(true)
+      },
+      switchChat() {
+        app.chatId = 'different-chat'
+        thread()
+      },
+      finish() { feed.replaceChildren(...saved) },
+    }
+  })
+  const header = page.locator('#feed .tool-trace > summary')
+  await header.press('Enter')
+  const position = await header.evaluate(el => {
+    el.scrollIntoView({ block: 'center' })
+    return el.getBoundingClientRect().top
+  })
+  assert.equal(await header.evaluate(el => getComputedStyle(el).listStyleType), 'none')
+  assert.equal(await header.evaluate(el => getComputedStyle(el, '::after').transitionDuration), '0s')
+  assert.equal(await page.locator('#feed .tool-trace img, #feed .tool-trace pre svg').count(), 0)
+  assert.match(await page.locator('.tool-trace pre').last().innerText(), /<svg onload=alert\(1\)>/)
+  assert.ok(await page.locator('#feed').evaluate(el => el.scrollWidth <= el.clientWidth))
+  await sample.evaluate(sample => sample.refresh())
+  assert.deepEqual(await header.evaluateAll(rows => rows.map(el => el.parentNode.open)), [false, true])
+  assert.ok(await header.last().evaluate(el => el === document.activeElement))
+  assert.ok(Math.abs((await header.last().boundingBox()).y - position) < 2)
+  await sample.evaluate(sample => sample.send())
+  assert.deepEqual(await header.evaluateAll(rows => rows.map(el => el.parentNode.open)), [false, true])
+  await header.last().press('Space')
+  assert.equal(await page.locator('.tool-trace[open]').count(), 0)
+  await header.last().press('Enter')
+  await sample.evaluate(sample => sample.switchChat())
+  assert.equal(await page.locator('.tool-trace[open]').count(), 0)
+  await sample.evaluate(sample => sample.finish())
+  await sample.dispose()
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.setViewportSize(size)
+}
+
 export async function testComposer(url, credentials, fixture) {
   await withChat(url, credentials, async (page, click) => {
     const text = page.locator('#compose textarea')
@@ -136,6 +201,7 @@ export async function testComposer(url, credentials, fixture) {
       await thought.press('Enter')
       assert.equal(await thought.getAttribute('aria-expanded'), 'false')
     }
+    if (fixture) await checkDisclosures(page)
     assert.equal(await page.locator('.mode-btn').getAttribute('data-mode'), 'ask')
     await text.fill('Second draft')
     await click('#rail [data-id=settings]')

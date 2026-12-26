@@ -1,10 +1,100 @@
-import { errorMessage } from '../dom.js'
+import { errorMessage, find as $, required } from '../dom.js'
 import { route, locationFor } from '../inside.js'
 import { tr } from '../i18n.js'
 import type { Workspace, Action } from './workspace.js'
-import { find as $ } from '../dom.js'
+
+// The rail and toolbar survive a refresh, but their buttons are replaced.
+// Follow the same classes used by menu clicks, Escape and route changes.
+function bindSidebar(app: Workspace, action: Action) {
+  const rail = required('#rail'), top = required('#top'), main = required('main')
+  const mobile = matchMedia('(max-width: 800px)')
+  const modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
+  const classes = document.body.classList
+  required('#veil').tabIndex = -1
+  let drawer = false
+  let focused: HTMLElement | null = null
+  let previous: { page: string; user: Workspace['user']; links: HTMLDetailsElement | null } | undefined
+  document.addEventListener('focusin', e => {
+    focused = e.target instanceof HTMLElement && rail.contains(e.target) ? e.target : null
+  })
+
+  function sync() {
+    const locked = classes.contains('locked')
+    if ((locked || !mobile.matches) && classes.contains('open')) classes.remove('open')
+    const overlay = classes.contains('open')
+    const expanded = !locked && (mobile.matches ? overlay : !classes.contains('closed'))
+    const inside = rail.contains(document.activeElement)
+    rail.inert = !expanded
+    main.inert = overlay
+    rail.setAttribute('role', overlay ? 'dialog' : 'navigation')
+    rail.ariaLabel = tr('Menu')
+    if (overlay) rail.setAttribute('aria-modal', 'true')
+    else rail.removeAttribute('aria-modal')
+    const menu = $('#top [data-act=menu]')
+    if (menu) {
+      menu.setAttribute('aria-controls', rail.id)
+      menu.setAttribute('aria-expanded', String(expanded))
+      menu.setAttribute('aria-keyshortcuts', 'Control+B Meta+B')
+      menu.ariaLabel = expanded ? tr('Close menu') : tr('Menu')
+      menu.title = menu.ariaLabel + ' · ' + modifier + ' B'
+    }
+    const title = $('#top > .clip')
+    if (title) title.title = title.textContent ?? ''
+    const next = $('#rail .new')
+    if (next) {
+      next.setAttribute('aria-keyshortcuts', 'Control+K Meta+K')
+      next.ariaLabel = tr('New chat')
+      required('kbd', next).textContent = modifier + ' K'
+    }
+    const current = app.page === 'access' ? $('#rail .account') : $('#rail .active')
+    current?.setAttribute('aria-current', 'page')
+    const links = $<HTMLDetailsElement>('#rail .agent-nav')
+    // A background task can refresh the entire rail while someone is
+    // navigating it by keyboard. Never carry focus across accounts or pages.
+    if (previous && previous.page === app.page && previous.user === app.user) {
+      if (links && previous.links && previous.links !== links) links.open = previous.links.open
+      const old = focused
+      if (expanded && old && !old.isConnected && document.activeElement === document.body) {
+        const replacement = [...rail.querySelectorAll<HTMLElement>('button, summary')].find(item =>
+          item.tagName === old.tagName && item.dataset.act === old.dataset.act && item.dataset.id === old.dataset.id)
+        replacement?.focus({ preventScroll: true })
+      }
+    }
+    if (!expanded || !focused?.isConnected) focused = null
+    previous = locked ? undefined : { links, page: app.page, user: app.user }
+
+    if (overlay && (!drawer || document.activeElement === document.body))
+      $('#rail [data-act=menu]')?.focus()
+    else if (!locked && !overlay && (drawer || (!expanded && inside)))
+      menu?.focus({ preventScroll: true })
+    drawer = overlay
+  }
+  const observer = new MutationObserver(sync)
+  observer.observe(document.body, { attributeFilter: ['class'] })
+  observer.observe(rail, { childList: true })
+  observer.observe(top, { childList: true })
+  mobile.addEventListener('change', sync)
+  sync()
+
+  document.addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.isComposing || app.modal.open || classes.contains('locked')) return
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === 'KeyB') {
+      if (e.target instanceof HTMLElement && e.target.isContentEditable) return
+      e.preventDefault()
+      if (!e.repeat) action('menu').catch(err => app.notice(errorMessage(err)))
+    }
+    if (!drawer || e.key !== 'Tab') return
+    const first = $('#rail [data-act=menu]'), last = $('#rail .account')
+    if (document.activeElement === (e.shiftKey ? first : last)) {
+      e.preventDefault()
+      const target = e.shiftKey ? last : first
+      target?.focus()
+    }
+  })
+}
 
 export function navigation(app: Workspace, action: Action, editJob: (id: string) => void) {
+  bindSidebar(app, action)
   const { render, modal, notice } = app
   let routing = false
   async function follow(): Promise<void> {

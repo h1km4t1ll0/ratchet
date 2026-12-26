@@ -18,6 +18,12 @@ configMapGenerator:
       - web/inside.js
       - web/mark.svg
       - web/models.js
+      - web/ratchet-3d.webp
+      - web/ratchet-turn.webp
+      - web/ratchet-ruler.webp
+      - web/ratchet-clock.webp
+      - web/ratchet-folder.webp
+      - web/ratchet-terminal.webp
       - web/ui.js
       - web/whisk.svg
   - name: ratchet-app
@@ -90,6 +96,7 @@ configMapGenerator:
       - web/styles/composer.css
       - web/styles/controls.css
       - web/styles/conversation.css
+      - web/styles/disclosures.css
       - web/styles/forms.css
       - web/styles/inside.css
       - web/styles/locale.css
@@ -103,6 +110,7 @@ configMapGenerator:
       - web/styles/settings.css
       - web/styles/skills.css
       - web/styles/tool-cases.css
+      - web/styles/workspace.css
   - name: ratchet-nginx
     files: [deploy/nginx.conf]
   - name: ratchet-schema

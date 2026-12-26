@@ -242,16 +242,6 @@ details {
   border-radius: 10px;
   font-size: 13px;
 }
-summary {
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-details pre {
-  white-space: pre-wrap;
-  max-height: 320px;
-  overflow: auto;
-  overflow-wrap: anywhere;
-}
 .page {
   padding: 48px 0 80px;
 }

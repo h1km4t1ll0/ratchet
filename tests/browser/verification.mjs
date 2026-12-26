@@ -2,6 +2,38 @@ import assert from 'node:assert/strict'
 import { readdirSync } from 'node:fs'
 import { base, proof, draft, messages, requests, snippet } from './fixture.mjs'
 
+async function checkWelcome(page) {
+  const gear = page.locator('.hex-play picture img')
+  await gear.waitFor()
+  // The verifier and other shortcuts must stay clickable below the
+  // centered composer, even while the artwork changes.
+  await page.waitForFunction(() => !document.querySelector('#feed').getAnimations().length)
+  let top
+  for (const [motion, source] of [['no-preference', '/ratchet-turn.webp'], ['reduce', '/ratchet-3d.webp']]) {
+    await page.emulateMedia({ reducedMotion: motion })
+    await page.waitForFunction(src => {
+      const img = document.querySelector('.hex-play picture img')
+      return img?.currentSrc.endsWith(src) && img.complete && img.naturalWidth > 0
+    }, source)
+    const position = await page.locator('#compose').evaluate(box => {
+      const bounds = box.getBoundingClientRect()
+      const shortcuts = [...document.querySelectorAll('.suggestions button')]
+      return {
+        top: bounds.top,
+        reachable: shortcuts.length > 0 && shortcuts.every(button => {
+          const r = button.getBoundingClientRect()
+          return r.top >= bounds.bottom && button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+        }),
+      }
+    })
+    top ??= position.top
+    assert.equal(position.top, top, 'loading the static gear must not move the composer')
+    assert.ok(position.reachable)
+  }
+  await page.emulateMedia({ reducedMotion: null })
+  console.log('PASS  desktop shortcuts stay reachable with animated and static artwork')
+}
+
 async function checkDismissedProof(page, click) {
   const size = page.viewportSize()
   for (const [width, action, op] of [[1280, 'verifyJob', 'verifyScript'], [320, 'testJob', 'previewScript']]) {
@@ -277,6 +309,7 @@ export async function checkVerification(page, click) {
   await compose.fill('')
   messages.length = 0
   await click('#rail [data-act=new]')
+  await checkWelcome(page)
   await page.setViewportSize({ width: 320, height: 680 })
   // Check all shipped languages and leave Russian selected for the repair flow.
   const locales = readdirSync('web/locales').filter(file => file.endsWith('.json')).map(file => file.slice(0, -5))
