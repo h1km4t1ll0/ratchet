@@ -41,7 +41,8 @@ The [Streamable HTTP transport](https://modelcontextprotocol.io/specification/20
 | TCP connection and socket write timeout | 3 seconds each |
 | Response read budget | 10 seconds per setup or discovery request, 60 seconds for the invocation |
 | HTTP response body | 256 KiB |
-| Catalog | 8 pages, 128 tools and 64 KiB in total |
+| Bridge catalog | 8 pages, 128 tools. Names and schema shapes are checked even for hidden tools. |
+| Catalog shown to Hex | 64 KiB of encoded JSON for allowed, supported tools. The same limit applies before an approved call. |
 | Tool names | 1–128 ASCII letters, digits, periods, underscores or hyphens |
 | Description | 4 KiB per tool |
 | Arguments | 16 KiB, one JSON object with unique keys |

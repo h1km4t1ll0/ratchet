@@ -60,6 +60,10 @@ class Remote(BaseHTTPRequestHandler):
                     schema['description'] = 'x' * 9000 + 'end of schema'
                 elif mode == 'chunked':
                     tool['description'] = 'Look up a café'
+            elif mode == 'large-hidden':
+                schema['description'] = 'x' * (72 * 1024)
+            elif mode == 'bad-hidden-schema':
+                schema['properties'] = []
             if 'cursor' not in req.get('params', {}) or mode == 'loop':
                 result['nextCursor'] = 'another'
         elif method == 'tools/call':
@@ -185,6 +189,24 @@ class McpChat(McpFixture):
             self.assertEqual(headers['mcp-protocol-version'], '2025-11-25')
         self.assertFalse(self.db.requests)
 
+    def test_hidden_schema_does_not_consume_the_catalog_limit(self):
+        self.remote.mode = 'large-hidden'
+        found = json.loads(self.api('chat', input='/mcp docs'))
+        schema = dict(type='object', properties={'query': {'type': 'string'}}, required=['query'])
+        self.assertEqual(found, [dict(name='find', description='Lookup', inputSchema=schema)])
+        self.assertEqual([req['params'] for req, _ in self.remote.calls if req['method'] == 'tools/list'],
+                         [{}, dict(cursor='another')])
+        self.remote.calls.clear()
+        self.invoke(True)
+
+    def test_oversized_allowed_catalog_is_rejected(self):
+        self.remote.mode = 'large-hidden'
+        self.env['RATCHET_MCP_SERVERS'] = json.dumps([dict(self.server, tools=['blocked', 'find'])])
+        error = self.api('chat', input='/mcp docs', fail=True)
+        self.assertIn('catalog is invalid or too large', error)
+        self.remote.calls.clear()
+        self.invoke(True, failed=True, dispatched=False)
+
     def test_negotiated_version_and_session_lifetime(self):
         self.remote.mode = 'stateless'
         self.api('chat', input='/mcp docs')
@@ -228,7 +250,7 @@ class McpChat(McpFixture):
 
     def test_bad_reply_cannot_expose_an_untrusted_catalog(self):
         for mode in ('wrong-id', 'string-id', 'wrong-rpc', 'loop', 'bad-schema', 'bad-required',
-                     'duplicate-name', 'double-event', 'truncated', 'changed-session'):
+                     'bad-hidden-schema', 'duplicate-name', 'double-event', 'truncated', 'changed-session'):
             with self.subTest(mode=mode):
                 self.remote.mode = mode
                 self.remote.calls = []

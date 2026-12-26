@@ -82,7 +82,8 @@ pub fn valid_name(name: &str) -> bool {
         name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
-fn add_tool(tool: &Value, names: &mut Vec<String>, supported: &mut Vec<String>, catalog: &mut String) -> Res<()> {
+fn add_tool(tool: &Value, allowed: &[String], names: &mut Vec<String>,
+    supported: &mut Vec<String>, catalog: &mut String) -> Res<()> {
     let name = tool.field("name")?;
     if !valid_name(name) || names.len() >= 128 || names.iter().any(|n| n.as_str() == name) {
         return Err(CATALOG.to_string());
@@ -112,6 +113,8 @@ fn add_tool(tool: &Value, names: &mut Vec<String>, supported: &mut Vec<String>, 
             }
         }
     }
+    // Validate every entry, but only allowed tools consume the catalog byte budget.
+    if !allowed.iter().any(|t| t.as_str() == name) { return Ok(()); }
     if !supported.is_empty() { catalog.push(','); }
     supported.push(name.to_string());
     catalog.push_str(&format!("{{\"name\":{},\"description\":{},\"inputSchema\":{}}}",
@@ -151,7 +154,7 @@ fn output(result: &Value) -> Res<String> {
 }
 
 #[unconfined]
-fn exchange(endpoint: &mut Endpoint, name: &str, args: &str) -> Res<String> {
+fn exchange(endpoint: &mut Endpoint, allowed: &[String], name: &str, args: &str) -> Res<String> {
     initialize(endpoint)?;
     let mut names = Vec::new();
     let mut supported = Vec::new();
@@ -163,7 +166,7 @@ fn exchange(endpoint: &mut Endpoint, name: &str, args: &str) -> Res<String> {
         let result = reply.get("result")?;
         match result.get("tools")? {
             Value::Array(tools) => {
-                for tool in tools { add_tool(tool, &mut names, &mut supported, &mut catalog)?; }
+                for tool in tools { add_tool(tool, allowed, &mut names, &mut supported, &mut catalog)?; }
             }
             _ => return Err(CATALOG.to_string()),
         }
@@ -191,24 +194,24 @@ fn exchange(endpoint: &mut Endpoint, name: &str, args: &str) -> Res<String> {
 }
 
 #[unconfined]
-fn run(url: &str, token: &str, name: &str, args: &str) -> Res<String> {
+fn run(url: &str, token: &str, allowed: &[String], name: &str, args: &str) -> Res<String> {
     let mut endpoint = transport::open(url, token)?;
-    let result = exchange(&mut endpoint, name, args);
+    let result = exchange(&mut endpoint, allowed, name, args);
     endpoint.close();
     result
 }
 
 #[unconfined]
-pub fn list(url: &str, token: &str) -> Res<String> {
-    run(url, token, "", "")
+pub fn list(url: &str, token: &str, allowed: &[String]) -> Res<String> {
+    run(url, token, allowed, "", "")
 }
 
 #[unconfined]
-pub fn call(url: &str, token: &str, name: &str, args: &str) -> Res<String> {
+pub fn call(url: &str, token: &str, allowed: &[String], name: &str, args: &str) -> Res<String> {
     if !valid_name(name) || args.len() > 16384 { return Err("Invalid MCP call.".to_string()); }
     let value = json::parse(args).map_err(|_| "Invalid MCP arguments.".to_string())?;
     if !matches!(&value, Value::Object(_)) { return Err("MCP arguments must be an object.".to_string()); }
     let encoded = json::encode(&value);
     if encoded.len() > 16384 { return Err("MCP arguments exceed 16 KiB.".to_string()); }
-    run(url, token, name, &encoded)
+    run(url, token, allowed, name, &encoded)
 }

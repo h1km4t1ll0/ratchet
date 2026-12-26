@@ -64,22 +64,6 @@ pub fn names() -> Vec<String> {
 }
 
 #[unconfined]
-fn discover(server: &Server) -> Res<String> {
-    let source = mcp::list(&server.url, &server.token)?;
-    let mut tools = Vec::new();
-    if let Value::Array(items) = &json::parse(&source)? {
-        for item in items {
-            let name = item.field("name")?;
-            if server.tools.iter().any(|t| t.as_str() == name) {
-                tools.push(json::encode(item));
-            }
-        }
-        return Ok(format!("[{}]", tools.join(",")));
-    }
-    Err("Invalid MCP response.".to_string())
-}
-
-#[unconfined]
 pub fn execute(action: &Value, top: bool, capable: bool, enabled: bool) -> Res<String> {
     let admin = scope::admin();
     if !admin || !top || !capable || !enabled { return Err(DENIED.to_string()); }
@@ -93,7 +77,9 @@ pub fn execute(action: &Value, top: bool, capable: bool, enabled: bool) -> Res<S
     }
     let (alias, name) = path.split_once('/').unwrap_or((path, ""));
     let server = entries.iter().find(|s| s.alias.as_str() == alias).ok_or(DENIED)?;
-    if path == alias && input.is_empty() { return discover(server); }
+    if path == alias && input.is_empty() {
+        return mcp::list(&server.url, &server.token, &server.tools);
+    }
     if !server.tools.iter().any(|t| t.as_str() == name) { return Err(DENIED.to_string()); }
 
     if input.len() > 16384 { return Err(ARGUMENTS.to_string()); }
@@ -107,5 +93,5 @@ pub fn execute(action: &Value, top: bool, capable: bool, enabled: bool) -> Res<S
     approval::ask(&json::parse(&review)?)?;
     if !gate::permit(admin, top, enabled, capable, true) { return Err(DENIED.to_string()); }
     relay::cancelled()?;
-    mcp::call(&server.url, &server.token, name, &body)
+    mcp::call(&server.url, &server.token, &server.tools, name, &body)
 }
