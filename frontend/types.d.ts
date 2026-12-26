@@ -53,6 +53,9 @@ export interface Message extends RunReceipt {
   decision?: string
   job?: string
   taskRun?: string
+  taskReport?: string
+  attempt?: string
+  base?: number
   phase?: number
   phases?: number
 }
@@ -137,6 +140,7 @@ export interface BackgroundTask {
   reviewPage?: string
   callLimit?: number
   callsUsed?: number
+  workerCalls?: number[]
   meteredCalls?: number
   reportedTokens?: number
   status: 'running' | 'stopping' | 'stopped' | 'failed' | 'interrupted' | 'completed'

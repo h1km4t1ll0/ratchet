@@ -4,7 +4,7 @@ import { tr } from '../i18n.js'
 import { mountReasoning } from '../chat/reasoning.js'
 import { icon } from '../art.js'
 import { button } from '../controls.js'
-import { feed as renderFeed } from '../chat/feed.js'
+import { feed as renderFeed, missionGoal } from '../chat/feed.js'
 import { taskActive, taskLink, taskResultLoaded } from '../chat/tasks.js'
 import { refreshEditLabels } from '../hex/schedule-edit.js'
 import type { Workspace } from './workspace.js'
@@ -115,8 +115,12 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
     const top = $('.recent')?.scrollTop || 0
     const railTop = required('#rail').scrollTop
     const task = me.role === 'admin' ? s.task : null
+    const goal = missionGoal(task)
+    const title = Array.from(goal || task?.prompt || '').slice(0, 64).join('')
     const sessions = task && !s.sessions.some(c => c.id === task.id)
-      ? [{ id: task.id, title: task.prompt.slice(0, 64) }, ...s.sessions] : s.sessions
+      ? [{ id: task.id, title }, ...s.sessions]
+      : task && goal ? s.sessions.map(c => c.id === task.id && c.title === task.prompt.slice(0, 64)
+        ? { ...c, title } : c) : s.sessions
     const unsent = [...drafts]
       .filter(([key]) => !sessions.some((c) => c.id === key))
       .map(([key, text]) => ({ id: key, title: `${tr('Draft')} · ` + text.trim().slice(0, 64) }))

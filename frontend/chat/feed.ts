@@ -64,6 +64,53 @@ function welcome(s: State, admin: boolean) {
   </div>`
 }
 
+// Only the private CLI supplies worker reservations. A chat name, the
+// prompt text and a model's JSON alone cannot identify a development run.
+export function missionGoal(task: State['task']): string | undefined {
+  const calls = task?.workerCalls
+  if (!task || task.id !== 'mission' || !/^[a-f0-9]{32}$/.test(task.runId) || task.phases !== 4 ||
+      task.parallelism !== 2 || task.callLimit !== 16 || !task.reviewState || task.autoResume ||
+      !Array.isArray(calls) || calls.length !== 5 || !calls.every((count, i) =>
+        Number.isInteger(count) && count >= (i < task.completed ? 1 : 0) && count <= (i < 3 ? 4 : 2)) ||
+      calls.reduce((sum, n) => sum + n, 0) !== task.callsUsed) return
+  const start = 'Prepare a small Rattle source edit for human review in the Ratchet repository.\nTask: '
+  const end = '\nThe host will apply your proposed literal replacements in a separate branch and run checks.\n'
+  const files = '\nAllowed files and their opening excerpts follow.\n'
+  const prompt = task.prompt
+  if (typeof prompt !== 'string' || !prompt.startsWith(start)) return
+  const boundary = prompt.indexOf(end)
+  if (boundary <= start.length || boundary !== prompt.lastIndexOf(end) || prompt.indexOf(files) < boundary) return
+  const goal = prompt.slice(start.length, boundary).trim()
+  return goal || undefined
+}
+
+// Keep the provider's original JSON accessible. A model review only
+// releases a draft, not proof of the candidate or a change to the checkout.
+function missionPatch(raw: string) {
+  if (raw.length > 65536) return
+  let proposal
+  try { proposal = JSON.parse(raw) } catch { return }
+  const heading = (value: unknown, limit: number) => typeof value === 'string' && value.trim() &&
+    !/[\p{Cc}\p{Cs}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(value) && new TextEncoder().encode(value).length <= limit
+  if (!proposal || Object.keys(proposal).length !== 3 || !heading(proposal.title, 120) ||
+      !heading(proposal.summary, 800) || !Array.isArray(proposal.edits)) return
+  const { title, summary, edits } = proposal
+  // Count every string token, including field names. JSON.parse alone
+  // silently discards duplicate keys, including escaped spellings.
+  if (!edits.length || edits.length > 32 || raw.match(/"(?:[^"\\]|\\.)*"/g)?.length !== 5 + edits.length * 6) return
+  const changes = []
+  for (const edit of edits) {
+    if (!edit || Object.keys(edit).length !== 3 || typeof edit.path !== 'string' || edit.path.length > 512 ||
+        !/^src\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.rt$/.test(edit.path) ||
+        typeof edit.old !== 'string' || !edit.old || typeof edit.input !== 'string' || edit.input === edit.old) return
+    changes.push('<details class="mission-edit"><summary><code>' + h(edit.path) + '</code></summary>' +
+      editPreview(edit.old, edit.input) + '</details>')
+  }
+  return '<section class="mission-patch"><small>' + tr('Draft') + ' · Rattle</small><strong>' + h(title) +
+    '</strong><div>' + h(summary) + '</div>' + changes.join('') +
+    '<details class="mission-json"><summary>JSON</summary><pre dir="ltr">' + h(raw) + '</pre></details></section>'
+}
+
 export function feed(s: State, messages: Message[], waiting: boolean, admin: boolean, session: string, checkingScript = false, tenant = 'default') {
   const current = admin && s.task?.id === session ? s.task : null
   // Keep the summary with the last phase. A later question or a tool
@@ -72,7 +119,12 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
   const last = done ? messages.findLastIndex(m => m.taskRun === current.runId) : -1
   const next = last < 0 ? -1 : messages.findIndex((m, n) => n > last && m.role === 'user')
   const reports = current && (!done || last >= 0) ? taskReports(current, messages) : null
-  const task = current && reports ? taskCard(current, reports) : ''
+  const first = messages[0]
+  const mission = current && (!first || (first.role === 'user' && first.taskRun === current.runId &&
+    first.phase === 1 && first.phases === 4 && first.content === current.prompt && !first.local &&
+    !messages.slice(1).some(row => row.taskRun === current.runId && row.phase === 1)))
+    ? missionGoal(current) : undefined
+  const task = current && reports ? taskCard(current, reports, mission) : ''
   if (!messages.length && !waiting && !task) return welcome(s, admin)
   return `<div class="thread">${messages
     .map((m, n) => {
@@ -95,7 +147,8 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
       if (m.role === 'user') {
         if (m.taskRun && Number.isInteger(m.phase) && Number.isInteger(m.phases) &&
             m.phase! > 0 && m.phase! <= m.phases! && m.phases! <= 12) {
-          const goal = m.phase === 1 ? `<div class="msg user pre"><span>${text}</span></div>` : ''
+          const label = mission && n === 0 ? h(mission) : text
+          const goal = m.phase === 1 ? `<div class="msg user pre"><span>${label}</span></div>` : ''
           return `${goal}<div class="task-phase">${i('route', 15)}${tr('Background task')} · ${m.phase} / ${m.phases}</div>`
         }
         const reuse = m.local === true && admin && !m.content.trimStart().startsWith('/')
@@ -111,7 +164,14 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
         const phase = reports?.get(n)
         const target = phase ? ` data-task-report="${phase}" tabindex="-1"` : ''
         const back = phase ? button('taskOverview', 'down', tr('Background task'), phase, 'quiet task-return') : ''
-        return `<div class="msg"${target}><div class="author"><img src="/mark.svg" alt="">Ratchet <small>${date(m.time)}</small><div class="grow"></div>${ib('copy', 'copy', tr('Copy'), n)}${admin ? ib('noteDraft', 'memory', tr('Add to memory'), n) : ''}${button('feedback', 'evolve', tr('Improve'), n, 'quiet feedback', tr('How should Hex respond differently?'))}</div>${chatQuantity(s, session, m)?.html || `<div class="pre">${markdown(m.content, admin)}</div>`}${runEvidence(m)}${back}</div>`
+        const proposal = mission && phase === 4 && done && current.reviewState === 'approved' &&
+          reports?.size === 4 && [...reports].every(([index, step]) => {
+            const row = messages[index]
+            return row.taskReport === current.runId && row.base === step - 1 && !!row.attempt
+          })
+        const content = proposal ? missionPatch(m.content) || `<div class="pre">${text}</div>`
+          : chatQuantity(s, session, m)?.html || `<div class="pre">${markdown(m.content, admin)}</div>`
+        return `<div class="msg"${target}><div class="author"><img src="/mark.svg" alt="">Ratchet <small>${date(m.time)}</small><div class="grow"></div>${ib('copy', 'copy', tr('Copy'), n)}${admin ? ib('noteDraft', 'memory', tr('Add to memory'), n) : ''}${button('feedback', 'evolve', tr('Improve'), n, 'quiet feedback', tr('How should Hex respond differently?'))}</div>${content}${runEvidence(m)}${back}</div>`
       }
       if (m.role === 'error') return `<div class="msg danger pre">${proofError(tr(m.content))}${runEvidence(m)}</div>`
       if (m.role === 'export_receipt') {

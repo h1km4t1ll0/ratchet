@@ -366,6 +366,16 @@ details {
   overflow: auto;
   scrollbar-width: thin;
 }
+.mission-patch > strong { display: block; font-size: 17px; margin-block: 3px; }
+.mission-patch > small { color: #ffae80; font-weight: 550; }
+:is(.mission-patch, .mission-input) summary { cursor: pointer; overflow-wrap: anywhere; }
+:is(.mission-patch, .mission-input) summary:focus-visible { outline: 2px solid var(--hot); outline-offset: 3px; }
+:is(.mission-input, .mission-json) > pre {
+  max-height: 36dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .task-status {
   flex-wrap: wrap;
   justify-content: space-between;

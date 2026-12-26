@@ -1,5 +1,108 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { base, state, checkpoint } from './fixture.mjs'
+
+async function checkMissionChat(page) {
+  const id = 'mission', runId = 'c'.repeat(32)
+  const goal = 'Fix the <img data-untrusted> counter'
+  const path = 'src/main.rt'
+  const old = '// <img data-untrusted>\nfn before() {}'
+  const input = '// </pre><button data-untrusted>change</button> ' + 'x'.repeat(180) + '\nfn after() {}'
+  // Use the host's actual envelope, without starting a session or running a model.
+  const prompt = execFileSync('python3', ['-I', '-B', '-c', [
+    'import json, sys', 'sys.path.insert(0, "runtime/develop")', 'from develop import request',
+    'sys.stdout.write(request(*json.load(sys.stdin), mission=True))',
+  ].join('\n')], { input: JSON.stringify([goal, { [path]: old }]), encoding: 'utf8' })
+  const title = 'Replace <img data-untrusted>'
+  const summary = 'Keep <b data-untrusted>the original</b> contract.'
+  const answer = JSON.stringify({ title, summary, edits: [{ path, old, input }] })
+  const task = { id, runId, prompt, phases: 4, completed: 4, status: 'completed', parallelism: 2,
+    callLimit: 16, callsUsed: 5, workerCalls: [1, 1, 1, 1, 1], updated: 1, error: '',
+    reviewState: 'approved', reviewKey: 'a'.repeat(32), repairs: 0, reviewNote: 'Matches the source.',
+    outline: ['Plan', 'Inspect', 'Review', 'Propose'], dependencies: [[], [1], [1], [1, 2, 3]] }
+  const model = { ...state, busy: false, jobs: [], sessions: [{ id, title: 'Mission' }], task }
+  const rows = ['Plan', 'Inspect', 'Review', answer].flatMap((content, index) => [
+    { role: 'user', taskRun: runId, phase: index + 1, phases: 4, time: index * 2 + 1,
+      content: index ? 'Phase ' + (index + 1) + ' of 4' : prompt },
+    { role: 'assistant', taskReport: runId, base: index, attempt: String(index + 1).repeat(32),
+      time: index * 2 + 2, content },
+  ])
+  const handler = route => {
+    const req = route.request().postDataJSON()
+    const reply = data => route.fulfill({ json: { data } })
+    if (req.op === 'state') return reply(model)
+    if (req.op === 'taskStatus') return reply(model.task)
+    if (req.op === 'messages' && req.id === id) return reply(rows)
+    return route.fallback()
+  }
+  const size = page.viewportSize()
+  const card = page.locator('#feed .task-card')
+  const report = page.locator('#feed .msg[data-task-report="4"]')
+  const patch = report.locator('.mission-patch')
+  const original = page.locator('#feed details.mission-input')
+  const edit = patch.locator('details.mission-edit')
+  const raw = report.locator('details.mission-json')
+  const reload = async () => {
+    await checkpoint(page)
+    await page.reload()
+    await report.waitFor()
+  }
+  await page.route(base + '/api', handler)
+  try {
+    await page.goto(base + '/#/chats/mission')
+    await reload()
+    assert.equal(await page.locator('#feed .msg.user > span').textContent(), goal)
+    assert.equal(await card.locator('.task-goal').textContent(), goal)
+    assert.equal(await patch.locator('strong').textContent(), title)
+    assert.ok((await patch.innerText()).includes(summary))
+    for (const [disclosure, expected] of [[original, prompt], [raw, answer]]) {
+      const pre = disclosure.locator(':scope > pre')
+      assert.equal(await pre.isVisible(), false)
+      await disclosure.locator(':scope > summary').press('Enter')
+      assert.equal(await pre.isVisible(), true)
+      assert.equal(await pre.textContent(), expected)
+    }
+    assert.ok((await edit.locator(':scope > summary').innerText()).includes(path))
+    await edit.locator(':scope > summary').click()
+    assert.equal(await edit.locator('.removed').innerText(), old)
+    assert.equal(await edit.locator('.added').innerText(), input)
+    assert.equal(await page.locator('#feed [data-untrusted]').count(), 0)
+    for (const viewport of [{ width: 320, height: 640 }, { width: 1280, height: 800 }]) {
+      await page.setViewportSize(viewport)
+      assert.ok(await page.locator('#feed, .mission-patch, .mission-input, .mission-edit, .mission-json')
+        .evaluateAll(nodes => nodes.every(el => el.scrollWidth <= el.clientWidth + 1 &&
+          el.getBoundingClientRect().right <= innerWidth + 1)))
+      await card.locator('.task-reports [data-id="4"]').press('Enter')
+      assert.ok(await report.evaluate(el => el === document.activeElement))
+      await report.locator('[data-act=taskOverview]').press('Enter')
+      assert.ok(await card.evaluate(el => el === document.activeElement))
+    }
+    // An ordinary task can reuse the chat ID, copy the exact prompt and reply with proposal JSON.
+    for (const workerCalls of [undefined, [1, 1, 1, 2, 1]]) {
+      model.task = { ...task, workerCalls }
+      await reload()
+      assert.equal(await card.locator('.task-goal').textContent(), prompt)
+      assert.equal(await original.count(), 0)
+      assert.equal(await patch.count(), 0)
+      assert.ok((await report.innerText()).includes('"edits"'))
+    }
+    model.task = task
+    rows[0].content = 'Different goal'
+    await reload()
+    assert.equal(await original.count(), 0)
+    assert.equal(await patch.count(), 0)
+    rows[0].content = prompt
+    rows.at(-1).content = '{"title":"Spoof",' + answer.slice(1)
+    await reload()
+    assert.equal(await patch.count(), 0)
+    assert.ok((await report.innerText()).includes('Spoof'))
+    assert.equal(await page.locator('#feed [data-untrusted]').count(), 0)
+    console.log('PASS  mission chat preserves the exact prompt and diff, ordinary tasks cannot impersonate it')
+  } finally {
+    await page.unroute(base + '/api', handler)
+    await page.setViewportSize(size)
+  }
+}
 
 export async function checkTaskDependencies(page) {
   const id = 'task-dependencies', runId = '8'.repeat(32), phases = 12
@@ -128,4 +231,5 @@ export async function checkTaskDependencies(page) {
     await page.unroute(base + '/api', handler)
     await page.setViewportSize(size)
   }
+  await checkMissionChat(page)
 }

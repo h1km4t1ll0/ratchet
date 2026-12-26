@@ -19,7 +19,7 @@ const workingPartner = ({ parallelism, completed, phases, partner = 0, status }:
   parallelism === 2 && status === 'running' && Number.isInteger(partner) && partner > completed + 1 && partner < phases ? partner : 0
 const exhausted = (task: BackgroundTask) => paused(task) && task.callLimit != null && task.callsUsed != null &&
   task.callLimit - task.callsUsed < remainingAttempts(task, savedPhase(task))
-const resumable = (task: BackgroundTask) => paused(task) && task.reviewState !== 'rejected' &&
+const resumable = (task: BackgroundTask) => !task.workerCalls && paused(task) && task.reviewState !== 'rejected' &&
   !legacyFeedback(task.reviewNote) && !exhausted(task)
 
 function taskUsage({ callLimit, callsUsed, meteredCalls, reportedTokens }: BackgroundTask) {
@@ -31,8 +31,8 @@ function taskUsage({ callLimit, callsUsed, meteredCalls, reportedTokens }: Backg
 }
 
 function copyUsage(task: BackgroundTask, source: BackgroundTask) {
-  const { callLimit, callsUsed, meteredCalls, reportedTokens } = source
-  Object.assign(task, { callLimit, callsUsed, meteredCalls, reportedTokens, updated: Math.max(task.updated, source.updated) })
+  const { callLimit, callsUsed, meteredCalls, reportedTokens, workerCalls } = source
+  Object.assign(task, { callLimit, callsUsed, meteredCalls, reportedTokens, workerCalls, updated: Math.max(task.updated, source.updated) })
 }
 
 // Counters never decrease within one run. A navigation read or a delayed
@@ -163,7 +163,7 @@ function taskOutline(task: BackgroundTask, reports: ReadonlyMap<number, number>)
   return `<details class="task-outline"><summary>${tr('Phases')}${focus}</summary><ol>${steps.join('')}</ol></details>`
 }
 
-export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, number>) {
+export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, number>, goal?: string) {
   const { status, prompt, completed, phases, runId } = task
   const staged = savedPhase(task)
   const usage = taskUsage(task)
@@ -178,7 +178,8 @@ export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, numb
         <div class="task-scope">${icon('shield', 14)}${tr('Read only')}</div></div>
       ${control}
     </div>
-    <div class="task-goal pre">${h(prompt)}</div>
+    <div class="task-goal pre">${h(goal ?? prompt)}</div>
+    ${goal ? `<details class="mission-input"><summary>${tr('Request context')}</summary><pre dir="ltr">${h(prompt)}</pre></details>` : ''}
     <div role="status" class="task-status"><b>${taskLabel(task, workingPartner(task))}</b>
       <span>${tr('Phases completed')} · ${completed} / ${phases}</span>
       ${autoResumeStatus(task)}
