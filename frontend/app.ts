@@ -92,7 +92,7 @@ const reviews = reviewPlans(workspace, hex.wait, async () => {
   await render()
   thread(true)
 })
-const { thread, chrome, restrict } = workspaceView(workspace, {
+const { thread, chrome, restrict, holdEditor } = workspaceView(workspace, {
   drafts, isChecking: () => run.checkingScript, bind: hex.bind, repaint: reviews.repaint,
 })
 const skills = skillEditor(workspace, hex.wait, commandAllowed, () => quick.close())
@@ -361,6 +361,9 @@ function redrawLanguage() {
   quick.close()
   const view = required('#view')
   const y = view.querySelector('.scroll')?.scrollTop || 0
+  // The editor is inserted after rendering. Exclude its fields and details
+  // from the positional snapshot so its title cannot replace a chat draft.
+  const restoreEditor = holdEditor()
   const fields = 'textarea, input:not([type=checkbox]), select'
   const values = Array.from(view.querySelectorAll<HTMLTextAreaElement | HTMLInputElement | HTMLSelectElement>(fields), (field) => field.value)
   const open = [...view.querySelectorAll('details')].map((el) => el.open)
@@ -383,6 +386,7 @@ function redrawLanguage() {
     if (field.name === 'module') field.dispatchEvent(new Event('change', { bubbles: true }))
   })
   view.querySelectorAll('details').forEach((el, i) => (el.open = !!open[i]))
+  restoreEditor?.()
   const scroll = view.querySelector('.scroll')
   if (scroll) scroll.scrollTop = y
   enterPage()

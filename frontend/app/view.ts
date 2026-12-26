@@ -16,7 +16,28 @@ interface View {
   repaint: () => void
 }
 
+// Only an editable card in this thread can host the original form. Its
+// comparison state, pending callbacks and verified source belong to the node.
+function placeEditor(thread: Element, editor: HTMLFormElement) {
+  const anchor = [...thread.querySelectorAll(':scope > .live-job')].find(row =>
+    row.querySelector<HTMLButtonElement>('[data-act=editInThread]')?.dataset.id === editor.dataset.job)
+  if (!anchor) editor.remove()
+  else if (editor.previousElementSibling !== anchor) anchor.after(editor)
+}
+
 export function workspaceView(app: Workspace, { drafts, isChecking, bind, repaint }: View) {
+  function holdEditor() {
+    const editor = $<HTMLFormElement>('#feed .thread > #chatEdit')
+    if (!editor) return
+    const chat = app.chatId
+    editor.remove()
+    return () => {
+      const thread = $('#feed .thread')
+      if (thread && app.page === 'chat' && app.chatId === chat && app.user.role === 'admin')
+        placeEditor(thread, editor)
+    }
+  }
+
   function chrome() {
     const { state: s, user: me, page, chatId: id, pending } = app
     const top = $('.recent')?.scrollTop || 0
@@ -63,12 +84,7 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
         )
           from[i].replaceWith(to[i])
       }
-      if (editor) {
-        const anchor = [...current.querySelectorAll(':scope > .live-job')].find(row =>
-          row.querySelector<HTMLButtonElement>('[data-act=editInThread]')?.dataset.id === editor.dataset.job)
-        if (!anchor) editor.remove()
-        else if (editor.previousElementSibling !== anchor) anchor.after(editor)
-      }
+      if (editor) placeEditor(current, editor)
     } else feed.replaceChildren(fragment.content)
     if (!force) details().forEach((el, i) => (el.open = !!expanded[i]))
     mountReasoning(feed, id)
@@ -98,7 +114,7 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
       document.querySelectorAll('[data-act="run"],[data-act="new"]').forEach((x) => x.remove())
     }
   }
-  return { thread, chrome, restrict }
+  return { thread, chrome, restrict, holdEditor }
 }
 
 export function enterPage() {
