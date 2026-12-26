@@ -2,6 +2,7 @@
 // One fresh owner id fences a previous worker between phase boundaries.
 use super::{Task, OWNER, RECORD_BYTES, CHANGED, control, launch};
 use crate::{Res, config, db, fresh_id, json::Value, json::quote as q, scope, store};
+use std::io::Write;
 
 const INVALID: &str = "Invalid automatic task restart record.";
 
@@ -94,11 +95,15 @@ impl Restart {
 #[derive(Drop)]
 struct Pending {
     tenant: String,
-    revision: String,
-    run: String,
-    owner: String,
-    id: String,
+    identity: String,
     _marker: std::fs::File,
+}
+
+// All four fields are validated identifiers without colons or line breaks.
+// Only the first line under a live lock has meaning. Never read credentials,
+// a prompt or progress from this transient file.
+fn marker_key(task: &Task) -> String {
+    format!("{}:{}:{}:{}", task.revision, task.run, task.restart.owner, task.id)
 }
 
 #[unconfined]
@@ -112,11 +117,10 @@ fn inspect() -> Res<Option<Pending>> {
     }
     // Serialize marker creation with status probes, which also try the lock.
     let _control = control()?;
-    Ok(Some(Pending {
-        tenant: scope::tenant(), revision: snapshot.revision, run: snapshot.run,
-        owner: snapshot.restart.owner, id: snapshot.id,
-        _marker: store::lock_named("task_pending")?,
-    }))
+    let identity = marker_key(&snapshot);
+    let mut marker = store::lock_named("task_pending")?;
+    marker.write_all(format!("{identity}\n").as_bytes()).map_err(crate::ioerr)?;
+    Ok(Some(Pending { tenant: scope::tenant(), identity, _marker: marker }))
 }
 
 // Only a busy workspace may defer admission. Every database or launch
@@ -126,14 +130,17 @@ fn admit(snapshot: &Pending) -> Res<bool> {
     scope::enter(&snapshot.tenant, "scheduler")?;
     let _control = control()?;
     let owner = store::lock_named(OWNER)?;
-    let Some(_workspace) = store::try_lock_named(store::WORKSPACE_LOCK)? else { return Ok(false); };
+    // Stop and replacement must retire a waiter even if the workspace
+    // never becomes available. Do not retain an obsolete marker for an hour.
     let task = super::current()?;
-    let same = task.revision == snapshot.revision && task.run == snapshot.run
-        && task.restart.owner == snapshot.owner && task.id == snapshot.id;
+    let same = marker_key(&task) == snapshot.identity;
     let pending = !task.attempt.is_empty() || task.parallel.partner != 0;
     if task.budget.is_none() || task.plan.is_none() || !task.error.is_empty()
-        || !gate::tasks::task_phase(same, task.status == "running", task.completed, task.phases)
-        || !gate::tasks::task_restart(!task.restart.owner.is_empty(), task.status == "running",
+        || !gate::tasks::task_phase(same, task.status == "running", task.completed, task.phases) {
+        return Ok(true);
+    }
+    let Some(_workspace) = store::try_lock_named(store::WORKSPACE_LOCK)? else { return Ok(false); };
+    if !gate::tasks::task_restart(!task.restart.owner.is_empty(), task.status == "running",
             task.active, pending, same, task.restart.unchanged()?, task.completed) {
         return Ok(true);
     }
@@ -222,11 +229,27 @@ pub(super) fn start_scan() -> Res<()> {
     Ok(())
 }
 
+#[derive(Drop)]
+pub(super) enum Admission {
+    Inactive,
+    Scanning,
+    Queued,
+}
+
 impl Task {
     #[unconfined]
-    pub(super) fn awaiting_scan(&self) -> bool {
-        !self.restart.owner.is_empty() && self.status == "running" && self.completed > 0
-            && !self.active && self.attempt.is_empty()
-            && (matches!(boot_lock(), Ok(None)) || matches!(store::try_lock_named("task_pending"), Ok(None)))
+    pub(super) fn admission(&self) -> Admission {
+        if self.restart.owner.is_empty() || self.status != "running" || self.completed == 0
+            || self.active || !self.attempt.is_empty() { return Admission::Inactive; }
+        match store::try_lock_named("task_pending") {
+            Ok(None) => {
+                if let Ok(value) = store::optional(&scope::temp("task_pending"), 256) {
+                    if value.lines().next() == Some(marker_key(self).as_str()) { return Admission::Queued; }
+                }
+                Admission::Inactive
+            }
+            Ok(Some(_)) if matches!(boot_lock(), Ok(None)) => Admission::Scanning,
+            _ => Admission::Inactive,
+        }
     }
 }

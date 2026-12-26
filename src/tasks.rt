@@ -227,11 +227,15 @@ pub fn status() -> Res<String> {
             if latest.is_empty() { return Ok("null".to_string()); }
             task = Task::parse(&latest)?;
             task.recover()?;
-            if task.live() && !task.awaiting_scan() {
-                task.status = "interrupted".to_string();
-                task.error = INTERRUPTED.to_string();
-            } else if task.status == "running" {
-                waiting = matches!(store::try_lock_named("task_pending"), Ok(None));
+            if task.live() {
+                match task.admission() {
+                    restart::Admission::Inactive => {
+                        task.status = "interrupted".to_string();
+                        task.error = INTERRUPTED.to_string();
+                    }
+                    restart::Admission::Queued => waiting = true,
+                    restart::Admission::Scanning => {}
+                }
             }
         } else if task.status == "running" && !task.active {
             waiting = matches!(store::try_lock_named(WORKSPACE_WAIT), Ok(None));
@@ -371,7 +375,9 @@ pub fn stop(v: &Value) -> Res<String> {
         return Err("Task is no longer running.".to_string());
     }
     if let Ok(_owner) = store::lock_named(OWNER) {
-        if !task.awaiting_scan() { return Err("Task is no longer running.".to_string()); }
+        if matches!(task.admission(), restart::Admission::Inactive) {
+            return Err("Task is no longer running.".to_string());
+        }
         task.save("stopped", false, "")?;
         return Ok(task.render(false));
     }

@@ -77,6 +77,18 @@ class TaskBoot(fixture.RestartFixture):
         self.assertNotIn("waitingForCodex", task)
         self.assertNotIn("waitingForWorkspace", json.loads(self.rows["task"]))
 
+    def assert_queue_released(self):
+        deadline = time.monotonic() + 5
+        marker = self.root / ".ratchet/default-task_pending"
+        with marker.open("r") as handle:
+            while True:
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return
+                except BlockingIOError:
+                    self.assertLess(time.monotonic(), deadline, "stale restart kept the tenant queued")
+                    time.sleep(0.05)
+
     def assert_finished_once(self, saved, entered):
         self.assertTrue(entered.wait(8), "missing automatic second phase")
         done = self.wait_for("completed")
@@ -102,6 +114,7 @@ class TaskBoot(fixture.RestartFixture):
             stopped = self.wait_for("stopped")
             self.assert_wait_cleared(stopped)
             self.assertEqual((stopped["completed"], stopped["callsUsed"]), (1, 1))
+            self.assert_queue_released()
         self.assertEqual(self.api("taskStatus"), stopped)
         self.assertEqual(self.replies(), [fixture.FIRST])
         self.assertEqual(len(self.db.requests), 1)
@@ -211,9 +224,26 @@ class TaskBoot(fixture.RestartFixture):
             changed = json.dumps(dict(saved, revision=revision))
             with self.db.task_lock:
                 self.rows["task"] = changed
+            self.assert_queue_released()
         self.wait_for("interrupted")
         self.assertEqual(self.rows["task"], changed)
         self.assertEqual(self.replies(), [fixture.FIRST])
+        self.assertEqual(len(self.db.requests), 1)
+
+    def test_a_replacement_cannot_inherit_the_wait_or_accept_stop_from_a_stale_marker(self):
+        saved = self.checkpoint()
+        with self.busy_workspace():
+            self.assertEqual(self.api("taskStatus")["status"], "running")
+            other = dict(saved, runId="d" * 32, revision="e" * 32, resumeOwner="f" * 32)
+            changed = json.dumps(other)
+            with self.db.task_lock:
+                self.rows["task"] = changed
+            task = self.api("taskStatus")
+            self.assertEqual((task["status"], task["runId"]), ("interrupted", other["runId"]))
+            self.assert_wait_cleared(task)
+            self.api("taskStop", runId=other["runId"], reject=True)
+            self.assert_queue_released()
+        self.assertEqual(self.rows["task"], changed)
         self.assertEqual(len(self.db.requests), 1)
 
     def test_tenant_list_can_retry_after_a_503_without_repeating_a_phase(self):
