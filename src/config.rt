@@ -59,28 +59,50 @@ impl Settings {
 }
 
 #[unconfined]
-pub fn get() -> Res<Settings> {
+fn stored() -> Res<(Settings, bool)> {
     let data = db::rpc("load-settings", "", &http::env("RATCHET_KEY",""))?;
     if data.is_empty() {
         let model = http::env("RATCHET_MODEL", "");
         let provider = if model.is_empty() { "offline" } else { "local" };
-        return Ok(Settings { provider: provider.to_string(), model, protocol: "auto".to_string(), token: String::new(),
-            tools: "list,read,search,recall,skill,delegate".to_string(), steps: 12 });
+        return Ok((Settings { provider: provider.to_string(), model, protocol: "auto".to_string(), token: String::new(),
+            tools: "list,read,search,recall,skill,delegate".to_string(), steps: 12 }, false));
     }
     let v = json::parse(&data)?;
-    Ok(Settings {
+    Ok((Settings {
         provider: v.field("provider")?.to_string(), model: v.field("model")?.to_string(),
         protocol: v.field("toolProtocol").unwrap_or("auto").to_string(),
         token: v.field("token")?.to_string(), tools: v.field("tools")?.to_string(),
         steps: v.field("steps")?.parse::<usize>().map_err(|_| "invalid step limit".to_string())?,
-    })
+    }, v.field("codex").unwrap_or("") == "on"))
+}
+
+// Keep the previous connection encrypted in the same record. Never send
+// its key to Codex or fall back to it if the pairing ends.
+#[unconfined]
+pub fn get() -> Res<Settings> {
+    let (mut cfg, paired) = stored()?;
+    if paired {
+        cfg.provider = "codex".to_string();
+        cfg.model = "Codex".to_string();
+        cfg.protocol = "json".to_string();
+        cfg.token.clear();
+    }
+    Ok(cfg)
 }
 
 #[unconfined]
 pub fn update(v: &json::Value) -> Res<()> {
-    let old = get()?;
+    let (old, paired) = stored()?;
     let op = v.field("op").unwrap_or("config");
-    let connect = matches!(op, "config" | "connection");
+    let select = matches!(op, "config" | "connection");
+    let use_codex = if select { v.field("provider")? == "codex" } else { paired && op != "restoreCodex" };
+    if select && use_codex {
+        if !matches!(v.field("model").unwrap_or(""), "" | "Codex") || !v.field("token").unwrap_or("").is_empty() {
+            return Err("Codex uses the paired CLI account.".to_string());
+        }
+        crate::codex::connected()?;
+    }
+    let connect = select && !use_codex;
     let provider = if connect { v.field("provider")? } else { &old.provider };
     let model = if !connect { old.model.as_str() }
         else if provider == "mlx" { "Qwen3.8-27B · MLX" }
@@ -106,8 +128,9 @@ pub fn update(v: &json::Value) -> Res<()> {
     else if model.is_empty() || (token.is_empty() && provider != "local") {
         return Err("Specify the model and provider key".to_string());
     }
+    let choice = if use_codex { "on" } else { "off" };
     let data = format!(
-        "{{\"provider\":{},\"model\":{},\"token\":{},\"toolProtocol\":{},\"tools\":{},\"steps\":\"{steps}\"}}",
+        "{{\"provider\":{},\"model\":{},\"token\":{},\"toolProtocol\":{},\"tools\":{},\"steps\":\"{steps}\",\"codex\":\"{choice}\"}}",
         q(provider), q(model), q(token), q(protocol), q(tools));
     let key = http::env("RATCHET_KEY", "");
     if key.len() < 32 { return Err("Missing RATCHET_KEY".to_string()); }
@@ -118,6 +141,10 @@ pub fn update(v: &json::Value) -> Res<()> {
 // Discover only through the configured bridges. A browser cannot supply a host.
 #[unconfined]
 pub fn models(provider: &str, supplied: &str) -> Res<Vec<String>> {
+    if provider == "codex" {
+        crate::codex::connected()?;
+        return Ok(vec!["Codex".to_string()]);
+    }
     let saved = get()?;
     let token = if provider == "mlx" { "" }
         else if supplied.trim().is_empty() && saved.provider == provider { &saved.token }

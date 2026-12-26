@@ -32,6 +32,7 @@ mod cron;
 mod hex;
 mod memory;
 mod config;
+mod codex;
 mod db;
 mod auth;
 mod approval;
@@ -142,6 +143,13 @@ fn cli() -> Res<()> {
     match op {
         "serve" => return serve(),
         "bridge" => return computer::bridge(input,param),
+        "codex-bridge" => return codex::bridge(),
+        "codex-restore" => {
+            let _guard = store::lock()?;
+            if config::get()?.provider == "codex" {
+                config::update(&json::parse("{\"op\":\"restoreCodex\"}")?)?;
+            }
+        }
         "export" => print!("{}", changes::export(input, param)?),
         "api" => {
             let request = json::parse(input)?;

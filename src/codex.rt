@@ -1,0 +1,120 @@
+// One tenant, one host process. The CLI account stays outside the container.
+// Requests are consumed once and pinned to the original pairing.
+use crate::{Res, ioerr, json, now_ms, relay, scope, store};
+use crate::json::quote as q;
+use std::fs;
+use std::io::Write;
+
+const OFFLINE: &str = "Codex disconnected. Run ./ratchet codex on the host.";
+
+#[unconfined]
+pub fn connected() -> Res<String> {
+    let source = store::optional(&scope::temp("codexStatus"), 512)?;
+    if source.is_empty() || store::lock_named("codexHost").is_ok() {
+        return Err(OFFLINE.to_string());
+    }
+    let status = json::parse(&source)?;
+    if status.get("time")?.number()? + 5000 < now_ms() { return Err(OFFLINE.to_string()); }
+    Ok(status.field("pair")?.to_string())
+}
+
+#[unconfined]
+fn exchange(line: &str) -> Res<String> {
+    println!("{line}");
+    std::io::stdout().flush().map_err(ioerr)?;
+    let mut reply = String::new();
+    if std::io::stdin().read_line(&mut reply).map_err(ioerr)? == 0 || reply.len() > 1048576 {
+        return Err(OFFLINE.to_string());
+    }
+    Ok(reply)
+}
+
+#[unconfined]
+pub fn bridge() -> Res<()> {
+    let _guard = store::lock_named("codexHost")?;
+    let status = scope::temp("codexStatus");
+    let request = scope::temp("codexRequest");
+    let result = scope::temp("codexResult");
+    let pair = now_ms().to_string();
+    let _ = fs::remove_file(&status);
+    let mut active = String::new();
+    let mut consumed = String::new();
+    let mut pulse = 0;
+    loop {
+        let now = now_ms();
+        let raw = store::optional(&request, 2097152)?;
+        let mut frame = String::new();
+        let mut current = String::new();
+        if !raw.is_empty() {
+            let item = json::parse(&raw)?;
+            if item.field("pair")? == pair && item.get("expires")?.number()? > now {
+                current = item.field("id")?.to_string();
+            }
+        }
+        // An idle frame cancels a previous turn even if a new request has
+        // already replaced it. Never replay a request after disconnection.
+        if !active.is_empty() && active != current {
+            active.clear();
+            pulse = 0;
+        } else if active.is_empty() && !current.is_empty() && current != consumed {
+            consumed = current.clone();
+            active = current;
+            frame = raw;
+        }
+        if !frame.is_empty() || !active.is_empty() || now >= pulse {
+            if frame.is_empty() { frame = format!("{{\"ping\":true,\"active\":{}}}", q(&active)); }
+            let reply = exchange(&frame)?;
+            let answer = json::parse(&reply)?;
+            if !active.is_empty() && answer.field("id").unwrap_or("") == active {
+                store::save(&result, &reply)?;
+                active.clear();
+            } else if !matches!(answer.get("ok")?, json::Value::Scalar(s) if s == "true") {
+                return Err(OFFLINE.to_string());
+            }
+            if now >= pulse {
+                store::save(&status, &format!("{{\"pair\":{},\"time\":{now}}}", q(&pair)))?;
+                pulse = now + 1000;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+}
+
+#[unconfined]
+pub fn ask(pair: &str, messages: &str) -> Res<String> {
+    let _guard = store::lock_named("codexCall")?;
+    let request = scope::temp("codexRequest");
+    let result = scope::temp("codexResult");
+    let _ = fs::remove_file(&result);
+    let id = now_ms();
+    let expires = id + 240000;
+    store::save(&request, &format!("{{\"id\":\"{id}\",\"pair\":{},\"expires\":{expires},\"messages\":[{messages}]}}", q(pair)))?;
+    let answer = wait(&result, pair, &id.to_string(), expires);
+    let _ = fs::remove_file(&request);
+    let _ = fs::remove_file(&result);
+    answer
+}
+
+#[unconfined]
+fn wait(file: &str, pair: &str, id: &str, expires: u64) -> Res<String> {
+    while now_ms() < expires {
+        relay::cancelled()?;
+        if connected()? != pair { return Err(OFFLINE.to_string()); }
+        let raw = store::optional(file, 1048576)?;
+        if !raw.is_empty() {
+            let reply = json::parse(&raw)?;
+            if reply.field("id")? == id {
+                if !matches!(reply.get("ok")?, json::Value::Scalar(s) if s == "true") {
+                    return Err("Codex did not complete the turn. Check the host connection.".to_string());
+                }
+                let text = reply.field("answer")?;
+                if text.trim().is_empty() { return Err("Empty Codex reply.".to_string()); }
+                let tokens = reply.get("tokens").and_then(|n| n.number()).ok();
+                let count = tokens.map(|n| n.to_string()).unwrap_or("null".to_string());
+                return Ok(format!("{{\"choices\":[{{\"message\":{{\"content\":{}}}}}],\"usage\":{{\"total_tokens\":{count}}}}}", q(text)));
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Err("Codex timed out.".to_string())
+}

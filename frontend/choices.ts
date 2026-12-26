@@ -8,6 +8,7 @@ const symbols: Record<string, Record<string, string>> = {
     mlx: 'chip',
     local: 'server',
     openai: 'orbit',
+    codex: 'terminal',
     deepseek: 'waves',
     openrouter: 'route',
     relay: 'user',

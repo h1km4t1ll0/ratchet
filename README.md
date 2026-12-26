@@ -72,7 +72,7 @@ cd ratchet
 
 1. Open [localhost:7341](http://127.0.0.1:7341) and create the first administrator. Keep the port local during registration.
 2. Try `/help` and `/list` in a new chat. These work without model weights or an API key.
-3. For natural language tasks, select a model under the message box. Ratchet checks for local MLX and OpenAI-compatible servers. You can also connect OpenAI, DeepSeek or OpenRouter.
+3. For natural language tasks, select a model under the message box. You can [pair Codex using your ChatGPT sign-in](docs/CODEX.md), connect OpenAI, DeepSeek or OpenRouter, or use a local MLX or OpenAI-compatible server.
 4. Send the weekday request above. Inspect the preview and click **Enable** when it looks right.
 
 Compose starts a separate PostgreSQL database. Run `./ratchet down` to stop the stack. Back up the database, workspace directories and generated `.env` together. The key in `.env` is required to recover saved provider credentials.

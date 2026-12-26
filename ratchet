@@ -34,6 +34,10 @@ if [ "${1:-}" = compare-repair ]; then
 fi
 
 cd "$(dirname "$0")"
+if [ "${1:-}" = codex ]; then
+    shift
+    exec python3 -I -B runtime/codex/bridge.py "$@"
+fi
 # This target proves the bundled gate only. Never report that result for
 # a source file supplied on the command line or initialize a live workspace.
 if [ "${1:-}" = prove ]; then

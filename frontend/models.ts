@@ -8,27 +8,33 @@ export const providers: Record<string, string> = localized(() => ({
   mlx: tr('MLX on this Mac'),
   local: tr('Local API'),
   openai: 'OpenAI',
+  codex: 'Codex',
   deepseek: 'DeepSeek',
   openrouter: 'OpenRouter',
   relay: tr('Operator'),
   offline: tr('No model'),
 }))
-const cloud = (p: string) => ['openai', 'deepseek', 'openrouter'].includes(p)
+const codexCommand = './ratchet codex'
+const requiresKey = (p: string) => ['openai', 'deepseek', 'openrouter'].includes(p)
 const noModel = (p: string) => p === 'relay' || p === 'offline'
 export const label = (c: Config) => (c.provider === 'mlx' ? 'Qwen3.8-27B' : c.model || providers[c.provider])
 const description: Record<string, string> = localized(() => ({
   mlx: tr('On this Mac · MLX · 4-bit'),
   local: tr('Local server'),
+  codex: tr('Provider will receive chat context upon sending.'),
   offline: tr('Commands available via /'),
   relay: tr('Responses entered manually'),
 }))
 export function connection(s: State & { totalTools: number }) {
   const c = s.config
-  const canTest = !noModel(c.provider)
+  const canTest = !noModel(c.provider) && c.provider !== 'codex'
+  const status = c.provider === 'codex'
+    ? `<code>${codexCommand}</code>`
+    : canTest ? tr('Check model response with the button above.') : tr('Model not in use')
   return `<section class="connection">
   <div class="model-title"><div class="chip-icon">${icon('model', 24)}</div><div class="grow"><h2>${h(label(c))}</h2><p>${h(description[c.provider] || providers[c.provider])}</p></div></div>
-  <div class="model-actions">${button('picker', 'settings', canTest ? tr('Change model') : tr('Select model'), '', 'primary')}${canTest ? button('probe', 'log', tr('Check')) : ''}</div>
-  <div class="model-status" id="probeResult" role="status">${canTest ? tr('Check model response with the button above.') : tr('Model not in use')}</div>
+  <div class="model-actions">${button('picker', 'settings', noModel(c.provider) ? tr('Select model') : tr('Change model'), '', 'primary')}${canTest ? button('probe', 'log', tr('Check')) : ''}</div>
+  <div class="model-status" id="probeResult" role="status">${status}</div>
   </section>
   <h2 class="section-title">${tr('Agent settings')}</h2>
   <form id="limits" class="pref-line"><div class="grow"><label for="steps">${tr('Step limit')}</label><p>${tr('Number of model calls allowed per task.')}</p></div>
@@ -85,6 +91,7 @@ export function pick(c: Config, api: Api, dialog: Dialog, save: (values: Record<
   const protocol = el<HTMLSelectElement>('[name=toolProtocol]')
   protocol.value = c.toolProtocol ?? 'auto'
   const token = el<HTMLInputElement>('[name=token]')
+  const credential = () => token.disabled ? '' : token.value.trim()
   const manual = el('[data-act=manual]'),
     reload = el('[data-act=reloadModels]'),
     status = el('#lookup'),
@@ -108,7 +115,7 @@ export function pick(c: Config, api: Api, dialog: Dialog, save: (values: Record<
   function valid() {
     const p = provider.value
     const saved = c.provider === p && c.key
-    const hasKey = !cloud(p) || saved || token.value.trim()
+    const hasKey = !requiresKey(p) || saved || credential()
     const chosen = customMode ? custom.value.trim() : loaded ? model.value : ''
     el('#callFormat').hidden = p !== 'local' || chosen.toLowerCase() === 'muse-glimmer-1.5-30b'
     submit.disabled = !hasKey || (!noModel(p) && !chosen)
@@ -128,7 +135,7 @@ export function pick(c: Config, api: Api, dialog: Dialog, save: (values: Record<
       resetList(tr('Not required'))
       return say(description[p])
     }
-    if (cloud(p) && !token.value.trim() && !(p === c.provider && c.key)) {
+    if (requiresKey(p) && !credential() && !(p === c.provider && c.key)) {
       resetList(tr('Auto-select'))
       return say(tr('Enter key. Ratchet will fetch available models from provider.'))
     }
@@ -139,9 +146,10 @@ export function pick(c: Config, api: Api, dialog: Dialog, save: (values: Record<
     resetList(tr('Loading models…'))
     say(tr('Fetching list without sending messages.'))
     try {
-      const ids = await api('models', { provider: p, token: token.value.trim() })
+      const ids = await api('models', { provider: p, token: credential() })
       if (ticket !== seq || !f.isConnected) return
-      if (!ids.length) return say(tr('Provider has no available models.'), true)
+      if (!ids.length || (p === 'codex' && (ids.length !== 1 || ids[0] !== providers.codex)))
+        return say(tr('Provider has no available models.'), true)
       const auto = preferred(p, ids)
       const current = c.provider === p && ids.includes(c.model) ? c.model : auto
       const sorted = [auto, ...ids.filter((x) => x !== auto).sort()]
@@ -150,7 +158,8 @@ export function pick(c: Config, api: Api, dialog: Dialog, save: (values: Record<
       model.disabled = ids.length === 1
       loaded = true
       valid()
-      const info = cloud(p) ? tr('Provider will receive chat context upon sending.') : ''
+      if (p === 'codex') return say(`${tr('Model available')} · ${codexCommand}`)
+      const info = requiresKey(p) ? tr('Provider will receive chat context upon sending.') : ''
       say(
         (current === auto ? `${tr('Model selected automatically.')} ` : `${tr('Current model selected.')} `) +
           info,
@@ -165,7 +174,7 @@ export function pick(c: Config, api: Api, dialog: Dialog, save: (values: Record<
     const p = provider.value
     customMode = false
     token.value = custom.value = ''
-    token.disabled = !cloud(p) && p !== 'local'
+    token.disabled = !requiresKey(p) && p !== 'local'
     token.type = 'password'
     const eye = el('[data-act=reveal]')
     eye.ariaPressed = 'false'
@@ -192,6 +201,7 @@ export function pick(c: Config, api: Api, dialog: Dialog, save: (values: Record<
   }
   manual.onclick = (event) => {
     event.stopPropagation()
+    if (manual.hidden) return
     customMode = !customMode
     custom.hidden = !customMode
     model.hidden = customMode
@@ -223,10 +233,11 @@ export function pick(c: Config, api: Api, dialog: Dialog, save: (values: Record<
     provider.disabled = true
     say(tr('Saving connection…'))
     try {
+      const selected = customMode ? custom.value.trim() : model.value
       await save({
         provider: p,
-        model: noModel(p) ? '' : customMode ? custom.value.trim() : model.value,
-        token: token.value.trim(),
+        model: p === 'codex' ? providers.codex : noModel(p) ? '' : selected,
+        token: credential(),
         ...(p === 'local' ? { toolProtocol: el('#callFormat').hidden ? 'auto' : protocol.value } : {}),
       })
     } catch (err) {

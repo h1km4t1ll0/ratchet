@@ -287,7 +287,8 @@ pub fn complete_with_effort(messages: &str, effort: &str, out: &mut Live, tools:
         if let Some(attempt) = task { attempt.reserve()?; }
         return Ok((crate::relay::ask(messages)?,None));
     }
-    let url = cfg.endpoint()?;
+    let codex = cfg.provider == "codex";
+    let url = if codex { crate::codex::connected()? } else { cfg.endpoint()? };
     let model = json::quote(if cfg.provider == "mlx" { "default_model" } else { &cfg.model });
     let options = if cfg.muse() && matches!(effort, "low" | "medium" | "high" | "xhigh") {
         format!("\"reasoning_effort\":{},",json::quote(effort))
@@ -299,7 +300,9 @@ pub fn complete_with_effort(messages: &str, effort: &str, out: &mut Live, tools:
     let body = format!("{{\"model\":{model},\"stream\":{stream},{stream_opts}\"temperature\":0,{options}{tools}\"messages\":[{messages}]}}");
     if let Some(attempt) = task { attempt.reserve()?; }
     let start = std::time::Instant::now();
-    let result = if stream {
+    let result = if codex {
+        crate::codex::ask(&url, messages)
+    } else if stream {
         request("POST", &url, &body, &cfg.token, 4194304, true, out)
     } else {
         request("POST", &url, &body, &cfg.token, 1048576, true, &mut silent())

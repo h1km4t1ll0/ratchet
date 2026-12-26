@@ -1,0 +1,212 @@
+"""Exercise the Codex bridge with synthetic app-server messages only."""
+
+import importlib.util
+import asyncio
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+
+path = Path(__file__).resolve().parents[1] / 'runtime/codex/bridge.py'
+spec = importlib.util.spec_from_file_location('codex_bridge', path)
+bridge = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bridge)
+
+THREAD = '01900000-0000-7000-8000-000000000001'
+TURN = '01900000-0000-7000-8000-000000000002'
+ANSWER = 'Reviewed café notes. 雪'
+
+
+def started():
+    thread = dict(id=THREAD, sessionId=THREAD, ephemeral=True, environments=[], modelProvider='openai',
+                  cliVersion='fixture', createdAt=1, updatedAt=1, cwd='/empty', preview='', projectId=None,
+                  source='appServer', status=dict(type='idle'), turns=[])
+    return dict(thread=thread, modelProvider='openai', model='fixture', cwd='/empty', approvalPolicy='never',
+                approvalsReviewer='user', sandbox=dict(type='readOnly', networkAccess=False),
+                isolatedDynamicTools=True, instructionSources=[], runtimeWorkspaceRoots=[])
+
+
+def event(method, **params):
+    return dict(method=method, params={'threadId': THREAD, 'turnId': TURN, **params})
+
+
+def message(text=ANSWER, phase='final_answer', **params):
+    item = dict(type='agentMessage', id=phase, phase=phase, text=text)
+    return event('item/completed', item=item, completedAtMs=123, contentTokenCount=7, **params)
+
+
+def finished(status='completed', *, thread=THREAD, turn=TURN, items=None):
+    result = dict(id=turn, status=status, items=items or [], itemsView='full' if items else 'notLoaded')
+    if status == 'failed':
+        result['error'] = dict(message='Provider failed')
+    return dict(method='turn/completed', params=dict(threadId=thread, turn=result))
+
+
+def usage(total, **params):
+    def counts(n):
+        return dict(totalTokens=n, inputTokens=n - 1, outputTokens=1, cachedInputTokens=0,
+                    reasoningOutputTokens=0)
+
+    return event('thread/tokenUsage/updated', tokenUsage=dict(last=counts(4), total=counts(total)), **params)
+
+
+class CodexHost(unittest.TestCase):
+    def test_require_confirmed_isolation(self):
+        self.assertEqual(bridge.validate(started()), THREAD)
+        cases = {
+            'missing acknowledgement': lambda r: r.pop('isolatedDynamicTools'),
+            'disabled isolation': lambda r: r.update(isolatedDynamicTools=False),
+            'numeric acknowledgement': lambda r: r.update(isolatedDynamicTools=1),
+            'different provider': lambda r: r.update(modelProvider='other'),
+            'persistent thread': lambda r: r['thread'].update(ephemeral=False),
+            'approvals': lambda r: r.update(approvalPolicy='on-request'),
+            'writable': lambda r: r['sandbox'].update(type='workspaceWrite'),
+            'network': lambda r: r['sandbox'].update(networkAccess=True),
+            'instructions': lambda r: r.update(instructionSources=['/empty/AGENTS.md']),
+            'environment': lambda r: r['thread'].update(environments=[
+                dict(environmentId='local', cwd='/empty', runtimeWorkspaceRoots=[])]),
+        }
+        for name, change in cases.items():
+            with self.subTest(name=name):
+                result = started()
+                change(result)
+                with self.assertRaises(ValueError):
+                    bridge.validate(result)
+
+    def test_final_answer_and_latest_cumulative_usage(self):
+        events = [
+            message('Checking', 'commentary'), usage(11), message('Draft', 'partial_answer'),
+            message(), usage(29), finished(),
+        ]
+        self.assertEqual(bridge.completion(iter(events), THREAD, TURN), dict(ok=True, answer=ANSWER, tokens=29))
+
+    def test_terminal_items_can_supply_the_answer_but_not_total_usage(self):
+        final = message()
+        terminal = finished(items=[final['params']['item']])
+        for events in ([terminal], [final, terminal], [final, finished()]):
+            with self.subTest(events=events):
+                self.assertEqual(bridge.completion(iter(events), THREAD, TURN), dict(ok=True, answer=ANSWER))
+
+    def test_ignore_unrelated_threads_and_turns(self):
+        events = [
+            finished('failed', thread='other'), finished('interrupted', turn='other'),
+            message(), message('Other thread', threadId='other'), message('Other turn', turnId='other'),
+            usage(100, threadId='other'), usage(200, turnId='other'), finished(),
+        ]
+        self.assertEqual(bridge.completion(iter(events), THREAD, TURN), dict(ok=True, answer=ANSWER))
+
+    def test_incomplete_or_failed_turn_never_returns_an_answer(self):
+        error = event('error', error=dict(message='Provider failed'), willRetry=False)
+        hidden = message()
+        hidden['params']['item']['moderation'] = dict(display=dict(mode='hide'))
+        cases = {
+            'EOF': [message()],
+            'failed': [message(), finished('failed')],
+            'interrupted': [message(), finished('interrupted')],
+            'error': [message(), error, finished()],
+            'no answer': [finished()],
+            'hidden': [hidden, finished()],
+            'commentary': [message('Checking', 'commentary'), finished()],
+            'partial': [message('Draft', 'partial_answer'), finished()],
+            'delta only': [event('item/agentMessage/delta', itemId='answer', delta=ANSWER), finished()],
+        }
+        for name, events in cases.items():
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                bridge.completion(iter(events), THREAD, TURN)
+
+    def test_reject_host_requests_even_if_a_final_answer_follows(self):
+        for request in (
+            event('item/tool/call', callId='tool', tool='fixture', arguments={}),
+            event('item/commandExecution/requestApproval', itemId='command', startedAtMs=1),
+        ):
+            request['id'] = 7
+            with self.subTest(method=request['method']), self.assertRaises(ValueError):
+                bridge.completion(iter([request, message(), finished()]), THREAD, TURN)
+
+
+class HostTransport(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.binary = Path(tmp.name) / 'fake-codex'
+        self.capture = Path(tmp.name) / 'requests'
+        self.binary.write_text('''#!/usr/bin/env python3
+import json, sys
+from pathlib import Path
+root = Path(__file__).parent
+for line in sys.stdin:
+    request = json.loads(line)
+    with (root / 'requests').open('a') as log:
+        log.write(line)
+    method = request['method']
+    if method == 'initialized':
+        continue
+    result = {}
+    if method == 'account/read':
+        result = dict(account=dict(type="chatgpt"))
+    if method == 'thread/start':
+        result = json.loads((root / 'thread').read_text())
+    if method == 'turn/start':
+        result = dict(turn=dict(id=''' + repr(TURN) + '''))
+    print(json.dumps(dict(id=request['id'], result=result)), flush=True)
+    if method == 'turn/start':
+        print((root / 'events').read_text(), end='', flush=True)
+''')
+        self.binary.chmod(0o700)
+        self.thread = Path(tmp.name) / 'thread'
+        self.thread.write_text(json.dumps(started()))
+        self.events = Path(tmp.name) / 'events'
+        self.events.write_text(''.join(json.dumps(e) + '\n' for e in [usage(23), message(), finished()]))
+        self.messages = [dict(role='user', content='Summarize café notes.')]
+
+    def frames(self):
+        return [json.loads(line) for line in self.capture.read_text().splitlines()]
+
+    async def test_no_inference_on_check_or_unconfirmed_isolation(self):
+        self.assertEqual(await bridge.session(self.binary), 'fixture')
+        self.thread.write_text(json.dumps(dict(started(), isolatedDynamicTools=False)))
+        with self.assertRaises(ValueError):
+            await bridge.session(self.binary, self.messages)
+        self.assertNotIn('turn/start', [f['method'] for f in self.frames()])
+        self.assertNotIn('Summarize', self.capture.read_text())
+
+    async def test_only_the_turn_gets_the_transcript(self):
+        result = await bridge.session(self.binary, self.messages)
+        self.assertEqual(result, dict(ok=True, answer=ANSWER, tokens=23))
+        frames = self.frames()
+        self.assertEqual([f['method'] for f in frames],
+                         ['initialize', 'initialized', 'account/read', 'thread/start', 'turn/start'])
+        startup, turn = [f['params'] for f in frames[-2:]]
+        self.assertIs(startup['isolatedDynamicTools'], True)
+        self.assertEqual(startup['dynamicTools'], [])
+        self.assertEqual(startup['environments'], [])
+        self.assertEqual(turn['environments'], [])
+        self.assertEqual(json.loads(turn['input'][0]['text']), self.messages)
+        self.assertNotIn('Summarize', str(frames[:-1]))
+
+    async def test_stop_interrupts_the_right_turn(self):
+        self.events.write_text('')
+        ready = asyncio.Event()
+        rpc = bridge.rpc
+
+        async def monitor(*args):
+            result = await rpc(*args)
+            if args[2] == 'turn/start':
+                ready.set()
+            return result
+
+        with patch.object(bridge, 'rpc', monitor):
+            task = asyncio.create_task(bridge.session(self.binary, self.messages))
+            await asyncio.wait_for(ready.wait(), timeout=6)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        last = self.frames()[-1]
+        self.assertEqual(last['method'], 'turn/interrupt')
+        self.assertEqual(last['params'], dict(threadId=THREAD, turnId=TURN))
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -2,7 +2,83 @@ import { openEmptyChat } from '../composer.mjs'
 import { checkFileInput, checkReplacedTool } from './file-input.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { base, proof, messages, requests } from './fixture.mjs'
+import { base, proof, messages, requests, state } from './fixture.mjs'
+
+async function checkCodex(page, click) {
+  const config = { ...state.config, provider: 'codex', model: 'Codex', key: false }
+  const privacy = 'Provider will receive chat context upon sending.'
+  const lookup = { op: 'models', provider: 'codex', token: '' }
+  const calls = []
+  let catalog, saved = false
+  const handler = route => {
+    const req = route.request().postDataJSON()
+    const reply = data => route.fulfill({ json: { data } })
+    if (req.op === 'state' && saved) return reply({ ...state, config })
+    if (req.op === 'models' && req.provider === 'codex') {
+      calls.push(req)
+      return catalog ? reply(catalog) : route.fulfill({ json: { error: 'Offline · ./ratchet codex' } })
+    }
+    if (req.op === 'connection') {
+      calls.push(req)
+      saved = true
+      return reply(true)
+    }
+    if (['chat', 'probe', 'autoLocal'].includes(req.op) || (saved && req.op === 'models')) calls.push(req)
+    return route.fallback()
+  }
+  const size = page.viewportSize()
+  await page.route(base + '/api', handler)
+  try {
+    await click('.connection [data-act=picker]')
+    const picker = page.locator('#picker')
+    const provider = picker.locator('select[name=provider]')
+    await provider.selectOption('openai', { force: true })
+    await click('#picker [data-act=manual]')
+    await picker.locator('[name=token]').fill('private-key')
+    await picker.locator('[name=custom]').fill('other-model')
+    await click('#picker .choice-field[data-choice=provider]')
+    await picker.getByRole('option', { name: 'Codex', exact: true }).click()
+    await picker.locator('#lookup.danger').waitFor()
+    assert.match(await picker.innerText(), /\.\/ratchet codex/)
+    assert.ok((await picker.innerText()).includes(privacy))
+    assert.equal(await picker.locator('[name=token]').inputValue(), '')
+    assert.ok(await picker.locator('.primary').isDisabled())
+    catalog = ['Codex', 'unexpected-model']
+    await click('#picker [data-act=reloadModels]')
+    await picker.locator('#lookup.danger', { hasText: 'Provider has no available models.' }).waitFor()
+    assert.ok(await picker.locator('.primary').isDisabled())
+    catalog = ['Codex']
+    await click('#picker [data-act=reloadModels]')
+    await picker.locator('.primary:enabled').waitFor()
+    assert.deepEqual(calls, [lookup, lookup, lookup])
+    assert.equal(await picker.locator('#modelChoice').inputValue(), 'Codex')
+    assert.ok(await picker.locator('.choice-field[data-choice=model]').isDisabled())
+    for (const selector of ['#credential', '[name=custom]', '[data-act=manual]', '#callFormat'])
+      assert.ok(await picker.locator(selector).isHidden(), selector)
+    await click('#picker .primary')
+    await page.locator('.connection h2', { hasText: /^Codex$/ }).waitFor()
+    const connection = page.locator('.connection')
+    assert.ok((await connection.innerText()).includes(privacy))
+    assert.match(await connection.innerText(), /\.\/ratchet codex/)
+    assert.equal(await connection.locator('[data-act=probe]').count(), 0)
+    await click('[data-act=backChat]')
+    await page.locator('.provider .clip', { hasText: /^Codex$/ }).waitFor()
+    assert.equal(await page.locator('.provider .depth-label').count(), 0)
+    await page.setViewportSize({ width: 320, height: 640 })
+    await click('.provider')
+    await page.waitForSelector('#quick #picker .primary:enabled')
+    assert.ok((await picker.innerText()).includes(privacy))
+    assert.match(await picker.innerText(), /\.\/ratchet codex/)
+    assert.ok(await page.locator('#quick').evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+    await page.keyboard.press('Escape')
+    assert.deepEqual(calls, [lookup, lookup, lookup, { ...lookup, op: 'connection', model: 'Codex' }, lookup])
+    console.log('PASS  Codex pairs without a key, manual override, local fallback or inference probe')
+  } finally {
+    await page.unroute(base + '/api', handler)
+    await page.setViewportSize(size)
+  }
+  await click('#rail [data-id=settings]')
+}
 
 export async function checkTools(page, click) {
   await click('#rail [data-id=tool]')
@@ -183,6 +259,7 @@ export async function checkTools(page, click) {
   await page.getByText('OpenAI · tool_calls', { exact: true }).last().click()
   assert.equal(await page.inputValue('#picker select[name=toolProtocol]'), 'native')
   await page.keyboard.press('Escape')
+  await checkCodex(page, click)
   await click('[data-id=extensions]')
   await click('[data-act=patch]')
   await page.getByText('Run tests', { exact: true }).waitFor()

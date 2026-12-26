@@ -99,6 +99,7 @@ export function modelSettings(app: Workspace) {
       return showPatch(await api('patch', { id: k }), app.state.patches?.find((x) => x.id === k)?.status)
     },
     async probe() {
+      if (app.state.config.provider === 'codex') return
       const result = required('#probeResult')
       const btn = required<HTMLButtonElement>('[data-act=probe]')
       result.dataset.probed = '1'
