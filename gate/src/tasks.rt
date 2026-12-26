@@ -115,6 +115,18 @@ pub fn task_replace(authorized: bool, same_run: bool, shown: usize, published: u
     authorized && same_run && shown == published && reviewed == staged
 }
 
+/// A reviewer may inspect one page before its first decision. Count the
+/// request itself before checking for room to return a verdict.
+#[total]
+pub fn task_inspect(consent: bool, readable: bool, checking: bool, seen: bool, corrections: usize, spent: usize, limit: usize) -> bool
+    ensures { result ≡ ((((consent && readable) && (checking && not seen)) && eqb corrections 0) && (not (ltb 480 limit) && ltb spent limit)) }
+    ensures authorized { result ≡ true → (consent && readable) ≡ true }
+    ensures first { result ≡ true → ((checking && not seen) && eqb corrections 0) ≡ true }
+    ensures verdict { result ≡ true → ltb spent limit ≡ true }
+{
+    consent && readable && checking && !seen && corrections == 0 && limit <= 480 && spent < limit
+}
+
 /// A correction and its independent recheck each need one reservation.
 /// A missing decision or a second objection cannot start another loop.
 #[total]

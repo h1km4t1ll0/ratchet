@@ -14,7 +14,7 @@ pub(super) struct Restart {
 }
 
 #[unconfined]
-fn identity(settings: &config::Settings) -> Res<String> {
+pub(super) fn identity(settings: &config::Settings) -> Res<String> {
     let route = match settings.provider.as_str() {
         "codex" | "relay" | "offline" => String::new(),
         _ => {

@@ -129,6 +129,9 @@ export interface BackgroundTask {
   repairs?: 0 | 1
   reviewNote?: string
   reviewKey?: string
+  inspect?: 1
+  reviewPath?: string
+  reviewPage?: string
   callLimit?: number
   callsUsed?: number
   meteredCalls?: number

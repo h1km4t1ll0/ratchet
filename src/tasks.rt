@@ -3,6 +3,7 @@
 pub mod budget;
 mod contact;
 mod dependencies;
+mod inspection;
 pub mod mission;
 mod outline;
 mod parallel;
@@ -258,6 +259,7 @@ fn launch(mut task: Task, owner: File, automatic: bool, pairing: String) -> Res<
     // remaining reservation. Only a durably staged report saves a call.
     task.parallel.partner = 0;
     if task.review.rejected() { return Err("Task cannot be resumed.".to_string()); }
+    task.review.check_inspection()?;
     if !task.review.approved() { task.allowance()?; }
     let claim = task.restart.claim(automatic, task.review.approved())?;
     let waiting = task.restart.waiting;
@@ -305,7 +307,7 @@ fn begin(v: &Value, development: bool) -> Res<String> {
     let parallel = parallel::Parallel::new(v, phases)?;
     let review = review::Review::new(v)?;
     let restart = restart::Restart::new(v)?;
-    if review.enabled() { budget.require_review(phases)?; }
+    review.check_budget(&budget, phases)?;
     // A disconnected tab may know nothing about a newer paused task.
     // Require the same checkpoint the replacement warning described.
     let saved = db::optional("task", RECORD_BYTES)?;

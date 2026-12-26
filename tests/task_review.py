@@ -55,7 +55,7 @@ class ReviewPeer(Peer):
         return result
 
 
-class TaskReview(EngineFixture):
+class ReviewFixture(EngineFixture):
     def setUp(self):
         super().setUp()
         self.db.settings = dict(SETTINGS, steps="4")
@@ -129,6 +129,8 @@ class TaskReview(EngineFixture):
         self.process.kill()
         self.process.wait(timeout=5)
 
+
+class TaskReview(ReviewFixture):
     def test_explicit_review_must_fit_the_existing_limit(self):
         for review, limit in ((1, 2), (1, 9), (2, 4), ("1", 4)):
             self.api("taskStart", **CHAT, review=review, callLimit=limit, reject=True)

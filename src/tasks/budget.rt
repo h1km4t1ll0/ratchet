@@ -17,9 +17,17 @@ pub(super) struct Budget {
 }
 
 impl Budget {
-    pub(super) fn require_review(&self, phases: usize) -> Res<()> {
-        if self.limit <= phases { return Err(INVALID.to_string()); }
+    pub(super) fn require_review(&self, phases: usize, inspect: bool) -> Res<()> {
+        let extra = if inspect { 2 } else { 1 };
+        if self.limit < phases + extra { return Err(INVALID.to_string()); }
         Ok(())
+    }
+
+    pub(super) fn can_inspect(&self, consent: bool, readable: bool, checking: bool, seen: bool, repairs: usize, preview: bool) -> bool {
+        // The prompt precedes the reservation. Dispatch uses the latest
+        // persisted count, which already includes the inspection request.
+        let spent = if preview { self.used + 1 } else { self.used };
+        gate::tasks::task_inspect(consent, readable, checking, seen, repairs, spent, self.limit)
     }
 
     pub(super) fn can_repair(&self, checking: bool, revise: bool, repairs: usize) -> bool {

@@ -6,7 +6,8 @@ import { errorMessage, find, required } from '../dom.js'
 import { icon } from '../art.js'
 import { formState } from '../hex/forms.js'
 import {
-  autoResumeStatus, copyReview, remainingAttempts, replacementWarning, reviewBehind, reviewPanel, sameReview, taskLabel, taskOptions,
+  autoResumeStatus, copyReview, remainingAttempts, replacementWarning, reviewBehind, reviewPanel, sameReview,
+  taskLabel, taskLimits, taskOptions,
 } from './task-review.js'
 
 export const taskActive = (task: State['task']) => task?.status === 'running' || task?.status === 'stopping'
@@ -367,37 +368,27 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
     </form>`)
     const form = required<HTMLFormElement>('#taskStart', modal)
     const input = required<HTMLTextAreaElement>('textarea', form)
-    const phases = required<HTMLInputElement>('[name=phases]', form)
-    const limit = required<HTMLInputElement>('[name=callLimit]', form)
+    const canRead = () => app.state.config.tools.split(',').includes('read')
+    const limits = taskLimits(form, steps, canRead())
+    const { phases, limit } = limits
     const pair = form.querySelector<HTMLInputElement>('[name=parallelism]')
-    const range = required('#taskRange', form)
-    const review = required<HTMLInputElement>('[name=review]', form)
     const autoResume = required<HTMLInputElement>('[name=autoResume]', form)
     const start = required<HTMLButtonElement>('.primary', form)
     const meter = required('#taskBytes', form)
     const copy = form.querySelector<HTMLButtonElement>('#taskDraft')
     const current = () => here(id) && form.isConnected && modal.open && original.isConnected
     let inserted = false
-    let customLimit = false
     input.value = command?.replace(/^\/task\s*/, '') || ''
     const update = (event?: Event) => {
       if (pair) {
         pair.disabled = !phases.validity.valid || phases.valueAsNumber < 4
         if (pair.disabled) pair.checked = false
       }
-      if (event?.target === limit) customLimit = limit.valueAsNumber !== Number(limit.max)
-      if (phases.validity.valid && (!event || event.target === phases || event.target === review)) {
-        const count = phases.valueAsNumber
-        limit.min = String(count + Number(review.checked))
-        limit.max = String(count * steps)
-        if (!customLimit) limit.value = limit.max
-        range.textContent = limit.min === limit.max ? limit.min : `${limit.min}–${limit.max}`
-      }
+      limits.update(event)
       const bytes = new TextEncoder().encode(input.value.trim()).length
       if (copy) copy.hidden = !!input.value || original.value !== draft || !canCopyDraft(draft)
       meter.textContent = bytes + ' / 8192 B'
       meter.classList.toggle('danger', bytes > 8192)
-      range.classList.toggle('danger', !limit.validity.valid)
       start.disabled = !bytes || bytes > 8192 || !phases.validity.valid || !limit.validity.valid
     }
     form.oninput = update
@@ -421,7 +412,8 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
       }
       const prompt = input.value.trim()
       const parallel = pair?.checked && !pair.disabled ? { parallelism: 2 } : {}
-      const finalReview = review.checked && !review.disabled ? { review: 1 } : {}
+      const finalReview = limits.request()
+      if (finalReview.inspect && !canRead()) return notice(tr('File reading is disabled.'))
       const restart = autoResume.checked && !autoResume.disabled ? { autoResume: 1 } : {}
       void wait(form, start, tr('Working'), async () => {
         const request = begin('taskStart')

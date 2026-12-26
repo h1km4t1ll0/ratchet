@@ -73,7 +73,17 @@ Review reserves one extra attempt beyond the phase count. A correction requires 
 
 If a request fails or the reviewer returns an unreadable decision, **Resume** retries that step when enough attempts remain. It reuses any saved draft. If a restart interrupts publication after approval, **Resume** can post the saved answer without another model call.
 
-The review uses the same model with a separate context. Synthesis, review and correction have no tools or unrelated chat history. They rely on [saved excerpts](#what-hex-can-access), so a reviewer may miss evidence outside them. The [Rattle contracts](../gate/src/tasks.rt) check when the engine can correct or publish an answer. They cannot establish whether the model's conclusion is true.
+Review uses the same model in a fresh context. By default it sees only the goal, the draft and [saved excerpts](#what-hex-can-access). The [Rattle contracts](../gate/src/tasks.rt) check when the engine can inspect a source, correct a draft or publish an answer. They cannot establish whether the model's conclusion is true.
+
+### Check against a workspace file
+
+Suppose Hex reports that a parser accepts an invalid task. The first report names the parser, but its saved excerpt ends before the validation code. Enable **Check against a workspace file** under **Review the final answer** to let the reviewer ask for one page before deciding. The task card shows the file and page it used.
+
+This option is off by default and requires the workspace **read** tool. The engine can send the configured model one page of up to 8,192 characters from a workspace text file of at most 64 KiB. It saves the page privately in the tenant database for the verdict, any correction and the final check. The model may cite the source in its answer. The engine discards the saved page on approval or rejection.
+
+Allow at least two attempts beyond the phase count. If the reviewer asks for a page, the follow-up verdict uses one additional attempt within that limit. Earlier phases can spend that spare attempt. A two-phase task with one call per phase needs four calls to check a file and approve the draft, or six to also correct and recheck it.
+
+After an interruption, **Resume** uses the saved page even if the file changed. A missing page, an invalid request or a second inspection request stops the check. If the original model connection or read permission changes, start a new task to authorize the new settings.
 
 ## What Hex can access
 

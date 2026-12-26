@@ -8,7 +8,7 @@ export async function checkTaskReview(page) {
   const note = '<img src=x> [link](#/settings) "evidence" ' + 'x'.repeat(120)
   const requests = []
   let delayed, reads = 0
-  const release = Promise.withResolvers()
+  let release = Promise.withResolvers()
   function update(reviewState, key, changes = {}) {
     model.task = { ...model.task, reviewState, reviewKey: key.repeat(32), ...changes }
     model.busy = model.task.status === 'running'
@@ -37,7 +37,7 @@ export async function checkTaskReview(page) {
     if (req.op === 'taskStart') {
       if (req.runId) return route.fulfill({ json: { error: 'Start refused' } })
       update('requested', '1', { id, runId, prompt, phases: 3, completed: 2, status: 'running', error: '',
-        updated: 1, callLimit: 6, callsUsed: 2, repairs: 0 })
+        updated: 1, callLimit: req.callLimit, callsUsed: 2, repairs: 0, inspect: req.inspect })
     } else if (req.op === 'taskStop') {
       update('repairing', '4', { status: 'stopped' })
     } else if (req.op === 'taskResume') {
@@ -49,6 +49,7 @@ export async function checkTaskReview(page) {
   const draft = page.locator('#compose textarea')
   const form = page.locator('dialog[open] #taskStart')
   const review = form.locator('input[type=checkbox][name=review]')
+  const inspect = form.locator('input[type=checkbox][name=inspect]')
   const phases = form.locator('[name=phases]')
   const limit = form.locator('[name=callLimit]')
   const bounds = () => limit.evaluate(el => [el.min, el.max, el.value])
@@ -71,6 +72,20 @@ export async function checkTaskReview(page) {
     await draft.press('Enter')
     await form.waitFor()
   }
+  const holdEarlierCheck = async () => {
+    const previous = await draft.elementHandle()
+    release = Promise.withResolvers()
+    delayed = { ...model }
+    await Promise.all([
+      page.waitForRequest(r => r.url() === base + '/api' && r.postDataJSON().op === 'state'),
+      reopen.click(),
+    ])
+    return async () => {
+      release.resolve()
+      await previous.waitForElementState('hidden')
+      await previous.dispose()
+    }
+  }
   const size = page.viewportSize()
   await page.route(base + '/api', handler)
   try {
@@ -81,11 +96,20 @@ export async function checkTaskReview(page) {
     assert.ok(await review.isDisabled() && !await review.isChecked())
     await page.keyboard.press('Escape')
     model.config.steps = '3'
+    model.config.tools = 'list,skill'
+    await checkpoint(page)
+    await page.reload()
+    await open()
+    await review.check()
+    assert.ok(await inspect.isVisible() && await inspect.isDisabled() && !await inspect.isChecked())
+    await page.keyboard.press('Escape')
+    model.config.tools = 'list,read'
     await checkpoint(page)
     await page.reload()
     await page.setViewportSize({ width: 320, height: 640 })
     await open()
     assert.ok(await review.isEnabled() && !await review.isChecked())
+    assert.ok(await inspect.isHidden())
     assert.ok(await actionsVisible(), 'The user can always reach Start task on a phone')
     const ru = await page.evaluate(() => document.documentElement.lang === 'ru')
     assert.equal(await form.locator('#reviewTitle').innerText(), ru ? 'Проверить итоговый ответ' : 'Review the final answer')
@@ -93,7 +117,10 @@ export async function checkTaskReview(page) {
     await review.check()
     assert.deepEqual(await bounds(), ['4', '9', '3'])
     assert.ok(await start.isDisabled())
+    assert.ok(await inspect.isEnabled() && !await inspect.isChecked())
+    await inspect.check()
     await review.uncheck()
+    assert.ok(await inspect.isHidden() && !await inspect.isChecked())
     assert.deepEqual(await bounds(), ['3', '9', '3'])
     assert.ok(await start.isEnabled())
     await review.check()
@@ -119,17 +146,10 @@ export async function checkTaskReview(page) {
 
     // A delayed navigation snapshot must not undo newer feedback at the same timestamp.
     await page.setViewportSize({ width: 1280, height: 800 })
-    const previous = await draft.elementHandle()
-    delayed = { ...model }
-    await Promise.all([
-      page.waitForRequest(r => r.url() === base + '/api' && r.postDataJSON().op === 'state'),
-      reopen.click(),
-    ])
+    const showEarlierCheck = await holdEarlierCheck()
     update('repairing', '3', { callsUsed: 4, reviewNote: note })
     await stage('repairing').waitFor()
-    release.resolve()
-    await previous.waitForElementState('hidden')
-    await previous.dispose()
+    await showEarlierCheck()
     assert.equal(await stage('repairing').count(), 1)
     await page.setViewportSize({ width: 320, height: 640 })
     assert.ok((await panel.textContent()).includes(note))
@@ -185,6 +205,51 @@ export async function checkTaskReview(page) {
     await page.keyboard.press('Escape')
     assert.equal(await draft.inputValue(), '/task ' + prompt)
     console.log('PASS  model review is optional, respects budgets, preserves feedback and publishes only on approval')
+
+    model.task = null
+    await checkpoint(page)
+    await page.reload()
+    await page.setViewportSize({ width: 320, height: 640 })
+    await open()
+    await review.check()
+    await limit.fill('4')
+    assert.ok(await start.isEnabled())
+    await inspect.check()
+    assert.deepEqual(await bounds(), ['5', '9', '4'])
+    assert.ok(await start.isDisabled(), 'Opting in must not increase a custom budget')
+    await limit.fill('5')
+    await phases.fill('4')
+    assert.deepEqual(await bounds(), ['6', '12', '5'])
+    await phases.fill('3')
+    assert.ok(await start.isEnabled() && await actionsVisible() && await fits(form))
+    await start.click()
+    await stage('requested').waitFor()
+    await reports.nth(1).waitFor()
+    assert.deepEqual(requests.slice(5), [{ op: 'taskStart', id, prompt, phases: 3, callLimit: 5, review: 1, inspect: 1 }])
+    update('checking', '2', { callsUsed: 4 })
+    await stage('checking').waitFor()
+    const source = panel.locator('.task-source')
+    assert.equal(await source.count(), 0)
+    await draft.fill('Keep this draft')
+    const reviewPath = 'src/<img src=x>' + 'x'.repeat(120) + '.rt'
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const showBeforeSource = await holdEarlierCheck()
+    // Both snapshots have the same phase, timestamp, call count and review state.
+    update('checking', '3', { reviewPath, reviewPage: '7' })
+    await source.waitFor()
+    await showBeforeSource()
+    assert.equal(await source.count(), 1, 'A stale first check cannot erase the selected source')
+    assert.ok((await source.textContent()).includes(reviewPath))
+    assert.match(await source.innerText(), /7/)
+    assert.equal(await panel.locator('img, a').count(), 0)
+    assert.equal(await draft.inputValue(), 'Keep this draft')
+    await page.setViewportSize({ width: 320, height: 640 })
+    assert.ok(await fits(panel) && await fits(card))
+    assert.equal(await reports.count(), 2)
+    update('approved', '4', { status: 'completed', completed: 3, callsUsed: 5, reviewNote: 'Checked the source.' })
+    await reports.nth(2).waitFor()
+    assert.ok((await source.textContent()).includes(reviewPath))
+    console.log('PASS  a reviewer needs read permission, consent and budget to inspect a source shown across refreshes')
   } finally {
     release.resolve()
     await page.unroute(base + '/api', handler)

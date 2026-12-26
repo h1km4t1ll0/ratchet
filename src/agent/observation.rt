@@ -1,18 +1,12 @@
 // Keep tool execution and local checks on the original bytes. Only the
 // observation sent to chat and the next model step may be a partial read.
-use crate::{Res, json::Value};
+use crate::{Res, json::Value, store};
 
 const WIDTH: usize = 8192;
-const INVALID: &str = "Expected an available read page from 1 to 8 as a string.";
 
 fn read(action: &Value, text: &str) -> Res<(String, bool)> {
     let number = if action.get("page").is_err() { "1" } else { action.field("page")? };
-    if number.len() != 1 { return Err(INVALID.to_string()); }
-    let page = number.parse::<usize>().map_err(|_| INVALID.to_string())?;
-    let count = text.chars().count();
-    let last = if count == 0 { 1 } else { (count - 1) / WIDTH + 1 };
-    if !gate::read_page(page, last) { return Err(INVALID.to_string()); }
-    let mut value: String = text.chars().skip((page - 1) * WIDTH).take(WIDTH).collect();
+    let (mut value, page, last) = store::page(text, number)?;
     if page < last {
         value.push_str(&format!("\n[truncated] Continue with read page=\"{}\".", page + 1));
     }

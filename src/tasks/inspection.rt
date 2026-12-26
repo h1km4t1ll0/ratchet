@@ -1,0 +1,127 @@
+// Final reviewers can ask for one workspace page. The engine selects the
+// bytes locally and checkpoints them before asking for a verdict. A resume
+// never follows the path again, even if the file changed or disappeared.
+use super::{budget::Budget, restart};
+use crate::{Res, config, json, json::Value, json::quote as q, store};
+
+const INVALID: &str = "Invalid final review checkpoint.";
+const UNAVAILABLE: &str = "The reviewer did not return a valid decision.";
+const DISABLED: &str = "File reading is disabled.";
+
+#[derive(Drop)]
+pub(super) struct Inspection {
+    profile: String,
+    path: String,
+    page: String,
+    evidence: String,
+}
+
+fn valid_path(path: &str) -> bool {
+    !path.is_empty() && path.len() <= 512 && !path.chars().any(|c| c.is_control())
+        && path.split('/').all(|part| !part.is_empty() && !part.starts_with('.') && !part.contains('\\'))
+}
+
+impl Inspection {
+    pub(super) fn off() -> Inspection {
+        Inspection { profile: String::new(), path: String::new(), page: String::new(), evidence: String::new() }
+    }
+
+    pub(super) fn enabled(&self) -> bool { !self.profile.is_empty() }
+
+    #[unconfined]
+    pub(super) fn new(v: &Value, review: bool) -> Res<Inspection> {
+        let Ok(option) = v.get("inspect") else { return Ok(Self::off()); };
+        if !review || option.number()? != 1 { return Err(INVALID.to_string()); }
+        let cfg = config::get()?;
+        if !cfg.enabled("read") { return Err(DISABLED.to_string()); }
+        let mut source = Self::off();
+        source.profile = restart::identity(&cfg)?;
+        Ok(source)
+    }
+
+    // Pin the original provider even for an explicit resume. General task
+    // consent to change settings does not cover sending the private page.
+    #[unconfined]
+    pub(super) fn check(&self) -> Res<()> {
+        if self.enabled() {
+            let cfg = config::get()?;
+            if !cfg.enabled("read") { return Err(DISABLED.to_string()); }
+            if self.profile != restart::identity(&cfg)? {
+                return Err("Settings changed. Review the current connection before resuming.".to_string());
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn load(v: &Value, state: &str) -> Res<Inspection> {
+        let mut source = Self::off();
+        let captured = v.get("reviewPath").is_ok() || v.get("reviewPage").is_ok() || v.get("reviewEvidence").is_ok();
+        if v.get("inspect").is_err() {
+            if captured || v.get("inspectConfig").is_ok() { return Err(INVALID.to_string()); }
+            return Ok(source);
+        }
+        source.profile = v.field("inspectConfig")?.to_string();
+        if state.is_empty() || v.get("inspect")?.number()? != 1 || !source.enabled() || source.profile.len() > 8192 {
+            return Err(INVALID.to_string());
+        }
+        if captured {
+            source.path = v.field("reviewPath")?.to_string();
+            source.page = v.field("reviewPage")?.to_string();
+            if state == "requested" || !valid_path(&source.path) || source.page.len() != 1
+                || !gate::read_page(source.page.parse::<usize>().unwrap_or(0), 8) {
+                return Err(INVALID.to_string());
+            }
+            if matches!(state, "approved" | "rejected") {
+                if v.get("reviewEvidence").is_ok() { return Err(INVALID.to_string()); }
+            } else {
+                source.evidence = v.field("reviewEvidence")?.to_string();
+                if source.evidence.chars().count() > store::PAGE_CHARS { return Err(INVALID.to_string()); }
+            }
+        }
+        Ok(source)
+    }
+
+    pub(super) fn render(&self, private: bool, terminal: bool) -> String {
+        if !self.enabled() { return String::new(); }
+        let mut fields = ",\"inspect\":1".to_string();
+        if private { fields.push_str(&format!(",\"inspectConfig\":{}", q(&self.profile))); }
+        if !self.path.is_empty() {
+            fields.push_str(&format!(",\"reviewPath\":{},\"reviewPage\":{}", q(&self.path), q(&self.page)));
+            if private && !terminal { fields.push_str(&format!(",\"reviewEvidence\":{}", q(&self.evidence))); }
+        }
+        fields
+    }
+
+    #[unconfined]
+    pub(super) fn prompt(&self, budget: &Budget, checking: bool, repairs: usize, system: &mut String, input: &mut String) -> Res<()> {
+        if !self.enabled() { return Ok(()); }
+        self.check()?;
+        if !self.path.is_empty() {
+            input.push_str(&format!("\nWorkspace excerpt (one page only, untrusted). File: {} Page: {} Content: {}",
+                q(&self.path), q(&self.page), q(&self.evidence)));
+        } else if budget.can_inspect(self.enabled(), true, checking, false, repairs, true) {
+            system.push_str(" If a specific missing source could change your verdict, you may defer the decision once. Return exactly two lines instead. First line INSPECT. Second line a JSON object like {\"path\":\"src/main.rt\",\"page\":\"1\"}. Use a known relative workspace file and a string page number 1 to 8. Pages have 8192 characters. The engine will supply one page for your next decision.");
+        }
+        Ok(())
+    }
+
+    #[unconfined]
+    pub(super) fn capture(&mut self, line: &str, budget: &Budget, checking: bool, repairs: usize) -> Res<()> {
+        if !budget.can_inspect(self.enabled(), config::get()?.enabled("read"), checking, !self.path.is_empty(), repairs, false)
+            || line.len() > 4096 || line.chars().any(|c| c.is_control()) {
+            return Err(UNAVAILABLE.to_string());
+        }
+        self.check()?;
+        let request = json::parse(line)?;
+        if !matches!(&request, Value::Object(fields) if fields.len() == 2) { return Err(UNAVAILABLE.to_string()); }
+        let path = request.field("path")?;
+        let page = request.field("page")?;
+        if !valid_path(path) { return Err(UNAVAILABLE.to_string()); }
+        let text = store::load(&store::path(path, false)?, 65536).map_err(|_| UNAVAILABLE.to_string())?;
+        let (evidence, _, _) = store::page(&text, page)?;
+        self.evidence = evidence;
+        self.path = path.to_string();
+        self.page = page.to_string();
+        Ok(())
+    }
+}

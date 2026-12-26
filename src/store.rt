@@ -3,6 +3,20 @@ use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::Write;
 
 pub const WORKSPACE_LOCK: &str = "lock";
+pub const PAGE_CHARS: usize = 8192;
+
+// Return the exact same character range for chat reads and review evidence.
+// Only chat adds continuation instructions to the returned text.
+pub fn page(text: &str, number: &str) -> Res<(String, usize, usize)> {
+    let invalid = "Expected an available read page from 1 to 8 as a string.";
+    if number.len() != 1 { return Err(invalid.to_string()); }
+    let page = number.parse::<usize>().map_err(|_| invalid.to_string())?;
+    let count = text.chars().count();
+    let last = if count == 0 { 1 } else { (count - 1) / PAGE_CHARS + 1 };
+    if !gate::read_page(page, last) { return Err(invalid.to_string()); }
+    let value: String = text.chars().skip((page - 1) * PAGE_CHARS).take(PAGE_CHARS).collect();
+    Ok((value, page, last))
+}
 
 pub fn name(id: &str) -> Res<&str> {
     if id.is_empty() || id.len() > 64 { return Err("invalid identifier length".to_string()); }
