@@ -2,7 +2,47 @@ import assert from 'node:assert/strict'
 import { readdirSync } from 'node:fs'
 import { base, proof, draft, messages, requests, snippet } from './fixture.mjs'
 
+async function checkDismissedProof(page, click) {
+  const size = page.viewportSize()
+  for (const [width, action, op] of [[1280, 'verifyJob', 'verifyScript'], [320, 'testJob', 'previewScript']]) {
+    await page.setViewportSize({ width, height: 680 })
+    const open = '.suggestions [data-act=writeScript]'
+    await click(open)
+    const previous = await page.locator('#jobPlan').elementHandle()
+    let release
+    const held = new Promise(resolve => { release = resolve })
+    const failure = async route => {
+      if (route.request().postDataJSON().op !== op) return route.fallback()
+      await held
+      await route.fulfill({ json: { error: 'Error from the previous editor' } })
+    }
+    await page.route(base + '/api', failure)
+    try {
+      const request = page.waitForRequest(r => r.url() === base + '/api' && r.postDataJSON().op === op)
+      await click('[data-act=' + action + ']')
+      await request
+      await page.keyboard.press('Escape')
+      await click(open)
+      await page.fill('#codeSource', 'fn run() {}')
+      release()
+      // Wait until the old form has processed the error, not just the HTTP response.
+      await page.waitForFunction(form => form.ariaBusy === 'false', previous)
+      assert.doesNotMatch(await page.innerText('#toast'), /previous editor/)
+      assert.equal(await page.textContent('#jobPlan .hex-error'), '')
+      assert.equal(await page.inputValue('#codeSource'), 'fn run() {}')
+      await page.keyboard.press('Escape')
+    } finally {
+      release()
+      await page.unroute(base + '/api', failure)
+      await previous.dispose()
+    }
+  }
+  await page.setViewportSize(size)
+  console.log('PASS  closing a proof or preview keeps its late errors out of the next editor')
+}
+
 export async function checkVerification(page, click) {
+  await checkDismissedProof(page, click)
   await click('.suggestions [data-act=writeScript]')
   const code = page.locator('#jobPlan [name=script]')
   const badge = page.locator('#jobPlan .build-ok')

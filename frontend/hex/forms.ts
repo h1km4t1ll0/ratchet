@@ -25,7 +25,11 @@ export function formState({ modal, notice }: Pick<Context, 'modal' | 'notice'>) 
           target.textContent = tr('Hex could not parse the task. Clarify what needs to be done.')
         else target.innerHTML = proofError(message)
         target.scrollIntoView({ block: 'nearest' })
-      } else notice(message)
+      } else if (!f.classList.contains('code-check')) {
+        // A dismissed inspector owns its diagnostics. Keep reporting failed
+        // saves even when the user has left the form that submitted them.
+        notice(message)
+      }
     } finally {
       f.ariaBusy = 'false'
       btn.innerHTML = saved
