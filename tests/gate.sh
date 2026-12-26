@@ -47,7 +47,18 @@ expect_rejection() {
 }
 expect_rejection permit 's/ \&\& confirmed$//' 'the missing consent check'
 expect_rejection runner_verdict 's/fields == 2 \&\& passed/fields == 2/' 'a failed verdict'
+expect_rejection confirmed_gain 's/^    !(old1 || old2) \&\& (new1 \&\& new2)/    !(old1 || old2) \&\& (new1 || new2)/' 'a gain that only appears in one round'
 if [ "${1:-}" = --smoke ]; then exit 0; fi
+
+expect_rejection promote 's/^    after > before/    after >= before/' 'a first-round tie'
+expect_rejection promote 's/^    after > before \&\& lost == 0/    after > before/' 'a first-round gain that loses an existing pass'
+expect_rejection regression 's/^    (old1 || old2)/    (old1 \&\& old2)/' 'ignoring a baseline pass seen in just one round'
+expect_rejection regression 's/!(new1 \&\& new2)/!(new1 || new2)/' 'ignoring a lost pass in one candidate round'
+expect_rejection confirmed_gain 's/!(old1 || old2)/!(old1 \&\& old2)/' 'counting a previous baseline pass as a new gain'
+expect_rejection confirm_promotion 's/^    gains > 0 \&\& /    /' 'promotion without a reproducible gain'
+expect_rejection confirm_promotion 's/ \&\& lost == 0 \&\& after/ \&\& after/' 'promotion despite a regression'
+expect_rejection confirm_promotion 's/after > repeated/after >= repeated/' 'promotion on a tie with the repeated baseline'
+expect_rejection confirm_promotion 's/ \&\& after > before$/ \&\& after >= before/' 'promotion on a tie with the original baseline'
 
 expect_rejection runner_verdict 's/terminated \&\& fields == 2/fields == 2/' 'a truncated verdict'
 expect_rejection runner_verdict 's/fields == 2 \&\& passed/fields >= 2 \&\& passed/' 'an ambiguous verdict receipt'

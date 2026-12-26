@@ -39,15 +39,20 @@ for (const path of [...files, ...modules]) {
 const gate = read('gate/src/lib.rt')
 const mutate = (rule, edit) => spawnSync('sh', ['tests/gate-mutation.sh', rule, edit], { encoding: 'utf8' })
 const mutations = read('tests/gate.sh').split('\n').filter(line => line.startsWith('expect_rejection '))
-assert.ok(mutations.length > 0)
+const rules = files.filter(path => path.startsWith('gate/src/') && path.endsWith('.rt'))
+  .flatMap(path => Array.from(read(path).matchAll(/^\s*pub\s+fn\s+(\w+)\s*\(/gm), match => match[1]))
+assert.ok(rules.length > 0, 'No public Rattle gate rules found')
+const covered = new Set()
 for (const line of mutations) {
   const parsed = /^expect_rejection (\w+) '([^']+)' /.exec(line)
   assert.ok(parsed, line)
   const [, rule, edit] = parsed
   const result = mutate(rule, edit)
   assert.equal(result.status, 0, line + '\n' + result.stderr)
+  covered.add(rule)
 }
-console.log('PASS', mutations.length, 'gate mutations preserve specifications and change one line of the intended body')
+assert.deepEqual(rules.filter(rule => !covered.has(rule)), [], 'Public gate rules without a rejection test')
+console.log('PASS', mutations.length, 'mutations across', covered.size, 'gate rules preserve specifications and change one line of the intended body')
 const dropConsent = 's/ && confirmed$//'
 const example = mutate('permit', dropConsent)
 assert.equal(example.status, 0, example.stderr)

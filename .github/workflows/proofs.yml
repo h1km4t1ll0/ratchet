@@ -25,7 +25,7 @@ jobs:
         run: scripts/compile
       - name: Run the verified engine against valid and weakened repairs
         run: sh tests/compare-repair.sh
-      - name: Reject stale proofs, missing consent and failed verdicts
+      - name: Reject stale proofs, missing consent, failed verdicts and one-off gains
         if: ${{ !inputs.full_gate }}
         run: tests/gate.sh --smoke
       - name: Check every gate mutation

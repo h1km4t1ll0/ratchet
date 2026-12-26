@@ -16,7 +16,9 @@ scripts/runner
 sh tests/runner-review.sh
 ```
 
-The repair test runs the resulting binary offline. It accepts a repair that preserves the contract and blocks a weakened postcondition. The gate test proves the original rules and checks that changing the source invalidates the old theorem. It then removes the consent check and the verdict status check in separate copies. Each must fail on its own named proof obligation. A syntax error or a crashed compiler fails the test.
+The repair test runs the resulting binary offline. It accepts a repair that preserves the contract and blocks a weakened postcondition. The gate test proves the original rules and checks that changing the source invalidates the old theorem. It then tries three broken implementations in separate copies. One skips consent, one accepts a failed verdict and one counts a gain seen in only one of two rounds. Each must fail on its own named proof obligation. A syntax error or a crashed compiler fails the test.
+
+`node tests/checks.mjs` requires a rejection case for every public gate function. It checks that each edit changes one line of the intended body and preserves the specification. Only the full `tests/gate.sh` run asks Rattle to reject every edit. For self-improvement, the mutations test each rule against inputs such as a tie with either baseline or a lost pass. The [evaluation loop](../src/evolve.rt) still has to pair results for the same example across rounds.
 
 The final two commands build the isolated Hex runner and exercise its [review protocol](../tests/runner_review.py) on a private loopback. A false postcondition must produce a named proof failure with no executable receipt or program output. The suite also checks two real verdicts, a mismatch between approved and actual executables, and reuse of the approved programs after rejection.
 
