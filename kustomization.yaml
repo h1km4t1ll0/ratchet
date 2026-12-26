@@ -39,6 +39,7 @@ configMapGenerator:
       - web/chat/feed.js
       - web/chat/local.js
       - web/chat/markdown.js
+      - web/chat/mcp.js
       - web/chat/reasoning.js
       - web/chat/run.js
       - web/chat/skills.js

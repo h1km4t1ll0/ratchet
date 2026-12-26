@@ -1,5 +1,6 @@
 import { operand, installedRun, reportOperand } from './local.js'
 import { taskCard } from './tasks.js'
+import { mcpReply } from './mcp.js'
 import { proofBadge, proofError } from '../hex/proof.js'
 import type { State, Message, ToolPlan, Plan } from '../types.js'
 import { tr } from '../i18n.js'
@@ -37,7 +38,13 @@ function verificationShortcut() {
 }
 
 export function feed(s: State, messages: Message[], waiting: boolean, admin: boolean, session: string, checkingScript = false, tenant = 'default') {
-  const task = admin && s.task?.id === session ? taskCard(s.task) : ''
+  const current = admin && s.task?.id === session ? s.task : null
+  // Keep the summary with the last phase. A later question or a tool
+  // catalog should be the most recent content when the chat opens.
+  const done = current?.status === 'completed'
+  const last = done ? messages.findLastIndex(m => m.taskRun === current.runId) : -1
+  const next = last < 0 ? -1 : messages.findIndex((m, n) => n > last && m.role === 'user')
+  const task = current && (!done || last >= 0) ? taskCard(current) : ''
   if (!messages.length && !waiting && !task)
     return `<div class="empty">
    <button type="button" class="hex-play" data-act="hex" title="${tr('Hex · Ferret mechanic')}" aria-label="${tr('Change Hex’s pose')}"><span class="hex" data-pose="ready" aria-hidden="true"></span></button>
@@ -68,13 +75,17 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
           const goal = m.phase === 1 ? `<div class="msg user pre"><span>${text}</span></div>` : ''
           return `${goal}<div class="task-phase">${i('route', 15)}${tr('Background task')} · ${m.phase} / ${m.phases}</div>`
         }
-        const reuse = m.local === true && admin
+        const reuse = m.local === true && admin && !m.content.trimStart().startsWith('/')
           ? ib('reuseLocal', 'refresh', tr('Reuse query'), n) : ''
         const save = admin && !m.content.trimStart().startsWith('/') ? ib('skillFromMessage', 'skill', tr('Save skill'), n) : ''
-        return `<div class="msg user pre"><span>${text}</span>${reuse}${save}</div>${reasoningSlot(session, m.time)}`
+        return `${n === next ? task : ''}<div class="msg user pre"><span>${text}</span>${reuse}${save}</div>${reasoningSlot(session, m.time)}`
       }
       if (m.job && m.status === 'unknown')
         return `<div class="msg"><strong>${tr('Outcome unknown')}</strong> · ${date(m.time)}${unknownReport()}${runEvidence(m)}</div>`
+      if (m.role === 'assistant') {
+        const reply = mcpReply(messages, n, session, admin && !waiting, s)
+        if (reply) return reply
+      }
       if (m.role === 'assistant')
         return `<div class="msg"><div class="author"><img src="/mark.svg" alt="">Ratchet <small>${date(m.time)}</small><div class="grow"></div>${ib('copy', 'copy', tr('Copy'), n)}${admin ? ib('noteDraft', 'memory', tr('Add to memory'), n) : ''}${button('feedback', 'evolve', tr('Improve'), n, 'quiet feedback', tr('How should Hex respond differently?'))}</div>${chatQuantity(s, session, m)?.html || `<div class="pre">${markdown(m.content, admin)}</div>`}${runEvidence(m)}</div>`
       if (m.role === 'error') return `<div class="msg danger pre">${proofError(tr(m.content))}${runEvidence(m)}</div>`
@@ -139,7 +150,5 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
       const warning = outside ? `<div class="msg danger pre">${h(tr(observation.slice(7)))}</div>` : ''
       return `<details><summary>${tr('Tool')} · ${h(tool)}${label ? ' · ' + h(label) : ''}</summary><pre>${text}</pre><pre>${h(observation)}</pre></details>${warning}`
     })
-    .join(
-      '',
-    )}${task}${waiting ? `<p class="row" role="status"><span class="hex" data-pose="dive" aria-hidden="true"></span>${checkingScript ? tr('Writing and checking the script') : tr('Working on it…')}</p>` : ''}</div>`
+    .join('')}${next < 0 ? task : ''}${waiting ? `<p class="row" role="status"><span class="hex" data-pose="dive" aria-hidden="true"></span>${checkingScript ? tr('Writing and checking the script') : tr('Working on it…')}</p>` : ''}</div>`
 }

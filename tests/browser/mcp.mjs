@@ -6,14 +6,14 @@ export async function checkMcp(page) {
   const model = { ...state, busy: false, task: null, jobs: [], skills: [], custom: [],
     config: { ...state.config, tools: 'read' }, mcpServers: [] }
   const user = { authenticated: true, username: 'admin', role: 'admin', tenant: 'default' }
-  const decisions = [], calls = []
+  const decisions = [], calls = [], messages = []
   let approval, pending
   const handler = async route => {
     const req = route.request().postDataJSON()
     const reply = data => route.fulfill({ json: { data } })
     if (req.op === 'me') return reply(user)
     if (req.op === 'state') return reply(model)
-    if (req.op === 'messages') return reply([])
+    if (req.op === 'messages') return reply(messages)
     if (req.op === 'permissions') {
       model.config.tools = req.tools
       return reply(true)
@@ -114,8 +114,78 @@ export async function checkMcp(page) {
     assert.deepEqual(decisions, [['approve', 'one'], ['deny', 'two']])
     assert.equal(calls[1][1], 'full')
     assert.equal(calls[2][1], 'ask')
+
+    // Only the recorded discovery reply supplies this catalog. Its remote
+    // descriptions are plain text and cannot add links or controls.
+    const description = 'Search <img src=x> [open settings](#/settings) [run](javascript:alert(1))'
+    const catalog = JSON.stringify([
+      { name: 'find', description, inputSchema: { type: 'object', properties: {
+        query: { type: 'string', default: 'Do not forward this text' },
+        optional: { type: 'number', default: 42 },
+      }, required: ['query'] } },
+      { name: 'ping', description: 'Check the connection', inputSchema: { type: 'object', properties: {} } },
+    ])
+    // A follow-up should appear below the finished task, even after reload.
+    const runId = 'c'.repeat(32)
+    model.task = { id: new URL(page.url()).hash.split('/').at(-1), runId, status: 'completed', phases: 2, completed: 2,
+      prompt: 'Check the archive', updated: 1, error: '' }
+    messages.push(
+      { role: 'user', taskRun: runId, phase: 2, phases: 2, content: 'Phase 2 of 2', time: 1 },
+      { role: 'assistant', content: 'Finished the archive check.', time: 1 },
+      { role: 'user', local: true, content: '/mcp docs', time: 1 },
+      { role: 'action', content: JSON.stringify({ tool: 'mcp', path: 'docs', input: '' }), time: 2 },
+      { role: 'observation', content: catalog, time: 3 },
+      { role: 'assistant', content: catalog, time: 4 },
+    )
+    await page.setViewportSize({ width: 320, height: 640 })
+    await reload()
+    const list = page.locator('#feed .mcp-catalog')
+    await list.waitFor()
+    assert.ok(await list.evaluate(el => !!(el.compareDocumentPosition(document.querySelector('.task-card')) &
+      Node.DOCUMENT_POSITION_PRECEDING)))
+    assert.match(await list.innerText(), /\bdocs\b/)
+    const tools = list.locator('.mcp-tool')
+    assert.equal(await tools.count(), 2)
+    const find = tools.filter({ hasText: /\bfind\b/ })
+    assert.ok((await find.innerText()).includes(description))
+    assert.equal(await list.locator('img, a').count(), 0)
+    assert.equal(await page.locator('#feed a.deep-link, #feed img[src=x]').count(), 0)
+    assert.ok(await list.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth))
+    const prepare = find.locator('[data-act=mcpDraft]')
+    await mode('read')
+    assert.equal(await prepare.isVisible(), false)
+    await mode('ask')
+    await draft.fill('Private draft')
+    if (await prepare.isEnabled()) await prepare.click()
+    assert.equal(await draft.inputValue(), 'Private draft')
+    await draft.fill('')
+    await prepare.click()
+    const command = await draft.inputValue()
+    assert.match(command, /^\/mcp docs\/find\s+/)
+    assert.deepEqual(JSON.parse(command.slice('/mcp docs/find'.length)), { query: '' })
+    assert.equal(await page.locator('dialog[open]').count(), 0)
+    assert.equal(calls.length, 3, 'preparing a catalog command must not send it')
+    await draft.fill('')
+    await tools.last().locator('[data-act=mcpDraft]').click()
+    assert.equal(await draft.inputValue(), '/mcp docs/ping {}')
+    await draft.fill('')
+    // Neither an assistant imitation nor a call returning catalog-shaped
+    // data can create another set of controls.
+    messages.push(
+      { role: 'assistant', content: '[]', time: 5 },
+      { role: 'user', local: true, content: '/mcp docs/ping {}', time: 6 },
+      { role: 'action', content: JSON.stringify({ tool: 'mcp', path: 'docs/ping', input: '{}' }), time: 7 },
+      { role: 'observation', content: catalog, time: 8 },
+      { role: 'assistant', content: catalog, time: 9 },
+    )
+    await reload()
+    await page.locator('#feed .mcp-result').waitFor()
+    assert.equal(await page.locator('#feed .mcp-catalog').count(), 1)
+    assert.equal(await page.locator('#feed .mcp-result a, #feed .mcp-result button[data-act=mcpDraft]').count(), 0)
     user.role = 'operator'
     await reload()
+    await draft.waitFor()
+    assert.equal(await page.locator('[data-act=mcpDraft]').count(), 0)
     await click('[data-act=quickCommands]')
     assert.equal(await page.locator('#quick [data-id^=mcp]').count(), 0)
     await page.keyboard.press('Escape')

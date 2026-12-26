@@ -15,7 +15,8 @@ Hex can discover tools and make a single reviewed call to a private [Model Conte
    For [Kubernetes](../deploy/README.md), prepare a private JSON file outside the checkout. Before starting the deployment, run `kubectl -n ratchet create secret generic ratchet-mcp --from-file=servers="$RATCHET_SECRETS/mcp.json"`. A running pod reads the new value on its next restart.
 
 3. As a tenant administrator, enable **Tools → MCP servers**. Choose `/mcp docs` to insert a draft, then send it to inspect the available tools.
-4. Ask Hex to use a tool or send `/mcp docs/find {"query":"release notes"}`. Review the server alias, tool and exact JSON arguments. Only approval sends the invocation. **Full access** still requires a decision for each call.
+4. Choose **Draft call** on a tool. Hex fills an empty composer with the command and slots for required fields. Replace empty strings or `null` with the values you want. Expand **Input schema** for optional fields and types. Descriptions and example values from the server stay out of the draft.
+5. Send the command, for example `/mcp docs/find {"query":"release notes"}`, or ask Hex to use the tool. Review the server alias, tool and exact JSON arguments. Only approval sends the invocation. **Full access** still requires a decision for each call.
 
 Use `/mcp` to see aliases without contacting a bridge. Each server needs an explicit tenant and a unique alias in that tenant. Use 1–64 ASCII letters, digits, underscores or hyphens for the alias. List every allowed tool by exact name. The engine accepts up to 32 entries in 64 KiB of configuration. An optional `token` field supplies a bearer token. Keep it in the deployment secret, outside source control.
 

@@ -195,6 +195,49 @@ a.deep-link {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.mcp-catalog > small {
+  display: block;
+  line-height: 1.5;
+}
+.mcp-catalog .author strong, .mcp-result .author strong, .mcp-tool {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  white-space: normal;
+}
+.mcp-tool {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.mcp-tool > code {
+  justify-self: start;
+  white-space: normal;
+  max-width: 100%;
+}
+.mcp-tool > p, .mcp-tool > details {
+  grid-column: 1 / -1;
+  margin: 0;
+  min-width: 0;
+}
+.mcp-tool > button {
+  grid-column: 2;
+  grid-row: 1;
+  max-width: 220px;
+}
+#view:has(.mode-btn[data-mode="read"]) .mcp-tool > button {
+  display: none;
+}
+@media (max-width: 540px) {
+  .mcp-tool > button {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    justify-self: start;
+    max-width: 100%;
+  }
+}
 .mcp-review code {
   display: block;
   overflow-wrap: anywhere;

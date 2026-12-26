@@ -1,6 +1,7 @@
 import { installedRun, numericDraft, operand, reportOperand } from './local.js'
 import { backgroundTasks, taskActive } from './tasks.js'
 import { mcpServers } from '../ui.js'
+import { mcpDraft } from './mcp.js'
 import { selectQuantity } from '../hex/event-result.js'
 import { chatQuantity, openReport } from '../hex/local-reports.js'
 import { required, errorMessage } from '../dom.js'
@@ -200,6 +201,14 @@ export function conversation(app: Workspace, options: ChatOptions) {
 
   const actions: Commands = {
     ...tasks.actions,
+    mcpDraft(key, b) {
+      if (app.page !== 'chat' || !b?.isConnected || b.dataset.id !== key || !commandAllowed('mcp') ||
+          b.closest<HTMLElement>('.mcp-catalog')?.dataset.chat !== app.chatId) return
+      const draft = mcpDraft(app.messages, app.state, key)
+      if (!draft) return notice(tr('Refresh'))
+      const { text, at, length } = draft
+      insertQuestion(text.slice(0, at), text.slice(at, at + length), text.slice(at + length))
+    },
     limitExample() {
       const prefix = locale === 'ru' ? 'Поместится ли в 24 байта: ' : 'Does this fit in 24 UTF-8 bytes: '
       insertQuestion(prefix, locale === 'ru' ? 'Завтра в 10' : 'Tomorrow at 10')
