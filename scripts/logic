@@ -4,6 +4,16 @@ cd "$(dirname "$0")/.."
 mkdir -p build
 [ -f .toolchain/library/core/core.contracts ] || scripts/setup prove
 mkdir -p .rattle/rattle/build
-if [ ! -s build/roots ] || [ ! -s build/logic.hashes ] || [ scripts/hashes -nt build/roots ]; then
-docker run --rm --init --platform linux/amd64 --network none -v "$PWD/.rattle:/upstream:ro" -v "$PWD/build:/out" --tmpfs /upstream/rattle/build -v "$PWD/scripts:/scripts:ro" ubuntu:24.04 bash /scripts/hashes > build/logic.hashes
+table=build/call-table/src/Lib.antt
+if [ ! -s build/roots ] || [ ! -s build/logic.hashes ] || [ ! -s "$table" ] || [ scripts/hashes -nt build/roots ]; then
+    # Hash output starts before the container finishes copying the call table.
+    # Keep the cache invalid until all three inputs are available.
+    : > build/logic.hashes
+    pending=$(mktemp build/logic.hashes.XXXXXXXX)
+    trap 'rm -f "$pending"' EXIT
+    docker run --rm --init --platform linux/amd64 --network none \
+        -v "$PWD/.rattle:/upstream:ro" -v "$PWD/build:/out" --tmpfs /upstream/rattle/build \
+        -v "$PWD/scripts:/scripts:ro" ubuntu:24.04 bash /scripts/hashes > "$pending"
+    test -s "$pending" && test -s build/roots && test -s "$table" || exit 1
+    mv "$pending" build/logic.hashes
 fi
