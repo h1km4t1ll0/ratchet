@@ -169,7 +169,8 @@ async function render(next = page, reset = false, destination?: string) {
   view.inert = chatId !== origin
   if (view.inert) view.setAttribute('aria-busy', 'true')
   else view.removeAttribute('aria-busy')
-  const [state, extra] = await Promise.all([
+  const initialTask = s?.task
+  const readPage = () => Promise.all([
     api('state'),
     next === 'chat'
       ? api('messages', { id: chatId }).then(messages => ({ messages }))
@@ -180,7 +181,18 @@ async function render(next = page, reset = false, destination?: string) {
           : wasExtensions
             ? api('patches').then(patches => ({ patches }))
             : {},
-  ]).finally(() => {
+  ])
+  const [state, extra] = await readPage().then(snapshot => {
+    // A phase may finish while the destination's messages are in flight.
+    // Refresh both authorized reads once so the counter and report agree.
+    if (n !== renderId || origin !== id || next !== 'chat') return snapshot
+    const loaded = snapshot[0].task, current = s?.task
+    if (current && current !== initialTask && current.id === chatId &&
+        loaded?.id === chatId && loaded.runId === current.runId &&
+        (loaded.completed < current.completed || loaded.updated < current.updated))
+      return readPage()
+    return snapshot
+  }).finally(() => {
     if (n === renderId) {
       view.inert = false
       view.removeAttribute('aria-busy')

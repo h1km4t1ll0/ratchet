@@ -13,6 +13,8 @@ export async function checkBackgroundTask(page) {
   const delayedId = 'd'.repeat(32)
   const resumed = Promise.withResolvers()
   const deliverResume = Promise.withResolvers()
+  const deliverMessages = Promise.withResolvers()
+  let heldRows
   let release, ready
   const held = new Promise(resolve => { release = resolve })
   const polling = new Promise(resolve => { ready = resolve })
@@ -21,6 +23,12 @@ export async function checkBackgroundTask(page) {
     const req = route.request().postDataJSON()
     const reply = data => route.fulfill({ json: { data } })
     if (req.op === 'state') return reply(model)
+    if (req.op === 'messages' && req.id === id && heldRows) {
+      const snapshot = heldRows
+      heldRows = undefined
+      await deliverMessages.promise
+      return reply(snapshot)
+    }
     if (req.op === 'messages') return reply(req.id === id ? rows : [])
     if (req.op === 'taskStatus') {
       const snapshot = model.task
@@ -133,6 +141,8 @@ export async function checkBackgroundTask(page) {
     const shortcut = page.locator('#top [data-act=open]')
     assert.equal((await shortcut.innerText()).trim(), '1/4')
     model.task = { ...model.task, completed: 2, updated: Date.now() }
+    rows.push({ role: 'user', taskRun: runId, phase: 2, phases: 4, content: 'Phase 2 of 4', time: Date.now() },
+      { role: 'assistant', content: 'Second phase saved', time: Date.now() })
     await shortcut.filter({ hasText: '2/4' }).waitFor()
     const name = ru ? 'Фоновая задача · Завершено этапов · 2/4' : 'Background task · Phases completed · 2/4'
     assert.ok(await shortcut.and(page.getByRole('button', { name, exact: true })).isVisible())
@@ -145,9 +155,43 @@ export async function checkBackgroundTask(page) {
     const count = page.locator('#top').getByText('2/4', { exact: true })
     assert.ok(await count.isVisible())
     assert.ok(await fit(count))
-    await shortcut.click()
+    // Both navigation reads start at 2/4. Keep the report in flight until
+    // the worker's next poll has updated the link in the original chat.
+    heldRows = rows.slice()
+    const [opening] = await Promise.all([
+      page.waitForResponse(r => r.url() === base + '/api' && r.request().postDataJSON().op === 'state'),
+      page.waitForRequest(r => r.url() === base + '/api' && r.postDataJSON().op === 'messages' && r.postDataJSON().id === id),
+      shortcut.click(),
+    ])
+    await opening.finished()
+    assert.equal((await opening.json()).data.task.completed, 2)
+    model.task = { ...model.task, completed: 3, updated: Date.now() }
+    rows.push({ role: 'user', taskRun: runId, phase: 3, phases: 4, content: 'Phase 3 of 4', time: Date.now() },
+      { role: 'assistant', content: 'Third phase saved', time: Date.now() })
+    await shortcut.filter({ hasText: '3/4' }).waitFor()
+    assert.ok(await draft.evaluate(el => !!el.closest('[inert]')))
+    assert.equal(await draft.inputValue(), 'Other chat draft')
+
+    // Record the first usable destination. A later poll could hide a rollback.
+    const firstView = await page.evaluateHandle(id => {
+      const view = document.querySelector('#view')
+      const snapshot = {}
+      const observer = new MutationObserver(() => {
+        if (view.inert || location.hash !== '#/chats/' + id) return
+        observer.disconnect()
+        snapshot.completed = view.querySelector('.task-card progress')?.value
+        snapshot.report = view.innerText.includes('Third phase saved')
+      })
+      observer.observe(view, { attributes: true, childList: true, subtree: true })
+      return snapshot
+    }, id)
+    deliverMessages.resolve()
+    await page.waitForURL('**/#/chats/' + id)
     await card.locator('[data-act=taskStop]').waitFor()
-    assert.equal(await card.locator('progress').getAttribute('value'), '2')
+    assert.deepEqual(await firstView.jsonValue(), { completed: 3, report: true })
+    await firstView.dispose()
+    assert.equal(await card.locator('progress').getAttribute('value'), '3')
+    assert.match(await page.locator('.task-phase').last().innerText(), /3 \/ 4/)
     assert.equal(await shortcut.count(), 0)
     await page.setViewportSize({ width: 1280, height: 800 })
     assert.equal(await draft.inputValue(), 'After reload')
@@ -197,6 +241,7 @@ export async function checkBackgroundTask(page) {
     console.log('PASS  Stop survives chat navigation and a delayed Resume response for the same run')
   } finally {
     release()
+    deliverMessages.resolve()
     deliverResume.resolve()
     await page.unroute(base + '/api', handler)
     await page.setViewportSize(size)
