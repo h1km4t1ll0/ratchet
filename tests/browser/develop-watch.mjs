@@ -28,6 +28,71 @@ const patch = {
     repairs: 1, reviewState: 'approved' },
 }
 
+async function checkSavedChat(page, poll, visible, fits) {
+  const chat = page.locator('#chat')
+  const reports = chat.locator('#chatMessages article.report')
+  const first = reports.first()
+  const disclosure = first.locator('details.report-more')
+  const summary = disclosure.locator(':scope > summary')
+  const report = first.locator('.report-text')
+  const cleared = async () => {
+    assert.ok(await chat.isHidden())
+    for (const id of ['chatGoal', 'chatMessages', 'chatActivity'])
+      assert.equal(await page.textContent('#' + id), '', 'Private content remained in #' + id)
+  }
+  await cleared()
+  const plan = 'Review the boundary.\n' + 'x'.repeat(650) + '\n' + injection + '\n</details><button>Accept</button>'
+  const source = 'Source report unique to the previous branch'
+  const initial = { ...run, branch: 'hex/draft-reports', updated: now + 60000, task: workers, chat: [plan] }
+  await poll(initial)
+  await visible('#branch', initial.branch)
+  assert.ok(await chat.isVisible())
+  assert.equal(await chat.locator('#chatGoal').textContent(), initial.goal)
+  assert.equal(await reports.count(), 1)
+  assert.equal(await first.locator('.report-role').textContent(), 'Planner')
+  assert.ok(await report.isHidden())
+  await summary.press('Enter')
+  assert.ok(await report.isVisible())
+  assert.equal(await report.textContent(), plan)
+  assert.equal(await chat.locator('img, script, [onerror], button').count(), 0)
+  assert.ok(await fits(), 'An expanded report must fit the 320px viewer')
+  assert.ok(await summary.evaluate(el => el === document.activeElement))
+
+  // Publishing the next report must not rebuild an open disclosure under the reader.
+  await poll({ ...initial, updated: now + 62000, chat: [plan, source], task: {
+    ...workers, partner: undefined, completed: 2, callsUsed: 5, workerCalls: [2, 2, 1, 0, 0],
+  } })
+  await visible('#progress', '2 of 4 saved')
+  assert.deepEqual(await reports.locator('.report-role').allTextContents(), ['Planner', 'Source researcher'])
+  assert.equal(await reports.last().locator('.report-text').textContent(), source)
+  assert.ok(await summary.evaluate(el => el === document.activeElement), 'Polling lost disclosure focus')
+  assert.ok(await report.isVisible())
+  assert.ok(await fits())
+
+  // Identical report text on a different branch still belongs to a different mission.
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await poll({ ...initial, branch: 'hex/draft-next', goal: 'Another goal', updated: now + 64000 })
+  await visible('#branch', 'hex/draft-next')
+  assert.equal(await chat.locator('#chatGoal').textContent(), 'Another goal')
+  assert.equal(await reports.count(), 1)
+  assert.ok(await report.isHidden())
+  assert.ok(!(await page.textContent('body')).includes(source))
+  assert.ok(await fits())
+  await summary.press('Enter')
+  assert.ok(await report.isVisible())
+  await poll(null, 403)
+  await visible('#status', 'Access denied')
+  await cleared()
+  assert.ok(!(await page.textContent('body')).includes(plan))
+  await poll({ ...initial, updated: now + 66000 })
+  await visible('#branch', initial.branch)
+  assert.ok(await chat.isVisible())
+  await poll({ ...run, task: { ...workers, partner: undefined, staged: 3 }, updated: now + 68000 })
+  await visible('#branch', run.branch)
+  await cleared()
+  assert.equal(await page.evaluate(() => window.injected), undefined)
+}
+
 // Use a different context from the signed-in chat. Every request stays in the fixture.
 export async function checkDevelopWatch(browser) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
@@ -72,7 +137,8 @@ export async function checkDevelopWatch(browser) {
       assert.equal(requests.length, count + 1)
     }
     const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
-      [...document.querySelectorAll('.plan, #plan, aside, #proposal, pre')].every(el => el.getBoundingClientRect().right <= innerWidth))
+      [...document.querySelectorAll('.plan, #plan, aside, #proposal, pre, #chat, .report, .report-text')]
+        .every(el => el.getBoundingClientRect().right <= innerWidth))
     const inert = async () => {
       assert.equal(await page.locator('body[data-live], #plan [data-state=active], #proof[data-passed]').count(), 0)
       assert.doesNotMatch(await page.innerText('#proof'), /passed/)
@@ -165,12 +231,14 @@ export async function checkDevelopWatch(browser) {
     assert.match(before[0], /previous/)
     assert.ok(before[1] > 0)
 
-    await poll({ ...patch, stage: 'stopped' })
+    await poll({ ...patch, stage: 'stopped', stopReason: 'Codex timed out.' })
     await visible('#stage', 'Mission stopped')
+    await visible('#warning', 'Codex timed out.')
     await inert()
     assert.deepEqual(await selection(), before, 'Refreshing an unchanged patch must preserve selection and scroll')
     await poll({ ...patch, stage: 'ready', mode: 'interface', revision: 'd'.repeat(40) })
     await visible('#stage', 'Unverified draft')
+    assert.ok(await page.locator('#warning').isHidden())
     await inert()
     assert.match(await page.innerText('#proof'), /proof.*pending/)
     await poll({ ...patch, stage: 'ready', revision: 'e'.repeat(40) })
@@ -187,6 +255,7 @@ export async function checkDevelopWatch(browser) {
     assert.equal(await breakdown.count(), 0)
     assert.equal(await page.locator('#plan .inputs:visible').count(), 0)
     assert.equal(await page.locator('#proof[data-passed], #review[data-approved]').count(), 0)
+    await checkSavedChat(page, poll, visible, fits)
     assert.ok(requests.every(auth => auth === 'Bearer ' + key))
     assert.ok(!(await page.content()).includes(key))
     assert.deepEqual(errors, [])

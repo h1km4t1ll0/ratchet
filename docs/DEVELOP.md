@@ -43,7 +43,7 @@ The mission has 16 calls and 70 minutes in total. The ordinary command keeps its
 Start `./ratchet watch` in one terminal and open the private link it prints. Leave it running. In another terminal, opt a mission into the viewer.
 
 ```sh
-./ratchet develop --mission --watch --file src/tasks/restart.rt \
+./ratchet develop --mission --watch-chat --file src/tasks/restart.rt \
   "Make the error for an invalid restart record explain which value is missing."
 ```
 
@@ -51,7 +51,17 @@ The page follows the newest opted-in mission in this checkout. To follow only on
 
 The plan shows saved reports, their dependencies and concurrent research. The viewer and `PR.md` show calls reserved per role when the engine records them. Earlier runs retain their totals. Each attempt counts against the shared limit, even if the provider reports no tokens. The model's review and the Rattle build have separate outcomes. With `--verify interface`, the diff remains unverified even when the interface check succeeds. A stale heartbeat means the viewer cannot confirm progress.
 
-The host writes a private `progress.json` in the run directory. Anyone with the local link can read the goal, selected file names, plan, usage, review note and proposed diff. Keep the link private. The viewer binds to IPv4 loopback, offers no write operations and does not serve the checkout, raw conversation or credentials. Runs without `--watch` do not publish snapshots.
+Choose how much to share before starting the mission.
+
+| Option | What the local viewer can show |
+| --- | --- |
+| Neither flag | No snapshot for this run |
+| `--watch` | Goal, selected file names, plan, usage, review note, proposed diff and verification status |
+| `--watch-chat` | Everything above plus the planner's report and the two research reports |
+
+Reports appear in phase order after the engine saves them. A parallel worker may finish first and wait for the preceding report. The viewer shows the implementer's proposed changes as a diff. It skips missing or invalid reports and limits each report to 16 KiB. Read the full receipt in `mission.json` after approval.
+
+**Keep the link private.** Anyone with it on this computer can read the shared snapshot, including source excerpts that Hex quotes. The viewer reads `progress.json` from the run directory over a read-only loopback connection. It never signs into your regular workspace. You can reopen a saved snapshot after the disposable database shuts down with `./ratchet watch draft-example`, using your own draft directory name.
 
 ### How a missed match gets corrected
 

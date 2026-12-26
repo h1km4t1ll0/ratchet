@@ -51,42 +51,56 @@
       </div>
       <p id="warning" role="status" hidden></p>
       <div class="columns">
-        <section class="plan" aria-labelledby="planTitle">
+        <section id="chat" aria-labelledby="chatTitle" hidden>
           <div class="heading">
-            <h2 id="planTitle">Mission plan</h2>
-            <span id="progress"></span>
+            <h1 id="chatTitle">Mission chat</h1>
+            <small>Read only</small>
           </div>
-          <ol id="plan"></ol>
-          <div class="review">
-            <div class="heading">
-              <div>
-                <h3 id="reviewTitle">Model review</h3>
-                <small id="reviewCalls" hidden></small>
-              </div>
-              <span id="review"></span>
-            </div>
-            <p id="note" hidden></p>
+          <div class="requester">
+            <small>Your request</small>
+            <p id="chatGoal"></p>
           </div>
+          <div id="chatMessages"></div>
+          <p id="chatActivity" role="status" hidden></p>
         </section>
-        <aside aria-label="Run details">
-          <section>
+        <div class="run-details">
+          <section class="plan" aria-labelledby="planTitle">
             <div class="heading">
-              <h2>Codex calls</h2>
-              <strong id="calls"></strong>
+              <h2 id="planTitle">Mission plan</h2>
+              <span id="progress"></span>
             </div>
-            <meter min="0" max="16" value="0" aria-label="Calls used"></meter>
-            <div class="usage">Reported tokens <strong id="tokens"></strong></div>
-            <small id="coverage"></small>
+            <ol id="plan"></ol>
+            <div class="review">
+              <div class="heading">
+                <div>
+                  <h3 id="reviewTitle">Model review</h3>
+                  <small id="reviewCalls" hidden></small>
+                </div>
+                <span id="review"></span>
+              </div>
+              <p id="note" hidden></p>
+            </div>
           </section>
-          <section>
-            <h2>Rattle verification</h2>
-            <p id="proof"></p>
-          </section>
-          <section>
-            <h2>Selected files</h2>
-            <ul id="files"></ul>
-          </section>
-        </aside>
+          <aside aria-label="Run details">
+            <section>
+              <div class="heading">
+                <h2>Codex calls</h2>
+                <strong id="calls"></strong>
+              </div>
+              <meter min="0" max="16" value="0" aria-label="Calls used"></meter>
+              <div class="usage">Reported tokens <strong id="tokens"></strong></div>
+              <small id="coverage"></small>
+            </section>
+            <section>
+              <h2>Rattle verification</h2>
+              <p id="proof"></p>
+            </section>
+            <section>
+              <h2>Selected files</h2>
+              <ul id="files"></ul>
+            </section>
+          </aside>
+        </div>
       </div>
       <section id="proposal" aria-label="Proposed changes" hidden>
         <div class="heading">
@@ -99,6 +113,18 @@
       </section>
     </div>
   </main>
+  <template id="savedReport">
+    <article class="report">
+      <div class="report-header">
+        <svg width="20" height="20" viewBox="0 0 32 32" aria-hidden="true">
+          <path fill="currentColor" fill-rule="evenodd"
+            d="M13 1h6l1 4 3 1 4-1 3 5-3 3v5l3 3-3 5-4-1-3 2-1 4h-6l-1-4-3-2-4 1-3-5 3-3v-5l-3-3 3-5 4 1 3-1zM16 9l-6 3.5v7L16 23l6-3.5v-7z"/>
+        </svg>
+        <h2 class="report-role"></h2>
+        <small></small>
+      </div>
+    </article>
+  </template>
   <footer class="wrap">Local, read-only view. Changes stay in a private checkout until you publish them.</footer>
 </body>
 </html>

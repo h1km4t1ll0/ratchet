@@ -90,7 +90,7 @@ Add `--mission` to have Hex plan the change and investigate the code and its edg
 
 Ratchet applies the proposed edit in a separate local Git repository, runs the Rattle verdict and offline tests, then prepares a branch, diff and PR draft for human review. Your working tree and running tenant stay untouched. [See the checks, data boundaries and low-memory option](docs/DEVELOP.md).
 
-Want to see Hex work? Start `./ratchet watch` in another terminal and add `--watch` to your development mission. The [local viewer](docs/DEVELOP.md#watch-a-development-mission) shows parallel research, Codex usage, the proposed diff and which Rattle checks passed.
+To watch Hex work, start `./ratchet watch` and open its private link. Add `--mission --watch-chat` to the command above to read the plan and the researchers' reports as Hex saves them. The [local viewer](docs/DEVELOP.md#watch-a-development-mission) shows the proposed diff, Codex usage by role and Rattle checks. Use `--mission --watch` to keep the reports out of the viewer.
 
 ## Why Rattle?
 

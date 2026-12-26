@@ -6,10 +6,40 @@ import tempfile
 import threading
 import sys
 import unittest
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runtime/develop"))
+import develop
 from progress import Progress
 import watch
+
+
+RUN = "1a" * 16
+PROMPT = "Private mission prompt and source excerpts"
+FINDINGS = ["Plan and findings.", "Source location.", "Boundary case."]
+PROPOSAL = '{"title":"Private fourth phase","edits":[]}'
+
+
+def task(completed, **fields):
+    status = "completed" if completed == 4 else "running"
+    review = "approved" if completed == 4 else "requested"
+    return dict(dict(id="mission", runId=RUN, phases=4, completed=completed, status=status,
+                     reviewState=review, reviewNote="Reviewed.", parallelism=2, callLimit=16,
+                     prompt=PROMPT, updated=100 + completed), **fields)
+
+
+def transcript():
+    rows = []
+    for phase, text in enumerate(FINDINGS + [PROPOSAL], 1):
+        rows.extend([
+            dict(role="user", taskRun=RUN, phase=phase, phases=4, time=10,
+                 content=PROMPT if phase == 1 else f"Phase {phase} of 4"),
+            dict(role="action", time=11, content="private tool call"),
+            dict(role="observation", time=12, content="private tool output"),
+            dict(role="assistant", taskReport=RUN, base=phase - 1, attempt=str(phase) * 32,
+                 time=13, content=text),
+        ])
+    return rows
 
 
 class Watch(unittest.TestCase):
@@ -19,6 +49,128 @@ class Watch(unittest.TestCase):
         self.folder = Path(temp.name).resolve()
         self.run = self.folder / "draft-example"
         self.run.mkdir()
+
+    def progress(self, chat=True):
+        return Progress(self.run, "Inspect code", ["src/main.rt"], "a" * 40, "full", watch_chat=chat)
+
+    def sample(self, view, status, rows=None):
+        session = Mock()
+        session._api.side_effect = [status, rows]
+        view._sample(session, PROMPT, threading.Event())
+        ops = [entry.args[0] for entry in session._api.call_args_list]
+        if "messages" in ops:
+            self.assertEqual(session._api.call_args.kwargs["id"], "mission")
+        return ops
+
+    def test_watch_chat_implies_watch_and_requires_a_mission(self):
+        argv = ["develop", "--watch-chat", "--file", "src/main.rt", "Inspect"]
+        with patch.object(sys, "argv", argv), patch.object(sys, "stderr"), patch.object(develop, "ROOT", self.folder):
+            with self.assertRaises(SystemExit) as failure:
+                develop.main()
+            self.assertEqual(failure.exception.code, 2)
+            self.assertFalse((self.folder / "build").exists())
+        with patch.object(develop, "Checkout") as checkout, patch.object(develop, "_prepare") as prepare:
+            with self.assertRaisesRegex(ValueError, "--mission"):
+                develop.propose(self.folder, self.run, [], "Inspect", "full", watch_chat=True)
+            checkout.assert_not_called()
+            checkout.return_value.base = "a" * 40
+            checkout.return_value.files = ["src/main.rt"]
+            checkout.return_value.sources.return_value = {"src/main.rt": "fn main() {}"}
+            develop.propose(self.folder, self.run, ["src/main.rt"], "Inspect", "full",
+                            mission=True, watch_chat=True)
+            self.assertTrue(prepare.call_args.args[-1].watch_chat)
+            self.assertEqual(watch.latest(self.folder)["chat"], [])
+
+    def test_ordinary_watch_never_reads_or_publishes_chat(self):
+        view = self.progress(False)
+        self.assertEqual(self.sample(view, task(3)), ["taskStatus"])
+        view.approved({"task": task(4)})
+        snapshot = watch.latest(self.folder)
+        self.assertNotIn("chat", snapshot)
+        self.assertEqual(snapshot["stage"], "applying")
+
+    def test_live_reports_follow_saved_prefix_then_approved_receipt(self):
+        view = self.progress()
+        for completed, read in [(0, False), (1, True), (1, False), (3, True), (3, False)]:
+            ops = self.sample(view, task(completed, reviewDraft="Private draft"), transcript())
+            self.assertEqual(ops, ["taskStatus", "messages"] if read else ["taskStatus"])
+            snapshot = watch.latest(self.folder)
+            self.assertEqual(snapshot["chat"], FINDINGS[:completed])
+            for private in (PROMPT, "private tool", "Private draft", RUN, PROPOSAL, "attempt"):
+                self.assertNotIn(private, json.dumps(snapshot))
+        confirmed = ["Confirmed first report.", *FINDINGS[1:]]
+        view.approved({"task": task(4), "reports": confirmed + [PROPOSAL]})
+        view.update("ready")
+        snapshot = watch.latest(self.folder)
+        self.assertEqual(snapshot["chat"], confirmed)
+        self.assertNotIn("Private fourth phase", json.dumps(snapshot))
+
+    def test_missing_stale_or_other_missions_cannot_replace_the_live_prefix(self):
+        view = self.progress()
+        self.sample(view, task(1), transcript())
+        for status in (None, {}, task(2, id="other"), task(2, phases=3), task(2, prompt="other"),
+                       task(2, callLimit=4), task(2, parallelism=1), task(2, status="completed"),
+                       task(2, runId=""), task(2, runId="b" * 32), task(2, updated=1),
+                       task(0), task(True), task(-1), task(5), task(2.0)):
+            self.assertEqual(self.sample(view, status), ["taskStatus"])
+        changed = transcript()
+        changed[3]["content"] = "Unconfirmed replacement"
+        self.sample(view, task(2), changed)
+        self.assertEqual(watch.latest(self.folder)["chat"], FINDINGS[:1])
+
+    def test_receipt_fills_a_fast_mission_without_reading_phase_four(self):
+        view = self.progress()
+        self.assertEqual(self.sample(view, task(4)), ["taskStatus"])
+        self.assertEqual(watch.latest(self.folder)["chat"], [])
+        view.approved({"task": task(4), "reports": FINDINGS + [PROPOSAL]})
+        self.assertEqual(watch.latest(self.folder)["chat"], FINDINGS)
+
+    def test_untrusted_or_incomplete_rows_cannot_supply_a_report(self):
+        changes = [
+            (0, dict(taskRun="b" * 32)), (0, dict(phase=True)), (0, dict(phase=2)),
+            (0, dict(phases=3)), (0, dict(content="another prompt")), (0, dict(job=None)),
+            (1, dict(role="assistant")), (2, dict(role="user")), (3, dict(role="observation")),
+            (3, dict(base=False)), (3, dict(base=1)), (3, dict(attempt="")),
+            (3, dict(attempt="not a valid attempt")), (3, dict(taskReport="b" * 32)),
+            (3, dict(job="nightly")), (3, dict(decision=False)), (3, dict(reviewDraft="private")),
+            (3, dict(content=PROMPT)), (3, dict(content=["list"])), (3, dict(content="  ")),
+            (3, dict(content="\ud800")), (3, dict(content="雪" * 5462)),
+        ]
+        for index, fields in changes:
+            with self.subTest(index=index, fields=list(fields)):
+                rows = transcript()
+                rows[index].update(fields)
+                self.sample(self.progress(), task(1), rows)
+                self.assertEqual(watch.latest(self.folder)["chat"], [])
+        for rows in (None, {}, transcript()[:3], [None], transcript() * 17):
+            self.sample(self.progress(), task(1), rows)
+            self.assertEqual(watch.latest(self.folder)["chat"], [])
+        rows = transcript()
+        rows[7]["attempt"] = rows[3]["attempt"]
+        self.sample(self.progress(), task(2), rows)
+        self.assertEqual(watch.latest(self.folder)["chat"], [])
+
+    def test_read_failure_waits_for_new_evidence_and_never_retries_a_provider(self):
+        view = self.progress()
+        for error in (RuntimeError("private failure"), OSError("private failure"), RecursionError()):
+            self.assertEqual(self.sample(view, error), ["taskStatus"])
+        self.assertEqual(self.sample(view, task(1), RuntimeError("private failure")), ["taskStatus", "messages"])
+        self.assertEqual(self.sample(view, task(1), transcript()), ["taskStatus"])
+        self.assertEqual(watch.latest(self.folder)["chat"], [])
+        self.assertEqual(self.sample(view, task(2), transcript()), ["taskStatus", "messages"])
+        result = watch.latest(self.folder)
+        self.assertEqual(result["chat"], FINDINGS[:2])
+        self.assertNotIn("private failure", json.dumps(result))
+
+    def test_byte_limit_never_slices_a_report_or_shifts_a_later_phase_into_its_place(self):
+        view = self.progress()
+        exact = "雪" * 5461 + "!"
+        rows = transcript()
+        rows[3]["content"] = exact
+        self.sample(view, task(1), rows)
+        self.assertEqual(watch.latest(self.folder)["chat"], [exact])
+        view.approved({"task": task(4), "reports": [exact, exact + "!", "Third.", PROPOSAL]})
+        self.assertEqual(watch.latest(self.folder)["chat"], [exact])
 
     def test_isolated_view_uses_allowlist_and_does_not_read_raw_receipts(self):
         with Progress(self.run, "Inspect code", ["src/main.rt"], "a" * 40, "interface") as view:

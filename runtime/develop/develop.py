@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "runtime/develop"))
 from checkout import Checkout
 from failures import record_rejection
 from progress import Progress
-from session import HexSession, MISSION_WORKERS, MissionRejected, check_stage
+from session import HexSession, MISSION_WORKERS, MissionRejected, MissionStopped, check_stage
 from verify import verify
 
 
@@ -163,15 +163,16 @@ Review the diff, the contracts and the behavior before publishing. Nothing was p
 """
 
 
-def propose(root, run, files, task, mode, mission=False, watch=False):
+def propose(root, run, files, task, mode, mission=False, watch=False, watch_chat=False):
     if mode not in ("full", "interface"):
         raise ValueError("Unknown verification mode.")
-    if watch and not mission:
-        raise ValueError("Use --watch with --mission.")
+    if (watch or watch_chat) and not mission:
+        raise ValueError("Use --watch or --watch-chat with --mission.")
     candidate = Checkout(root, run, files)
     sources = candidate.sources()
     prompt = request(task, sources, mission)
-    viewer = Progress(run, task, candidate.files, candidate.base, mode) if watch else nullcontext()
+    viewer = (Progress(run, task, candidate.files, candidate.base, mode, watch_chat=watch_chat)
+              if watch or watch_chat else nullcontext())
     with viewer as progress:
         _prepare(root, run, candidate, sources, prompt, mode, mission, progress)
 
@@ -190,8 +191,12 @@ def _prepare(root, run, candidate, sources, prompt, mode, mission, progress):
         if mission:
             check_stage(workspace, sources)
             try:
-                with progress.observe(session) if progress else nullcontext():
+                with progress.observe(session, prompt) if progress else nullcontext():
                     receipt = session.mission(prompt)
+            except MissionStopped as failure:
+                if progress:
+                    progress.update("stopped", task=failure.task, stopReason=failure.reason)
+                raise
             except MissionRejected as rejection:
                 reason = record_rejection(run, candidate.base, candidate.files, rejection.task, prompt, rejection.calls)
                 if reason:
@@ -200,7 +205,7 @@ def _prepare(root, run, candidate, sources, prompt, mode, mission, progress):
                     raise RuntimeError(reason) from None
                 raise
             if progress:
-                progress.update("applying", task=receipt["task"], reviewNote=receipt["task"]["reviewNote"])
+                progress.approved(receipt)
             (run / "mission.json").write_text(json.dumps(receipt, ensure_ascii=False), encoding="utf-8")
             answer = receipt["reports"][-1]
         else:
@@ -243,8 +248,13 @@ def main():
                         help="Plan, research and independently review one proposed patch. Up to 16 Codex calls.")
     parser.add_argument("--watch", action="store_true",
                         help="Share this mission's goal, progress, review and diff with ./ratchet watch.")
+    parser.add_argument("--watch-chat", action="store_true",
+                        help="Include the first three saved assistant reports in the private viewer. "
+                             "Reports may contain source excerpts. Requires --mission and implies --watch.")
     parser.add_argument("task", help="Describe a small change for Hex.")
     args = parser.parse_args()
+    if args.watch_chat and not args.mission:
+        parser.error("--watch-chat requires --mission")
     os.umask(0o077)
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
@@ -254,7 +264,8 @@ def main():
         parent.mkdir(parents=True, exist_ok=True)
         run = Path(tempfile.mkdtemp(dir=parent, prefix="draft-"))
         print(f"Run directory: {run}", flush=True)
-        propose(ROOT, run, args.file, args.task, args.verify, mission=args.mission, watch=args.watch)
+        propose(ROOT, run, args.file, args.task, args.verify, mission=args.mission, watch=args.watch,
+                watch_chat=args.watch_chat)
     except KeyboardInterrupt:
         sys.exit("Cancelled. Check the run directory before starting another request.")
     except (ValueError, OSError, RuntimeError) as error:

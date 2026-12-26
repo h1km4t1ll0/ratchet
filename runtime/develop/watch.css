@@ -87,6 +87,7 @@ body[data-ready] .hex { background-position: 97% center }
   gap: clamp(24px, 4vw, 50px);
   align-items: start;
 }
+.run-details { display: contents }
 .plan {
   border-radius: 13px;
   border: 1px solid var(--line);
@@ -199,8 +200,86 @@ pre:focus-visible { outline: 2px solid var(--orange); outline-offset: 3px }
 #empty p { margin: 12px auto 0; color: var(--muted) }
 footer { margin-top: 35px; padding: 20px 0 30px; border-top: 1px solid var(--line) }
 
+/* Private chat keeps the saved conversation first, with the independent
+   progress and verification evidence alongside it on wide screens. */
+body[data-chat] .intro { margin-block: 23px 26px }
+body[data-chat] .intro .hex { height: 80px }
+body[data-chat] :is(#goal, #request) { display: none }
+body[data-chat] .activity { margin-top: 8px }
+body[data-chat] .columns { grid-template-columns: minmax(0, 1fr) clamp(340px, 34vw, 394px); gap: clamp(24px, 4vw, 48px) }
+body[data-chat] .run-details { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px }
+body[data-chat] :is(.plan > .heading, .review) { padding: 15px 18px; flex-wrap: wrap }
+body[data-chat] .review .heading { flex-wrap: wrap }
+body[data-chat] #plan { padding: 6px 18px }
+body[data-chat] #plan li { grid-template-columns: 31px minmax(0, 1fr); column-gap: 12px; padding: 11px 0 }
+body[data-chat] #plan .node { grid-row: span 2 }
+body[data-chat] #plan small { grid-column: 2 }
+#chat > .heading { padding-bottom: 15px; border-bottom: 1px solid var(--line) }
+#chatTitle { font-size: 23px; letter-spacing: -.025em }
+#chat > .heading small { flex: none }
+.requester {
+  margin: 24px 0 26px auto;
+  padding: 13px 18px 15px;
+  width: fit-content;
+  max-width: 88%;
+  background: #2b2e33;
+  border-radius: 18px 18px 4px 18px;
+}
+.requester small { display: block; margin-bottom: 4px; color: #c1c6ce; font-weight: 550 }
+#chatGoal, .report-text, .report-preview {
+  white-space: pre-wrap;
+  line-height: 1.65;
+  unicode-bidi: plaintext;
+}
+#chatGoal { max-height: 30dvh; overflow: auto; scrollbar-color: #676a70 transparent }
+.report { margin-block: 24px }
+.report-header { display: flex; align-items: center; gap: 9px; margin-bottom: 8px }
+.report-header svg { color: var(--orange); flex: none }
+.report-header h2 { font-size: 15px }
+.report-header small { margin-left: auto; flex: none }
+.report-preview { color: #d3d6db }
+.report-more[open] + .report-preview { display: none }
+.report-more summary {
+  width: fit-content;
+  cursor: pointer;
+  padding-block: 5px;
+  margin-bottom: 4px;
+  color: #ffac80;
+  font-size: 14px;
+  font-weight: 540;
+}
+.report-more summary:hover { color: #ffcca7 }
+.report-more .report-text {
+  background: #111315;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: #e3e7ed;
+  padding: 14px;
+  max-height: 60dvh;
+  overflow: auto;
+  scrollbar-color: #585e65 transparent;
+  tab-size: 4;
+  font: 13px/1.65 var(--code);
+}
+#chat :focus-visible { outline: 2px solid var(--orange); outline-offset: 3px }
+#chatActivity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 24px 0 4px 4px;
+  color: #ffb388;
+  font-size: 14px;
+}
+#chatActivity::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  flex: none;
+  background: var(--orange);
+  border-radius: 50%;
+}
 @media (max-width: 780px) {
-  .columns { grid-template-columns: minmax(0, 1fr) }
+  .columns, body[data-chat] .columns { grid-template-columns: minmax(0, 1fr) }
   .intro { margin: 24px 0; gap: 12px }
   .intro .hex { height: 86px }
   aside { padding: 0 4px }
@@ -219,9 +298,16 @@ footer { margin-top: 35px; padding: 20px 0 30px; border-top: 1px solid var(--lin
   #plan .node { grid-row: span 2 }
   #plan small { grid-column: 2 }
   pre { margin-top: 14px }
+  body[data-chat] .intro { margin-block: 18px }
+  body[data-chat] #plan { padding-inline: 13px }
+  #chatTitle { font-size: 21px }
+  .requester { padding: 11px 14px; margin-block: 17px 20px; max-width: 94% }
+  .report-header { gap: 7px }
+  .report-more .report-text { padding: 10px }
 }
 @media (prefers-reduced-motion: no-preference) {
-  body[data-live] #plan li[data-state="active"] .node { animation: pulse 2s ease-out infinite }
+  body[data-live] #plan li[data-state="active"] .node,
+  body[data-live] #chatActivity:not([hidden])::before { animation: pulse 2s ease-out infinite }
   @keyframes pulse {
     0% { box-shadow: 0 0 0 0 #ff8a4c70 }
     85%, 100% { box-shadow: 0 0 0 8px #ff8a4c00 }

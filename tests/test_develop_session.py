@@ -400,6 +400,28 @@ class SessionTests(unittest.TestCase):
             self.assert_mission_rejected()
         self.assertNotIn("taskStatus", [request["op"] for request in self.api])
 
+    def test_confirmed_stop_does_not_expose_provider_text_or_replay(self):
+        self.fail_at = "exit"
+        for state, why, expected in (
+            ("failed", "Codex timed out.", "timed out"),
+            ("failed", "Codex timed out. private", "before producing"),
+            ("failed", "Empty Codex reply.", "usable reply"),
+            ("failed", "Codex disconnected. Run ./ratchet codex on the host.", "connection"),
+            ("stopped", "private", "was stopped"),
+            ("interrupted", "private", "was interrupted"),
+        ):
+            with self.subTest(state=state, why=why), self.open() as agent:
+                self.final_task = receipt(status=state, completed=2, error=why,
+                                          reviewState="requested", workerCalls=[1, 2, 2, 0, 0])["task"]
+                before = len(self.missions)
+                with self.assertRaises(session.MissionStopped) as caught:
+                    agent.mission(MISSION)
+                self.assertIn(expected, caught.exception.reason)
+                self.assertNotIn("private", str(caught.exception))
+                self.assertNotIn(MISSION, str(caught.exception))
+                self.assertEqual(len(self.missions), before + 1)
+                self.assertIn("down", self.commands[-1])
+
     def test_explicit_rejection_reconciles_usage_before_teardown_without_replay(self):
         self.fail_at = "exit"
         self.final_task = dict(receipt()["task"], status="failed", completed=3, reviewState="rejected",

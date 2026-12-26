@@ -157,6 +157,29 @@ class _MissionExit(RuntimeError):
     """The CLI exited with an application error. The reason is still unknown."""
 
 
+class MissionStopped(RuntimeError):
+    """Only share fixed descriptions of confirmed terminal records with a viewer."""
+
+    def __init__(self, task):
+        state = task["status"]
+        reason = "The engine stopped before producing an approved patch."
+        if state == "stopped":
+            reason = "The mission was stopped."
+        elif state == "interrupted":
+            reason = "The worker was interrupted before the mission finished."
+        elif task.get("error") == "Codex timed out.":
+            reason = "Codex timed out."
+        elif task.get("error") in ("Codex disconnected. Run ./ratchet codex on the host.",
+                                  "The model connection changed. Check the connection before resuming."):
+            reason = "The connection to Codex was lost or changed."
+        elif task.get("error") in ("Codex did not complete the turn. Check the host connection.",
+                                  "Empty Codex reply."):
+            reason = "Codex did not return a usable reply."
+        super().__init__("Development command failed. " + reason)
+        self.reason = reason
+        self.task = task
+
+
 class MissionRejected(RuntimeError):
     """Private, terminal evidence for the host. Keep model text out of the error."""
 
@@ -346,19 +369,27 @@ class HexSession:
             self.close()
             raise
 
-    def _rejection(self, prompt):
+    def _terminal_error(self, prompt):
         # A nonzero exit alone proves nothing. Read the one-shot database
         # before teardown and preserve the original error on any uncertainty.
         try:
             self._check_bridge()
             task = self._api("taskStatus", timeout=5)
-            if (isinstance(task, dict) and task.get("id") == "mission" and task.get("prompt") == prompt
-                    and task.get("status") == "failed" and task.get("reviewState") == "rejected"
-                    and task.get("repairs") == 1 and valid_worker_calls(task)):
+            if (not isinstance(task, dict) or task.get("id") != "mission" or task.get("prompt") != prompt
+                    or not valid_worker_calls(task)):
+                return None
+            if (task.get("status") == "failed" and task.get("reviewState") == "rejected"
+                    and task.get("repairs") == 1):
                 calls = self._usage(timeout=5)
                 self._check_bridge()
                 if calls == task["callsUsed"]:
                     return MissionRejected(task, calls)
+            elif (task.get("status") in ("failed", "stopped", "interrupted")
+                  and task.get("reviewState") in ("requested", "checking", "repairing")
+                  and task.get("phases") == 4 and type(task.get("completed")) is int
+                  and 0 <= task["completed"] < 4 and isinstance(task.get("runId"), str)
+                  and re.fullmatch(r"[a-f0-9]{32}", task["runId"])):
+                return MissionStopped(task)
         except (OSError, RuntimeError, ValueError, RecursionError):
             pass
         return None
@@ -380,9 +411,9 @@ class HexSession:
                 raw = self._compose("exec", "-T", "engine", "/app/bin/ratchet", "develop-mission",
                                     data=request.encode(), timeout=MISSION_SECONDS)
             except _MissionExit:
-                rejection = self._rejection(prompt)
-                if rejection is not None:
-                    raise rejection from None
+                failure = self._terminal_error(prompt)
+                if failure is not None:
+                    raise failure from None
                 raise
             calls = self._usage()
             self._check_bridge()

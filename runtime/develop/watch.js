@@ -182,6 +182,100 @@ function showEvidence(run) {
   lastDiff = diff
 }
 
+// Only the first three published reports belong in chat. The fourth
+// phase is a patch proposal, displayed separately with host evidence.
+function savedReport(message, index) {
+  const article = byId('savedReport').content.firstElementChild.cloneNode(true)
+  text(article.querySelector('.report-role'), roles[index])
+  text(article.querySelector('small'), 'Phase ' + (index + 1))
+  const content = document.createElement('div')
+  content.className = 'report-text'
+  text(content, message)
+  const code = /```|~~~/u.test(message)
+  if (!code && message.length <= 600 && message.split(/\r\n?|\n/).length <= 10) {
+    article.append(content)
+    return article
+  }
+  const details = document.createElement('details')
+  details.className = 'report-more'
+  const summary = document.createElement('summary')
+  summary.textContent = 'Full report'
+  content.tabIndex = 0
+  content.setAttribute('role', 'region')
+  content.setAttribute('aria-label', roles[index] + ' report')
+  details.append(summary, content)
+  article.append(details)
+  // Keep the summary anchored as the preview gives way to selectable text.
+  const lead = message.split(/```|~~~|\r?\n\s*\r?\n/u, 1)[0].trim()
+  if (lead) {
+    const preview = document.createElement('p')
+    preview.className = 'report-preview'
+    const sample = Array.from(lead.split(/\r\n?|\n/u, 3).join('\n')).slice(0, 230).join('').trimEnd()
+    preview.textContent = sample + (sample.length < lead.length ? '…' : '')
+    article.append(preview)
+  }
+  return article
+}
+
+function activity(run) {
+  if (run.stage !== 'mission') return stages.get(run.stage)
+  const task = run.task
+  if (!task) return 'Waiting for the mission plan'
+  if (task.reviewState === 'checking') return 'Reviewer · Checking the patch'
+  if (task.reviewState === 'repairing') return 'Implementer · Revising the patch'
+  if (task.reviewState === 'approved' || task.completed === 4) return 'Saving the reviewed draft'
+  if (task.reviewState === 'rejected') return ''
+  // Use the plan's observed worker states, never the number of messages.
+  const active = roles.filter((_, i) => rows[i]?.row.dataset.state === 'active')
+  if (!active.length) return ''
+  return active.join(' + ') + (active.length > 1 ? ' · Working in parallel' : ' · Working')
+}
+
+function showChat(run, live) {
+  const reports = run?.chat
+  const visible = Array.isArray(reports) && reports.length <= 3 &&
+    reports.every(report => typeof report === 'string' && report.length <= 65536 && report.trim())
+  const list = byId('chatMessages')
+  document.body.toggleAttribute('data-chat', visible)
+  byId('chat').hidden = !visible
+  set('chatGoal', visible ? run.goal : '')
+  const goal = byId('chatGoal')
+  goal.tabIndex = visible && goal.scrollHeight > goal.clientHeight ? 0 : -1
+  if (!visible) {
+    if (list.childElementCount) list.replaceChildren()
+  } else {
+    // Append new reports without disturbing earlier disclosures, focus,
+    // selection or scroll. Drop a replaced report and its old dependents.
+    let keep = 0
+    while (keep < reports.length && list.children[keep]?.querySelector('.report-text').textContent === reports[keep])
+      keep++
+    while (list.childElementCount > keep) list.lastElementChild.remove()
+    for (let i = keep; i < reports.length; i++) list.append(savedReport(reports[i], i))
+  }
+  const status = visible && live ? activity(run) : ''
+  set('chatActivity', status)
+  byId('chatActivity').hidden = !status
+}
+
+let identity = ''
+function changeMission(run) {
+  const next = run ? JSON.stringify([run.branch, run.base, run.started]) : ''
+  if (identity === next) return
+  identity = next
+  // Hidden DOM also belongs to the old mission. Remove it on loss of
+  // authorization, an empty feed, or a switch to another checkout.
+  showChat(null, false)
+  showEvidence({})
+  byId('request').open = false
+  if (run) return
+  for (const id of ['branch', 'base', 'goal', 'description', 'warning', 'stage', 'duration', 'updated', 'proof'])
+    set(id, '')
+  byId('updated').removeAttribute('datetime')
+  byId('proof').removeAttribute('data-passed')
+  showBudget({})
+  showPlan({}, false, false)
+}
+
 let snapshot = null
 let error = ''
 function display() {
@@ -190,6 +284,7 @@ function display() {
   const stale = run && !terminal && Date.now() - run.updated > 20000
   const live = !!run && !terminal && !error && !stale
   const alert = error || (stale ? 'No heartbeat' : '')
+  changeMission(run)
   document.body.toggleAttribute('data-live', live)
   document.body.toggleAttribute('data-ready', run?.stage === 'ready' && run.mode === 'full')
   document.body.toggleAttribute('data-alert', !!alert)
@@ -203,9 +298,9 @@ function display() {
       : 'The next Hex development mission will appear here.')
     return
   }
-  set('warning', alert ? 'Showing the last report. Current progress is unknown.' : '')
-  byId('warning').hidden = !alert
-  if (byId('branch').textContent !== run.branch) byId('request').open = false
+  const reason = run.stage === 'stopped' && typeof run.stopReason === 'string' ? run.stopReason : ''
+  set('warning', alert ? 'Showing the last report. Current progress is unknown.' : reason)
+  byId('warning').hidden = !alert && !reason
   set('branch', run.branch)
   set('base', short(run.base))
   const long = run.goal.length > 146
@@ -228,6 +323,7 @@ function display() {
   showBudget(task)
   showProof(run, live)
   showEvidence(run)
+  showChat(run, live)
 }
 
 let loading = false
