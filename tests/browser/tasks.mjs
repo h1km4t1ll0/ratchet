@@ -87,6 +87,8 @@ export async function checkBackgroundTask(page) {
   const draft = page.locator('#compose textarea')
   const form = page.locator('dialog[open] #taskStart')
   const card = page.locator('#feed .task-card')
+  const reports = card.locator('button[data-act=taskReport]')
+  const reportPhases = () => reports.evaluateAll(buttons => buttons.map(button => button.dataset.id))
   const fit = box => box.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)
   try {
     await checkpoint(page)
@@ -119,6 +121,7 @@ export async function checkBackgroundTask(page) {
     assert.equal(await card.locator('img').count(), 0)
     assert.ok((await card.innerText()).includes(prompt))
     assert.equal(await card.locator('progress').getAttribute('max'), '4')
+    assert.deepEqual(await reportPhases(), [])
     assert.ok(await fit(card))
     await draft.fill('Next question')
     await draft.press('Enter')
@@ -139,6 +142,7 @@ export async function checkBackgroundTask(page) {
     assert.match(await page.locator('.task-phase').innerText(), /1 \/ 4/)
     assert.equal(await draft.inputValue(), 'Next question')
     assert.equal(await card.locator('progress').getAttribute('value'), '1')
+    assert.deepEqual(await reportPhases(), ['1'])
     await checkpoint(page)
     await page.reload()
     await card.locator('[data-act=taskResume]').waitFor()
@@ -216,7 +220,8 @@ export async function checkBackgroundTask(page) {
     assert.equal(await card.getAttribute('data-status'), 'completed')
     assert.equal(await page.locator('.msg.user').count(), 1)
     assert.match(await page.locator('.task-phase').last().innerText(), /4 \/ 4/)
-    assert.equal(await card.locator('button').count(), 0)
+    assert.equal(await card.locator('button:not([data-act=taskReport])').count(), 0)
+    assert.deepEqual(await reportPhases(), ['1', '2', '3', '4'])
     assert.equal(await draft.inputValue(), 'After reload')
     assert.ok(await draft.evaluate(el => el === document.activeElement))
     assert.deepEqual(changes.slice(2), [{ op: 'taskResume', runId, completed: 1 }])
@@ -304,6 +309,7 @@ export async function checkBackgroundTask(page) {
       assert.equal(await card.getAttribute('data-status'), status)
       if (status === 'completed') await page.getByText('Review finished while away').waitFor()
       else await card.locator('[data-act=taskResume]').waitFor()
+      assert.deepEqual(await reportPhases(), status === 'completed' ? ['4'] : [])
       assert.equal(await shortcut.count(), 0)
       await page.setViewportSize({ width: 1280, height: 800 })
       await other.click()
@@ -314,32 +320,37 @@ export async function checkBackgroundTask(page) {
     }
     console.log('PASS  completed, interrupted, stopped and failed task links keep drafts intact until review')
 
-    // The engine appends the phase header before the model replies. Leave
-    // while the completed report is in flight, then return via the shortcut.
+    // The worker has retried phase four. Its earlier uncheckpointed
+    // answer must not become a shortcut while fresh messages are in flight.
     model.busy = true
     model.task = { ...model.task, runId: 'a'.repeat(32), status: 'running', completed: 3, updated: Date.now() }
-    rows.push({ role: 'user', taskRun: model.task.runId, phase: 4, phases: 4, content: 'Phase 4 of 4', time: Date.now() })
+    const finalHeader = { role: 'user', taskRun: model.task.runId, phase: 4, phases: 4, content: 'Phase 4 of 4', time: Date.now() }
+    rows.push({ ...finalHeader, phase: 3, content: 'Phase 3 of 4' },
+      { role: 'assistant', content: 'Earlier checkpoint', time: Date.now() }, finalHeader,
+      { role: 'assistant', content: 'Interrupted attempt', time: Date.now() })
     await page.locator('#rail [data-id=task-chat]').click()
     await card.locator('[data-act=taskStop]').waitFor()
     deliverMessages = Promise.withResolvers()
-    rows.push({ role: 'assistant', content: 'Delayed final report', time: Date.now() })
+    rows.push({ ...finalHeader, time: Date.now() }, { role: 'assistant', content: 'Delayed final report', time: Date.now() })
     snapshots.push({ rows: rows.slice(), until: deliverMessages.promise })
     const report = page.waitForRequest(r => r.url() === base + '/api' && r.postDataJSON().op === 'messages' &&
       r.postDataJSON().id === id)
     model.busy = false
     model.task = { ...model.task, status: 'completed', completed: 4, updated: Date.now() }
     await report
+    assert.deepEqual(await reportPhases(), ['3'])
     await other.click()
     await page.waitForURL('**/#/chats/other')
     deliverMessages.resolve()
     assert.ok(await page.locator('#top .task-link.task-done').isVisible())
     await shortcut.click()
     await page.getByText('Delayed final report').waitFor()
+    assert.match(await page.locator('[data-task-report="4"]').innerText(), /Delayed final report/)
     await other.click()
     await page.waitForURL('**/#/chats/other')
     assert.equal(await shortcut.count(), 0)
     assert.equal(changes.length, 5)
-    console.log('PASS  a phase header alone cannot dismiss the link to a delayed final report')
+    console.log('PASS  an interrupted attempt cannot dismiss the link to a delayed final report')
 
     // State sees completion before the poller. The first message read
     // contains the last phase header but predates the assistant's reply.
@@ -382,7 +393,11 @@ export async function checkBackgroundTask(page) {
     assert.equal((await shortcut.innerText()).trim(), '2/4')
     const phase = n => ({ role: 'user', taskRun: model.task.runId, phase: n, phases: 4,
       content: 'Phase ' + n + ' of 4', time: Date.now() })
-    rows.push(phase(1), { role: 'assistant', content: 'Earlier result', time: Date.now() }, phase(2))
+    // A restart can leave an earlier attempt with a reply but no checkpoint.
+    rows.push(phase(1), { role: 'assistant', content: 'Before interruption', time: Date.now() },
+      phase(1), { role: 'action', content: '{"tool":"list"}', time: Date.now() },
+      { role: 'observation', content: 'notes.txt', time: Date.now() },
+      { role: 'assistant', content: 'Earlier result', time: Date.now() }, phase(2))
     snapshots.push({ rows: rows.slice() })
     const second = 'Recovered second result'
     rows.push({ role: 'assistant', content: second, time: Date.now() })
@@ -396,11 +411,30 @@ export async function checkBackgroundTask(page) {
     assert.equal(taskReads - runningReads, 2)
     await other.click()
     await page.waitForURL('**/#/chats/other')
-    rows.push(phase(3))
+    rows.push(phase(3), { role: 'assistant', content: 'Not checkpointed yet', time: Date.now() })
     await shortcut.click()
     await page.getByText(second).waitFor()
     assert.match(await page.locator('.task-phase').last().innerText(), /3 \/ 4/)
+    // Older runs also have a first phase. Jump to this run's answer
+    // without offering the unfinished third phase or changing the draft.
+    assert.deepEqual(await reportPhases(), ['1', '2'])
+    await page.setViewportSize({ width: 320, height: 640 })
+    await draft.fill('Draft while reviewing')
+    assert.ok(await fit(card))
+    for (const button of await reports.all()) assert.ok(await fit(button))
+    await card.locator('button[data-act=taskReport][data-id="1"]').click()
+    const target = page.locator('#feed .msg[data-task-report="1"][tabindex="-1"]')
+    assert.match(await target.innerText(), /Earlier result/)
+    assert.ok(await target.evaluate(el => document.activeElement === el))
+    await target.locator('[data-act=taskOverview]').press('Enter')
+    assert.ok(await card.evaluate(el => document.activeElement === el))
+    assert.ok(await card.locator('[data-act=taskStop]').isVisible())
+    assert.equal(new URL(page.url()).hash, '#/chats/' + id)
+    assert.equal(await draft.inputValue(), 'Draft while reviewing')
+    assert.equal(changes.length, 5)
+    await page.setViewportSize({ width: 1280, height: 800 })
     assert.equal(taskReads - runningReads, 3)
+    rows.pop()
 
     // A status poll can overtake even the recovery read. Do not revive
     // the running card after the shortcut already announced completion.

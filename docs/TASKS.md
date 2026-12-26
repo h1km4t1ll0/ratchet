@@ -18,6 +18,8 @@ Background tasks run with a read-only role in the originating tenant. Hex can us
 
 The chat shows the goal, phase numbers, tool history and replies. The engine sends its phase instructions to the model separately from the visible chat header. If an earlier result no longer fits in the chat context, Hex can use the first 1,024 characters of the last completed report as an excerpt. The original report stays in the chat.
 
+Select a number under **Reports** to jump to that phase's answer. Select **Background task** below the answer to return to the controls. Both shortcuts stay in the chat and preserve your draft. Numbers appear only for completed phases whose replies are loaded. If a phase ran twice after an interruption, the shortcut leads to the latest attempt.
+
 Only one background task can run per tenant. A phase holds the workspace lock during execution and releases it between phases. Other tenants can run independently. If the workspace stays busy for about a minute between phases, the task pauses with an error.
 
 ## Stop and resume

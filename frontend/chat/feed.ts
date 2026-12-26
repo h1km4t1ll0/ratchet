@@ -1,5 +1,5 @@
 import { operand, installedRun, reportOperand } from './local.js'
-import { taskCard } from './tasks.js'
+import { taskCard, taskReports } from './tasks.js'
 import { mcpReply } from './mcp.js'
 import { proofBadge, proofError } from '../hex/proof.js'
 import type { State, Message, ToolPlan, Plan } from '../types.js'
@@ -44,7 +44,8 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
   const done = current?.status === 'completed'
   const last = done ? messages.findLastIndex(m => m.taskRun === current.runId) : -1
   const next = last < 0 ? -1 : messages.findIndex((m, n) => n > last && m.role === 'user')
-  const task = current && (!done || last >= 0) ? taskCard(current) : ''
+  const reports = current && (!done || last >= 0) ? taskReports(current, messages) : null
+  const task = current && reports ? taskCard(current, reports) : ''
   if (!messages.length && !waiting && !task)
     return `<div class="empty">
    <button type="button" class="hex-play" data-act="hex" title="${tr('Hex · Ferret mechanic')}" aria-label="${tr('Change Hex’s pose')}"><span class="hex" data-pose="ready" aria-hidden="true"></span></button>
@@ -85,9 +86,11 @@ export function feed(s: State, messages: Message[], waiting: boolean, admin: boo
       if (m.role === 'assistant') {
         const reply = mcpReply(messages, n, session, admin && !waiting, s)
         if (reply) return reply
+        const phase = reports?.get(n)
+        const target = phase ? ` data-task-report="${phase}" tabindex="-1"` : ''
+        const back = phase ? button('taskOverview', 'down', tr('Background task'), phase, 'quiet task-return') : ''
+        return `<div class="msg"${target}><div class="author"><img src="/mark.svg" alt="">Ratchet <small>${date(m.time)}</small><div class="grow"></div>${ib('copy', 'copy', tr('Copy'), n)}${admin ? ib('noteDraft', 'memory', tr('Add to memory'), n) : ''}${button('feedback', 'evolve', tr('Improve'), n, 'quiet feedback', tr('How should Hex respond differently?'))}</div>${chatQuantity(s, session, m)?.html || `<div class="pre">${markdown(m.content, admin)}</div>`}${runEvidence(m)}${back}</div>`
       }
-      if (m.role === 'assistant')
-        return `<div class="msg"><div class="author"><img src="/mark.svg" alt="">Ratchet <small>${date(m.time)}</small><div class="grow"></div>${ib('copy', 'copy', tr('Copy'), n)}${admin ? ib('noteDraft', 'memory', tr('Add to memory'), n) : ''}${button('feedback', 'evolve', tr('Improve'), n, 'quiet feedback', tr('How should Hex respond differently?'))}</div>${chatQuantity(s, session, m)?.html || `<div class="pre">${markdown(m.content, admin)}</div>`}${runEvidence(m)}</div>`
       if (m.role === 'error') return `<div class="msg danger pre">${proofError(tr(m.content))}${runEvidence(m)}</div>`
       if (m.role === 'export_receipt') {
         const enabled = s.config.tools.split(',')

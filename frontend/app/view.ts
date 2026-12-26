@@ -74,7 +74,8 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
     const { state: s, user: me, chatId: id, pending, messages } = app
     const feed = $('#feed')
     if (!feed) return
-    const pin = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 140
+    const reviewing = feed.querySelector('[data-task-report]:focus-within')
+    const pin = !reviewing && feed.scrollHeight - feed.scrollTop - feed.clientHeight < 140
     const previousY = feed.scrollTop
     const details = () => [...feed.querySelectorAll('details')].filter(row => !row.closest('#chatEdit'))
     const expanded = details().map(row => row.open)

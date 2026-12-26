@@ -210,6 +210,7 @@ input::placeholder {
   overflow-wrap: anywhere;
 }
 .author {
+  overflow-wrap: normal;
   font-size: 13px;
   display: flex;
   gap: 8px;
@@ -406,6 +407,38 @@ details pre {
 }
 .task-card p {
   margin: 10px 0 0;
+}
+.task-reports {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  color: var(--dim);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.task-reports button {
+  width: 36px;
+  min-height: 36px;
+  padding: 4px;
+}
+.task-reports button:hover {
+  border-color: var(--phase-color);
+}
+.task-return {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--dim);
+}
+.task-card,
+.msg[data-task-report] {
+  scroll-margin-block: 16px;
+}
+.task-card:focus,
+.msg[data-task-report]:focus {
+  outline: 2px solid var(--hot);
+  outline-offset: 4px;
 }
 #taskStart .task-scope {
   color: var(--green);

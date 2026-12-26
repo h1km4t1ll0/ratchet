@@ -30,21 +30,42 @@ export function taskLink(task: BackgroundTask) {
   return button('open', glyph, count, task.id, 'icon task-link' + style, title)
 }
 
-// The worker writes the header before calling the model and advances the
-// checkpoint after saving the answer. A later question starts another turn.
-function checkpointReport(task: BackgroundTask, messages: Message[]) {
-  const last = messages.findLastIndex(m => m.role === 'user' && m.taskRun === task.runId && m.phase === task.completed)
-  if (last < 0) return false
-  const reply = messages.find((m, n) => n > last && (m.role === 'user' || m.role === 'assistant'))
-  return reply?.role === 'assistant'
+// During a status refresh the old thread may still contain an interrupted
+// attempt. Keep the previous report limit until the new messages arrive.
+const pendingReports = new WeakMap<BackgroundTask, number>()
+
+// A retry after interruption writes a new header for the same phase.
+// Only its own reply can represent the checkpoint, even if an earlier
+// attempt also wrote an answer. Tool traces can precede that reply.
+function reportIndex(task: BackgroundTask, messages: Message[], phase: number) {
+  const limit = pendingReports.get(task) ?? task.completed
+  if (!Number.isInteger(phase) || phase < 1 || phase > limit || phase > task.phases || phase > 12) return -1
+  const last = messages.findLastIndex(m => m.role === 'user' && m.taskRun === task.runId && m.phase === phase)
+  if (last < 0 || messages[last].phases !== task.phases || messages[last].local) return -1
+  for (let n = last + 1; n < messages.length; n++) {
+    const row = messages[n]
+    if (row.job || row.decision) break
+    if (row.role === 'assistant') return n
+    if (!['action', 'observation', 'count_receipt', 'export_receipt'].includes(row.role)) break
+  }
+  return -1
+}
+
+export function taskReports(task: BackgroundTask, messages: Message[]) {
+  const reports = new Map<number, number>()
+  for (let phase = 1; phase <= Math.min(task.completed, 12); phase++) {
+    const index = reportIndex(task, messages, phase)
+    if (index >= 0) reports.set(index, phase)
+  }
+  return reports
 }
 
 export function taskResultLoaded(task: BackgroundTask, messages: Message[]) {
-  return !taskActive(task) && (task.status !== 'completed' || checkpointReport(task, messages))
+  return !taskActive(task) && (task.status !== 'completed' || reportIndex(task, messages, task.completed) >= 0)
 }
 
 export function taskMessagesBehind(task: BackgroundTask, messages: Message[]) {
-  if (!task.completed || checkpointReport(task, messages)) return false
+  if (!task.completed || reportIndex(task, messages, task.completed) >= 0) return false
   // The messages API returns only the latest 256 records. An older run
   // that has scrolled out of that window will not reappear on a retry.
   return messages.length < 256 || messages.some(m => m.taskRun === task.runId && m.phase && m.phase <= task.completed)
@@ -59,12 +80,14 @@ function refreshTaskLink(task: BackgroundTask) {
   link.title = title
 }
 
-export function taskCard(task: BackgroundTask) {
+export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, number>) {
   const { status, prompt, completed, phases, runId } = task
   const label = taskLabel(status)
   const control = status === 'running' ? button('taskStop', 'stop', tr('Stop'), runId)
     : resumable(task) ? button('taskResume', 'play', tr('Resume'), runId) : ''
-  return `<section class="task-card" data-status="${h(status)}" tabindex="-1" aria-label="${h(tr('Background task'))}">
+  const links = [...reports.values()].map(phase => button('taskReport', null, String(phase), phase,
+    'secondary', `${tr('Reports')} · ${phase} / ${phases}`))
+  return `<section class="task-card" data-run="${h(runId)}" data-status="${h(status)}" tabindex="-1" aria-label="${h(tr('Background task'))}">
     <div class="task-heading">
       <span class="hex" aria-hidden="true" data-pose="${taskActive(task) ? 'dive' : status === 'completed' ? 'found' : 'ready'}"></span>
       <div class="grow"><strong>${tr('Background task')}</strong>
@@ -75,6 +98,7 @@ export function taskCard(task: BackgroundTask) {
     <div role="status" class="task-status"><b>${label}</b>
       <span>${tr('Phases completed')} · ${completed} / ${phases}</span></div>
     <progress max="${phases}" value="${completed}" aria-label="${h(tr('Phases completed'))}"></progress>
+    ${links.length ? `<div class="task-reports">${tr('Reports')}${links.join('')}</div>` : ''}
     ${task.error ? `<p class="danger">${h(tr(task.error))}</p>` : ''}
   </section>`
 }
@@ -133,6 +157,7 @@ export function backgroundTasks(app: Workspace, view: TaskView) {
     try {
       const rows = await api('messages', { id: task.id })
       if (!current()) return
+      pendingReports.delete(task)
       view.updateMessages(rows)
       view.thread()
     } catch (e) {
@@ -147,6 +172,10 @@ export function backgroundTasks(app: Workspace, view: TaskView) {
     const previous = state.task
     const changed = !sameCheckpoint(previous, task) || previous?.error !== task?.error
     if (!changed && !missed) return
+    if (task && here(task.id)) {
+      const loaded = previous?.runId === task.runId ? pendingReports.get(previous) ?? previous.completed : 0
+      if (loaded < task.completed) pendingReports.set(task, loaded)
+    }
     state.task = task
     if (taskActive(previous) && !taskActive(task) && !app.pending) state.busy = false
     const navigation = taskActive(previous) !== taskActive(task) || previous?.id !== task?.id ||
@@ -288,8 +317,22 @@ export function backgroundTasks(app: Workspace, view: TaskView) {
     }
   }
 
+  function jump(key: string, trigger: HTMLButtonElement | undefined, back: boolean) {
+    const task = app.state.task, phase = Number(key)
+    const card = find('#feed .task-card')
+    if (!task || !here(task.id) || !card || card.dataset.run !== task.runId || !trigger?.isConnected ||
+        trigger.closest('[inert]') || reportIndex(task, app.messages, phase) < 0) return
+    const reply = find(`#feed .msg[data-task-report="${phase}"]`)
+    if (!reply || !(back ? reply : card).contains(trigger)) return
+    const target = back ? card : reply
+    target.focus({ preventScroll: true })
+    target.scrollIntoView({ block: 'start' })
+  }
+
   const actions: Commands = {
     backgroundTask: () => open(),
+    taskReport: (key, button) => jump(key, button, false),
+    taskOverview: (key, button) => jump(key, button, true),
     taskStop: (key, button) => change('taskStop', key, button),
     taskResume: (key, button) => change('taskResume', key, button),
   }
