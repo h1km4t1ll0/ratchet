@@ -1,4 +1,5 @@
 import { conversation } from './chat/run.js'
+import { dismissMcpMatches } from './chat/mcp.js'
 import { taskMessagesBehind } from './chat/tasks.js'
 import { required, errorMessage } from './dom.js'
 import type { User, State, Members, Stats, Patch, Message } from './types.js'
@@ -241,7 +242,8 @@ function paint(same: boolean, y: number) {
   chrome()
   if (page === 'chat') {
     const keep = same && $('#feed') && $<HTMLFormElement>('#compose')
-    if (!keep) {
+    if (keep) dismissMcpMatches()
+    else {
       required('#view').innerHTML = chat()
       required<HTMLTextAreaElement>('#compose textarea').value = draft
       if (draft) required<HTMLTextAreaElement>('#compose textarea').dispatchEvent(new Event('input', { bubbles: true }))
@@ -431,7 +433,7 @@ async function init() {
 }
 
 const routes = navigation(workspace, action, hex.editJob)
-listen(workspace, { action, form, commandAllowed })
+listen(workspace, { action, form, commandAllowed, mcpMatches: run.mcpMatches })
 const decide = watch(workspace, redraw)
 setupLanguages(redrawLanguage, notice)
   .then(init)

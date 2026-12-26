@@ -6,6 +6,7 @@ import { icon } from '../art.js'
 import { label } from '../models.js'
 import { styleChoices } from '../choices.js'
 import { mcpServers, unavailable } from '../ui.js'
+import { dismissMcpMatches } from './mcp.js'
 
 const modes = localized(() => [
   ['read', tr('Read only'), tr('Read files and memory without making changes.')],
@@ -363,6 +364,7 @@ export function composer({ state, user, api, notice, tools, allowed, picker }: C
       await api('permissions', { tools: updated })
       cfg.tools = updated
       if (state().config !== cfg) state().config.tools = updated
+      if (!updated.split(',').includes('mcp')) dismissMcpMatches()
       if (anchor && kind === 'permission' && popup()?.querySelector('.mode-row')) permission(anchor)
     } catch (err) {
       el.checked = !el.checked

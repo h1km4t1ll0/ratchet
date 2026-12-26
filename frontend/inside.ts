@@ -2,6 +2,7 @@ import type { Context, User, Intent } from './types.js'
 import { h, button, ib } from './controls.js'
 import { tr } from './i18n.js'
 import { icon } from './art.js'
+import { dismissMcpMatches } from './chat/mcp.js'
 
 const pages: Record<string, string> = {
   knowledge: 'memory',
@@ -53,6 +54,7 @@ export function controls({ api, modal, dialog, notice, user, readOnly }: Context
   }
   function choose(value: Intent | null) {
     mode = value
+    if (value) dismissMcpMatches()
     paint()
     if (value) document.querySelector<HTMLTextAreaElement>('#compose textarea')?.focus()
   }

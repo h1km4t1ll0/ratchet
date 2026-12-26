@@ -1,4 +1,5 @@
 import { required, errorMessage } from '../dom.js'
+import { dismissMcpMatches } from '../chat/mcp.js'
 import type { Change } from '../types.js'
 import { tr } from '../i18n.js'
 import { pick, label } from '../models.js'
@@ -82,6 +83,7 @@ export function modelSettings(app: Workspace) {
     try {
       await api('permissions', { tools })
       app.state.config.tools = tools
+      if (!tools.split(',').includes('mcp')) dismissMcpMatches()
       const aliases = $('.mcp-servers')
       if (aliases && el.isConnected) aliases.hidden = !tools.split(',').includes('mcp')
     } catch (err) {

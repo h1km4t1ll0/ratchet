@@ -3,6 +3,11 @@ import { button, h, ib, submit } from '../controls.js'
 import { icon } from '../art.js'
 import { tr } from '../i18n.js'
 
+// A chat can keep its textarea while its intent or tool permissions change.
+export function dismissMcpMatches() {
+  document.querySelector('#compose .tools:has([data-act=completeMcp])')?.replaceChildren()
+}
+
 interface Tool {
   name: string
   description: string

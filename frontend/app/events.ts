@@ -32,9 +32,10 @@ interface Controls {
   action: Action
   form: (form: HTMLFormElement) => Promise<unknown>
   commandAllowed: (key: string) => boolean
+  mcpMatches: (value: string) => string[]
 }
 
-export function listen(app: Workspace, { action, form, commandAllowed }: Controls) {
+export function listen(app: Workspace, { action, form, commandAllowed, mcpMatches }: Controls) {
   const { notice, modal } = app
   document.addEventListener('click', (e) => {
     if (!(e.target instanceof Element)) return
@@ -75,12 +76,23 @@ export function listen(app: Workspace, { action, form, commandAllowed }: Control
     if (e.target.closest('#compose')) {
       e.target.style.height = 'auto'
       e.target.style.height = Math.max(66, e.target.scrollHeight) + 'px'
-      const term = e.target.value.toLowerCase()
+      const value = e.target.value
+      const aliases = mcpMatches(value)
+      const list = required('.tools')
+      if (aliases.length) {
+        list.innerHTML = aliases.map((alias, n) =>
+          `<button role="option" aria-selected="${n === 0}" type="button" data-act="completeMcp" data-id="${h(alias)}"
+            data-prefix="${h(value)}">${icon('server', 16)} <code>/mcp ${h(alias)}</code></button>`
+        ).join('')
+        list.scrollTop = 0
+        return
+      }
+      const term = value.toLowerCase()
       const hits = /^\/[a-z]*$/.test(term)
         ? app.state.config.tools.split(',').filter((k) => commandAllowed(k) && ('/' + k).startsWith(term))
         : []
       const task = app.user.role === 'admin' && term.startsWith('/') && '/task'.startsWith(term)
-      required('.tools').innerHTML = hits
+      list.innerHTML = hits
         .map(
           (k, n) =>
             `<button role="option" aria-selected="${n === 0}" type="button" data-act="insert" data-id="${k}">${icon(tools[k][0], 16)} <code>/${k}</code> ${h(tools[k][1])}</button>`,
@@ -106,7 +118,12 @@ export function listen(app: Workspace, { action, form, commandAllowed }: Control
       e.preventDefault()
       action('new').catch((err) => notice(errorMessage(err)))
     }
-    if (!(e.target instanceof Element)) return
+    if (!(e.target instanceof Element) || e.isComposing) return
+    // Holding Enter after completing a command must not submit the new draft.
+    if (e.repeat && e.key === 'Enter' && !e.shiftKey && e.target.matches('#compose textarea')) {
+      e.preventDefault()
+      return
+    }
     const selected = $('.tools [aria-selected=true]')
     if (selected && e.target.matches('#compose textarea')) {
       if (e.key === 'Escape') {

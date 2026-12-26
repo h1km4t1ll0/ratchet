@@ -115,6 +115,13 @@ button:focus-visible {
 .tools button code {
   width: 100px;
 }
+.tools [data-act=completeMcp] code {
+  width: auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
 .tools button[aria-selected='true'] {
   background: #343639;
 }

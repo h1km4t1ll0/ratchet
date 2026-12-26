@@ -22,7 +22,9 @@ The form handles up to 16 simple text, integer, number or boolean fields. It pre
 
 The picker accepts up to 32 distinct, nonempty strings of at most 128 UTF-16 code units each. For lists with ambiguous spacing, mixed types or other unsupported schemas, choose **Draft call** and edit the JSON directly. Use the same option for nested arguments or explicit empty strings. Both actions require an empty composer. Expand **Input schema** to review the full specification.
 
-Use `/mcp` to see aliases without contacting a bridge. Each server needs an explicit tenant and a unique alias in that tenant. Use 1–64 ASCII letters, digits, underscores or hyphens for the alias. List every allowed tool by exact name. The engine accepts up to 32 entries in 64 KiB of configuration. An optional `token` field supplies a bearer token. Keep it in the deployment secret, outside source control.
+In chat, type `/mcp` followed by a space to see server aliases. Type the first few characters to filter the list. Names are case-sensitive. Click an alias or use the arrow keys and **Tab** to fill the draft. Suggestions stay local. Once the name matches a server exactly, **Enter** requests its tool catalog. Press **Escape** to dismiss the list and keep your draft.
+
+Each server needs an explicit tenant and a unique alias in that tenant. Use 1–64 ASCII letters, digits, underscores or hyphens for the alias. List every allowed tool by exact name. The engine accepts up to 32 entries in 64 KiB of configuration. An optional `token` field supplies a bearer token. Keep it in the deployment secret, outside source control.
 
 Only administrators in an interactive chat with write permission can use MCP. Background tasks, scheduled jobs and delegated turns cannot use it. Server addresses and tokens stay in the engine. People with access to the tenant's chat history can read arguments and results. A direct slash command stays out of subsequent model context. When Hex calls a tool during a model turn, its filtered catalog and results go to the configured provider as untrusted tool output.
 

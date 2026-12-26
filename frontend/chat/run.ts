@@ -1,7 +1,7 @@
 import { installedRun, numericDraft, operand, reportOperand } from './local.js'
 import { backgroundTasks, taskActive } from './tasks.js'
 import { mcpServers, mcpSetupHint } from '../ui.js'
-import { fieldCommand, fieldsForm, mcpDraft, mcpFields } from './mcp.js'
+import { dismissMcpMatches, fieldCommand, fieldsForm, mcpDraft, mcpFields } from './mcp.js'
 import { selectQuantity } from '../hex/event-result.js'
 import { chatQuantity, openReport } from '../hex/local-reports.js'
 import { required, errorMessage } from '../dom.js'
@@ -204,8 +204,29 @@ export function conversation(app: Workspace, options: ChatOptions) {
       commandAllowed('mcp') && button.closest<HTMLElement>('.mcp-catalog')?.dataset.chat === app.chatId
   }
 
+  // Only complete a bare alias prefix. An exact alias must keep its normal
+  // Enter behavior even if another server name starts with the same text.
+  function mcpMatches(value: string) {
+    const prefix = value.match(/^\/mcp ([A-Za-z0-9_-]{0,64})$/)?.[1]
+    if (prefix === undefined || app.page !== 'chat' || pending || resolving || modes.current() ||
+        !commandAllowed('mcp')) return []
+    const aliases = mcpServers(app.state)
+    return aliases.includes(prefix) ? [] : aliases.filter(alias => alias.startsWith(prefix))
+  }
+
   const actions: Commands = {
     ...tasks.actions,
+    completeMcp(alias, button) {
+      const field = $<HTMLTextAreaElement>('#compose textarea')
+      if (!field || !button?.isConnected || !button.closest('#compose .tools') || button.closest('[inert]')) return
+      if (field.value !== button.dataset.prefix || !mcpMatches(field.value).includes(alias)) {
+        dismissMcpMatches()
+        return
+      }
+      field.value = '/mcp ' + alias
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+      field.focus()
+    },
     mcpFields(key, b) {
       if (!b || !canDraft(key, b)) return
       const original = required<HTMLTextAreaElement>('#compose textarea')
@@ -398,7 +419,7 @@ export function conversation(app: Workspace, options: ChatOptions) {
   }
 
   return {
-    actions, send, long,
+    actions, send, long, mcpMatches,
     get pending() { return pending },
     get checkingScript() { return checkingScript },
   }
