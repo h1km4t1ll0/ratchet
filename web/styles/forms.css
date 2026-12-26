@@ -20,6 +20,46 @@ textarea {
   resize: vertical;
   min-height: 58px;
 }
+dialog[open]:has(#taskStart),
+#taskStart {
+  display: flex;
+  flex-direction: column;
+}
+dialog[open]:has(#taskStart) > .row,
+#taskStart > :not(.task-fields) {
+  flex: none;
+}
+#taskStart {
+  min-height: 0;
+  margin-inline: -6px;
+}
+#taskStart > :not(.task-fields) {
+  margin-inline: 6px;
+}
+.task-fields {
+  overflow: auto;
+  min-height: 90px;
+  padding: 4px 6px;
+  scroll-padding: 6px;
+}
+#taskStart .hex-bottom {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+#taskStart .task-warning {
+  margin-block: 4px;
+}
+@media (max-height: 760px) {
+  dialog[open]:has(#taskStart) {
+    padding-block: 12px;
+  }
+  dialog:has(#taskStart) .row:first-child {
+    margin-bottom: 4px;
+  }
+  #taskStart textarea {
+    height: 74px;
+  }
+}
 label small {
   display: block;
   font-weight: 400;
@@ -37,6 +77,16 @@ label small {
 #taskStart label:has(.switch:disabled) {
   cursor: default;
   color: var(--dim);
+}
+.task-review {
+  margin-block: 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.task-review bdi {
+  display: block;
+  margin-top: 4px;
+  color: #bec2cc;
 }
 .switch {
   appearance: none;

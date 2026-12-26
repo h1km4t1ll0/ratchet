@@ -122,6 +122,10 @@ export interface BackgroundTask {
   parallelism?: number
   partner?: number
   staged?: number
+  reviewState?: 'requested' | 'checking' | 'repairing' | 'approved' | 'rejected'
+  repairs?: 0 | 1
+  reviewNote?: string
+  reviewKey?: string
   callLimit?: number
   callsUsed?: number
   meteredCalls?: number

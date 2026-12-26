@@ -5,6 +5,7 @@ import { button, field, h, submit } from '../controls.js'
 import { errorMessage, find, required } from '../dom.js'
 import { icon } from '../art.js'
 import { formState } from '../hex/forms.js'
+import { copyReview, remainingAttempts, replacementWarning, reviewBehind, reviewOption, reviewPanel, sameReview } from './task-review.js'
 
 export const taskActive = (task: State['task']) => task?.status === 'running' || task?.status === 'stopping'
 const paused = (task: BackgroundTask) => task.completed < task.phases &&
@@ -13,10 +14,9 @@ const savedPhase = ({ parallelism, completed, phases, staged = 0 }: BackgroundTa
   parallelism === 2 && Number.isInteger(staged) && staged > completed && staged < phases ? staged : 0
 const workingPartner = ({ parallelism, completed, phases, partner = 0, status }: BackgroundTask) =>
   parallelism === 2 && status === 'running' && Number.isInteger(partner) && partner > completed + 1 && partner < phases ? partner : 0
-// A saved reply needs publication in order, but no further model attempt.
 const exhausted = (task: BackgroundTask) => paused(task) && task.callLimit != null && task.callsUsed != null &&
-  task.callLimit - task.callsUsed < task.phases - task.completed - Number(!!savedPhase(task))
-const resumable = (task: BackgroundTask) => paused(task) && !exhausted(task)
+  task.callLimit - task.callsUsed < remainingAttempts(task, savedPhase(task))
+const resumable = (task: BackgroundTask) => paused(task) && task.reviewState !== 'rejected' && !exhausted(task)
 
 function taskUsage({ callLimit, callsUsed, meteredCalls, reportedTokens }: BackgroundTask) {
   if (callLimit == null || callsUsed == null) return ''
@@ -35,6 +35,7 @@ function copyUsage(task: BackgroundTask, source: BackgroundTask) {
 // Stop response may predate a poll even when both share a timestamp.
 export function keepTaskUsage(task: State['task'], latest: State['task']) {
   if (!task || !latest || task.id !== latest.id || task.runId !== latest.runId) return
+  if (reviewBehind(task, latest)) copyReview(task, latest)
   if ((task.callsUsed ?? 0) < (latest.callsUsed ?? 0) || (task.meteredCalls ?? 0) < (latest.meteredCalls ?? 0) ||
       (task.reportedTokens ?? 0) < (latest.reportedTokens ?? 0)) copyUsage(task, latest)
 }
@@ -181,6 +182,7 @@ export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, numb
       ${staged ? `<span>${staged} · ${tr('Report saved, waiting to publish')}</span>` : ''}</div>
     <progress max="${phases}" value="${completed}" aria-label="${h(tr('Phases completed'))}"></progress>
     ${usage ? `<div class="task-usage task-status">${usage}</div>` : ''}
+    ${reviewPanel(task)}
     ${taskOutline(task, reports)}
     ${links.length ? `<div class="task-reports">${tr('Reports')}${links.join('')}</div>` : ''}
     ${task.error && tr(task.error) !== warning ? `<p class="danger">${h(tr(task.error))}</p>` : ''}
@@ -206,7 +208,7 @@ function samePhase(a: State['task'], b: State['task']) {
 // Returning to a chat gives us a new state object, even if the worker has
 // not moved. Suppress duplicate clicks on the same recorded checkpoint.
 function sameCheckpoint(a: State['task'], b: State['task']) {
-  return samePhase(a, b) && a?.updated === b?.updated
+  return samePhase(a, b) && sameReview(a, b) && a?.updated === b?.updated
 }
 
 // The worker owns progress. Viewing a card, polling it or reopening a chat
@@ -263,13 +265,17 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
     keepTaskUsage(task, previous)
     const usageChanged = task?.callsUsed !== previous?.callsUsed || task?.callLimit !== previous?.callLimit ||
       task?.meteredCalls !== previous?.meteredCalls || task?.reportedTokens !== previous?.reportedTokens
-    // Keep the checkpoint object alive for an in-flight message read or Stop.
-    // A provider update alone never replaces the card or loads the thread.
-    if (usageChanged && !missed && task && previous && samePhase(task, previous) && task.error === previous.error &&
+    const reviewChanged = !sameReview(task, previous)
+    // Neither usage nor a private review publishes a message. Keep the
+    // checkpoint object alive for an in-flight message read or Stop.
+    if ((usageChanged || reviewChanged) && !missed && task && previous && samePhase(task, previous) &&
+        (!reviewChanged || (taskActive(task) && previous.reviewState && task.reviewState)) && task.error === previous.error &&
         exhausted(task) === exhausted(previous) && previous.callLimit != null && previous.callsUsed != null) {
       copyUsage(previous, task)
-      const usage = here(task.id) && find('#feed .task-card .task-usage')
-      if (usage && usage.closest<HTMLElement>('.task-card')?.dataset.run === task.runId) usage.innerHTML = taskUsage(task)
+      const card = here(task.id) ? find('#feed .task-card') : null
+      const current = card?.dataset.run === task.runId ? card : undefined
+      if (reviewChanged) copyReview(previous, task, current)
+      if (usageChanged && current) required('.task-usage', current).innerHTML = taskUsage(task)
       return
     }
     const changed = usageChanged || !sameCheckpoint(previous, task) || previous?.error !== task?.error
@@ -332,6 +338,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
         ${button('picker', 'model', tr('Select model'), '', 'primary')}`)
     }
     const original = required<HTMLTextAreaElement>('#compose textarea')
+    const steps = Number(app.state.config.steps)
     const pairing = ['local', 'openai', 'deepseek', 'openrouter', 'codex'].includes(app.state.config.provider)
       ? `<label class="phase-limit"><span class="grow"><span>${tr('Run independent phases in pairs')}</span>
           <small>${tr('Phases')} · 4–12</small></span>
@@ -340,11 +347,10 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
     const insert = draft ? `<button id="taskDraft" type="button" class="quiet">${icon('copy', 15)}${tr('Insert draft')}</button>` : ''
     const staged = previous && paused(previous) ? savedPhase(previous) : 0
     const warning = previous && paused(previous)
-      ? `<p class="task-warning">${staged
-          ? tr('Starting a new task discards the unpublished report. Replies already in chat stay there.')
-          : tr('Starting a new task replaces the paused task. Its replies stay in the chat.')}
+      ? `<p class="task-warning">${replacementWarning(previous, staged)}
           ${button('open', 'chat', tr('Open'), previous.id, 'quiet')}</p>` : ''
     dialog(tr('Background task'), `<form id="taskStart">
+      <div class="task-fields">
       <div class="task-scope">${icon('shield', 16)}${tr('Read only')}</div>
       <p>${tr('Hex posts a reply after each phase. You can close this tab.')}</p>
       ${field(tr('What to assign to Hex?'), 'prompt', '', 'area', 'required autofocus aria-describedby="taskBytes"')}
@@ -356,6 +362,8 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
         <input type="number" name="callLimit" required step="1" aria-describedby="taskLimitHint"></label>
       <small id="taskLimitHint">${tr('Failed and cancelled calls count toward the limit.')}</small>
       ${pairing}
+      ${reviewOption(steps)}
+      </div>
       ${warning}
       <div class="hex-error" role="alert"></div>
       <div class="hex-bottom">${button('close', null, tr('Cancel'), '', 'quiet')}${submit(tr('Start task'))}</div>
@@ -366,7 +374,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
     const limit = required<HTMLInputElement>('[name=callLimit]', form)
     const pair = form.querySelector<HTMLInputElement>('[name=parallelism]')
     const range = required('#taskRange', form)
-    const steps = Number(app.state.config.steps)
+    const review = required<HTMLInputElement>('[name=review]', form)
     const start = required<HTMLButtonElement>('.primary', form)
     const meter = required('#taskBytes', form)
     const copy = form.querySelector<HTMLButtonElement>('#taskDraft')
@@ -380,9 +388,9 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
         if (pair.disabled) pair.checked = false
       }
       if (event?.target === limit) customLimit = limit.valueAsNumber !== Number(limit.max)
-      if (phases.validity.valid && (!event || event.target === phases)) {
+      if (phases.validity.valid && (!event || event.target === phases || event.target === review)) {
         const count = phases.valueAsNumber
-        limit.min = String(count)
+        limit.min = String(count + Number(review.checked))
         limit.max = String(count * steps)
         if (!customLimit) limit.value = limit.max
         range.textContent = limit.min === limit.max ? limit.min : `${limit.min}–${limit.max}`
@@ -415,13 +423,14 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
       }
       const prompt = input.value.trim()
       const parallel = pair?.checked && !pair.disabled ? { parallelism: 2 } : {}
+      const finalReview = review.checked && !review.disabled ? { review: 1 } : {}
       void wait(form, start, tr('Working'), async () => {
         const request = begin('taskStart')
         try {
           const reviewed = previous && paused(previous)
-            ? { runId: previous.runId, completed: previous.completed, staged: staged || undefined } : {}
+            ? { runId: previous.runId, completed: previous.completed, staged: staged || undefined, reviewKey: previous.reviewKey } : {}
           const task = await api('taskStart', {
-            id, prompt, phases: phases.valueAsNumber, callLimit: limit.valueAsNumber, ...parallel, ...reviewed,
+            id, prompt, phases: phases.valueAsNumber, callLimit: limit.valueAsNumber, ...parallel, ...finalReview, ...reviewed,
           })
           if (!task || task.id !== id) throw Error(tr('Could not confirm the task result'))
           if (!request.current()) return request.reconcile()
@@ -453,7 +462,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
     const request = begin(op)
     button.disabled = true
     try {
-      const next = await api(op, { runId, completed: task.completed })
+      const next = await api(op, { runId, completed: task.completed, reviewKey: op === 'taskResume' ? task.reviewKey : undefined })
       if (request.current() && next?.id === task.id && next.runId === runId) show(next)
       else request.reconcile()
     } catch (e) {

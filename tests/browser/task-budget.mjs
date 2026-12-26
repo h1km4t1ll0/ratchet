@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { base, state, checkpoint } from './fixture.mjs'
 import { openEmptyChat } from '../composer.mjs'
+import { checkTaskReview } from './task-review.mjs'
 
 export async function checkTaskBudget(page) {
   const id = 'task-budget', runId = '6'.repeat(32), prompt = 'Review the latest changes'
@@ -128,6 +129,7 @@ export async function checkTaskBudget(page) {
     await page.setViewportSize(size)
   }
   await checkPairs(page)
+  await checkTaskReview(page)
 }
 
 async function checkPairs(page) {

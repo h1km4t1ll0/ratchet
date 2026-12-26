@@ -43,6 +43,7 @@ configMapGenerator:
       - web/chat/reasoning.js
       - web/chat/run.js
       - web/chat/skills.js
+      - web/chat/task-review.js
       - web/chat/tasks.js
   - name: ratchet-hex
     files:

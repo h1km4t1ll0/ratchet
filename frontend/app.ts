@@ -1,6 +1,7 @@
 import { conversation } from './chat/run.js'
 import { dismissMcpMatches } from './chat/mcp.js'
 import { keepTaskUsage, taskMessagesBehind } from './chat/tasks.js'
+import { reviewBehind } from './chat/task-review.js'
 import { required, errorMessage } from './dom.js'
 import type { User, State, Members, Stats, Patch, Message } from './types.js'
 import { controls, locationFor } from './inside.js'
@@ -191,7 +192,7 @@ async function render(next = page, reset = false, destination?: string) {
     const advanced = () => {
       const loaded = state.task, current = s?.task
       if (!current || current === initialTask || current.id !== chatId || loaded?.runId !== current.runId) return false
-      if (loaded.completed < current.completed || loaded.updated < current.updated) return true
+      if (loaded.completed < current.completed || loaded.updated < current.updated || reviewBehind(loaded, current)) return true
       // A pair can start and save a reply within one millisecond, before publication.
       if (loaded.completed !== current.completed || loaded.updated !== current.updated || loaded.staged) return false
       return !!current.staged || (!!current.partner && !loaded.partner && loaded.status === 'running')

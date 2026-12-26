@@ -56,6 +56,25 @@ Hex sets aside one attempt for every other unfinished phase, then splits the ava
 
 If the documentation check finishes first, the card shows **Report saved, waiting to publish**. The report and its tool history are already in the tenant database. Hex publishes them in phase order without asking the provider again. The progress bar counts published checkpoints. Hex waits for both workers before starting the next phase and keeps at most one unpublished report. Its tool history can use up to 768 KiB encoded as JSON. Exceeding that limit fails the phase.
 
+## Review the final answer
+
+Open `/task` and turn on **Review the final answer**. This option is off by default. It requires a workspace step limit of at least two. The task card shows the review stage and the model's reason for accepting or questioning the answer.
+
+Suppose the first report says seven cases are open, but the draft says six. Hex sends the goal, the saved findings and the full draft to the configured model in a fresh context. If the reviewer flags the count, Hex can correct the draft once. A second check sees the revised answer and the evidence, without the original draft or earlier verdict.
+
+| Attempts in a two-phase example | Result |
+| --- | --- |
+| 1 | Gather the evidence. |
+| 2 | Save the draft privately in the tenant database. |
+| 3 | Check the draft. If approved, post it and finish. |
+| 4 and 5, if needed | Correct the draft and check the new version before posting. |
+
+Review reserves one extra attempt beyond the phase count. A correction requires two attempts left **after** the first check. Earlier research and tools can consume spare attempts. If the reviewer requests a change without enough budget, or objects again, Hex stops and shows the reason. You can start a new task after reading it. The rejected draft stays out of the conversation.
+
+If a request fails or the reviewer returns an unreadable decision, **Resume** retries that step when enough attempts remain. It reuses any saved draft. If a restart interrupts publication after approval, **Resume** can post the saved answer without another model call.
+
+The review uses the same model with a separate context. Synthesis, review and correction have no tools or unrelated chat history. They rely on [saved excerpts](#what-hex-can-access), so a reviewer may miss evidence outside them. The [Rattle contracts](../gate/src/tasks.rt) check when the engine can correct or publish an answer. They cannot establish whether the model's conclusion is true.
+
 ## What Hex can access
 
 Background tasks run with a read-only role in the originating tenant. Hex can use enabled workspace lookups and relevant saved memory. It cannot change files, create tools, publish schedules, operate a computer or use the administrator's connected project root. The configured model may receive information retrieved by the agent.
@@ -81,7 +100,7 @@ The provider may continue computing after the connection closes. Connecting, sen
 | Working | Follow the phase count or choose **Stop**. |
 | Stopping | Wait for the active phase to release the workspace. |
 | Stopped | Check the last reply and choose **Resume** to continue. |
-| Failed | Resolve the reported error, then resume. |
+| Failed | Review the error. Resume if available, or start a new task after a rejected answer. |
 | Interrupted | Review the chat before resuming. The worker no longer owns the run. |
 | Done | Read the final answer. A new task starts a separate run. |
 
