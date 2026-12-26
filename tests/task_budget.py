@@ -239,6 +239,54 @@ class TaskBudget(fixture.EngineFixture):
         self.assert_budget(self.wait_for("completed"), 2, 1)
         self.assertEqual(len(self.db.requests), 3)
 
+    def test_saved_limit_must_cover_unfinished_phases_after_legacy_resume(self):
+        reports = ["First finding.", "Second finding.", "Third finding."]
+        for report in reports:
+            self.answer(report)
+        self.answer(None)
+        run = self.api("taskStart", **dict(fixture.CHAT, phases=5))["runId"]
+        self.assertEqual(self.wait_for("failed")["completed"], 3)
+        self.assert_released(time.monotonic())
+        records = self.db.records["test"]
+        legacy = json.loads(records["task"])
+        for field in ("callLimit", "callsUsed", "meteredCalls", "reportedTokens",
+                      "revision", "dependencies", "evidence"):
+            del legacy[field]
+        records["task"] = json.dumps(legacy)
+
+        # Only the last two phases count toward the new cap. At two
+        # attempts per phase the resulting cap is less than five.
+        self.answer(None)
+        self.assert_budget(self.api("taskResume", runId=run, completed=3), 4, 0)
+        paused = self.wait_for("failed")
+        self.assertEqual(paused["completed"], 3)
+        self.assert_budget(paused, 4, 1)
+        self.assert_released(time.monotonic())
+        original = records["task"]
+        self.assertEqual(len(self.db.requests), 5)
+
+        # Both caps cover the spent attempt. Only the second could have
+        # covered the unfinished phases when accounting began.
+        for limit in (1, 2):
+            with self.subTest(limit=limit):
+                records["task"] = json.dumps(dict(json.loads(original), callLimit=limit))
+                before = records.copy()
+                if limit == 1:
+                    self.api("taskStatus", reject=True)
+                else:
+                    self.assert_budget(self.api("taskStatus"), 2, 1)
+                self.api("taskResume", reject=True, runId=run, completed=3, callLimit=10)
+                self.assertEqual(records, before)
+                self.assertEqual(len(self.db.requests), 5)
+
+        records["task"] = original
+        self.answer("Fourth finding.")
+        self.answer("Final report.")
+        self.assert_budget(self.api("taskResume", runId=run, completed=3), 4, 1)
+        self.assert_budget(self.wait_for("completed"), 4, 3)
+        self.assertEqual(self.replies(), reports + ["Fourth finding.", "Final report."])
+        self.assertEqual(len(self.db.requests), 7)
+
     def test_recovered_reply_spends_no_extra_call(self):
         saved, release = Event(), Event()
         self.db.pause_report = "First reply.", saved, release

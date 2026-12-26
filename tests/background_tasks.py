@@ -269,6 +269,35 @@ class BackgroundTasks(EngineFixture):
         self.assertIn("Phase one survived.", str(self.db.requests[-1]["messages"]))
         self.assertEqual(self.replies(), ["Phase one survived.", "Phase two recovered."])
 
+    def test_incomplete_task_cannot_be_replaced_by_marking_it_completed(self):
+        self.answer("Keep this report.")
+        self.answer(None)
+        run = self.api("taskStart", **CHAT)["runId"]
+        self.assertEqual(self.wait_for("failed")["completed"], 1)
+        self.assert_released(time.monotonic())
+        rows = self.db.records["test"]
+        original = rows["task"]
+        saved = json.loads(original)
+        self.assertNotIn("reviewState", saved)
+        # A completed status skips the replacement confirmation in taskStart.
+        # Either field can be wrong, so don't try to repair the pair by guessing.
+        for status, count in (("completed", 1), ("failed", 2)):
+            with self.subTest(status=status, completed=count):
+                rows["task"] = json.dumps(dict(saved, status=status, completed=count))
+                before = rows.copy()
+                self.api("taskStatus", reject=True)
+                self.api("taskResume", runId=run, completed=count, reject=True)
+                self.api("taskStart", reject=True, **dict(CHAT, id="replacement"))
+                self.assertEqual(rows, before)
+                self.assertEqual(len(self.db.requests), 2)
+
+        rows["task"] = original
+        self.answer("Finish from the saved report.")
+        self.api("taskResume", runId=run, completed=1)
+        self.wait_for("completed")
+        self.assertEqual(self.replies(), ["Keep this report.", "Finish from the saved report."])
+        self.assertEqual(len(self.db.requests), 3)
+
     def test_invalid_active_marker_cannot_hide_or_replay_a_saved_reply(self):
         # Lose the append acknowledgement. The durable first reply and its
         # matching attempt still exist, but progress has yet to advance.
