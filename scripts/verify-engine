@@ -17,12 +17,12 @@ core="--interface /proof/core.rti --codegen-interface /proof/core.rtc"
 gate="--crate-name gate --library-crates core --contracts /proof/library/core/core.contracts"
 /rattle interface --crate-name gate --output gate.rti --codegen-output gate.rtc \
     --library-crates core $core /gate/src/lib.rt
-/rattle contracts $gate $core $logic --output gate.contracts --untracked /gate/src/lib.rt
-/rattle theorem $gate $core $logic --output gate.theorem --untracked --contracts gate.contracts \
+/rattle contracts $gate $core $logic --output gate.contracts /gate/src/lib.rt
+/rattle theorem $gate $core $logic --output gate.theorem --contracts gate.contracts \
     --antt Lib.antt=/gate/proofs/Lib.antt /gate/src/lib.rt
 /rattle typing $gate $logic --output gate.typing gate.theorem
 echo "Rattle gate contracts checked. Proving the engine..."
-/rattle theorem --crate-name ratchet --output ratchet.theorem --untracked --library-crates "$libs" \
+/rattle theorem --crate-name ratchet --output ratchet.theorem --library-crates "$libs" \
     $core --interface /proof/std.rti --codegen-interface /proof/std.rtc \
     --interface gate.rti --codegen-interface gate.rtc $contracts --contracts gate.contracts \
     $logic --antt Lib.antt=/gate/proofs/Lib.antt /src/main.rt

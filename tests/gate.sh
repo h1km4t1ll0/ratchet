@@ -10,6 +10,24 @@ scripts/prove
 tmp=$(mktemp -d build/broken-gate.XXXXXXXX)
 trap 'rm -rf "$tmp"' EXIT
 cp -R gate/src gate/proofs "$tmp/"
+
+# Reuse the passing theorem with one different source at the same path.
+# Even a harmless change must invalidate the old proof before type checking.
+printf '\n// Edited after the theorem was generated.\n' >> "$tmp/src/lib.rt"
+if docker run --rm --platform linux/amd64 --network none --read-only --tmpfs /tmp:size=128m \
+    -v "$PWD/.rattle:/upstream:ro" -v "$PWD/.toolchain:/tc:ro" \
+    -v "$PWD/$tmp:/gate:ro" -v "$PWD/build:/out:ro" ubuntu:24.04 sh -ec '
+    /tc/rattle typing --crate-name gate --output /tmp/stale.typing \
+        $(cat /out/roots) --library-crates core --logic-hashes /out/logic.hashes \
+        --checked-logic /tc/bazel/checked_linux_logic --contracts /tc/library/core/core.contracts /out/gate.theorem
+' >"$tmp/log" 2>&1; then
+    echo "Expected Rattle to reject a stale gate theorem." >&2
+    exit 1
+fi
+grep -Fq 'gate.theorem is out of date, since /gate/src/lib.rt has changed' "$tmp/log" || { cat "$tmp/log" >&2; exit 1; }
+cp gate/src/lib.rt "$tmp/src/lib.rt"
+echo "PASS  Rattle rejected the stale gate theorem"
+
 expect_rejection() {
     rule=$1
     change=$2

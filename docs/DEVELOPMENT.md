@@ -6,15 +6,19 @@ See [the local agent comparison](AGENT_TASKS.md#reproduce) to replay both agents
 
 ## Reproduce the engine proof
 
-The [Rattle proofs workflow](../.github/workflows/proofs.yml) runs on pushes and pull requests. It uses a fresh Linux runner with no restored proof cache. The pinned compiler uses `--untracked` during theorem generation, so reusing a theorem from another source tree could miss changes to inputs. The build generates the theorem and checks the executable verdict in the same temporary directory.
+The [Rattle proofs workflow](../.github/workflows/proofs.yml) runs on pushes and pull requests. It uses a fresh Linux runner with no restored proof cache. Rattle records the inputs to each new theorem so a later step can detect changes. The build generates the theorem and checks the executable verdict in the same temporary directory.
 
 ```sh
 scripts/compile
 sh tests/compare-repair.sh
 tests/gate.sh --smoke
+scripts/runner
+sh tests/runner-review.sh
 ```
 
-The second command runs the resulting binary offline. It accepts a repair that preserves the contract and blocks a weakened postcondition. The last command proves the original decision rules, then removes the consent check and the verdict status check in separate copies. Each must fail on its own named proof obligation. A syntax error or a crashed compiler fails the test.
+The repair test runs the resulting binary offline. It accepts a repair that preserves the contract and blocks a weakened postcondition. The gate test proves the original rules and checks that changing the source invalidates the old theorem. It then removes the consent check and the verdict status check in separate copies. Each must fail on its own named proof obligation. A syntax error or a crashed compiler fails the test.
+
+The final two commands build the isolated Hex runner and exercise its [review protocol](../tests/runner_review.py) on a private loopback. A false postcondition must produce a named proof failure with no executable receipt or program output. The suite also checks two real verdicts, a mismatch between approved and actual executables, and reuse of the approved programs after rejection.
 
 The Actions summary records the Ratchet and Rattle revisions followed by the compiler and engine SHA-256 digests. It covers the engine built for that run. Generated Hex programs get separate verdicts at runtime. Select **Run workflow** and **Run every gate mutation** to run the full suite, or run `tests/gate.sh` locally.
 

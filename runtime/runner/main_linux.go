@@ -50,7 +50,7 @@ func verify(ctx context.Context, roots []string) error {
 	common := []string{"--crate-name", "job", "--library-crates", libraries,
 		"--logic-hashes", "/proof/logic.hashes", "--checked-logic", "/proof/bazel/checked_linux_logic"}
 	common = append(common, roots...)
-	theorem := append([]string{"--output", "/work/job.theorem", "--untracked",
+	theorem := append([]string{"--output", "/work/job.theorem",
 		"--interface", "/proof/core.rti", "--codegen-interface", "/proof/core.rtc",
 		"--interface", "/proof/std.rti", "--codegen-interface", "/proof/std.rtc",
 		"--antt", "Lib.antt=/proof/Lib.antt"}, common...)

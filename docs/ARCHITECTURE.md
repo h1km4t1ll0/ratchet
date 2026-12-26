@@ -28,6 +28,8 @@ Rattle turns source contracts into proof obligations over the compiler's interme
 
 The guarantee depends on the trusted frontend, pinned proof artifacts, toolchain and operating system model. Keep the build directory and toolchain cache private. The [Rattle guide](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#contracts) explains which properties need an explicit contract.
 
+The engine, gate and Hex jobs use Rattle's input tracking for new theorems. Rattle can detect an accidental change between steps, including an edited source file at the same path. This depends on trusted build inputs. [The compiler's tracking code](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/cli/rattle/src/inputs.rt) describes the checks. The separate [contract export experiment](../tests/repair-contracts.sh) disables tracking to compare metadata across different source files. It produces no executable.
+
 ### How Hex verifies generated programs
 
 1. [Hex](../src/hex.rt) wraps a script or transform in an x86-64 Linux `.rt` crate with `#![dialect(Rust)]`. This lets ordinary scripts use the SDK and checked arithmetic. Pure helpers can still declare `#[total]` and `ensures`.
