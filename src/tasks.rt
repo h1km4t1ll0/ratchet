@@ -89,6 +89,7 @@ impl Task {
             checkpoint: value.field("checkpoint")?.to_string(),
         };
         if task.prompt.trim().is_empty() || task.prompt.len() > 8192 || task.completed > task.phases
+            || ((task.status == "completed") != (task.completed == task.phases))
             || (task.pacing.enabled() && (task.budget.is_none() || (task.completed > 0 && task.plan.is_none())))
             || !gate::tasks::task_phase(true, true, 0, task.phases) {
             return Err("Invalid background task.".to_string());
