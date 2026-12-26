@@ -30,15 +30,24 @@ export function taskLink(task: BackgroundTask) {
   return button('open', glyph, count, task.id, 'icon task-link' + style, title)
 }
 
-// The worker writes the phase header before requesting the answer. A
-// cached header, or a reply to a later question, cannot confirm delivery.
-export function taskResultLoaded(task: BackgroundTask, messages: Message[]) {
-  if (taskActive(task)) return false
-  if (task.status !== 'completed') return true
-  const last = messages.findLastIndex(m => m.role === 'user' && m.taskRun === task.runId && m.phase === task.phases)
+// The worker writes the header before calling the model and advances the
+// checkpoint after saving the answer. A later question starts another turn.
+function checkpointReport(task: BackgroundTask, messages: Message[]) {
+  const last = messages.findLastIndex(m => m.role === 'user' && m.taskRun === task.runId && m.phase === task.completed)
   if (last < 0) return false
   const reply = messages.find((m, n) => n > last && (m.role === 'user' || m.role === 'assistant'))
   return reply?.role === 'assistant'
+}
+
+export function taskResultLoaded(task: BackgroundTask, messages: Message[]) {
+  return !taskActive(task) && (task.status !== 'completed' || checkpointReport(task, messages))
+}
+
+export function taskMessagesBehind(task: BackgroundTask, messages: Message[]) {
+  if (!task.completed || checkpointReport(task, messages)) return false
+  // The messages API returns only the latest 256 records. An older run
+  // that has scrolled out of that window will not reappear on a retry.
+  return messages.length < 256 || messages.some(m => m.taskRun === task.runId && m.phase && m.phase <= task.completed)
 }
 
 function refreshTaskLink(task: BackgroundTask) {

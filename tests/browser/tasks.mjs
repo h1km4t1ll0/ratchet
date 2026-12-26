@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict'
 import { base, state, checkpoint } from './fixture.mjs'
 
+// Record the first usable destination. A later poll could hide a rollback.
+function observeDestination(page, id, answer) {
+  return page.evaluateHandle(({ id, answer }) => {
+    const view = document.querySelector('#view')
+    const snapshot = {}
+    const observer = new MutationObserver(() => {
+      if (view.inert || location.hash !== '#/chats/' + id) return
+      observer.disconnect()
+      snapshot.completed = view.querySelector('.task-card progress')?.value
+      snapshot.report = view.innerText.includes(answer)
+    })
+    observer.observe(view, { attributes: true, childList: true, subtree: true })
+    return snapshot
+  }, { id, answer })
+}
+
 // Hold an old progress response across Stop. The card must not roll back,
 // resume by itself or confuse one background phase with a foreground turn.
 export async function checkBackgroundTask(page) {
@@ -15,7 +31,9 @@ export async function checkBackgroundTask(page) {
   const deliverResume = Promise.withResolvers()
   let deliverMessages = Promise.withResolvers()
   let failMessages = false
-  let heldRows
+  let pollSnapshot
+  let taskReads = 0
+  const snapshots = []
   let release, ready
   const held = new Promise(resolve => { release = resolve })
   const polling = new Promise(resolve => { ready = resolve })
@@ -24,19 +42,19 @@ export async function checkBackgroundTask(page) {
     const req = route.request().postDataJSON()
     const reply = data => route.fulfill({ json: { data } })
     if (req.op === 'state') return reply(model)
-    if (req.op === 'messages' && req.id === id && failMessages) {
-      failMessages = false
-      return route.fulfill({ json: { error: 'Could not load conversation' } })
+    if (req.op === 'messages') {
+      if (req.id !== id) return reply([])
+      taskReads++
+      if (failMessages) {
+        failMessages = false
+        return route.fulfill({ json: { error: 'Could not load conversation' } })
+      }
+      const snapshot = snapshots.shift()
+      if (snapshot?.until) await snapshot.until
+      return reply(snapshot?.rows ?? rows)
     }
-    if (req.op === 'messages' && req.id === id && heldRows) {
-      const snapshot = heldRows
-      heldRows = undefined
-      await deliverMessages.promise
-      return reply(snapshot)
-    }
-    if (req.op === 'messages') return reply(req.id === id ? rows : [])
     if (req.op === 'taskStatus') {
-      const snapshot = model.task
+      const snapshot = pollSnapshot ?? model.task
       if (first) {
         first = false
         ready()
@@ -162,7 +180,7 @@ export async function checkBackgroundTask(page) {
     assert.ok(await fit(count))
     // Both navigation reads start at 2/4. Keep the report in flight until
     // the worker's next poll has updated the link in the original chat.
-    heldRows = rows.slice()
+    snapshots.push({ rows: rows.slice(), until: deliverMessages.promise })
     const [opening] = await Promise.all([
       page.waitForResponse(r => r.url() === base + '/api' && r.request().postDataJSON().op === 'state'),
       page.waitForRequest(r => r.url() === base + '/api' && r.postDataJSON().op === 'messages' && r.postDataJSON().id === id),
@@ -177,19 +195,7 @@ export async function checkBackgroundTask(page) {
     assert.ok(await draft.evaluate(el => !!el.closest('[inert]')))
     assert.equal(await draft.inputValue(), 'Other chat draft')
 
-    // Record the first usable destination. A later poll could hide a rollback.
-    const firstView = await page.evaluateHandle(id => {
-      const view = document.querySelector('#view')
-      const snapshot = {}
-      const observer = new MutationObserver(() => {
-        if (view.inert || location.hash !== '#/chats/' + id) return
-        observer.disconnect()
-        snapshot.completed = view.querySelector('.task-card progress')?.value
-        snapshot.report = view.innerText.includes('Third phase saved')
-      })
-      observer.observe(view, { attributes: true, childList: true, subtree: true })
-      return snapshot
-    }, id)
+    const firstView = await observeDestination(page, id, 'Third phase saved')
     deliverMessages.resolve()
     await page.waitForURL('**/#/chats/' + id)
     await card.locator('[data-act=taskStop]').waitFor()
@@ -317,7 +323,7 @@ export async function checkBackgroundTask(page) {
     await card.locator('[data-act=taskStop]').waitFor()
     deliverMessages = Promise.withResolvers()
     rows.push({ role: 'assistant', content: 'Delayed final report', time: Date.now() })
-    heldRows = rows.slice()
+    snapshots.push({ rows: rows.slice(), until: deliverMessages.promise })
     const report = page.waitForRequest(r => r.url() === base + '/api' && r.postDataJSON().op === 'messages' &&
       r.postDataJSON().id === id)
     model.busy = false
@@ -334,6 +340,106 @@ export async function checkBackgroundTask(page) {
     assert.equal(await shortcut.count(), 0)
     assert.equal(changes.length, 5)
     console.log('PASS  a phase header alone cannot dismiss the link to a delayed final report')
+
+    // State sees completion before the poller. The first message read
+    // contains the last phase header but predates the assistant's reply.
+    model.busy = true
+    model.task = { ...model.task, runId: 'b'.repeat(32), status: 'running', completed: 3, updated: Date.now() }
+    await checkpoint(page)
+    await page.reload()
+    await shortcut.filter({ hasText: '3/4' }).waitFor()
+    const answer = 'Final report from the second read'
+    const destination = await observeDestination(page, id, answer)
+    const before = taskReads
+    pollSnapshot = model.task
+    rows.push({ role: 'user', taskRun: model.task.runId, phase: 4, phases: 4, content: 'Phase 4 of 4', time: Date.now() })
+    snapshots.push({ rows: rows.slice() })
+    rows.push({ role: 'assistant', content: answer, time: Date.now() })
+    model.busy = false
+    model.task = { ...model.task, status: 'completed', completed: 4, updated: Date.now() }
+    await shortcut.click()
+    await page.waitForURL('**/#/chats/' + id)
+    assert.equal(await card.getAttribute('data-status'), 'completed')
+    assert.deepEqual(await destination.jsonValue(), { completed: 4, report: true })
+    await destination.dispose()
+    assert.equal(taskReads - before, 2)
+    pollSnapshot = undefined
+    await other.click()
+    await page.waitForURL('**/#/chats/other')
+    assert.equal(await shortcut.count(), 0)
+    await page.locator('#rail [data-id=task-chat]').click()
+    await page.getByText(answer).waitFor()
+    assert.equal(taskReads - before, 3)
+    assert.equal(changes.length, 5)
+    console.log('PASS  completion with a stale phase header refreshes messages once before opening the chat')
+
+    // At 2/4, the second answer is due. A third header does not mean
+    // the worker has finished its next phase.
+    model.busy = true
+    model.task = { ...model.task, runId: '3'.repeat(32), status: 'running', completed: 2, updated: Date.now() }
+    await other.click()
+    await page.waitForURL('**/#/chats/other')
+    assert.equal((await shortcut.innerText()).trim(), '2/4')
+    const phase = n => ({ role: 'user', taskRun: model.task.runId, phase: n, phases: 4,
+      content: 'Phase ' + n + ' of 4', time: Date.now() })
+    rows.push(phase(1), { role: 'assistant', content: 'Earlier result', time: Date.now() }, phase(2))
+    snapshots.push({ rows: rows.slice() })
+    const second = 'Recovered second result'
+    rows.push({ role: 'assistant', content: second, time: Date.now() })
+    const running = await observeDestination(page, id, second)
+    const runningReads = taskReads
+    await shortcut.click()
+    await page.waitForURL('**/#/chats/' + id)
+    assert.equal(await card.getAttribute('data-status'), 'running')
+    assert.deepEqual(await running.jsonValue(), { completed: 2, report: true })
+    await running.dispose()
+    assert.equal(taskReads - runningReads, 2)
+    await other.click()
+    await page.waitForURL('**/#/chats/other')
+    rows.push(phase(3))
+    await shortcut.click()
+    await page.getByText(second).waitFor()
+    assert.match(await page.locator('.task-phase').last().innerText(), /3 \/ 4/)
+    assert.equal(taskReads - runningReads, 3)
+
+    // A status poll can overtake even the recovery read. Do not revive
+    // the running card after the shortcut already announced completion.
+    await other.click()
+    await page.waitForURL('**/#/chats/other')
+    deliverMessages = Promise.withResolvers()
+    snapshots.push({ rows: rows.slice(0, -2) }, { rows: rows.slice(), until: deliverMessages.promise })
+    const recoveryReads = taskReads
+    const finished = await observeDestination(page, id, 'Finished during recovery')
+    let reads = 0
+    const recovering = page.waitForRequest(r => r.url() === base + '/api' && r.postDataJSON().op === 'messages' &&
+      r.postDataJSON().id === id && ++reads === 2)
+    await shortcut.click()
+    await recovering
+    rows.push({ role: 'assistant', content: 'Phase three done', time: Date.now() }, phase(4),
+      { role: 'assistant', content: 'Finished during recovery', time: Date.now() })
+    model.busy = false
+    model.task = { ...model.task, status: 'completed', completed: 4, updated: Date.now() }
+    await page.locator('#top .task-link.task-done').waitFor()
+    deliverMessages.resolve()
+    await page.waitForURL('**/#/chats/' + id)
+    assert.deepEqual(await finished.jsonValue(), { completed: 4, report: true })
+    await finished.dispose()
+    assert.equal(await card.locator('[data-act=taskStop]').count(), 0)
+    assert.equal(taskReads - recoveryReads, 3)
+
+    // A full page of later messages can legitimately omit the entire run.
+    await other.click()
+    await page.waitForURL('**/#/chats/other')
+    rows.length = 0
+    for (let i = 0; i < 256; i++)
+      rows.push({ role: i % 2 ? 'assistant' : 'user', content: 'Follow-up ' + i, time: Date.now() + i })
+    const historyReads = taskReads
+    await page.locator('#rail [data-id=task-chat]').click()
+    await page.getByText('Follow-up 255', { exact: true }).waitFor()
+    assert.equal(await card.count(), 0)
+    assert.equal(taskReads - historyReads, 1)
+    assert.equal(changes.length, 5)
+    console.log('PASS  only missing completed replies need another read, pending phases and later history do not')
   } finally {
     release()
     deliverMessages.resolve()

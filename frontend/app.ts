@@ -1,4 +1,5 @@
 import { conversation } from './chat/run.js'
+import { taskMessagesBehind } from './chat/tasks.js'
 import { required, errorMessage } from './dom.js'
 import type { User, State, Members, Stats, Patch, Message } from './types.js'
 import { controls, locationFor } from './inside.js'
@@ -170,7 +171,7 @@ async function render(next = page, reset = false, destination?: string) {
   if (view.inert) view.setAttribute('aria-busy', 'true')
   else view.removeAttribute('aria-busy')
   const initialTask = s?.task
-  const readPage = () => Promise.all([
+  const readPage = (): Promise<[State, typeof pageData]> => Promise.all([
     api('state'),
     next === 'chat'
       ? api('messages', { id: chatId }).then(messages => ({ messages }))
@@ -182,23 +183,33 @@ async function render(next = page, reset = false, destination?: string) {
             ? api('patches').then(patches => ({ patches }))
             : {},
   ])
-  const [state, extra] = await readPage().then(snapshot => {
-    // A phase may finish while the destination's messages are in flight.
-    // Refresh both authorized reads once so the counter and report agree.
-    if (n !== renderId || origin !== id || next !== 'chat') return snapshot
-    const loaded = snapshot[0].task, current = s?.task
-    if (current && current !== initialTask && current.id === chatId &&
-        loaded?.id === chatId && loaded.runId === current.runId &&
-        (loaded.completed < current.completed || loaded.updated < current.updated))
-      return readPage()
-    return snapshot
+  const currentPage = () => n === renderId && origin === id
+  const { state, extra } = await readPage().then(async ([state, extra]) => {
+    if (!currentPage() || me.role !== 'admin' || !extra.messages || state.task?.id !== chatId)
+      return { state, extra }
+    const advanced = () => {
+      const loaded = state.task, current = s?.task
+      return current && current !== initialTask && current.id === chatId && loaded?.runId === current.runId &&
+        (loaded.completed < current.completed || loaded.updated < current.updated)
+    }
+    // State and messages are independent reads. Recover a missing report
+    // once, then catch up once if a poll overtook either message read.
+    if (!advanced() && taskMessagesBehind(state.task, extra.messages))
+      extra.messages = await api('messages', { id: chatId })
+    if (currentPage() && advanced()) {
+      state = await api('state')
+      if (currentPage() && state.task?.id === chatId && taskMessagesBehind(state.task, extra.messages))
+        extra.messages = await api('messages', { id: chatId })
+      if (currentPage() && advanced()) throw Error(tr('Background task changed.'))
+    }
+    return { state, extra }
   }).finally(() => {
     if (n === renderId) {
       view.inert = false
       view.removeAttribute('aria-busy')
     }
   })
-  if (n !== renderId || origin !== id) return
+  if (!currentPage()) return
   if (destination !== undefined) {
     const previous = $<HTMLTextAreaElement>('#compose textarea')?.value ?? draft
     if (previous) drafts.set(id, previous)
