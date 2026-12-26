@@ -6,6 +6,7 @@ mod dependencies;
 mod inspection;
 pub mod mission;
 mod outline;
+mod pacing;
 mod parallel;
 mod patch;
 mod restart;
@@ -37,6 +38,7 @@ struct Task {
     budget: Option<budget::Budget>,
     outline: Vec<String>,
     plan: Option<dependencies::Plan>,
+    pacing: pacing::Pacing,
     parallel: parallel::Parallel,
     restart: restart::Restart,
     review: review::Review,
@@ -58,6 +60,8 @@ impl Task {
         let phases = value.get("phases")?.number()? as usize;
         let completed = value.get("completed")?.number()? as usize;
         let revision = if value.get("revision").is_ok() { value.field("revision")? } else { value.field("runId")? };
+        let parallel = parallel::Parallel::load(&value, phases)?;
+        let pacing = pacing::Pacing::load(&value, phases, completed, parallel.enabled())?;
         let task = Task {
             id: store::name(value.field("id")?)?.to_string(),
             run: store::name(value.field("runId")?)?.to_string(),
@@ -67,7 +71,7 @@ impl Task {
             budget: budget::Budget::load(&value, phases)?,
             outline: outline::stored(&value, phases, completed).unwrap_or_else(Vec::new),
             plan: dependencies::Plan::load(&value, phases, completed)?,
-            parallel: parallel::Parallel::load(&value, phases)?,
+            pacing, parallel,
             restart: restart::Restart::load(&value)?,
             review: review::Review::load(&value)?,
             status: value.field("status")?.to_string(),
@@ -78,6 +82,7 @@ impl Task {
             checkpoint: value.field("checkpoint")?.to_string(),
         };
         if task.prompt.trim().is_empty() || task.prompt.len() > 8192 || task.completed > task.phases
+            || (task.pacing.enabled() && (task.budget.is_none() || (task.completed > 0 && task.plan.is_none())))
             || !gate::tasks::task_phase(true, true, 0, task.phases) {
             return Err("Invalid background task.".to_string());
         }
@@ -88,10 +93,12 @@ impl Task {
 
     fn live(&self) -> bool { matches!(self.status.as_str(), "running" | "stopping") }
 
+    #[unconfined]
     fn render(&self, private: bool) -> String {
         self.render_state(private, false)
     }
 
+    #[unconfined]
     fn render_state(&self, private: bool, workspace_wait: bool) -> String {
         let mut extra = if private {
             let active = if self.active { 1 } else { 0 };
@@ -101,7 +108,12 @@ impl Task {
         if let Some(budget) = &self.budget { extra.push_str(&budget.render()); }
         if let Some(plan) = &self.plan { extra.push_str(&plan.render(private)); }
         extra.push_str(&self.parallel.render(private, self.live()));
-        extra.push_str(&self.restart.render(private, self.status == "running" && !workspace_wait));
+        let running = self.status == "running" && !workspace_wait;
+        // A disconnected bridge still needs to pair after the deadline.
+        // Only the public status shows a single, current reason for waiting.
+        let timed = !private && running && !self.active && !self.pacing.due();
+        extra.push_str(&self.pacing.render(private, timed));
+        extra.push_str(&self.restart.render(private, running && !timed));
         if workspace_wait && !private { extra.push_str(",\"waitingForWorkspace\":1"); }
         extra.push_str(&self.review.render(private));
         if !self.outline.is_empty() {
@@ -134,7 +146,7 @@ impl Task {
         write(&expected, &self.render(true))
     }
 
-    fn advance(&mut self, report: &str) {
+    fn advance(&mut self, report: &str, time: u64) -> Res<()> {
         let mut evidence = report;
         if self.completed == 0 {
             if let Some((names, plan, findings)) = outline::proposed(report, self.phases) {
@@ -149,6 +161,7 @@ impl Task {
         if let Some(plan) = &mut self.plan { plan.evidence.push(self.checkpoint.clone()); }
         self.completed += 1;
         if self.parallel.staged() == self.completed { self.parallel.held = None; }
+        self.pacing.advance(time, self.completed, self.phases)
     }
 
     // The caller owns OWNER and the control lock and has reread the task.
@@ -176,7 +189,9 @@ impl Task {
             if !gate::tasks::task_recover(self.active, same, attempt, base, self.completed) { continue; }
             let answer = row.field("content")?;
             crate::context::check_report(answer)?;
-            self.advance(answer);
+            // Legacy immediate tasks do not require a report timestamp.
+            let time = row.get("time").and_then(|n| n.number()).unwrap_or(0);
+            self.advance(answer, time)?;
             return if self.completed == self.phases { self.save("completed", false, "") }
                 else if self.status == "stopping" { self.save("stopped", false, "") }
                 else { self.save("interrupted", false, INTERRUPTED) };
@@ -265,6 +280,7 @@ fn launch(mut task: Task, owner: File, automatic: bool, pairing: String) -> Res<
     let claim = task.restart.claim(automatic, task.review.approved())?;
     let waiting = task.restart.waiting;
     let contact = contact::Contact::new(&crate::config::get()?, pairing, waiting, task.review.approved())?;
+    let timed = task.pacing.enabled();
     task.review.rotate()?;
     task.save("running", false, "")?;
     let result = task.render(false);
@@ -272,7 +288,7 @@ fn launch(mut task: Task, owner: File, automatic: bool, pairing: String) -> Res<
     let run = task.run;
     std::thread::spawn_detached(move || {
         let _owner = owner;
-        if let Err(e) = scope::enter(&tenant, "task").and_then(|_| worker::run(&run, &claim, waiting, contact)) {
+        if let Err(e) = scope::enter(&tenant, "task").and_then(|_| worker::run(&run, &claim, timed, waiting, contact)) {
             // If persistence fails, releasing the owner makes the last
             // durable running record interrupted. Never replay it here.
             eprintln!("background task {run}: {e}");
@@ -306,6 +322,7 @@ fn begin(v: &Value, development: bool) -> Res<String> {
     let pairing = if development { mission::admit()? } else { String::new() };
     let budget = budget::Budget::new(phases, v.get("callLimit").ok())?;
     let parallel = parallel::Parallel::new(v, phases)?;
+    let pacing = pacing::Pacing::new(v, phases, parallel.enabled())?;
     let review = review::Review::new(v)?;
     let restart = restart::Restart::new(v)?;
     review.check_budget(&budget, phases)?;
@@ -336,7 +353,7 @@ fn begin(v: &Value, development: bool) -> Res<String> {
     let task = Task {
         id: id.to_string(), run: fresh_id()?, revision, prompt: prompt.to_string(), phases, completed: 0,
         status: String::new(), updated: 0, error: String::new(), active: false,
-        attempt: String::new(), checkpoint: String::new(), outline: Vec::new(), plan: None, budget: Some(budget), parallel, review, restart,
+        attempt: String::new(), checkpoint: String::new(), outline: Vec::new(), plan: None, budget: Some(budget), pacing, parallel, review, restart,
     };
     let title = format!("titles/{id}");
     if db::optional(&title, 1024)?.is_empty() {
@@ -387,6 +404,7 @@ pub fn stop(v: &Value) -> Res<String> {
     let active = task.active;
     task.save("stopping", active, "")?;
     if active { store::save(&scope::temp("stop"), "stop")?; }
+    else { task.pacing.wake()?; }
     Ok(task.render(false))
 }
 

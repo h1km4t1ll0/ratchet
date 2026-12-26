@@ -15,6 +15,7 @@ impl Task {
             "Build on the earlier findings. Check a remaining question or challenge a prior conclusion. Report new evidence and what remains."
         };
         let mut prompt = format!("{}\n\nRead-only task · phase {phase} of {}. {instruction} Use the language of the original request.", self.prompt, self.phases);
+        self.pacing.prompt(&mut prompt, phase == self.phases);
         if phase == 1 && self.phases >= 3 {
             prompt.push_str(&format!("\nBegin your report with a numbered plan for all {} phases. Use one short title per line, starting with 1. followed by a space. For each middle phase, append its required earlier reports in increasing order, for example [after 1] or [after 1,2]. Independent investigations can both use [after 1]. Each phase gets only the reports it names, or the preceding report by default. End with verification and a summary using all earlier reports. Leave a blank line, then give your findings for phase 1. Put decisive evidence first.", self.phases));
         } else if let Some(name) = self.outline.get(phase - 1) {
@@ -51,9 +52,9 @@ impl Task {
     }
 
     #[unconfined]
-    fn reply(&self, report: &str, attempt: &str) -> String {
+    fn reply(&self, report: &str, attempt: &str, time: u64) -> String {
         format!("{{\"role\":\"assistant\",\"time\":{},\"content\":{},\"taskReport\":{},\"attempt\":{},\"base\":{}}}",
-            now_ms(), q(report), q(&self.run), q(attempt), self.completed)
+            time, q(report), q(&self.run), q(attempt), self.completed)
     }
 
     // The sibling has already spent its attempts. Commit its chat rows
@@ -66,16 +67,19 @@ impl Task {
             events.push_str(row);
             events.push('\n');
         }
-        events.push_str(&self.reply(&item.report, &crate::fresh_id()?));
-        self.advance(&item.report);
+        let time = now_ms();
+        events.push_str(&self.reply(&item.report, &crate::fresh_id()?, time));
+        self.advance(&item.report, time)?;
         self.commit_report("task-publish", &events)
     }
 
     #[unconfined]
     fn publish_approved(&mut self) -> Res<()> {
         let report = self.review.release(self.completed + 1 == self.phases)?;
-        let events = format!("{}\n{}", self.header(), self.reply(&report, &crate::fresh_id()?));
-        self.advance(&report);
+        let header = self.header();
+        let time = now_ms();
+        let events = format!("{header}\n{}", self.reply(&report, &crate::fresh_id()?, time));
+        self.advance(&report, time)?;
         self.status = "completed".to_string();
         self.commit_report("task-finish", &events)
     }
@@ -95,12 +99,12 @@ impl Task {
     // Keep an ambiguous append recoverable. Only a confirmed failure
     // before the final write may close the attempt as failed.
     #[unconfined]
-    fn publish(&self, contact: &Contact) -> Res<Res<String>> {
+    fn publish(&self, contact: &Contact) -> Res<Res<(String, u64)>> {
         let key = format!("sessions/{}", self.id);
         let result = db::append(&key, &self.header())
-            .and_then(|_| self.investigate(self.completed + 1, contact)).map(|pair| pair.0);
-        if let Ok(report) = &result {
-            db::append(&key, &self.reply(report, &self.attempt))?;
+            .and_then(|_| self.investigate(self.completed + 1, contact)).map(|pair| (pair.0, now_ms()));
+        if let Ok((report, time)) = &result {
+            db::append(&key, &self.reply(report, &self.attempt, *time))?;
         }
         Ok(result)
     }
@@ -138,6 +142,9 @@ fn phase(run: &str, claim: &str, contact: &Contact) -> Res<bool> {
         let _control = control()?;
         let mut task = current()?;
         if !task.ready(run, claim)? { return Ok(false); }
+        // A clock adjustment during the workspace wait can make a phase
+        // early again. Release the workspace and return to the same gap.
+        if !task.pacing.due() { return Ok(true); }
         if !task.restart.unchanged()? {
             task.save("failed", false, "Settings changed. Review the current connection before resuming.")?;
             return Ok(false);
@@ -188,9 +195,9 @@ fn phase(run: &str, claim: &str, contact: &Contact) -> Res<bool> {
     }
     let stopped = latest.status == "stopping" || relay::cancelled().is_err();
     match result {
-        Ok(report) => {
+        Ok((report, time)) => {
             // A stop arriving after the append must not erase the checkpoint.
-            latest.advance(&report);
+            latest.advance(&report, time)?;
             if latest.completed == latest.phases {
                 latest.save("completed", false, "")?;
             } else if stopped {
@@ -206,6 +213,28 @@ fn phase(run: &str, claim: &str, contact: &Contact) -> Res<bool> {
         Err(error) => latest.save("failed", false, &error)?,
     }
     Ok(false)
+}
+
+// Never retain control or the workspace while waiting for the clock.
+// The task owner remains live so a replacement cannot take its place.
+#[unconfined]
+fn await_observation(run: &str, claim: &str) -> Res<bool> {
+    let mut revision = String::new();
+    loop {
+        let task = {
+            let _control = control()?;
+            let mut task = current()?;
+            if !task.ready(run, claim)? { return Ok(false); }
+            if !task.pacing.enabled() || (!revision.is_empty() && revision != task.revision) {
+                return Err(super::CHANGED.to_string());
+            }
+            if task.pacing.due() { return Ok(true); }
+            task.pacing.reset_wake()?;
+            revision = task.revision.clone();
+            task
+        };
+        task.pacing.sleep()?;
+    }
 }
 
 // A paired host can reconnect after the engine starts. Waiting consumes
@@ -255,10 +284,11 @@ fn workspace(run: &str, claim: &str) -> Res<Option<std::fs::File>> {
 }
 
 #[unconfined]
-pub(super) fn run(run: &str, claim: &str, waiting: bool, mut contact: Contact) -> Res<()> {
+pub(super) fn run(run: &str, claim: &str, timed: bool, waiting: bool, mut contact: Contact) -> Res<()> {
     // Let other work use the tenant between phases. Do not retry a model
     // call on failure. Only waiting to acquire the workspace is retried.
     loop {
+        if timed && !await_observation(run, claim)? { return Ok(()); }
         if waiting && !await_pairing(run, claim, &mut contact)? { return Ok(()); }
         {
             let Some(_workspace) = workspace(run, claim)? else { return Ok(()); };

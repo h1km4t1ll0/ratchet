@@ -149,7 +149,7 @@ impl Attempt {
         let mut task = current()?;
         let active = task.active && task.status == "running";
         let same = self.matches(&task);
-        if task.completed >= task.phases { return Err(STALE.to_string()); }
+        if task.completed >= task.phases || !task.pacing.due() { return Err(STALE.to_string()); }
         let later = task.later()?;
         let budget = task.budget.as_mut().ok_or_else(|| INVALID.to_string())?;
         if !gate::tasks::task_call(active, same, budget.used, budget.limit, later) {

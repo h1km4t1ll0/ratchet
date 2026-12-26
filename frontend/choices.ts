@@ -50,6 +50,8 @@ function enhance(select: HTMLSelectElement) {
   field.dataset.choice = select.name
   field.setAttribute('role', 'combobox')
   field.setAttribute('aria-controls', id + '-list')
+  const description = select.getAttribute('aria-describedby')
+  if (description) field.setAttribute('aria-describedby', description)
   field.ariaExpanded = 'false'
   const popup = document.createElement('div')
   popup.popover = 'auto'
@@ -66,7 +68,7 @@ function enhance(select: HTMLSelectElement) {
   if (label) label.htmlFor = id
 
   function caption(option: HTMLOptionElement) {
-    const symbol = symbols[select.name]?.[option?.value] || 'model'
+    const symbol = select.name === 'intervalMinutes' ? 'clock' : symbols[select.name]?.[option?.value] || 'model'
     return icon(symbol, 18) + '<span>' + h(option?.label) + '</span>'
   }
   function sync() {

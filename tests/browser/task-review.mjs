@@ -178,6 +178,16 @@ export async function checkTaskReview(page) {
     assert.equal(await card.getAttribute('data-status'), 'completed')
 
     await page.setViewportSize({ width: 1280, height: 800 })
+    for (const [phase, separator] of [['approved', '\u2028'], ['repairing', '\u2029']]) {
+      const title = 'Legacy ' + phase
+      update(phase, '8', { status: 'interrupted', prompt: title, completed: 2, callsUsed: 4, repairs: 0,
+        runId: (phase === 'approved' ? 'a' : 'b').repeat(32), reviewNote: 'Saved' + separator + 'reason' })
+      await reopen.click()
+      await card.locator('.task-goal', { hasText: title }).waitFor()
+      assert.equal(await resume.count(), 0)
+      assert.match(await panel.innerText(), ru ? /Запустите новую задачу/ : /Start a new task/)
+      assert.doesNotMatch(await panel.innerText(), /без запроса к модели|without calling the model/)
+    }
     for (const [i, [stateName, remaining, canResume, staged]] of [
       ['requested', 2, false, 3], ['requested', 3, true, 3],
       ['requested', 1, false], ['requested', 2, true], ['checking', 0, false], ['checking', 1, true],

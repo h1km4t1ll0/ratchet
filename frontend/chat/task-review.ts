@@ -2,7 +2,7 @@ import type { BackgroundTask, State } from '../types.js'
 import { icon } from '../art.js'
 import { h } from '../controls.js'
 import { required } from '../dom.js'
-import { tr } from '../i18n.js'
+import { locale, tr } from '../i18n.js'
 
 const autoResumeTitle = () => tr('Auto-resume after an engine restart')
 const autoResumeHint = () => tr('Only from a saved checkpoint. Hex won’t automatically retry model calls that were in progress.')
@@ -12,7 +12,24 @@ export function autoResumeStatus({ status, autoResume }: BackgroundTask) {
   return `<span class="task-scope task-auto-resume" title="${autoResumeHint()}">${icon('check', 14)}${autoResumeTitle()}</span>`
 }
 
-export function taskLabel({ status, waitingForWorkspace, waitingForCodex, completed }: BackgroundTask, partner = 0) {
+// The engine determines when a wait ends. A browser clock can be ahead
+// or behind, so use it only to format the timestamp in the local zone.
+export function observationTime(task: BackgroundTask) {
+  const { status, waitingForPhase, nextPhaseAt } = task
+  if (status !== 'running' || waitingForPhase !== 1 || typeof nextPhaseAt !== 'number' ||
+      !Number.isSafeInteger(nextPhaseAt) || nextPhaseAt <= 0) return
+  const due = new Date(nextPhaseAt)
+  if (!Number.isFinite(due.getTime())) return
+  const label = due.toLocaleString(locale, {
+    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  })
+  return { title: tr('Next observation'), label, iso: due.toISOString() }
+}
+
+export function taskLabel(task: BackgroundTask, partner = 0) {
+  const { status, waitingForWorkspace, waitingForCodex, completed } = task
+  const due = observationTime(task)
+  if (due) return `<span class="task-waiting-phase">${due.title} · <time datetime="${due.iso}">${h(due.label)}</time></span>`
   if (status === 'running' && waitingForWorkspace === 1)
     return `<span class="task-waiting-workspace">${tr('Waiting for the workspace')}</span>`
   if (status === 'running' && waitingForCodex === 1)
@@ -29,13 +46,63 @@ export function taskOptions(steps: number, provider: string) {
     ? `<label class="phase-limit"><span class="grow"><span>${tr('Run independent phases in pairs')}</span>
         <small>${tr('Phases')} · 4–12</small></span>
         <input type="checkbox" class="switch" name="parallelism"></label>` : ''
-  return `${pairing}
+  return `${intervalOptions()}
+    ${pairing}
     ${reviewOption(steps)}
     <label class="phase-limit">
       <span class="grow"><span id="autoResumeTitle">${autoResumeTitle()}</span><small id="autoResumeHint">${autoResumeHint()}</small></span>
       <input type="checkbox" class="switch" name="autoResume" autocomplete="off"
         aria-labelledby="autoResumeTitle" aria-describedby="autoResumeHint">
     </label>`
+}
+
+function intervalOptions() {
+  const choices = [1, 5, 15, 30, 60, 180, 360, 720, 1440].map(minutes => {
+    const unit = minutes === 1440 ? 'day' : minutes >= 60 ? 'hour' : 'minute'
+    const amount = unit === 'day' ? 1 : unit === 'hour' ? minutes / 60 : minutes
+    const label = new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(amount)
+    return `<option value="${minutes}">${h(label)}</option>`
+  })
+  return `<label>${tr('Time between observations')}
+    <select name="intervalMinutes" autocomplete="off" aria-describedby="intervalHint">
+      <option value="">${tr('No delay')}</option>${choices.join('')}
+      <option value="custom">${tr('Custom interval')}</option>
+    </select>
+    <small id="intervalHint">${tr('Use at least 3 phases, one at a time. Hex starts now and summarizes right after the last observation.')}</small>
+  </label>
+  <label class="phase-limit" id="customInterval" hidden>
+    <span>${tr('Interval in minutes')}<small>1–1440</small></span>
+    <input type="number" name="customInterval" autocomplete="off" min="1" max="1440" step="1" required disabled>
+  </label>`
+}
+
+// A pair would collect both observations at once. Keep the two opt-ins
+// mutually exclusive, without changing the budget or restart policy.
+export function taskTiming(form: HTMLFormElement, phases: HTMLInputElement) {
+  const pair = form.querySelector<HTMLInputElement>('[name=parallelism]')
+  const interval = required<HTMLSelectElement>('[name=intervalMinutes]', form)
+  const option = required('#customInterval', form)
+  const custom = required<HTMLInputElement>('[name=customInterval]', form)
+  function update() {
+    if (pair) {
+      pair.disabled = !phases.validity.valid || phases.valueAsNumber < 4 || !!interval.value
+      if (pair.disabled) pair.checked = false
+    }
+    if (phases.validity.valid && phases.valueAsNumber < 3) {
+      interval.value = ''
+      custom.value = ''
+    }
+    interval.disabled = !phases.validity.valid || phases.valueAsNumber < 3 || !!pair?.checked
+    option.hidden = interval.value !== 'custom'
+    custom.disabled = option.hidden || interval.disabled
+    return custom.disabled || custom.validity.valid
+  }
+  function request() {
+    if (pair?.checked && !pair.disabled) return { parallelism: 2 }
+    if (interval.disabled || !interval.value) return {}
+    return { intervalMinutes: interval.value === 'custom' ? custom.valueAsNumber : Number(interval.value) }
+  }
+  return { update, request }
 }
 
 function reviewOption(steps: number) {
@@ -102,6 +169,8 @@ export function remainingAttempts(task: BackgroundTask, staged: number) {
   }
 }
 
+export const legacyFeedback = (note?: string) => typeof note === 'string' && /[\u2028\u2029]/.test(note)
+
 export function reviewPanel({ reviewState, repairs, reviewNote, reviewPath, reviewPage, status }: BackgroundTask) {
   if (!reviewState) return ''
   const source = typeof reviewPath === 'string' && reviewPath.length > 0 && reviewPath.length <= 512 &&
@@ -117,10 +186,12 @@ export function reviewPanel({ reviewState, repairs, reviewNote, reviewPath, revi
   }[reviewState]
   if (typeof label !== 'string') return ''
   const note = typeof reviewNote === 'string' ? reviewNote.trim() : ''
-  const pending = reviewState === 'approved' && ['interrupted', 'stopped', 'failed'].includes(status)
+  const pending = ['interrupted', 'stopped', 'failed'].includes(status)
+  const action = legacyFeedback(reviewNote) ? tr('This review used a multiline reason. Start a new task.')
+    : reviewState === 'approved' ? tr('Resume posts the saved answer without calling the model.') : ''
   return `<div class="task-review" data-review-state="${h(reviewState)}" aria-live="polite">
     <strong>${label}</strong>${source}${note ? `<bdi>${h(note)}</bdi>` : ''}
-    ${pending ? `<bdi>${tr('Resume posts the saved answer without calling the model.')}</bdi>` : ''}</div>`
+    ${pending && action ? `<bdi>${h(action)}</bdi>` : ''}</div>`
 }
 
 export function replacementWarning(task: BackgroundTask, staged: number) {

@@ -44,6 +44,8 @@ pub(super) fn push(trace: &mut Vec<String>, time: u64, role: &str, text: &str) -
 }
 
 impl Parallel {
+    pub(super) fn enabled(&self) -> bool { self.enabled }
+
     pub(super) fn new(value: &Value, phases: usize) -> Res<Parallel> {
         let enabled = match value.get("parallelism") {
             Err(_) => false,

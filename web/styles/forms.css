@@ -33,7 +33,7 @@ dialog[open]:has(#taskStart) > .row,
   min-height: 0;
   margin-inline: -6px;
 }
-#taskStart > :not(.task-fields) {
+#taskStart > :not(.task-fields, .choice-menu) {
   margin-inline: 6px;
 }
 .task-fields {

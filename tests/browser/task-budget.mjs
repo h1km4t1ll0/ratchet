@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { base, state, checkpoint } from './fixture.mjs'
 import { openEmptyChat } from '../composer.mjs'
 import { checkTaskReview } from './task-review.mjs'
+import { checkTaskInterval } from './task-interval.mjs'
 
 // A workspace wait can begin and end between two writes of the same checkpoint.
 async function checkWorkspaceWait(model, card, draft) {
@@ -153,6 +154,7 @@ export async function checkTaskBudget(page) {
   }
   await checkPairs(page)
   await checkTaskReview(page)
+  await checkTaskInterval(page)
 }
 
 async function checkPairs(page) {

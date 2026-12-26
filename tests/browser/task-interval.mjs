@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict'
+import { base, checkpoint, state } from './fixture.mjs'
+
+export async function checkTaskInterval(page) {
+  const id = 'task-interval', runId = 'd'.repeat(32), prompt = 'Compare three samples of the build log'
+  const model = { ...state, config: { ...state.config, provider: 'codex', steps: '4' },
+    task: null, busy: false, sessions: [{ id, title: 'Build log' }], jobs: [] }
+  const changes = []
+  const release = Promise.withResolvers()
+  let delayed, reads = 0
+  const handler = async route => {
+    const req = route.request().postDataJSON()
+    const reply = data => route.fulfill({ json: { data } })
+    if (req.op === 'state' && delayed) {
+      const snapshot = delayed
+      delayed = undefined
+      await release.promise
+      return reply(snapshot)
+    }
+    if (req.op === 'state') return reply(model)
+    if (req.op === 'taskStatus') return reply(model.task)
+    if (req.op === 'messages') {
+      reads++
+      return reply(Array.from({ length: model.task?.completed ?? 0 }, (_, i) => [
+        { role: 'user', taskRun: runId, phase: i + 1, phases: 4, content: prompt, time: 1 },
+        { role: 'assistant', content: 'Report ' + (i + 1), time: 2 },
+      ]).flat())
+    }
+    if (!['taskStart', 'taskResume', 'taskStop', 'stop', 'chat'].includes(req.op)) return route.fallback()
+    changes.push(req)
+    if (req.op === 'taskStart') {
+      model.task = { id, runId, prompt, phases: req.phases, completed: 1, status: 'running', error: '',
+        updated: 1, callLimit: req.callLimit, callsUsed: 1, intervalMinutes: req.intervalMinutes,
+        nextPhaseAt: Date.now() + 17 * 60000, waitingForPhase: 1 }
+    } else if (req.op === 'taskStop') {
+      model.task = { ...model.task, status: 'stopped', updated: 2, waitingForPhase: undefined }
+    } else if (req.op === 'taskResume') {
+      model.task = { ...model.task, status: 'running', updated: 3, waitingForPhase: 1 }
+    }
+    return reply(model.task)
+  }
+  const size = page.viewportSize()
+  const draft = page.locator('#compose textarea')
+  const form = page.locator('dialog[open] #taskStart')
+  const phases = form.locator('[name=phases]')
+  const limit = form.locator('[name=callLimit]')
+  const pair = form.locator('[name=parallelism]')
+  const interval = form.locator('select[name=intervalMinutes]')
+  const picker = form.locator('button[data-choice=intervalMinutes]')
+  const custom = form.locator('input[name=customInterval]')
+  const start = form.locator('.primary')
+  const card = page.locator('#feed .task-card')
+  const label = card.locator('[role=status] b')
+  const time = label.locator('.task-waiting-phase time')
+  const reports = card.locator('.task-reports [data-act=taskReport]')
+  const stop = card.locator('[data-act=taskStop]')
+  const fits = box => box.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)
+  const choose = async value => {
+    const index = await interval.evaluate((el, v) => Array.from(el.options).findIndex(option => option.value === v), value)
+    assert.ok(index >= 0, 'Missing interval choice ' + value)
+    await picker.click()
+    await form.locator('[data-choice=intervalMinutes] [role=option][data-index="' + index + '"]').click()
+    assert.equal(await interval.inputValue(), value)
+  }
+  await page.route(base + '/api', handler)
+  try {
+    await checkpoint(page)
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto(base + '/#/chats/' + id)
+    await page.reload()
+    await draft.fill('/task ' + prompt)
+    await draft.press('Enter')
+    await picker.waitFor()
+    assert.equal(await interval.inputValue(), '')
+    assert.ok(await custom.isHidden() && await picker.isEnabled())
+    await phases.fill('4')
+    await limit.fill('5')
+    await pair.check()
+    assert.ok(await picker.isDisabled())
+    await pair.uncheck()
+    await choose('1440')
+    assert.ok(await pair.isDisabled() && !await pair.isChecked())
+    await phases.fill('2')
+    assert.ok(await picker.isDisabled())
+    await phases.fill('4')
+    assert.equal(await interval.inputValue(), '', 'Returning to four phases must not restore a delay')
+    assert.ok(await pair.isEnabled())
+    await choose('custom')
+    for (const invalid of ['', '0', '1.5', '1441']) {
+      await custom.fill(invalid)
+      assert.ok(await start.isDisabled(), 'Invalid delay ' + invalid)
+    }
+    for (const valid of ['1', '1440', '17']) {
+      await custom.fill(valid)
+      assert.ok(await start.isEnabled())
+    }
+    assert.ok(await fits(form) && !await form.locator('[name=autoResume]').isChecked())
+    assert.equal(await limit.inputValue(), '5')
+    assert.deepEqual(changes, [])
+    await start.click()
+    await reports.first().waitFor()
+    assert.deepEqual(changes, [{ op: 'taskStart', id, prompt, phases: 4, callLimit: 5, intervalMinutes: 17 }])
+    const due = new Date(model.task.nextPhaseAt).toISOString()
+    assert.equal(await time.getAttribute('datetime'), due)
+    assert.match(await time.innerText(), /\d+:\d\d/)
+    assert.ok(await fits(card) && await stop.isEnabled())
+    assert.deepEqual(await card.locator('progress').evaluate(el => [el.value, el.max]), [1, 4])
+    assert.match(await card.locator('.task-usage').innerText(), /1 \/ 5/)
+    await stop.click()
+    const resume = card.locator('[data-act=taskResume]')
+    await resume.waitFor()
+    assert.equal(await time.count(), 0)
+    await resume.click()
+    assert.equal(await time.getAttribute('datetime'), due)
+    assert.deepEqual(changes.slice(1), [{ op: 'taskStop', runId, completed: 1 }, { op: 'taskResume', runId, completed: 1 }])
+
+    // The engine releases the wait without writing a new checkpoint. The
+    // browser clock may disagree and a slower chat read still sees the wait.
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await draft.fill('Question for later')
+    const previous = await draft.elementHandle()
+    delayed = { ...model }
+    await Promise.all([
+      page.waitForRequest(r => r.url() === base + '/api' && r.postDataJSON().op === 'state'),
+      page.locator('#rail .recent [data-act=open].active').click(),
+    ])
+    model.task = { ...model.task, waitingForPhase: undefined }
+    await time.waitFor({ state: 'detached' })
+    const working = await page.evaluate(() => document.documentElement.lang === 'ru' ? 'В работе' : 'Working')
+    assert.equal(await label.innerText(), working)
+    release.resolve()
+    await previous.waitForElementState('hidden')
+    await previous.dispose()
+    assert.equal(await label.innerText(), working, 'A stale chat read must not restore the timer')
+    assert.equal(await draft.inputValue(), 'Question for later')
+
+    const nextPhaseAt = Date.now() + 17 * 60000
+    model.task = { ...model.task, updated: 4, completed: 2, callsUsed: 2, nextPhaseAt, waitingForPhase: 1 }
+    await reports.nth(1).waitFor()
+    assert.equal(await time.getAttribute('datetime'), new Date(nextPhaseAt).toISOString())
+    const before = reads
+    await draft.focus()
+    await draft.evaluate(el => el.setSelectionRange(2, 6, 'backward'))
+    model.task = { ...model.task, waitingForPhase: undefined }
+    await time.waitFor({ state: 'detached' })
+    assert.equal(reads, before)
+    assert.deepEqual(await draft.evaluate(el => [el === document.activeElement, el.selectionStart, el.selectionEnd,
+      el.selectionDirection]), [true, 2, 6, 'backward'])
+    model.task = { ...model.task, updated: 5, completed: 3, callsUsed: 3, nextPhaseAt: undefined }
+    await reports.nth(2).waitFor()
+    assert.equal(await label.innerText(), working, 'Synthesis does not wait for another sample')
+    assert.equal(await time.count(), 0)
+    model.task = { ...model.task, updated: 6, status: 'completed', completed: 4, callsUsed: 4 }
+    await reports.nth(3).waitFor()
+    assert.equal(await card.getAttribute('data-status'), 'completed')
+    assert.equal(changes.length, 3)
+    console.log('PASS  observation intervals require consent, preserve the deadline on resume and expire across stale reads')
+  } finally {
+    release.resolve()
+    await page.unroute(base + '/api', handler)
+    await page.setViewportSize(size)
+  }
+}

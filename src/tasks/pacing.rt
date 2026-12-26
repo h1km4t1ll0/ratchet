@@ -1,0 +1,132 @@
+// Use the report timestamp as the immutable anchor. The task's updated
+// timestamp changes on stop, restart and each provider reservation.
+use crate::{Res, ioerr, json::Value, now_ms, scope};
+use std::fs;
+
+const INVALID: &str = "Invalid task timing.";
+const RANGE: &str = "Choose 3 or more sequential phases and an interval of 1 to 1440 minutes.";
+const WAKE: &str = "task_wake";
+
+#[derive(Drop)]
+pub(super) struct Pacing {
+    minutes: u64,
+    report: u64,
+    deadline: u64,
+}
+
+impl Pacing {
+    fn options(v: &Value, phases: usize, paired: bool) -> Res<Pacing> {
+        let minutes = match v.get("intervalMinutes") {
+            Ok(value) => value.number().map_err(|_| RANGE.to_string())?,
+            Err(_) => 0,
+        };
+        if !gate::tasks::task_interval(minutes, phases, paired) {
+            return Err(RANGE.to_string());
+        }
+        if v.get("waitingForPhase").is_ok() { return Err(INVALID.to_string()); }
+        Ok(Pacing { minutes, report: 0, deadline: 0 })
+    }
+
+    pub(super) fn new(v: &Value, phases: usize, paired: bool) -> Res<Pacing> {
+        if v.get("lastReportAt").is_ok() || v.get("nextPhaseAt").is_ok() {
+            return Err(INVALID.to_string());
+        }
+        Self::options(v, phases, paired)
+    }
+
+    pub(super) fn load(v: &Value, phases: usize, completed: usize, paired: bool) -> Res<Pacing> {
+        let mut pacing = Self::options(v, phases, paired)?;
+        if pacing.enabled() && completed > 0 && completed < phases - 1 {
+            let report = v.get("lastReportAt").and_then(|n| n.number()).map_err(|_| INVALID.to_string())?;
+            pacing.set_report(report)?;
+            if v.get("nextPhaseAt").and_then(|n| n.number()).ok() != Some(pacing.deadline) {
+                return Err(INVALID.to_string());
+            }
+        } else if v.get("lastReportAt").is_ok() || v.get("nextPhaseAt").is_ok() {
+            return Err(INVALID.to_string());
+        }
+        Ok(pacing)
+    }
+
+    pub(super) fn enabled(&self) -> bool { self.minutes != 0 }
+
+    fn set_report(&mut self, time: u64) -> Res<()> {
+        self.deadline = gate::tasks::task_deadline(time, self.minutes).ok_or_else(|| INVALID.to_string())?;
+        self.report = time;
+        Ok(())
+    }
+
+    // Nothing waits before synthesis, independent review or a repair.
+    // A long outage only makes the next observation due. Each later gap
+    // starts from the actual publication time of the new report.
+    pub(super) fn advance(&mut self, time: u64, completed: usize, phases: usize) -> Res<()> {
+        if self.enabled() && completed < phases - 1 { return self.set_report(time); }
+        self.report = 0;
+        self.deadline = 0;
+        Ok(())
+    }
+
+    pub(super) fn render(&self, private: bool, waiting: bool) -> String {
+        if !self.enabled() { return String::new(); }
+        let mut fields = format!(",\"intervalMinutes\":{}", self.minutes);
+        if self.deadline != 0 {
+            fields.push_str(&format!(",\"nextPhaseAt\":{}", self.deadline));
+            if private { fields.push_str(&format!(",\"lastReportAt\":{}", self.report)); }
+            else if waiting { fields.push_str(",\"waitingForPhase\":1"); }
+        }
+        fields
+    }
+
+    #[unconfined]
+    pub(super) fn prompt(&self, input: &mut String, synthesis: bool) {
+        if !self.enabled() { return; }
+        input.push_str(&format!("\nTimed observations. The engine enforces a minimum observation gap of {} min after each research report. The current time in Unix milliseconds is {}.", self.minutes, now_ms()));
+        if synthesis {
+            input.push_str(" Distinguish observed changes from unobserved intervals. Do not claim continuous monitoring or infer exact elapsed time from the requested interval.");
+        } else {
+            if self.report != 0 {
+                input.push_str(&format!(" The previous report was saved at {} Unix milliseconds.", self.report));
+            }
+            input.push_str(" Check current evidence now. Record the observation time and distinguish changes from earlier findings.");
+        }
+    }
+
+    #[unconfined]
+    pub(super) fn due(&self) -> bool {
+        self.deadline == 0 || gate::tasks::task_due(now_ms(), self.deadline)
+    }
+
+    // An idle Stop must never cancel an unrelated interactive turn. The
+    // marker is only a wake-up hint. The durable record decides what to do.
+    #[unconfined]
+    pub(super) fn wake(&self) -> Res<()> {
+        if self.deadline != 0 {
+            let _marker = fs::OpenOptions::new().create(true).write(true).open(scope::temp(WAKE)).map_err(ioerr)?;
+        }
+        Ok(())
+    }
+
+    // Called with ownership and control after checking durable Stop state.
+    // A leftover marker must never turn a gap into a busy database loop.
+    #[unconfined]
+    pub(super) fn reset_wake(&self) -> Res<()> {
+        let path = scope::temp(WAKE);
+        if fs::exists(&path).map_err(ioerr)? { fs::remove_file(&path).map_err(ioerr)?; }
+        Ok(())
+    }
+
+    // Check only a local marker each second. Re-read the tenant checkpoint
+    // once a minute, at the exact deadline or when Stop requests attention.
+    #[unconfined]
+    pub(super) fn sleep(&self) -> Res<()> {
+        let path = scope::temp(WAKE);
+        for _ in 0..60 {
+            let now = now_ms();
+            if gate::tasks::task_due(now, self.deadline) || fs::exists(&path).map_err(ioerr)? { break; }
+            let remaining = self.deadline - now;
+            let delay = if remaining < 1000 { remaining } else { 1000 };
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+        }
+        Ok(())
+    }
+}

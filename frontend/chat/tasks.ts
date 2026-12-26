@@ -7,7 +7,7 @@ import { icon } from '../art.js'
 import { formState } from '../hex/forms.js'
 import {
   autoResumeStatus, copyReview, remainingAttempts, replacementWarning, reviewBehind, reviewPanel, sameReview,
-  taskLabel, taskLimits, taskOptions,
+  legacyFeedback, observationTime, taskLabel, taskLimits, taskOptions, taskTiming,
 } from './task-review.js'
 
 export const taskActive = (task: State['task']) => task?.status === 'running' || task?.status === 'stopping'
@@ -19,7 +19,8 @@ const workingPartner = ({ parallelism, completed, phases, partner = 0, status }:
   parallelism === 2 && status === 'running' && Number.isInteger(partner) && partner > completed + 1 && partner < phases ? partner : 0
 const exhausted = (task: BackgroundTask) => paused(task) && task.callLimit != null && task.callsUsed != null &&
   task.callLimit - task.callsUsed < remainingAttempts(task, savedPhase(task))
-const resumable = (task: BackgroundTask) => paused(task) && task.reviewState !== 'rejected' && !exhausted(task)
+const resumable = (task: BackgroundTask) => paused(task) && task.reviewState !== 'rejected' &&
+  !legacyFeedback(task.reviewNote) && !exhausted(task)
 
 function taskUsage({ callLimit, callsUsed, meteredCalls, reportedTokens }: BackgroundTask) {
   if (callLimit == null || callsUsed == null) return ''
@@ -38,6 +39,10 @@ function copyUsage(task: BackgroundTask, source: BackgroundTask) {
 // Stop response may predate a poll even when both share a timestamp.
 export function keepTaskUsage(task: State['task'], latest: State['task']) {
   if (!task || !latest || task.id !== latest.id || task.runId !== latest.runId) return
+  // A delayed navigation read can predate an in-place poll. Once the
+  // same deadline has passed, only a new checkpoint can add another wait.
+  if (task.waitingForPhase && !latest.waitingForPhase && samePhase(task, latest) &&
+      task.updated <= latest.updated && task.nextPhaseAt === latest.nextPhaseAt) delete task.waitingForPhase
   if (reviewBehind(task, latest)) copyReview(task, latest)
   if ((task.callsUsed ?? 0) < (latest.callsUsed ?? 0) || (task.meteredCalls ?? 0) < (latest.meteredCalls ?? 0) ||
       (task.reportedTokens ?? 0) < (latest.reportedTokens ?? 0)) copyUsage(task, latest)
@@ -46,7 +51,9 @@ export function keepTaskUsage(task: State['task'], latest: State['task']) {
 function taskProgress(task: BackgroundTask) {
   const count = `${task.completed}/${task.phases}`
   const label = taskActive(task) ? tr('Phases completed') : taskLabel(task)
-  return { count, title: `${tr('Background task')} · ${label} · ${count}` }
+  const due = observationTime(task)
+  const next = due ? ` · ${due.title} · ${due.label}` : ''
+  return { count, title: `${tr('Background task')} · ${label} · ${count}${next}` }
 }
 
 export function taskLink(task: BackgroundTask) {
@@ -263,7 +270,8 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
       task?.meteredCalls !== previous?.meteredCalls || task?.reportedTokens !== previous?.reportedTokens
     const reviewChanged = !sameReview(task, previous)
     const waitingChanged = task?.waitingForWorkspace !== previous?.waitingForWorkspace ||
-      task?.waitingForCodex !== previous?.waitingForCodex
+      task?.waitingForCodex !== previous?.waitingForCodex || task?.waitingForPhase !== previous?.waitingForPhase ||
+      task?.nextPhaseAt !== previous?.nextPhaseAt
     // Usage, wait state and private review changes publish no messages.
     // Keep the checkpoint object alive for an in-flight message read or Stop.
     if ((usageChanged || reviewChanged || waitingChanged) && !missed && task && previous && samePhase(task, previous) &&
@@ -275,7 +283,10 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
       if (waitingChanged) {
         previous.waitingForWorkspace = task.waitingForWorkspace
         previous.waitingForCodex = task.waitingForCodex
+        previous.waitingForPhase = task.waitingForPhase
+        previous.nextPhaseAt = task.nextPhaseAt
         if (current) required('.task-status b', current).innerHTML = taskLabel(task, workingPartner(task))
+        else refreshTaskLink(task)
       }
       if (reviewChanged) copyReview(previous, task, current)
       if (usageChanged && current) required('.task-usage', current).innerHTML = taskUsage(task)
@@ -371,7 +382,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
     const canRead = () => app.state.config.tools.split(',').includes('read')
     const limits = taskLimits(form, steps, canRead())
     const { phases, limit } = limits
-    const pair = form.querySelector<HTMLInputElement>('[name=parallelism]')
+    const timing = taskTiming(form, phases)
     const autoResume = required<HTMLInputElement>('[name=autoResume]', form)
     const start = required<HTMLButtonElement>('.primary', form)
     const meter = required('#taskBytes', form)
@@ -380,16 +391,13 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
     let inserted = false
     input.value = command?.replace(/^\/task\s*/, '') || ''
     const update = (event?: Event) => {
-      if (pair) {
-        pair.disabled = !phases.validity.valid || phases.valueAsNumber < 4
-        if (pair.disabled) pair.checked = false
-      }
+      const validTiming = timing.update()
       limits.update(event)
       const bytes = new TextEncoder().encode(input.value.trim()).length
       if (copy) copy.hidden = !!input.value || original.value !== draft || !canCopyDraft(draft)
       meter.textContent = bytes + ' / 8192 B'
       meter.classList.toggle('danger', bytes > 8192)
-      start.disabled = !bytes || bytes > 8192 || !phases.validity.valid || !limit.validity.valid
+      start.disabled = !bytes || bytes > 8192 || !phases.validity.valid || !limit.validity.valid || !validTiming
     }
     form.oninput = update
     if (copy) copy.onclick = () => {
@@ -411,7 +419,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
         return
       }
       const prompt = input.value.trim()
-      const parallel = pair?.checked && !pair.disabled ? { parallelism: 2 } : {}
+      const cadence = timing.request()
       const finalReview = limits.request()
       if (finalReview.inspect && !canRead()) return notice(tr('File reading is disabled.'))
       const restart = autoResume.checked && !autoResume.disabled ? { autoResume: 1 } : {}
@@ -422,7 +430,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
             ? { runId: previous.runId, completed: previous.completed, staged: staged || undefined, reviewKey: previous.reviewKey } : {}
           const task = await api('taskStart', {
             id, prompt, phases: phases.valueAsNumber, callLimit: limit.valueAsNumber,
-            ...parallel, ...finalReview, ...restart, ...reviewed,
+            ...cadence, ...finalReview, ...restart, ...reviewed,
           })
           if (!task || task.id !== id) throw Error(tr('Could not confirm the task result'))
           if (!request.current()) return request.reconcile()

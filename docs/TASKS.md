@@ -16,6 +16,16 @@ If a phase finishes while you open the chat, Hex checks that the saved reply acc
 
 The first phase gathers evidence. Intermediate phases investigate open questions. The last phase summarizes the findings and unresolved issues.
 
+## Compare observations over time
+
+For example, type `/task Compare the error counts in logs/worker.log over the next hour. Report what changed between checks.` Choose **4 phases** and set **Time between observations** to **30 minutes**. Hex reads the first sample now. It waits at least 30 minutes after each saved report before checking again. After the third observation, it summarizes the results immediately. Final review and corrections add no scheduled delay.
+
+The default is **No delay**. For a timed task, choose 3 to 12 phases, one at a time, and an interval from 1 to 1,440 minutes. A 12-phase task can take 11 observations over 10 days. Hex only sees evidence available at each check. It cannot observe events that leave no trace between checks.
+
+While waiting, the task card shows the earliest next observation in your local time. The workspace is free for other work. The wait spends no model attempts, but the task still occupies the tenant's background task slot. Each report sets the next deadline, so missed checks do not trigger a burst of calls.
+
+**Stop** and **Resume** preserve the original deadline. Enable **Auto-resume after an engine restart** separately if you want Hex to return to a saved wait without your intervention. The usual connection, workspace and recovery limits still apply. An interrupted provider call still needs review before you resume.
+
 ## Set a limit for the whole task
 
 The suggested limit is the number of phases times the workspace step limit. For three phases with six steps each, Hex suggests 18 attempts. Set it to five and the first phase can use at most three. Hex keeps at least one attempt for each later phase. Each phase still follows the workspace step limit and reserves its final turn for an answer. With only one attempt left for a phase, Hex must answer without tools.

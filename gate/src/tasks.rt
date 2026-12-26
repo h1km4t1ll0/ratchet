@@ -103,6 +103,39 @@ pub fn task_wait(automatic: bool, seconds: usize) -> bool
     seconds < 60 || (automatic && seconds < 3600)
 }
 
+/// Zero keeps immediate tasks unchanged. A positive gap needs at least
+/// two observations before synthesis, and they must run one at a time.
+#[total]
+pub fn task_interval(minutes: u64, phases: usize, paired: bool) -> bool
+    ensures { result ≡ (eqb minutes 0 || ((not paired && ltb 2 phases) && (not (ltb 12 phases) && not (ltb 1440 minutes)))) }
+    ensures sequential { result ≡ true → ltb 0 minutes ≡ true → paired ≡ false }
+    ensures bounded { result ≡ true → ltb 1440 minutes ≡ false }
+{
+    minutes == 0 || (!paired && phases > 2 && phases <= 12 && minutes <= 1440)
+}
+
+/// Bound the saved timestamp so even a full extra day fits in a browser
+/// Date. An invalid report must not turn into an immediately due phase.
+#[total]
+pub fn task_deadline(report: u64, minutes: u64) -> Option<u64>
+    ensures valid { elim result [ Some it ↦ ((ltb 0 report && not (ltb 8639999913600000 report)) && (ltb 0 minutes && not (ltb 1440 minutes))) ≡ true | None ↦ ((ltb 0 report && not (ltb 8639999913600000 report)) && (ltb 0 minutes && not (ltb 1440 minutes))) ≡ false ] }
+    ensures exact { elim result [ Some it ↦ it ≡ (report + (minutes * 60000)) | None ↦ true ≡ true ] }
+{
+    if report > 0 && report <= 8639999913600000 && minutes > 0 && minutes <= 1440 {
+        Some(report + minutes * 60000)
+    } else { None }
+}
+
+/// Zero is the absence of a pending deadline. Even a resumed worker
+/// cannot reserve a call one millisecond before a positive deadline.
+#[total]
+pub fn task_due(now: u64, deadline: u64) -> bool
+    ensures { result ≡ (not (ltb now deadline)) }
+    ensures ready { eqb now deadline ≡ true → result ≡ true }
+{
+    now >= deadline
+}
+
 /// A manual resume must name the task and the number
 /// of completed phases the administrator saw, under exclusive ownership.
 #[total]
