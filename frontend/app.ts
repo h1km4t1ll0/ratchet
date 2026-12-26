@@ -269,11 +269,7 @@ async function action(a: string, k = '', btn?: HTMLButtonElement) {
     settingsTab = k
     return render('settings', true)
   }
-  if (['approve', 'deny'].includes(a)) {
-    await api(a, { id: k })
-    modal.close()
-    return
-  }
+  if (btn && (a === 'approve' || a === 'deny')) return decide(a, k, btn)
   if (a === 'menu') {
     quick.close()
     required('#toast').textContent = ''
@@ -408,7 +404,7 @@ async function init() {
 
 const routes = navigation(workspace, action, hex.editJob)
 listen(workspace, { action, form, commandAllowed })
-watch(workspace, redraw)
+const decide = watch(workspace, redraw)
 setupLanguages(redrawLanguage, notice)
   .then(init)
   .catch((e) => {

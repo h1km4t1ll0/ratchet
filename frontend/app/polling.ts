@@ -8,6 +8,7 @@ import { find as $ } from '../dom.js'
 // Poll approvals during a run and due reports only while idle.
 export function watch(app: Workspace, redraw: () => void) {
   const { api, dialog, modal, notice, render } = app
+  const deciding = new Set<string>()
   let polling = false
   setInterval(async () => {
     if (polling || !app.user?.authenticated || modal.open || !(app.pending || app.state?.busy)) return
@@ -22,7 +23,7 @@ export function watch(app: Workspace, redraw: () => void) {
       }
       if (app.user.role !== 'admin') return
       const req = await api('approval')
-      if (!req || modal.open) return
+      if (!req || modal.open || deciding.has(req.id) || !(app.pending || app.state?.busy)) return
       const { id } = req
       dialog(
         tr('Allow action?'),
@@ -72,4 +73,28 @@ export function watch(app: Workspace, redraw: () => void) {
       notice(errorMessage(e))
     }
   }, 15000)
+
+  // The dialog is reused. Escape can dismiss this review while the server
+  // is recording a decision, then polling can open a different request.
+  return async function decide(action: 'approve' | 'deny', id: string, choice: HTMLButtonElement) {
+    const row = choice.parentElement
+    const current = () => modal.open && modal.contains(choice)
+    if (!row || !current() || !id || choice.disabled || deciding.has(id) || app.user.role !== 'admin') return
+    deciding.add(id)
+    row.ariaBusy = 'true'
+    const buttons = row.querySelectorAll('button')
+    for (const button of buttons) button.disabled = true
+    try {
+      await api(action, { id })
+      if (current()) modal.close()
+    } catch (e) {
+      if (current()) {
+        for (const button of buttons) button.disabled = false
+        notice(errorMessage(e))
+      }
+    } finally {
+      deciding.delete(id)
+      row.ariaBusy = 'false'
+    }
+  }
 }

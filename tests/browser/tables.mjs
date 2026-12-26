@@ -58,6 +58,80 @@ export async function checkExportApproval(page, click) {
     await page.locator('.suggestions').waitFor()
   }
   console.log('PASS  desktop and phone export review shows the exact filter and awaits a single explicit decision')
+  await checkDelayedDecision(page, click)
+}
+
+async function checkDelayedDecision(page, click) {
+  const size = page.viewportSize()
+  for (const [width, choice] of [[1280, 'deny'], [320, 'approve']]) {
+    await page.setViewportSize({ width, height: 655 })
+    const decisions = []
+    const chat = Promise.withResolvers()
+    const first = Promise.withResolvers()
+    let active = false, polls = 0
+    const handler = async route => {
+      const { op, id } = route.request().postDataJSON()
+      if (op === 'chat') {
+        active = true
+        await chat.promise
+        return route.fallback()
+      }
+      if (op === 'approval' && active) {
+        // After Escape the server still offers the pending action once.
+        const key = ++polls <= 2 ? 'first' : 'next'
+        return route.fulfill({ json: { data: { id: key, tool: 'write', path: key + '.txt', input: key } } })
+      }
+      if (op !== 'approve' && op !== 'deny') return route.fallback()
+      decisions.push([op, id])
+      if (id === 'first') {
+        await first.promise
+        return route.fulfill({ json: choice === 'deny' ? { data: true } : { error: 'Old review expired' } })
+      }
+      if (decisions.length === 2) return route.fulfill({ json: { error: 'Decision failed' } })
+      active = false
+      await route.fulfill({ json: { data: true } })
+      chat.resolve()
+    }
+    await page.route(base + '/api', handler)
+    try {
+      const input = page.locator('#compose textarea')
+      await input.fill('Review two writes')
+      await input.press('Enter')
+      const buttons = page.locator('dialog[open] [data-id=first]')
+      await buttons.first().waitFor()
+      const row = await buttons.first().evaluateHandle(b => b.parentElement)
+      const submitted = page.waitForRequest(r => r.url() === base + '/api' && r.postDataJSON().op === choice)
+      await page.locator('dialog [data-act=' + choice + ']').press('Enter')
+      await submitted
+      assert.deepEqual(await buttons.evaluateAll(list => list.map(b => b.disabled)), [true, true])
+      await buttons.evaluateAll(list => list.forEach(b => b.click()))
+      await page.keyboard.press('Escape')
+      const next = page.locator('dialog[open] [data-id=next]')
+      await next.first().waitFor()
+      first.resolve()
+      await page.waitForFunction(node => node.ariaBusy === 'false', row)
+      await row.dispose()
+      assert.equal(await next.count(), 2)
+      assert.doesNotMatch(await page.innerText('#toast'), /Old review/)
+      assert.deepEqual(decisions, [[choice, 'first']])
+      const deny = page.locator('dialog[open] [data-id=next][data-act=deny]')
+      await deny.click()
+      await page.locator('dialog #toast').filter({ hasText: 'Decision failed' }).waitFor()
+      assert.deepEqual(await next.evaluateAll(list => list.map(b => b.disabled)), [false, false])
+      await deny.click()
+      await page.waitForSelector('#compose .send[type=submit]')
+      assert.deepEqual(decisions, [[choice, 'first'], ['deny', 'next'], ['deny', 'next']])
+    } finally {
+      active = false
+      first.resolve()
+      chat.resolve()
+      await page.unroute(base + '/api', handler)
+    }
+    await page.setViewportSize(size)
+    messages.length = 0
+    await openEmptyChat(page, click)
+  }
+  console.log('PASS  a pending decision cannot be repeated or dismiss a later review, and a failed decision can be retried')
 }
 
 export async function checkReceipt(page, click) {
