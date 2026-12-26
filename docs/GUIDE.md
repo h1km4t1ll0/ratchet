@@ -253,6 +253,8 @@ Both **Run** buttons refer to the displayed version of the task. If another sess
 
 If the task changed in another tab, Hex shows a comparison and keeps both versions. For example, your new title can be combined with a schedule updated elsewhere. If the same field changed in both tabs, choose **Draft** or **Saved** for that field. **Back** returns to your original draft. **Apply to draft** lets you review the result and test the script. Only **Save** updates the task. Pausing the task or reaching its next run does not cause a conflict. In a chat, **Run** uses the saved program and leaves the inline editor open. The draft stays in this conversation while it is open. Navigating away or reloading the page can discard it.
 
+When you save a task, Hex checks the schedule and UTC offset before sending the script to the runner. If a scheduled time passes during verification, Hex skips it and waits for the next one.
+
 Changing only the time preserves the program check against the saved preview. If you edit the code, review it again and use **Test run** to inspect the new behavior before enabling the schedule.
 
 For a deterministic report, open the schedule editor, choose Rattle and try this script with `0 9 * * 1-5`.

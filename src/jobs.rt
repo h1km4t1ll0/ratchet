@@ -61,7 +61,10 @@ fn persist(id:&str, v:&Value, paused:bool, check:bool, reviewed:Option<&str>) ->
     let expr=v.field("cron")?;
     let offset=v.field("offset")?;
     let prompt=v.field("prompt").unwrap_or("");
-    if title.is_empty() || title.len()>256 || prompt.len()>4096 || offset.len()>5 {return Err("Check the task name and description.".to_string());}
+    if title.is_empty() || title.len()>256 || prompt.len()>4096 {return Err("Check the task name and description.".to_string());}
+    // Checking a script can read workspace data. Validate the schedule first.
+    let started=now_ms();
+    let due=cron::next(expr,offset,started)?;
     let checked = if check { Some(hex::check(script, reviewed)?) } else { None };
     let stored = checked.as_deref().or(reviewed);
     if !gate::program_record(reviewed.is_some(), checked.is_some(), stored.is_some(), stored == reviewed) {
@@ -71,8 +74,11 @@ fn persist(id:&str, v:&Value, paused:bool, check:bool, reviewed:Option<&str>) ->
         Some(digest) => format!(",\"executable\":{}", q(digest)),
         None => String::new(),
     };
-    let due=cron::next(expr,offset,now_ms())?;
-    let next=if paused {0} else {due};
+    // A cold build may cross a scheduled minute, or the clock may move back.
+    let finished=now_ms();
+    let next=if paused {0} else if due<=finished || finished<started {
+        cron::next(expr,offset,finished)?
+    } else {due};
     let text=format!("{{\"id\":{},\"title\":{},\"prompt\":{},\"script\":{},\"cron\":{},\"offset\":{},\"paused\":{paused},\"next\":{next}{binding}}}",q(id),q(title),q(prompt),q(script),q(expr),q(offset));
     if text.len()>30000 + binding.len() {return Err("Script is too long.".to_string());}
     db::save(&file,&text)

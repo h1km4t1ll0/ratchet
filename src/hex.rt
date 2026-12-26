@@ -37,6 +37,8 @@ fn candidate(parsed:&json::Value,offset:&str,fields:&mut crate::repair::Fields,b
 #[unconfined]
 pub fn generate(request:&str,offset:&str)->Res<String>{
     if request.trim().is_empty() || request.len()>24576 {return Err("The task description is too long.".to_string());}
+    // The model cannot repair the caller's fixed UTC offset.
+    crate::cron::utc_offset(offset)?;
     let base=format!("{},{}",http::message("system",RULE),http::message("user",request));
     let mut messages=base.clone();
     let mut builds = crate::repair::Builds::new(3);

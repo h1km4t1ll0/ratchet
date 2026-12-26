@@ -36,9 +36,17 @@ fn days(year: u64, month: usize) -> u64 {
     }
 }
 
-pub fn next(expr: &str, offset: &str, now: u64) -> Res<u64> {
+pub fn utc_offset(offset: &str) -> Res<i64> {
     let shift = offset.parse::<i64>().unwrap_or(9000);
-    if shift < -720 || shift > 840 || now < 86400000 || now > 4102444800000 {
+    if offset.len() > 5 || shift < -720 || shift > 840 {
+        return Err("Check the time zone or date.".to_string());
+    }
+    Ok(shift)
+}
+
+pub fn next(expr: &str, offset: &str, now: u64) -> Res<u64> {
+    let shift = utc_offset(offset)?;
+    if now < 86400000 || now > 4102444800000 {
         return Err("Check the time zone or date.".to_string());
     }
     let parts: Vec<&str> = expr.split_whitespace().collect();
