@@ -25,6 +25,19 @@ label small {
   font-weight: 400;
   margin: 5px 0;
 }
+#taskStart .phase-limit small {
+  margin: 0;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+#taskStart label:has(.switch) {
+  margin: 12px 0;
+  cursor: pointer;
+}
+#taskStart label:has(.switch:disabled) {
+  cursor: default;
+  color: var(--dim);
+}
 .switch {
   appearance: none;
   display: inline-block;

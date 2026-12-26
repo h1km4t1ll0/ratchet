@@ -333,7 +333,8 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
     }
     const original = required<HTMLTextAreaElement>('#compose textarea')
     const pairing = ['local', 'openai', 'deepseek', 'openrouter', 'codex'].includes(app.state.config.provider)
-      ? `<label class="inline-tool"><span class="grow">${tr('Run independent phases in pairs')}</span>
+      ? `<label class="phase-limit"><span class="grow"><span>${tr('Run independent phases in pairs')}</span>
+          <small>${tr('Phases')} · 4–12</small></span>
           <input type="checkbox" class="switch" name="parallelism"></label>` : ''
     const draft = !command && canCopyDraft(original.value) ? original.value : ''
     const insert = draft ? `<button id="taskDraft" type="button" class="quiet">${icon('copy', 15)}${tr('Insert draft')}</button>` : ''
@@ -346,9 +347,9 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
       ${field(tr('What to assign to Hex?'), 'prompt', '', 'area', 'required autofocus aria-describedby="taskBytes"')}
       <div class="task-input">${insert}<small id="taskBytes"></small></div>
       ${draft ? `<small>${tr('Provider will receive chat context upon sending.')}</small>` : ''}
-      <label class="phase-limit">${tr('Phases')} · 2–12
+      <label class="phase-limit"><span>${tr('Phases')}<small>2–12</small></span>
         <input type="number" name="phases" value="3" required min="2" max="12" step="1"></label>
-      <label class="phase-limit"><span>${tr('Model attempt limit')} · <span id="taskRange"></span></span>
+      <label class="phase-limit"><span>${tr('Model attempt limit')}<small id="taskRange"></small></span>
         <input type="number" name="callLimit" required step="1" aria-describedby="taskLimitHint"></label>
       <small id="taskLimitHint">${tr('Failed and cancelled calls count toward the limit.')}</small>
       ${pairing}
@@ -374,8 +375,6 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
       if (pair) {
         pair.disabled = !phases.validity.valid || phases.valueAsNumber < 4
         if (pair.disabled) pair.checked = false
-        // Keep the numeric fields in place while the phase count is edited.
-        pair.labels![0].style.visibility = pair.disabled ? 'hidden' : ''
       }
       if (event?.target === limit) customLimit = limit.valueAsNumber !== Number(limit.max)
       if (phases.validity.valid && (!event || event.target === phases)) {

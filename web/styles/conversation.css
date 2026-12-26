@@ -486,7 +486,7 @@ details pre {
 .phase-limit {
   justify-content: space-between;
 }
-#taskStart .phase-limit input {
+#taskStart .phase-limit input[type='number'] {
   flex: none;
   width: 80px;
   margin: 0;

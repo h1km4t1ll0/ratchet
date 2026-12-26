@@ -188,7 +188,11 @@ async function checkPairs(page) {
         assert.ok(await form.isHidden())
       } else {
         await phases.waitFor()
-        assert.ok(await pair.isHidden())
+        assert.equal(await pair.isVisible(), provider !== 'relay', provider)
+        if (provider !== 'relay') {
+          assert.ok(await pair.isDisabled())
+          assert.match(await pair.evaluate(el => el.labels[0].innerText), /4–12/)
+        }
         const fieldTop = () => phases.evaluate(el => el.closest('dialog').offsetTop + el.offsetTop)
         const top = await fieldTop()
         await phases.fill('4')
@@ -210,11 +214,16 @@ async function checkPairs(page) {
     }
     await pair.check()
     const ru = await page.evaluate(() => document.documentElement.lang === 'ru')
-    assert.equal(await pair.evaluate(el => el.labels[0].innerText.trim()),
+    assert.equal(await pair.evaluate(el => el.labels[0].querySelector('.grow > span').innerText.trim()),
       ru ? 'Выполнять независимые этапы парами' : 'Run independent phases in pairs')
     await phases.fill('3')
-    assert.ok(await pair.isHidden())
+    assert.ok(await pair.isVisible() && await pair.isDisabled())
     await phases.fill('4')
+    assert.equal(await form.locator('#taskRange').evaluate(el => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return range.getClientRects().length
+    }), 1, 'keep the numeric range together at 320px')
     assert.ok(!await pair.isChecked())
     await pair.check()
     await form.locator('[name=callLimit]').fill('5')
