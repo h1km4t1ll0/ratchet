@@ -25,13 +25,24 @@ interface ChatOptions {
   redraw: () => void
 }
 
+// Only a submitted message may send this header to the local classifier.
+// Keep possible local inputs out of the model task shortcut.
+function localHeader(input: string) {
+  const cut = input.indexOf(':')
+  if (cut > 0) return input.slice(0, cut + 1)
+  if (/^(?:convert|how\s+many|сколько|переведи)\s/iu.test(input.trimStart()) &&
+      /[0-9]|\.\p{L}+(?:[\s.?]|$)/u.test(input)) return input
+  return undefined
+}
+
 export function conversation(app: Workspace, options: ChatOptions) {
   const { api, dialog, modal, notice, render } = app
   const { quick, modes, hex, updateMessages, setDraft, thread, redraw, commandAllowed } = options
-  const tasks = backgroundTasks(app, options)
   let resolving = false
   let pending = false
   let checkingScript = false
+  const tasks = backgroundTasks(app, options, text => !resolving && !modes.current() &&
+    !!text.trim() && !text.trimStart().startsWith('/') && !localHeader(text))
 
   async function long<T>(task: () => Promise<T>, schedule = false) {
     if (pending) throw Error(tr('Wait for the current run to finish'))
@@ -110,16 +121,14 @@ export function conversation(app: Workspace, options: ChatOptions) {
     // Resolve the header only. A payload such as "every day" is data,
     // even when a provider or the schedule shortcut is available.
     let local = false
-    const cut = input.indexOf(':')
-    const numeric = /^(?:convert|how\s+many|сколько|переведи)\s/iu.test(input.trimStart()) &&
-      /[0-9]|\.\p{L}+(?:[\s.?]|$)/u.test(input)
-    if (admin && (cut > 0 || numeric) && !input.startsWith('/') && !modes.current()) {
+    const header = localHeader(input)
+    if (admin && header && !input.startsWith('/') && !modes.current()) {
       const field = required<HTMLTextAreaElement>('#compose textarea')
       const session = app.chatId
       const value = field.value
       resolving = true
       try {
-        local = (await api('localTask', { input: cut > 0 ? input.slice(0, cut + 1) : input })) === true
+        local = (await api('localTask', { input: header })) === true
       } finally {
         resolving = false
       }

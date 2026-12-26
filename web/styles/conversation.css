@@ -443,11 +443,27 @@ details pre {
 #taskStart .task-scope {
   color: var(--green);
 }
-#taskBytes {
-  display: block;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
+.task-input {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
   margin: -10px 0 14px;
+}
+.task-input:has(#taskDraft) {
+  min-height: 36px;
+}
+#taskDraft {
+  padding-inline: 5px;
+  color: #ffae80;
+}
+#taskBytes {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.task-input + small {
+  display: block;
+  margin: -6px 0 12px;
 }
 .phase-limit {
   justify-content: space-between;

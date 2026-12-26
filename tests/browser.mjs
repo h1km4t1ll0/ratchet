@@ -22,6 +22,7 @@ import {
 } from './browser/preview.mjs'
 import { checkVerification } from './browser/verification.mjs'
 import { checkBackgroundTask } from './browser/tasks.mjs'
+import { checkTaskDraft } from './browser/task-drafts.mjs'
 import { checkMcp } from './browser/mcp.mjs'
 
 async function check(page, click) {
@@ -43,6 +44,7 @@ async function check(page, click) {
   await checkChatRemoval(page)
   await checkReuseDrafts(page)
   await checkCalendarTools(page)
+  await checkTaskDraft(page)
   await checkBackgroundTask(page)
   await checkMcp(page)
   report([...coverage, ...await page.coverage.stopJSCoverage()])

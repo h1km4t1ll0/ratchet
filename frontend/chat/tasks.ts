@@ -121,7 +121,7 @@ function sameCheckpoint(a: State['task'], b: State['task']) {
 
 // The worker owns progress. Viewing a card, polling it or reopening a chat
 // never submits a phase, even when the last worker was interrupted.
-export function backgroundTasks(app: Workspace, view: TaskView) {
+export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (text: string) => boolean) {
   const { api, modal, notice, dialog } = app
   const { wait } = formState(app)
   let polling: { state: State; task: State['task'] } | undefined
@@ -230,6 +230,8 @@ export function backgroundTasks(app: Workspace, view: TaskView) {
         ${button('picker', 'model', tr('Select model'), '', 'primary')}`)
     }
     const original = required<HTMLTextAreaElement>('#compose textarea')
+    const draft = !command && canCopyDraft(original.value) ? original.value : ''
+    const insert = draft ? `<button id="taskDraft" type="button" class="quiet">${icon('copy', 15)}${tr('Insert draft')}</button>` : ''
     const warning = previous && resumable(previous)
       ? `<p class="task-warning">${tr('Starting a new task replaces the paused task. Its replies stay in the chat.')}
           ${button('open', 'chat', tr('Open'), previous.id, 'quiet')}</p>` : ''
@@ -237,7 +239,8 @@ export function backgroundTasks(app: Workspace, view: TaskView) {
       <div class="task-scope">${icon('shield', 16)}${tr('Read only')}</div>
       <p>${tr('Hex posts a reply after each phase. You can close this tab.')}</p>
       ${field(tr('What to assign to Hex?'), 'prompt', '', 'area', 'required autofocus aria-describedby="taskBytes"')}
-      <small id="taskBytes"></small>
+      <div class="task-input">${insert}<small id="taskBytes"></small></div>
+      ${draft ? `<small>${tr('Provider will receive chat context upon sending.')}</small>` : ''}
       <label class="phase-limit">${tr('Phases')} · 2–12
         <input type="number" name="phases" value="3" required min="2" max="12" step="1"></label>
       ${warning}
@@ -249,19 +252,29 @@ export function backgroundTasks(app: Workspace, view: TaskView) {
     const phases = required<HTMLInputElement>('[name=phases]', form)
     const start = required<HTMLButtonElement>('.primary', form)
     const meter = required('#taskBytes', form)
+    const copy = form.querySelector<HTMLButtonElement>('#taskDraft')
+    const current = () => here(id) && form.isConnected && modal.open && original.isConnected
+    let inserted = false
     input.value = command?.replace(/^\/task\s*/, '') || ''
     const update = () => {
       const bytes = new TextEncoder().encode(input.value.trim()).length
+      if (copy) copy.hidden = !!input.value || original.value !== draft || !canCopyDraft(draft)
       meter.textContent = bytes + ' / 8192 B'
       meter.classList.toggle('danger', bytes > 8192)
       start.disabled = !bytes || bytes > 8192 || !phases.validity.valid
     }
     form.oninput = update
+    if (copy) copy.onclick = () => {
+      if (!current() || app.pending || busy() || input.value || original.value !== draft || !canCopyDraft(draft)) return
+      inserted = true
+      input.value = draft
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      input.focus()
+    }
     update()
     form.onsubmit = event => {
       event.preventDefault()
       event.stopPropagation()
-      const current = () => here(id) && form.isConnected && modal.open && original.isConnected
       if (busy() || start.disabled || !current() || app.pending) return
       if (app.state.busy) return notice(tr('Finish the current task first'))
       if (previous !== app.state.task) {
@@ -280,7 +293,8 @@ export function backgroundTasks(app: Workspace, view: TaskView) {
           if (!request.current()) return request.reconcile()
           if (current()) {
             modal.close()
-            if (command && command === original.value) {
+            const sentDraft = inserted && original.value === draft && prompt === draft.trim() && canCopyDraft(draft)
+            if ((command && command === original.value) || sentDraft) {
               original.value = ''
               original.dispatchEvent(new Event('input', { bubbles: true }))
               view.setDraft('')
