@@ -39,7 +39,11 @@ impl Restart {
     }
 
     pub(super) fn load(value: &Value) -> Res<Restart> {
-        let Ok(option) = value.get("autoResume") else { return Ok(Self::off()); };
+        let waiting_flag = value.get("waitingForCodex");
+        let Ok(option) = value.get("autoResume") else {
+            if waiting_flag.is_ok() { return Err(INVALID.to_string()); }
+            return Ok(Self::off());
+        };
         let owner = value.field("resumeOwner")?;
         let saved = value.field("resumeConfig")?;
         if option.number()? != 1 || !key(owner) || !key(value.field("revision")?)
@@ -47,7 +51,13 @@ impl Restart {
             || saved.is_empty() || saved.len() > 8192 {
             return Err(INVALID.to_string());
         }
-        let waiting = value.get("waitingForCodex").and_then(|v| v.number()).ok() == Some(1);
+        let waiting = match waiting_flag {
+            Err(_) => false,
+            Ok(flag) => {
+                if flag.number()? != 1 { return Err(INVALID.to_string()); }
+                true
+            }
+        };
         Ok(Restart { identity: saved.to_string(), owner: owner.to_string(), waiting })
     }
 
