@@ -18,6 +18,9 @@ const INTERRUPTED: &str = "The worker stopped. Check the last chat reply before 
 struct Task {
     id: String,
     run: String,
+    // Private storage version. A run can have many requests in flight at
+    // the gateway even after its original process has exited.
+    revision: String,
     prompt: String,
     phases: usize,
     budget: Option<budget::Budget>,
@@ -39,9 +42,11 @@ impl Task {
         let value = json::parse(source)?;
         let phases = value.get("phases")?.number()? as usize;
         let completed = value.get("completed")?.number()? as usize;
+        let revision = if value.get("revision").is_ok() { value.field("revision")? } else { value.field("runId")? };
         let task = Task {
             id: store::name(value.field("id")?)?.to_string(),
             run: store::name(value.field("runId")?)?.to_string(),
+            revision: store::name(revision)?.to_string(),
             prompt: value.field("prompt")?.to_string(),
             phases, completed,
             budget: budget::Budget::load(&value, phases)?,
@@ -65,7 +70,8 @@ impl Task {
     fn render(&self, private: bool) -> String {
         let mut extra = if private {
             let active = if self.active { 1 } else { 0 };
-            format!(",\"active\":{active},\"attempt\":{},\"checkpoint\":{}", q(&self.attempt), q(&self.checkpoint))
+            format!(",\"active\":{active},\"attempt\":{},\"checkpoint\":{},\"revision\":{}",
+                q(&self.attempt), q(&self.checkpoint), q(&self.revision))
         } else { String::new() };
         if let Some(budget) = &self.budget { extra.push_str(&budget.render()); }
         if !self.outline.is_empty() {
@@ -82,9 +88,16 @@ impl Task {
         self.status = status.to_string();
         self.active = active;
         if !active { self.attempt.clear(); }
-        self.updated = now_ms();
         self.error = error.chars().take(512).collect();
-        db::save("task", &self.render(true))
+        self.persist()
+    }
+
+    #[unconfined]
+    fn persist(&mut self) -> Res<()> {
+        let expected = self.revision.clone();
+        self.revision = run_id()?;
+        self.updated = now_ms();
+        write(&expected, &self.render(true))
     }
 
     fn advance(&mut self, report: &str) {
@@ -126,6 +139,16 @@ impl Task {
         }
         Ok(())
     }
+}
+
+// Never retry a failed write with a more recent revision. The caller must
+// reread the task and reconsider the decision under the control lock.
+#[unconfined]
+fn write(expected: &str, value: &str) -> Res<()> {
+    if db::rpc("task-write", expected, value)? != "saved" {
+        return Err(CHANGED.to_string());
+    }
+    Ok(())
 }
 
 // Serialize short progress changes with stop requests. Never hold this
@@ -221,6 +244,7 @@ pub fn start(v: &Value) -> Res<String> {
     // A disconnected tab may know nothing about a newer paused task.
     // Require the same checkpoint the replacement warning described.
     let saved = db::optional("task", 98304)?;
+    let mut revision = String::new();
     if !saved.is_empty() {
         let mut previous = Task::parse(&saved)?;
         previous.recover()?;
@@ -231,9 +255,10 @@ pub fn start(v: &Value) -> Res<String> {
                 return Err(CHANGED.to_string());
             }
         }
+        revision = previous.revision;
     }
     let task = Task {
-        id: id.to_string(), run: run_id()?, prompt: prompt.to_string(), phases, completed: 0,
+        id: id.to_string(), run: run_id()?, revision, prompt: prompt.to_string(), phases, completed: 0,
         status: String::new(), updated: 0, error: String::new(), active: false,
         attempt: String::new(), checkpoint: String::new(), outline: Vec::new(), budget: Some(budget),
     };
@@ -298,7 +323,9 @@ pub fn forget(id: &str) -> Res<()> {
     if !scope::admin() { return Err("Insufficient permissions".to_string()); }
     let _control = control()?;
     let source = db::optional("task", 98304)?;
-    if source.is_empty() || Task::parse(&source)?.id != id { return Ok(()); }
+    if source.is_empty() { return Ok(()); }
+    let task = Task::parse(&source)?;
+    if task.id != id { return Ok(()); }
     let _owner = store::lock_named(OWNER).map_err(|_| "Stop the task before deleting this chat.".to_string())?;
-    db::delete("task")
+    write(&task.revision, "")
 }

@@ -1,0 +1,123 @@
+"""Disposable database and model peer shared by isolated engine tests."""
+
+import json
+from http.server import BaseHTTPRequestHandler
+from queue import Empty
+
+
+ADMIN, OTHER, OPERATOR, VIEWER = (letter * 64 for letter in "abcd")
+ACCOUNTS = {
+    ADMIN: ("default", "admin"), OTHER: ("other", "admin"),
+    OPERATOR: ("default", "operator"), VIEWER: ("default", "viewer"),
+}
+SETTINGS = dict(provider="local", model="fixture", toolProtocol="native", token="",
+                tools="list,read,write,edit,move,mkdir,plugin,remember,propose", steps="2")
+
+
+class Peer(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def respond(self, obj, code=200, pause=None):
+        body = json.dumps(obj).encode()
+        try:
+            self.send_response(code)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if pause is not None:
+                started, release = pause
+                split = len(body) // 2
+                self.wfile.write(body[:split])
+                self.wfile.flush()
+                started.set()
+                if not release.wait(12):
+                    return
+                body = body[split:]
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # A stopped worker or killed engine may have disconnected.
+
+    def task_write(self, rows, data):
+        with self.server.task_lock:
+            value = data["v"]
+            current = json.loads(rows.get("task", "{}"))
+            expected = current.get("revision", current.get("runId", ""))
+            if data["k"] != expected:
+                return "stale"
+            if value:
+                revision = json.loads(value).get("revision")
+                if not isinstance(revision, str) or not revision or revision == expected:
+                    return "stale"
+                rows["task"] = value
+            else:
+                rows.pop("task", None)
+            return "saved"
+
+    def do_POST(self):
+        data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/model":
+            self.server.requests.append(data)
+            try:
+                reply, started, release, partial, finished = self.server.answers.get_nowait()
+            except Empty:
+                return self.respond({}, 503)
+            try:
+                if not partial:
+                    started.set()
+                    if not release.wait(12) or reply is None:
+                        return self.respond({}, 503)
+                choice = dict(message=dict(content=reply)) if isinstance(reply, str) else reply
+                pause = (started, release) if partial else None
+                return self.respond(dict(choices=[choice]), pause=pause)
+            finally:
+                if finished is not None:
+                    finished.set()
+
+        op, key, value = data["op"], data["k"], data["v"]
+        rows = self.server.records.setdefault(data["ns"], {})
+        result = ""
+        if op == "auth":
+            identity = ACCOUNTS.get(key)
+            result = json.dumps(dict(tenant=identity[0], role=identity[1]) if identity else {})
+        elif op == "get":
+            result = rows.get(key, "")
+        elif op == "task-write":
+            result = self.task_write(rows, data)
+        elif key == "task" and op in ("put", "append", "delete"):
+            self.server.unexpected.append(op)
+            return self.respond({}, 400)
+        elif op == "put":
+            rows[key] = value
+        elif op == "append":
+            rows[key] = rows.get(key, "") + value
+            if data["ns"] == "test" and key == "sessions/notes" and self.server.pause_report:
+                expected, saved, release = self.server.pause_report
+                row = json.loads(value)
+                if row["role"] == "assistant" and row["content"] == expected:
+                    self.server.pause_report = None
+                    saved.set()
+                    if not release.wait(12):
+                        return self.respond({}, 503)
+        elif op == "delete":
+            rows.pop(key, None)
+        elif op == "delete-chat":
+            for prefix in ("titles/", "sessions/"):
+                rows.pop(prefix + key, None)
+        elif op == "list":
+            result = "\n".join(k[len(key):] for k in rows.copy() if k.startswith(key))
+        elif op == "load-settings":
+            result = json.dumps(getattr(self.server, "settings", SETTINGS))
+        elif op == "memory-state":
+            result = json.dumps(dict(text="", revision="new"))
+        elif op == "session-list":
+            result = "[]"
+        elif op == "run-guards":
+            result = "{}"
+        elif op == "health":
+            result = "fixture"
+        elif op == "tenants":
+            result = "default\nother"
+        else:
+            self.server.unexpected.append(op)
+            return self.respond({}, 400)
+        self.respond(dict(value=result))

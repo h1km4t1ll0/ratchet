@@ -63,6 +63,8 @@ After an engine restart, opening a chat or checking status never restarts a phas
 
 If the engine stopped after saving the answer but before updating progress, Hex looks for a report from that exact attempt. It can recover one phase without another model call. A recovered final answer marks the task **Done**. A pending stop becomes **Stopped**. Other unfinished tasks stay **Interrupted** until you choose **Resume**.
 
+Every successful checkpoint, stop or budget change replaces the task's private revision. A late update from an earlier process cannot undo a later save. If two writes race, the database accepts one. A rejected call reservation stops before contacting the provider. Refresh the task before deciding whether to resume.
+
 The answer and checkpoint still use separate database writes. Recovery needs the tagged answer in the recent chat history (up to 256 records and 4 MiB on PostgreSQL). Older versions wrote untagged answers. If the answer is missing, untagged or still in transit, check the last reply before resuming. Work without a confirmed checkpoint can repeat.
 
 Starting another task replaces the current task's resume information. The server checks the run and completed count shown in the replacement warning. A stale tab cannot silently discard a newer checkpoint. Earlier replies remain in their original chat. Stop an active task before deleting that chat.
@@ -74,6 +76,8 @@ The [Rattle contracts](../gate/src/tasks.rt) check phase admission against run i
 The recovery contract requires an active attempt, matching run and attempt identities, and the same completed count the worker started from. The engine compares identifiers and checks the stored answer at runtime. The [restart tests](../tests/task_checkpoint.py) interrupt the database write after the answer is visible. They cover stale controls, a concurrent stop, an unrelated tenant and replies that must leave the count unchanged.
 
 The `task_call` contract requires a live, matching attempt and enough capacity to preserve a call for each later phase. It rejects limits above 480. The [engine](../src/tasks/budget.rt) checks the stored identity, computes how many phases remain and records usage. The [budget tests](../tests/task_budget.py) exercise those runtime boundaries, including a failed database write and a restart while a provider call is in flight.
+
+The database enforces [conditional writes](ARCHITECTURE.md#task-revisions). The [SQL tests](../tests/receipts/task-revisions.sql) check competing starts, late updates, deletion and upgrading old records. The engine regression blocks a reservation at the gateway, kills the worker, resumes the task and releases the delayed write after the last report. It checks both the exact stored record and the number of requests that reached the provider.
 
 The [offline HTTP tests](../tests/background_tasks.py) exercise the compiled server with a disposable database peer and scripted provider. They cover cancellation, rejected writes, independent tenants and a provider failure. One test kills the server during phase two after a report too long for ordinary chat history. On resume, it checks that the model gets the first 1,024 characters and that the full report appears once in chat. The tests do not grade the factual accuracy of a model's answer.
 

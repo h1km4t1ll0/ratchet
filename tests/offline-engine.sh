@@ -19,6 +19,7 @@ for suite in runner_frames.py output_limits.py saved_programs.py background_task
         -v "$PWD/tests/output_limits.py:/suite/output_limits.py:ro" \
         -v "$PWD/tests/saved_programs.py:/suite/saved_programs.py:ro" \
         -v "$PWD/tests/background_tasks.py:/suite/background_tasks.py:ro" \
+        -v "$PWD/tests/task_peer.py:/suite/task_peer.py:ro" \
         -v "$PWD/tests/task_checkpoint.py:/suite/task_checkpoint.py:ro" \
         -v "$PWD/tests/task_budget.py:/suite/task_budget.py:ro" \
         -v "$PWD/tests/codex_bridge.py:/suite/codex_bridge.py:ro" \

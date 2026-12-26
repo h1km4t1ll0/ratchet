@@ -147,12 +147,44 @@ REVOKE ALL ON FUNCTION ratchet_private.auth(text,text,jsonb) FROM PUBLIC;
 CREATE OR REPLACE FUNCTION public.ratchet(op text, ns text, k text, v text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, ratchet_private AS $$
 DECLARE result text; previous_note objects%ROWTYPE; next_text text;
+  task_record jsonb;
 BEGIN
   IF ns = '' OR length(ns) > 80 OR length(k) > 160 OR octet_length(v)>2097152 THEN
     RAISE EXCEPTION 'Invalid record';
   END IF;
+  IF k='task' AND op IN ('put','append','delete') THEN
+    RAISE EXCEPTION 'Use task-write for task changes' USING ERRCODE='22023';
+  END IF;
   CASE op
   WHEN 'auth' THEN result := ratchet_private.auth(ns,k,v::jsonb);
+  WHEN 'task-write' THEN
+    -- A client can disconnect while a gateway request is still in flight.
+    -- Only a worker holding the current revision can replace or remove it.
+    IF k IS NULL OR v IS NULL OR (k='' AND v='') OR (k<>'' AND k !~ '^[0-9a-f]{32}$') THEN
+      RAISE EXCEPTION 'Invalid task write' USING ERRCODE='22023';
+    END IF;
+    IF v<>'' THEN
+      -- jsonb cannot represent an escaped NUL in a report. Normalize only
+      -- the comparison copy and retain the engine's exact checkpoint text.
+      task_record := replace(v,E'\\u0000',E'\\uFFFD')::jsonb;
+      IF jsonb_typeof(task_record->'revision') IS DISTINCT FROM 'string'
+        OR task_record->>'revision' !~ '^[0-9a-f]{32}$' OR task_record->>'revision'=k THEN
+        RAISE EXCEPTION 'Invalid task revision' USING ERRCODE='22023';
+      END IF;
+    END IF;
+    IF k='' THEN
+      INSERT INTO objects(space,key,value) VALUES(ns,'task',v) ON CONFLICT DO NOTHING;
+    ELSE
+      SELECT replace(value,E'\\u0000',E'\\uFFFD')::jsonb INTO task_record
+        FROM objects WHERE space=ns AND key='task' FOR UPDATE;
+      IF NOT FOUND OR coalesce(task_record->'revision',task_record->'runId') IS DISTINCT FROM to_jsonb(k) THEN
+        RETURN jsonb_build_object('value','stale');
+      END IF;
+      IF v='' THEN DELETE FROM objects WHERE space=ns AND key='task';
+      ELSE UPDATE objects SET value=v,updated_at=clock_timestamp() WHERE space=ns AND key='task';
+      END IF;
+    END IF;
+    result := CASE WHEN FOUND THEN 'saved' ELSE 'stale' END;
   WHEN 'run-reserve', 'run-record', 'run-publish', 'run-pending' THEN
     result := ratchet_private.job_run(op,ns,k,CASE WHEN op='run-pending' THEN '{}'::jsonb ELSE v::jsonb END);
   WHEN 'report-tool','report-skill','report-preview','report-review','report-enable','report-clock' THEN

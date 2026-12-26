@@ -80,12 +80,6 @@ impl Task {
     pub(super) fn billing(&self) -> Res<Attempt> {
         Ok(Attempt { run: self.run.clone(), id: self.attempt.clone(), allowance: self.allowance()? })
     }
-
-    #[unconfined]
-    fn save_usage(&mut self) -> Res<()> {
-        self.updated = crate::now_ms();
-        crate::db::save("task", &self.render(true))
-    }
 }
 
 impl Attempt {
@@ -108,7 +102,7 @@ impl Attempt {
             return Err(if active && same { EXHAUSTED } else { STALE }.to_string());
         }
         budget.used += 1;
-        task.save_usage()
+        task.persist()
     }
 
     #[unconfined]
@@ -123,6 +117,6 @@ impl Attempt {
         if budget.metered >= budget.used { return Err(STALE.to_string()); }
         budget.tokens += tokens;
         budget.metered += 1;
-        task.save_usage()
+        task.persist()
     }
 }

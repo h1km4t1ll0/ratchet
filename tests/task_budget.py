@@ -3,6 +3,7 @@
 import json
 import time
 import unittest
+from concurrent.futures import Future
 from threading import Event
 
 import background_tasks as fixture
@@ -132,6 +133,66 @@ class TaskBudget(fixture.EngineFixture):
         self.assertEqual(self.db.requests, [])
         self.assertEqual(self.replies(), [])
 
+    def test_stale_reservation_never_reaches_the_provider(self):
+        class StalePeer(fixture.Peer):
+            def task_write(self, rows, data):
+                if data["v"] and json.loads(data["v"])["callsUsed"] == 1:
+                    return "stale"
+                return super().task_write(rows, data)
+
+        self.db.RequestHandlerClass = StalePeer
+        started = self.api("taskStart", **fixture.CHAT)
+        failed = self.wait_for("failed")
+        for task in (started, failed):
+            self.assertNotIn("revision", task)
+            self.assert_budget(task, 4, 0)
+        self.assertIn("progress changed", failed["error"])
+        self.assertEqual(self.db.requests, [])
+        self.assertEqual(self.replies(), [])
+
+    def test_delayed_reservation_cannot_restore_an_old_attempt_after_restart(self):
+        pending, release, outcome = Event(), Event(), Future()
+
+        class DelayedPeer(fixture.Peer):
+            def task_write(self, rows, data):
+                if pending.is_set() or not data["v"] or json.loads(data["v"])["callsUsed"] != 1:
+                    return super().task_write(rows, data)
+                # Pause in transit, before the database checks the revision.
+                pending.set()
+                if not release.wait(30):
+                    outcome.set_exception(TimeoutError("Reservation was never released"))
+                    return "stale"
+                result = super().task_write(rows, data)
+                outcome.set_result(result)
+                return result
+
+        self.db.RequestHandlerClass = DelayedPeer
+        try:
+            run = self.api("taskStart", callLimit=2, **fixture.CHAT)["runId"]
+            self.assertTrue(pending.wait(8), "missing first reservation")
+            self.assertEqual(self.db.requests, [])
+            self.process.kill()
+            self.process.wait(timeout=5)
+            self.launch()
+            paused = self.wait_for("interrupted")
+            self.assertEqual((paused["runId"], paused["completed"]), (run, 0))
+            self.assert_budget(paused, 2, 0)
+            self.answer("New first report.")
+            self.answer("New final report.")
+            self.api("taskResume", runId=run, completed=0)
+            done = self.wait_for("completed")
+            self.assertEqual(done["completed"], 2)
+            self.assert_budget(done, 2, 2)
+            saved = self.db.records["test"]["task"]
+        finally:
+            release.set()
+        verdict = outcome.result(timeout=5)
+        self.assertEqual(self.api("taskStatus"), done)
+        self.assertEqual(self.db.records["test"]["task"], saved)
+        self.assertEqual(verdict, "stale")
+        self.assertEqual(self.replies(), ["New first report.", "New final report."])
+        self.assertEqual(len(self.db.requests), 2)
+
     def test_only_a_wholly_legacy_record_can_start_accounting_at_resume(self):
         self.answer("Initial report.")
         self.answer(None)
@@ -148,6 +209,7 @@ class TaskBudget(fixture.EngineFixture):
             self.assertEqual(len(self.db.requests), 2)
         for field in ("callLimit", "callsUsed", "meteredCalls", "reportedTokens"):
             del task[field]
+        task.pop("revision", None)
         records["task"] = json.dumps(task)
         self.assertNotIn("callLimit", self.api("taskStatus"))
         self.assertEqual(json.loads(records["task"]), task)

@@ -257,6 +257,14 @@ A request such as `{"op":"get","ns":"default","k":"memory","v":""}` returns `{"v
 
 `memory-state` returns the text and revision. `memory-save` and `memory-restore` compare the current revision to `k` before using the replacement text or snapshot ID in `v`. A stale request returns `stale`. Writes through `put` also preserve the previous contents. A single transaction trims the journal to 12 snapshots. Only administrators can fetch or clear the history. Retrieval uses current notes.
 
+### Task revisions
+
+Stop old workers before upgrading the database and engine together. With Compose, stop the engine with `docker compose stop engine` and then run `./ratchet up`. When using `RATCHET_DB_URL`, upgrade the external adapter separately.
+
+In `task-write`, the key is the expected revision and the value is the complete replacement task. An empty key allows insertion only into an empty slot. An empty value deletes only the matching revision. Every replacement carries a fresh 32-character lowercase hexadecimal revision. For older records without a revision, the stored run ID serves as the first expected revision. The engine keeps the revision out of chat and public status responses.
+
+The database compares and writes atomically within one tenant. It returns `saved` on success or `stale` on conflict. Generic `put`, `append` and `delete` cannot change the task. This check covers the task record only. Chat appends, model requests and an initial insert into an empty slot have separate lifetimes. Keep one engine per namespace.
+
 ## Improving behavior
 
 Feedback drafts a rule and example for review. The separate [evaluation loop](../src/evolve.rt) compares instructions on saved examples, checks regressions across repeated runs and records the decision. At least one specific case must fail both baseline runs and pass both candidate runs. Any baseline pass must survive both candidate runs. The decision records the number of reproducible gains in `repeat.confirmed`. Holdouts participate in evaluation but stay out of the optimizer prompt. [changes.rt](../src/changes.rt) creates reviewable source replacements. Installation remains a separate human step.
