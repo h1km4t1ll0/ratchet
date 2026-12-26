@@ -1,0 +1,229 @@
+'use strict'
+
+// The fragment stays out of HTTP request URLs. The viewer has no write requests.
+const key = location.hash.slice(1)
+const byId = id => document.getElementById(id)
+const text = (element, value) => {
+  if (element.textContent !== value) element.textContent = value
+}
+const set = (id, value) => text(byId(id), value)
+const validCount = n => Number.isSafeInteger(n) && n >= 0
+const short = sha => typeof sha === 'string' ? sha.slice(0, 12) : ''
+const stages = new Map([
+  ['starting', 'Preparing checkout'],
+  ['mission', 'Research in progress'],
+  ['applying', 'Applying proposed edits'],
+  ['verifying', 'Checking the patch'],
+  ['ready', 'Ready for review'],
+  ['stopped', 'Mission stopped'],
+])
+const phases = ['Plan the change', 'Locate the edit', 'Check edge cases', 'Propose the patch']
+const rows = phases.map(() => {
+  const row = document.createElement('li')
+  const node = document.createElement('span')
+  node.className = 'node'
+  node.setAttribute('aria-hidden', 'true')
+  const title = document.createElement('bdi')
+  const status = document.createElement('small')
+  row.append(node, title, status)
+  byId('plan').append(row)
+  return { row, node, title, status }
+})
+const stamp = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'medium' })
+
+function elapsed(start, end) {
+  const seconds = Math.max(0, Math.floor((end - start) / 1000))
+  const minutes = Math.floor(seconds / 60)
+  return minutes >= 60 ? Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm' : minutes + 'm ' + seconds % 60 + 's'
+}
+
+function showPlan(task, live, stopped) {
+  const done = task.completed || 0
+  set('progress', done + ' of 4 saved')
+  rows.forEach(({ row, node, title, status }, index) => {
+    const number = index + 1
+    const saved = number <= done
+    const staged = number === task.staged
+    const partner = number === task.partner
+    const working = live && (partner || number === done + 1) && !saved && !staged
+    const state = saved ? 'saved' : staged ? 'staged' : working ? 'active' : 'pending'
+    const label = saved ? 'Saved' : staged ? 'Awaiting publication'
+      : working ? partner ? 'In parallel' : 'Working'
+      : stopped ? 'Unfinished' : live ? 'Queued' : 'Pending'
+    if (row.dataset.state !== state) row.dataset.state = state
+    text(node, saved ? '✓' : String(number))
+    text(title, task.outline?.[index] || phases[index])
+    text(status, label)
+  })
+  const review = task.reviewState
+  const corrected = task.repairs > 0
+  const result = review === 'approved' ? corrected ? 'Approved after correction' : 'Approved'
+    : review === 'rejected' ? 'Rejected'
+    : stopped ? 'Incomplete'
+    : !live ? 'Pending'
+    : review === 'checking' ? corrected ? 'Checking correction' : 'Checking proposal'
+    : review === 'repairing' ? 'Correction requested' : 'Pending'
+  set('review', result)
+  byId('review').toggleAttribute('data-approved', review === 'approved')
+}
+
+function showBudget(task) {
+  const calls = task.callsUsed
+  const limit = task.callLimit || 16
+  const metered = task.meteredCalls
+  const known = validCount(calls)
+  const measured = validCount(metered) && metered > 0 && validCount(task.reportedTokens)
+  set('calls', (known ? calls : '—') + ' / ' + limit)
+  const meter = document.querySelector('meter')
+  meter.max = limit
+  meter.value = known ? calls : 0
+  set('tokens', measured ? task.reportedTokens.toLocaleString('en') : '—')
+  set('coverage', measured ? metered + ' of ' + calls + ' calls metered' : 'No usage reported yet')
+}
+
+function showProof({ stage, mode }, live) {
+  const ready = stage === 'ready'
+  const full = mode === 'full'
+  const verifying = live && stage === 'verifying'
+  const message = stage === 'stopped' ? 'Stopped without a verified draft.'
+    : !full ? (ready ? 'Interfaces checked. ' : verifying ? 'Checking interfaces. ' : 'Interface only. ') +
+      'Engine proof, verdict and offline tests pending.'
+    : ready ? 'Engine proof, verdict and offline tests passed.'
+    : verifying ? 'Checking the engine and running offline tests.'
+    : 'Engine proof, verdict and offline tests pending.'
+  set('proof', message)
+  byId('proof').toggleAttribute('data-passed', ready && full)
+}
+
+let lastDiff = ''
+let lastFiles = ''
+function showEvidence(run) {
+  const files = run.files || []
+  const signature = JSON.stringify(files)
+  if (signature !== lastFiles) {
+    lastFiles = signature
+    byId('files').replaceChildren(...files.map(file => {
+      const item = document.createElement('li')
+      item.textContent = file
+      return item
+    }))
+  }
+  set('note', run.reviewNote || '')
+  byId('note').hidden = !run.reviewNote
+  set('title', run.title || '')
+  set('summary', run.summary || '')
+  set('revision', short(run.revision))
+  byId('proposal').hidden = !(run.title || run.summary || run.diff || run.revision)
+  const diff = run.diff || ''
+  if (lastDiff === diff) return
+  // Leave the selected text and the patch's own scroll position intact on polls.
+  const lines = document.createDocumentFragment()
+  let hunk = false
+  for (const match of diff.matchAll(/[^\n]*\n|[^\n]+$/g)) {
+    // Keep dense patches selectable without allocating a node for every blank line.
+    if (lines.childNodes.length >= 10000) {
+      lines.append(document.createTextNode(diff.slice(match.index)))
+      break
+    }
+    const line = match[0]
+    const span = document.createElement('span')
+    if (line.startsWith('diff --git ')) hunk = false
+    if (line.startsWith('@@')) hunk = true
+    span.className = !hunk ? 'file' : line.startsWith('@@') ? 'hunk'
+      : line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : ''
+    span.textContent = line
+    lines.append(span)
+  }
+  byId('diff').replaceChildren(lines)
+  byId('diff').parentElement.hidden = !diff
+  lastDiff = diff
+}
+
+let snapshot = null
+let error = ''
+function display() {
+  const run = snapshot
+  const terminal = run && (run.stage === 'ready' || run.stage === 'stopped')
+  const stale = run && !terminal && Date.now() - run.updated > 20000
+  const live = !!run && !terminal && !error && !stale
+  const alert = error || (stale ? 'No heartbeat' : '')
+  document.body.toggleAttribute('data-live', live)
+  document.body.toggleAttribute('data-ready', run?.stage === 'ready' && run.mode === 'full')
+  document.body.toggleAttribute('data-alert', !!alert)
+  set('status', alert || (live ? 'Live' : terminal ? 'Finished' : 'Standing by'))
+  byId('empty').hidden = !!run
+  byId('mission').hidden = !run
+  if (!run) {
+    set('emptyTitle', error || 'Waiting for a mission')
+    set('emptyHelp', error === 'Disconnected' ? 'The local viewer is unavailable. Retrying automatically.'
+      : error ? 'Open the private viewer link printed by Ratchet.'
+      : 'The next Hex development mission will appear here.')
+    return
+  }
+  set('warning', alert ? 'Showing the last report. Current progress is unknown.' : '')
+  byId('warning').hidden = !alert
+  if (byId('branch').textContent !== run.branch) byId('request').open = false
+  set('branch', run.branch)
+  set('base', short(run.base))
+  const long = run.goal.length > 146
+  const headline = run.goal.match(/^.{1,145}?[.!?](?=\s)/u)?.[0]
+  set('goal', long ? headline || Array.from(run.goal).slice(0, 110).join('') + '…' : run.goal)
+  set('description', long ? run.goal : '')
+  byId('request').hidden = !long
+  const task = run.task || {}
+  const researching = run.stage === 'mission'
+  const stage = researching && task.reviewState === 'checking' ? 'Reviewing the patch'
+    : researching && task.reviewState === 'repairing' ? 'Correcting the patch'
+    : researching && task.partner ? 'Parallel research'
+    : run.stage === 'ready' && run.mode === 'interface' ? 'Unverified draft'
+    : stages.get(run.stage)
+  set('stage', !terminal && alert ? 'Last known progress' : stage)
+  set('duration', elapsed(run.started, run.updated) + ' elapsed')
+  set('updated', 'Updated ' + stamp.format(run.updated))
+  byId('updated').dateTime = new Date(run.updated).toISOString()
+  showPlan(task, live && researching && !!run.task, run.stage === 'stopped')
+  showBudget(task)
+  showProof(run, live)
+  showEvidence(run)
+}
+
+let loading = false
+async function refresh() {
+  if (loading) return
+  loading = true
+  try {
+    const response = await fetch('/progress', {
+      headers: { Authorization: 'Bearer ' + key },
+      cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(3500),
+    })
+    if (response.status === 401 || response.status === 403) {
+      snapshot = null
+      error = 'Access denied'
+    } else {
+      if (!response.ok) throw Error()
+      const run = await response.json()
+      if (run !== null && (!stages.has(run?.stage) || !validCount(run.started) || !validCount(run.updated)
+          || !Number.isFinite(new Date(run.updated).getTime()) || !['full', 'interface'].includes(run.mode)
+          || !Array.isArray(run.files) || typeof run.branch !== 'string' || typeof run.goal !== 'string'
+          || (run.diff != null && typeof run.diff !== 'string'))) throw Error()
+      snapshot = run
+      error = ''
+    }
+  } catch {
+    error = 'Disconnected'
+  } finally {
+    loading = false
+  }
+  display()
+}
+
+if (/^[a-zA-Z0-9_-]+$/.test(key)) {
+  refresh()
+  setInterval(refresh, 2000)
+  setInterval(() => {
+    if (snapshot && document.body.hasAttribute('data-live') && Date.now() - snapshot.updated > 20000) display()
+  }, 1000)
+} else {
+  error = 'Private link required'
+  display()
+}

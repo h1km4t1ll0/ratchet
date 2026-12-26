@@ -26,6 +26,21 @@ The [development command in Rattle](../src/tasks/mission.rt) starts one four-pha
 
 The mission shares a limit of 16 calls, including review and correction. The host allows 70 minutes for this step. The ordinary command keeps its four-call budget. Use a [checked engine](DEVELOPMENT.md#reuse-a-checked-engine-in-an-isolated-checkout) built from the same revision. The private command requires the source check protocol before spending a call.
 
+## Watch a development mission
+
+Start `./ratchet watch` in one terminal and open the private link it prints. Leave it running. In another terminal, opt a mission into the viewer.
+
+```sh
+./ratchet develop --mission --watch --file src/tasks/restart.rt \
+  "Make the error for an invalid restart record explain which value is missing."
+```
+
+The page follows the newest opted-in mission in this checkout. To follow only one run, use its directory name, for example `./ratchet watch draft-example`. The link works on this computer until you stop the viewer with Ctrl+C. Closing the page or stopping the viewer leaves Hex running.
+
+The plan shows saved reports and concurrent research. Each attempt counts against the shared limit, even if the provider reports no tokens. The model's review and the Rattle build have separate outcomes. With `--verify interface`, the diff remains unverified even when the interface check succeeds. A stale heartbeat means the viewer cannot confirm progress.
+
+The host writes a private `progress.json` in the run directory. Anyone with the local link can read the goal, selected file names, plan, usage, review note and proposed diff. Keep the link private. The viewer binds to IPv4 loopback, offers no write operations and does not serve the checkout, raw conversation or credentials. Runs without `--watch` do not publish snapshots.
+
 ### How a missed match gets corrected
 
 Suppose Hex wants to replace `return false;` in a file where it occurs twice. The [Rattle source check](../src/tasks/patch.rt) tells Hex which edit needs a unique excerpt. Hex gets one chance to include enough surrounding text to identify the right occurrence. This uses the same correction that a reviewer can request. The engine checks the replacement again and asks a fresh reviewer to judge it in context. A second failure ends the mission.

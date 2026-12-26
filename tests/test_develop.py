@@ -162,7 +162,26 @@ class Develop(unittest.TestCase):
         self.assertEqual((self.root / SOURCE).read_text(), "unsaved\n")
         return prompt
 
+    def test_mission_view_is_opt_in_and_cannot_turn_an_interface_check_into_a_verdict(self):
+        self.session.mission.side_effect = mission_receipt
+        self.session.calls = 7
+        def verify_stage(*_):
+            data = json.loads((self.run / "progress.json").read_text())
+            self.assertEqual(data["stage"], "verifying")
+            self.assertNotIn("revision", data)
+            self.assertNotIn("reviewKey", data["task"])
+            self.assertNotIn("prompt", data["task"])
+            self.assertNotIn("<script>", json.dumps(data))
+        self.verify.side_effect = verify_stage
+        develop.propose(self.root, self.run, [SOURCE], "Fix the counter", "interface", mission=True, watch=True)
+        view = json.loads((self.run / "progress.json").read_text())
+        self.assertEqual((view["stage"], view["mode"], view["task"]["callsUsed"]), ("ready", "interface", 7))
+        self.assertEqual(view["revision"], self.git("rev-parse", "HEAD", folder=self.run / "checkout"))
+        self.assertEqual(view["diff"], (self.run / "change.diff").read_text())
+        self.assert_single_mission()
+
     def test_mission_checks_only_the_final_proposal_and_keeps_research_out_of_the_draft(self):
+        self.addCleanup(lambda: self.assertFalse((self.run / "progress.json").exists()))
         task = "Fix the counter. " + "Preserve the boundary. " * 160 + "Use the second value."
         clone = self.run / "checkout"
         base = self.git("rev-parse", "HEAD")

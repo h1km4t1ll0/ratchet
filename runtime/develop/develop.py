@@ -1,6 +1,7 @@
 """Ask Hex for an edit, verify it in a private checkout and stop for review."""
 
 import argparse
+from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "runtime/develop"))
 from checkout import Checkout
+from progress import Progress
 from session import HexSession, check_stage
 from verify import verify
 
@@ -150,12 +152,20 @@ Review the diff, the contracts and the behavior before publishing. Nothing was p
 """
 
 
-def propose(root, run, files, task, mode, mission=False):
+def propose(root, run, files, task, mode, mission=False, watch=False):
     if mode not in ("full", "interface"):
         raise ValueError("Unknown verification mode.")
+    if watch and not mission:
+        raise ValueError("Use --watch with --mission.")
     candidate = Checkout(root, run, files)
     sources = candidate.sources()
     prompt = request(task, sources, mission)
+    viewer = Progress(run, task, candidate.files, candidate.base, mode) if watch else nullcontext()
+    with viewer as progress:
+        _prepare(root, run, candidate, sources, prompt, mode, mission, progress)
+
+
+def _prepare(root, run, candidate, sources, prompt, mode, mission, progress):
     workspace = run / "workspace"
     workspace.mkdir()
     for path, text in sources.items():
@@ -168,7 +178,10 @@ def propose(root, run, files, task, mode, mission=False):
     with HexSession(root, workspace, 4) as session:
         if mission:
             check_stage(workspace, sources)
-            receipt = session.mission(prompt)
+            with progress.observe(session) if progress else nullcontext():
+                receipt = session.mission(prompt)
+            if progress:
+                progress.update("applying", task=receipt["task"], reviewNote=receipt["task"]["reviewNote"])
             (run / "mission.json").write_text(json.dumps(receipt, ensure_ascii=False), encoding="utf-8")
             answer = receipt["reports"][-1]
         else:
@@ -184,6 +197,8 @@ def propose(root, run, files, task, mode, mission=False):
     candidate.apply(proposal["edits"])
     diff = candidate.diff()
     (run / "change.diff").write_bytes(diff.encode())
+    if progress:
+        progress.update("verifying", title=proposal["title"], summary=proposal["summary"], diff=diff)
     print(f"Checking the proposed change ({mode})...", flush=True)
     verify(root, candidate.path, run, mode)
     if candidate.diff() != diff:
@@ -191,6 +206,8 @@ def propose(root, run, files, task, mode, mission=False):
     revision = candidate.commit(proposal["title"])
     draft = _draft(candidate, revision, proposal, calls, mode, receipt)
     (run / "PR.md").write_text(draft, encoding="utf-8")
+    if progress:
+        progress.update("ready", revision=revision)
     print(f"Local branch {candidate.branch} at {revision} in {candidate.path}")
     if mode == "interface":
         print("Interface only. Engine proof, verdict and offline tests are pending.")
@@ -205,6 +222,8 @@ def main():
                         help="Full verdict and offline tests (default), or interface only with proof still pending.")
     parser.add_argument("--mission", action="store_true",
                         help="Plan, research and independently review one proposed patch. Up to 16 Codex calls.")
+    parser.add_argument("--watch", action="store_true",
+                        help="Share this mission's goal, progress, review and diff with ./ratchet watch.")
     parser.add_argument("task", help="Describe a small change for Hex.")
     args = parser.parse_args()
     os.umask(0o077)
@@ -216,7 +235,7 @@ def main():
         parent.mkdir(parents=True, exist_ok=True)
         run = Path(tempfile.mkdtemp(dir=parent, prefix="draft-"))
         print(f"Run directory: {run}", flush=True)
-        propose(ROOT, run, args.file, args.task, args.verify, mission=args.mission)
+        propose(ROOT, run, args.file, args.task, args.verify, mission=args.mission, watch=args.watch)
     except KeyboardInterrupt:
         sys.exit("Cancelled. Check the run directory before starting another request.")
     except (ValueError, OSError, RuntimeError) as error:

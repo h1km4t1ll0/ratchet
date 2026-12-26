@@ -34,6 +34,10 @@ if [ "${1:-}" = compare-repair ]; then
 fi
 
 cd "$(dirname "$0")"
+if [ "${1:-}" = watch ]; then
+    shift
+    exec python3 -I -B runtime/develop/watch.py "$@"
+fi
 if [ "${1:-}" = develop ]; then
     shift
     exec python3 -I -B runtime/develop/develop.py "$@"

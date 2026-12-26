@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+
+const origin = 'http://127.0.0.1:51387'
+const assets = new Map([
+  ['/', 'runtime/develop/watch.html'],
+  ['/watch.js', 'runtime/develop/watch.js'],
+  ['/watch.css', 'runtime/develop/watch.css'],
+  ['/mark.svg', 'web/mark.svg'],
+  ['/hex.webp', 'web/hex.webp'],
+])
+const key = 'private-test_fragment-123'
+const now = Date.UTC(2026, 11, 19, 12)
+const injection = '<img src="/probe" onerror="window.injected = true">'
+const run = {
+  branch: 'hex/draft-watch', base: 'a'.repeat(40), mode: 'full', stage: 'mission',
+  goal: 'Review ' + injection, files: ['src/tasks/' + 'a'.repeat(70) + '.rt'], started: now - 90000, updated: now,
+  task: { completed: 1, partner: 3, callsUsed: 4, callLimit: 16, meteredCalls: 3, reportedTokens: 5124,
+    outline: ['Identify the input', 'Check the source', injection, 'Propose the change'] },
+}
+const patch = {
+  ...run, stage: 'verifying', title: 'Validate the results', summary: injection, reviewNote: 'Checked ' + injection,
+  diff: 'diff --git a/src/lib.rt b/src/lib.rt\n@@ -1 +1 @@\n-previous\n+' + injection + 'x'.repeat(180) + '\n',
+  task: { ...run.task, completed: 4, partner: undefined, callsUsed: 8, repairs: 1, reviewState: 'approved' },
+}
+
+// Use a different context from the signed-in chat. Every request stays in the fixture.
+export async function checkDevelopWatch(browser) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
+  try {
+    const page = await context.newPage()
+    page.setDefaultTimeout(7500)
+    const errors = [], requests = []
+    let payload = null, status = 403
+    page.on('pageerror', e => errors.push(e.message))
+    await context.route('**/*', route => {
+      const req = route.request()
+      const headers = req.headers()
+      const url = new URL(req.url())
+      if (req.method() !== 'GET' || url.origin !== origin || url.search || headers.cookie || headers.referer?.includes(key))
+        errors.push('Unexpected viewer request ' + req.url())
+      if (url.pathname === '/progress') {
+        requests.push(headers.authorization)
+        return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(payload) })
+      }
+      const asset = assets.get(url.pathname)
+      if (!asset || headers.authorization) {
+        errors.push('Unexpected asset or authorization ' + req.url())
+        return route.abort()
+      }
+      return route.fulfill({ path: fileURLToPath(new URL('../../' + asset, import.meta.url)), headers: {
+        'Content-Security-Policy': "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none'",
+        'Cache-Control': 'no-store',
+      } })
+    })
+    await page.clock.install({ time: now - 60000 })
+    await page.clock.pauseAt(now)
+    const visible = (selector, label) => page.locator(selector).filter({ hasText: label }).waitFor()
+    const poll = async (value, code = 200) => {
+      payload = value
+      status = code
+      const count = requests.length
+      const [response] = await Promise.all([
+        page.waitForResponse(origin + '/progress'),
+        page.clock.fastForward(2000),
+      ])
+      await response.finished()
+      assert.equal(requests.length, count + 1)
+    }
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+      [...document.querySelectorAll('.plan, #plan, aside, #proposal, pre')].every(el => el.getBoundingClientRect().right <= innerWidth))
+    const inert = async () => {
+      assert.equal(await page.locator('body[data-live], #plan [data-state=active], #proof[data-passed]').count(), 0)
+      assert.doesNotMatch(await page.innerText('#proof'), /passed/)
+    }
+
+    await page.goto(origin)
+    await visible('#status', 'Private link required')
+    assert.deepEqual(requests, [])
+    await page.goto(origin + '/#' + key)
+    await page.reload()
+    await visible('#status', 'Access denied')
+    assert.ok(await page.locator('#mission').isHidden())
+    await poll(null)
+    await visible('#emptyTitle', 'Waiting for a mission')
+    await poll(run)
+    await visible('#stage', 'Parallel research')
+    assert.equal(await page.innerText('#status'), 'Live')
+    assert.equal(await page.innerText('#goal'), run.goal)
+    assert.equal(await page.innerText('#progress'), '1 of 4 saved')
+    assert.deepEqual(await page.locator('#plan li').evaluateAll(rows => rows.map(r => r.dataset.state)),
+      ['saved', 'active', 'active', 'pending'])
+    assert.equal(await page.innerText('#calls'), '4 / 16')
+    assert.equal(await page.innerText('#tokens'), '5,124')
+    assert.equal(await page.innerText('#coverage'), '3 of 4 calls metered')
+    assert.equal(await page.locator('meter').evaluate(el => el.value), 4)
+    assert.ok(await fits())
+    await page.setViewportSize({ width: 320, height: 640 })
+    assert.ok(await fits())
+    await poll(null, 503)
+    await visible('#status', 'Disconnected')
+    await inert()
+    assert.ok(await page.locator('#warning').isVisible())
+    assert.equal(await page.innerText('#branch'), run.branch)
+    await poll({ ...run, updated: now - 30000 })
+    await visible('#status', 'No heartbeat')
+    await inert()
+
+    await poll(patch)
+    await visible('#stage', 'Checking the patch')
+    assert.equal(await page.innerText('#review'), 'Approved after correction')
+    assert.equal(await page.innerText('#note'), patch.reviewNote)
+    assert.equal(await page.textContent('#diff'), patch.diff)
+    assert.equal(await page.locator('#diff .added').count(), 1)
+    assert.equal(await page.locator('#diff .removed').count(), 1)
+    assert.equal(await page.locator('#mission img, #mission script, #mission [onerror]').count(), 0)
+    assert.equal(await page.evaluate(() => window.injected), undefined)
+    assert.ok(await fits(), 'Wide source lines must scroll inside the patch on mobile')
+    const selection = () => page.evaluate(() => [window.getSelection().toString(), document.querySelector('pre').scrollLeft])
+    await page.evaluate(() => {
+      window.getSelection().selectAllChildren(document.querySelector('#diff .removed'))
+      document.querySelector('pre').scrollLeft = 64
+    })
+    const before = await selection()
+    assert.match(before[0], /previous/)
+    assert.ok(before[1] > 0)
+
+    await poll({ ...patch, stage: 'stopped' })
+    await visible('#stage', 'Mission stopped')
+    await inert()
+    assert.deepEqual(await selection(), before, 'Refreshing an unchanged patch must preserve selection and scroll')
+    await poll({ ...patch, stage: 'ready', mode: 'interface', revision: 'd'.repeat(40) })
+    await visible('#stage', 'Unverified draft')
+    await inert()
+    assert.match(await page.innerText('#proof'), /proof.*pending/)
+    await poll({ ...patch, stage: 'ready', revision: 'e'.repeat(40) })
+    await visible('#stage', 'Ready for review')
+    assert.match(await page.innerText('#proof[data-passed]'), /proof.*passed/)
+    assert.ok(await fits())
+    await poll({ ...run, branch: 'hex/draft-another', stage: 'starting', task: undefined, updated: now + 18000 })
+    await visible('#branch', 'hex/draft-another')
+    assert.ok(await page.locator('#proposal').isHidden())
+    for (const selector of ['#title', '#summary', '#diff', '#note', '#revision'])
+      assert.equal(await page.textContent(selector), '', 'Previous mission remained in ' + selector)
+    assert.equal(await page.innerText('#calls'), '— / 16')
+    assert.equal(await page.innerText('#tokens'), '—')
+    assert.equal(await page.locator('#proof[data-passed], #review[data-approved]').count(), 0)
+    assert.ok(requests.every(auth => auth === 'Bearer ' + key))
+    assert.ok(!(await page.content()).includes(key))
+    assert.deepEqual(errors, [])
+    console.log('PASS  the private mission viewer distinguishes fresh progress, verification and isolated drafts at 320px')
+  } finally {
+    await context.close()
+  }
+}

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="dark">
+  <title>Hex missions · Ratchet</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/watch.css">
+  <script defer src="/watch.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap top">
+      <img src="/mark.svg" width="27" height="27" alt="">
+      <strong>Ratchet</strong>
+      <span class="crumb">Hex missions</span>
+      <span id="status" role="status">Connecting</span>
+    </div>
+  </header>
+  <main class="wrap">
+    <div id="empty">
+      <span class="hex" aria-hidden="true"></span>
+      <h1 id="emptyTitle">Connecting to Hex</h1>
+      <p id="emptyHelp">Looking for a local development mission.</p>
+    </div>
+    <div id="mission" hidden>
+      <div class="intro">
+        <div>
+          <div class="refs">
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="4" cy="3" r="2"/><circle cx="4" cy="13" r="2"/><circle cx="12" cy="3" r="2"/>
+              <path d="M4 5v6M12 5c0 5-6 2-8 6"/>
+            </svg>
+            <bdi id="branch"></bdi>
+            <span>from <bdi id="base"></bdi></span>
+          </div>
+          <h1 id="goal"></h1>
+          <details id="request" hidden>
+            <summary>Full request</summary>
+            <p id="description"></p>
+          </details>
+          <div class="activity">
+            <strong id="stage" aria-live="polite"></strong>
+            <span id="duration"></span>
+            <time id="updated"></time>
+          </div>
+        </div>
+        <span class="hex" aria-hidden="true"></span>
+      </div>
+      <p id="warning" role="status" hidden></p>
+      <div class="columns">
+        <section class="plan" aria-labelledby="planTitle">
+          <div class="heading">
+            <h2 id="planTitle">Mission plan</h2>
+            <span id="progress"></span>
+          </div>
+          <ol id="plan"></ol>
+          <div class="review">
+            <div class="heading">
+              <h3>Model review</h3>
+              <span id="review"></span>
+            </div>
+            <p id="note" hidden></p>
+          </div>
+        </section>
+        <aside aria-label="Run details">
+          <section>
+            <div class="heading">
+              <h2>Codex calls</h2>
+              <strong id="calls"></strong>
+            </div>
+            <meter min="0" max="16" value="0" aria-label="Calls used"></meter>
+            <div class="usage">Reported tokens <strong id="tokens"></strong></div>
+            <small id="coverage"></small>
+          </section>
+          <section>
+            <h2>Rattle verification</h2>
+            <p id="proof"></p>
+          </section>
+          <section>
+            <h2>Selected files</h2>
+            <ul id="files"></ul>
+          </section>
+        </aside>
+      </div>
+      <section id="proposal" aria-label="Proposed changes" hidden>
+        <div class="heading">
+          <h2>Proposed changes</h2>
+          <bdi id="revision"></bdi>
+        </div>
+        <h3 id="title"></h3>
+        <p id="summary"></p>
+        <pre tabindex="0" aria-label="Proposed patch" hidden><code id="diff"></code></pre>
+      </section>
+    </div>
+  </main>
+  <footer class="wrap">Local, read-only view. Changes stay in a private checkout until you publish them.</footer>
+</body>
+</html>

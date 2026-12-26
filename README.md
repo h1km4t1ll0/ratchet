@@ -90,6 +90,8 @@ Add `--mission` to have Hex plan the change and investigate the code and its edg
 
 Ratchet applies the proposed edit in a separate local Git repository, runs the Rattle verdict and offline tests, then prepares a branch, diff and PR draft for human review. Your working tree and running tenant stay untouched. [See the checks, data boundaries and low-memory option](docs/DEVELOP.md).
 
+Want to see Hex work? Start `./ratchet watch` in another terminal and add `--watch` to your development mission. The [local viewer](docs/DEVELOP.md#watch-a-development-mission) shows parallel research, Codex usage, the proposed diff and which Rattle checks passed.
+
 ## Why Rattle?
 
 An agent that edits its own code needs an independent way to check its work. **Rattle makes proof checking part of the build.** We can state a rule once, then let the compiler check every proposed implementation against it.
