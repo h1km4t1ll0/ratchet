@@ -218,7 +218,7 @@ fn phase(run: &str, claim: &str, contact: &Contact) -> Res<bool> {
 // Never retain control or the workspace while waiting for the clock.
 // The task owner remains live so a replacement cannot take its place.
 #[unconfined]
-fn await_observation(run: &str, claim: &str) -> Res<bool> {
+fn await_observation(run: &str, claim: &str, contact: &mut Contact) -> Res<bool> {
     let mut revision = String::new();
     loop {
         let task = {
@@ -233,7 +233,13 @@ fn await_observation(run: &str, claim: &str) -> Res<bool> {
             revision = task.revision.clone();
             task
         };
-        task.pacing.sleep()?;
+        // A boot worker can start unpaired. Pin the first observed host now,
+        // even if the next report is hours away. Only check local files
+        // between the minute-by-minute reads of the tenant checkpoint.
+        for _ in 0..60 {
+            if task.restart.waiting { let _ = contact.attach(); }
+            if !task.pacing.sleep_tick()? { break; }
+        }
     }
 }
 
@@ -288,7 +294,7 @@ pub(super) fn run(run: &str, claim: &str, timed: bool, waiting: bool, mut contac
     // Let other work use the tenant between phases. Do not retry a model
     // call on failure. Only waiting to acquire the workspace is retried.
     loop {
-        if timed && !await_observation(run, claim)? { return Ok(()); }
+        if timed && !await_observation(run, claim, &mut contact)? { return Ok(()); }
         if waiting && !await_pairing(run, claim, &mut contact)? { return Ok(()); }
         {
             let Some(_workspace) = workspace(run, claim)? else { return Ok(()); };

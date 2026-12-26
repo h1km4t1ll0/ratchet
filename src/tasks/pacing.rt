@@ -115,18 +115,17 @@ impl Pacing {
         Ok(())
     }
 
-    // Check only a local marker each second. Re-read the tenant checkpoint
-    // once a minute, at the exact deadline or when Stop requests attention.
+    // Let the idle worker check its local bridge once a second. Only the
+    // deadline or a Stop hint needs an earlier database read.
     #[unconfined]
-    pub(super) fn sleep(&self) -> Res<()> {
-        let path = scope::temp(WAKE);
-        for _ in 0..60 {
-            let now = now_ms();
-            if gate::tasks::task_due(now, self.deadline) || fs::exists(&path).map_err(ioerr)? { break; }
-            let remaining = self.deadline - now;
-            let delay = if remaining < 1000 { remaining } else { 1000 };
-            std::thread::sleep(std::time::Duration::from_millis(delay));
+    pub(super) fn sleep_tick(&self) -> Res<bool> {
+        let now = now_ms();
+        if gate::tasks::task_due(now, self.deadline) || fs::exists(scope::temp(WAKE)).map_err(ioerr)? {
+            return Ok(false);
         }
-        Ok(())
+        let remaining = self.deadline - now;
+        let delay = if remaining < 1000 { remaining } else { 1000 };
+        std::thread::sleep(std::time::Duration::from_millis(delay));
+        Ok(true)
     }
 }

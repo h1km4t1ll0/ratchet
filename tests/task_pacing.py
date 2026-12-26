@@ -24,16 +24,16 @@ class TaskPacing(fixture.RestartFixture):
         events = [json.loads(row) for row in self.rows["sessions/notes"].splitlines()]
         return [event["time"] for event in events if "taskReport" in event][index]
 
-    def simulate_outage(self):
-        # The engine is down. Shift both persisted clocks and the matching
-        # transcript by the same amount to simulate several missed intervals.
+    def simulate_outage(self, elapsed=10 * MINUTE):
+        # The engine is down. Age both persisted clocks and the matching
+        # transcript by the same amount without changing the observation gap.
         saved = json.loads(self.rows["task"])
         for key in ("updated", "lastReportAt", "nextPhaseAt"):
-            saved[key] -= 10 * MINUTE
+            saved[key] -= elapsed
         self.rows["task"] = json.dumps(saved)
         events = [json.loads(row) for row in self.rows["sessions/notes"].splitlines()]
         for row in events:
-            row["time"] -= 10 * MINUTE
+            row["time"] -= elapsed
         self.rows["sessions/notes"] = "".join(json.dumps(row) + "\n" for row in events)
 
     def assert_deadline(self, task, completed, minutes, waiting):
@@ -202,6 +202,40 @@ class TaskPacing(fixture.RestartFixture):
             done = self.wait_for("completed")
             self.assertEqual(len(requests), 2)
         self.assertEqual((done["callsUsed"], done["meteredCalls"], done["reportedTokens"]), (3, 3, 51))
+        self.assertEqual(self.replies(), [fixture.FIRST, SECOND, fixture.FINAL])
+        self.assertEqual(self.db.requests, [])
+
+    def test_first_host_paired_during_a_restarted_gap_cannot_be_replaced_silently(self):
+        self.db.settings = dict(self.db.settings, codex="on")
+        with self.bridge(fixture.FIRST):
+            self.checkpoint(codex=True, **OBSERVE)
+        self.simulate_outage(MINUTE - 15000)
+        self.restart()
+        waiting = self.wait_for_gap(1)
+        checkpoint = self.rows["task"]
+        with self.bridge() as first:
+            # Keep the first host available across two worker polls. No model
+            # request or workspace reservation is needed to pin the pairing.
+            time.sleep(2)
+            self.api("rename", id="notes", input="Checking a timed observation")
+            self.assertEqual(self.api("taskStatus"), waiting)
+            self.assertEqual(first, [])
+        with self.bridge(SECOND, fixture.FINAL) as replacement:
+            self.assertEqual(self.api("taskStatus"), waiting)
+            self.assertEqual(self.rows["task"], checkpoint)
+            failed = self.wait_for("failed", timeout=20)
+            self.assertIn("model connection changed", failed["error"])
+            self.assertEqual(failed["nextPhaseAt"], waiting["nextPhaseAt"])
+            self.assertEqual((failed["callsUsed"], failed["meteredCalls"], failed["reportedTokens"]), (1, 1, 17))
+            self.assertEqual(self.replies(), [fixture.FIRST])
+            self.assertEqual(replacement, [])
+
+            # A deliberate resume can pin the new host once the gap has elapsed.
+            self.assert_released(time.monotonic())
+            self.api("taskResume", runId=waiting["runId"], completed=1)
+            done = self.wait_for("completed")
+            self.assertEqual((done["completed"], done["callsUsed"]), (3, 3))
+            self.assertEqual(len(replacement), 2)
         self.assertEqual(self.replies(), [fixture.FIRST, SECOND, fixture.FINAL])
         self.assertEqual(self.db.requests, [])
 
