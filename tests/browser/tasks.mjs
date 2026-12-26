@@ -10,6 +10,9 @@ export async function checkBackgroundTask(page) {
   ] }
   const changes = []
   const rows = []
+  const delayedId = 'd'.repeat(32)
+  const resumed = Promise.withResolvers()
+  const deliverResume = Promise.withResolvers()
   let release, ready
   const held = new Promise(resolve => { release = resolve })
   const polling = new Promise(resolve => { ready = resolve })
@@ -39,6 +42,12 @@ export async function checkBackgroundTask(page) {
     } else if (req.op === 'taskResume') {
       model.busy = true
       model.task = { ...model.task, status: 'running', error: '', updated: Date.now() }
+      if (model.task.runId === delayedId) {
+        const snapshot = model.task
+        resumed.resolve()
+        await deliverResume.promise
+        return reply(snapshot)
+      }
     }
     return reply(model.task)
   }
@@ -139,8 +148,38 @@ export async function checkBackgroundTask(page) {
     assert.ok(await draft.evaluate(el => el === document.activeElement))
     assert.deepEqual(changes.slice(2), [{ op: 'taskResume', runId, completed: 1 }])
     console.log('PASS  read-only task review, stale status after Stop, explicit resume, progress, reload and separate drafts')
+
+    // The worker has resumed, but the response is still in flight. A fresh
+    // state from navigation must let the admin stop that exact run now.
+    model.task = { ...model.task, runId: delayedId, status: 'stopped', completed: 2, updated: Date.now() }
+    await checkpoint(page)
+    await page.reload()
+    await card.locator('[data-act=taskResume]').click()
+    await resumed.promise
+    await page.locator('#rail [data-id=other]').click()
+    await page.waitForURL('**/#/chats/other')
+    await page.locator('#top [data-act=open]').click()
+    await page.waitForURL('**/#/chats/' + id)
+    await card.locator('[data-act=taskStop]').click()
+    await page.locator('.task-card[data-status=stopping]').waitFor()
+    assert.deepEqual(changes.slice(3), [
+      { op: 'taskResume', runId: delayedId, completed: 2 },
+      { op: 'taskStop', runId: delayedId, completed: 2 },
+    ])
+    const late = page.waitForResponse(r => r.url() === base + '/api' && r.request().postDataJSON().op === 'taskResume')
+    deliverResume.resolve()
+    await (await late).finished()
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    assert.equal(await card.getAttribute('data-status'), 'stopping')
+    assert.equal(await card.locator('button').count(), 0)
+    model.busy = false
+    model.task = { ...model.task, status: 'stopped', updated: Date.now() }
+    await card.locator('[data-act=taskResume]').waitFor()
+    assert.equal(changes.length, 5)
+    console.log('PASS  Stop survives chat navigation and a delayed Resume response for the same run')
   } finally {
     release()
+    deliverResume.resolve()
     await page.unroute(base + '/api', handler)
     await page.setViewportSize(size)
   }

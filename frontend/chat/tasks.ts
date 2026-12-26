@@ -40,16 +40,45 @@ interface TaskView {
   setDraft(text: string): void
 }
 
+type TaskCommand = 'taskStart' | 'taskResume' | 'taskStop'
+
+// Returning to a chat gives us a new state object, even if the worker has
+// not moved. Suppress duplicate clicks on the same recorded checkpoint.
+function sameCheckpoint(a: State['task'], b: State['task']) {
+  return a?.id === b?.id && a?.runId === b?.runId && a?.status === b?.status &&
+    a?.completed === b?.completed && a?.updated === b?.updated
+}
+
 // The worker owns progress. Viewing a card, polling it or reopening a chat
 // never submits a phase, even when the last worker was interrupted.
 export function backgroundTasks(app: Workspace, view: TaskView) {
   const { api, modal, notice, dialog } = app
   const { wait } = formState(app)
-  let polling = false
-  let changing = false
+  let polling: { state: State; task: State['task'] } | undefined
+  let changing: { task: State['task']; op: TaskCommand } | undefined
   let refresh = false
   let missed = false
   const here = (id: string) => app.page === 'chat' && app.chatId === id && app.user.role === 'admin'
+  const busy = () => !!changing && sameCheckpoint(changing.task, app.state.task)
+
+  // A fresh running card may need Stop while an earlier Resume response
+  // is still in flight. Only the latest request may update or unlock it.
+  function begin(op: TaskCommand) {
+    const state = app.state, id = app.chatId
+    const request = { task: state.task, op }
+    changing = request
+    polling = undefined
+    return {
+      current: () => changing === request && state === app.state && state.task === request.task &&
+        here(id) && !app.pending && (op === 'taskStop' || !state.busy),
+      reconcile() {
+        if (changing === request) refresh = true
+      },
+      finish() {
+        if (changing === request) changing = undefined
+      },
+    }
+  }
 
   // A slow message read must not hold up Stop. Only the exact progress
   // snapshot that requested it may refresh this thread.
@@ -70,8 +99,7 @@ export function backgroundTasks(app: Workspace, view: TaskView) {
   function show(task: BackgroundTask | null, start = false) {
     const state = app.state
     const previous = state.task
-    const changed = previous?.runId !== task?.runId || previous?.status !== task?.status ||
-      previous?.completed !== task?.completed || previous?.error !== task?.error
+    const changed = !sameCheckpoint(previous, task) || previous?.error !== task?.error
     if (!changed && !missed) return
     state.task = task
     if (taskActive(previous) && !taskActive(task) && !app.pending) state.busy = false
@@ -84,20 +112,28 @@ export function backgroundTasks(app: Workspace, view: TaskView) {
   }
 
   async function poll() {
-    if (polling || changing || document.hidden || !app.state || app.user.role !== 'admin') return
+    if (document.hidden || !app.state || app.user.role !== 'admin' || app.pending) return
     const state = app.state, previous = state.task
-    if (!refresh && !missed && !taskActive(previous)) return
-    polling = true
+    // A worker can report progress before the browser receives Resume or
+    // Stop. Leave the start form's submission and draft with its owner.
+    const command = busy() ? changing?.op : undefined
+    if (command === 'taskStart') return
+    if (!command && !refresh && !missed && !taskActive(previous)) return
+    if (polling?.state === state && polling.task === previous) return
+    const request = { state, task: previous }
+    polling = request
+    const current = () => polling === request && app.state === state && state.task === previous && !app.pending
     try {
       const task = await api('taskStatus')
-      if (changing || app.state !== state || state.task !== previous) return
+      if (!current()) return
       refresh = false
       show(task)
     } catch (e) {
-      if (!refresh && app.state === state) notice(errorMessage(e))
+      if (!current()) return
+      if (!refresh) notice(errorMessage(e))
       refresh = true
     } finally {
-      polling = false
+      if (polling === request) polling = undefined
     }
   }
   setInterval(poll, 1200)
@@ -105,12 +141,13 @@ export function backgroundTasks(app: Workspace, view: TaskView) {
 
   function open(command?: string) {
     const id = app.chatId
-    if (!here(id) || changing || app.pending) return
+    if (!here(id) || busy() || app.pending) return
     const previous = app.state.task
     if (taskActive(previous)) {
       find('.task-card')?.focus()
       return notice(tr('A background task is already running.'))
     }
+    if (app.state.busy) return notice(tr('Finish the current task first'))
     if (app.state.config.provider === 'offline') {
       return dialog(tr('Connect a model'), `<p>${tr('Connect a model for this task.')}</p>
         ${button('picker', 'model', tr('Select model'), '', 'primary')}`)
@@ -148,7 +185,8 @@ export function backgroundTasks(app: Workspace, view: TaskView) {
       event.preventDefault()
       event.stopPropagation()
       const current = () => here(id) && form.isConnected && modal.open && original.isConnected
-      if (changing || start.disabled || !current() || app.pending) return
+      if (busy() || start.disabled || !current() || app.pending) return
+      if (app.state.busy) return notice(tr('Finish the current task first'))
       if (previous !== app.state.task) {
         start.disabled = true
         required('.hex-error', form).textContent = tr('Task progress changed. Refresh before resuming.')
@@ -156,12 +194,13 @@ export function backgroundTasks(app: Workspace, view: TaskView) {
       }
       const prompt = input.value.trim()
       void wait(form, start, tr('Working'), async () => {
-        changing = true
+        const request = begin('taskStart')
         try {
           const reviewed = previous && resumable(previous)
             ? { runId: previous.runId, completed: previous.completed } : {}
           const task = await api('taskStart', { id, prompt, phases: phases.valueAsNumber, ...reviewed })
           if (!task || task.id !== id) throw Error(tr('Could not confirm the task result'))
+          if (!request.current()) return request.reconcile()
           if (current()) {
             modal.close()
             if (command && command === original.value) {
@@ -170,13 +209,12 @@ export function backgroundTasks(app: Workspace, view: TaskView) {
               view.setDraft('')
             }
           }
-          if (previous === app.state.task && here(id)) show(task, true)
-          else refresh = true
+          show(task, true)
         } catch (e) {
-          refresh = true
-          throw e
+          request.reconcile()
+          if (request.current() && current()) throw e
         } finally {
-          changing = false
+          request.finish()
         }
       })
     }
@@ -184,19 +222,20 @@ export function backgroundTasks(app: Workspace, view: TaskView) {
 
   async function change(op: 'taskResume' | 'taskStop', runId: string, button?: HTMLButtonElement) {
     const task = app.state.task
-    if (!task || changing || !here(task.id) || task.runId !== runId || !button?.isConnected || button.disabled ||
+    if (!task || busy() || app.pending || !here(task.id) || task.runId !== runId || !button?.isConnected || button.disabled ||
         (op === 'taskStop' ? task.status !== 'running' : !resumable(task))) return
-    changing = true
+    if (op === 'taskResume' && app.state.busy) return notice(tr('Finish the current task first'))
+    const request = begin(op)
     button.disabled = true
     try {
       const next = await api(op, { runId, completed: task.completed })
-      if (task === app.state.task) show(next)
-      else refresh = true
+      if (request.current() && next?.id === task.id && next.runId === runId) show(next)
+      else request.reconcile()
     } catch (e) {
-      refresh = true
-      if (here(task.id)) notice(errorMessage(e))
+      request.reconcile()
+      if (request.current()) notice(errorMessage(e))
     } finally {
-      changing = false
+      request.finish()
       button.disabled = false
     }
   }
