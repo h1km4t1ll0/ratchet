@@ -184,6 +184,27 @@ class Verification(unittest.TestCase):
         self.kill.assert_called_once_with(self.children[-1].pid, signal.SIGTERM)
         self.assertEqual(len(self.commands), 2)
 
+    def test_denied_signal_to_exited_process_preserves_cancellation(self):
+        def finish_after_term(_):
+            self.children[-1].poll.return_value = -signal.SIGTERM
+
+        self.failure = (2, KeyboardInterrupt())
+        self.kill.side_effect = [None, PermissionError()]
+        self.pause.side_effect = finish_after_term
+        with self.assertRaises(KeyboardInterrupt):
+            self.verify("interface")
+        child = self.children[-1]
+        child.poll.assert_called_once_with()
+        self.assertEqual(child.wait.call_args_list[-1], call(timeout=5))
+
+    def test_denied_signal_to_live_process_is_still_an_error(self):
+        child = Mock(pid=999, returncode=None)
+        child.poll.return_value = None
+        self.kill.side_effect = PermissionError()
+        with self.assertRaises(PermissionError):
+            verifier._cancel(child)
+        child.wait.assert_called_once_with(timeout=5)
+
     def test_second_interrupt_during_grace_still_kills_and_reaps_children(self):
         self.failure = (1, KeyboardInterrupt())
         self.pause.side_effect = KeyboardInterrupt()

@@ -33,6 +33,11 @@ def _cancel(child):
             os.killpg(child.pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
+    except PermissionError:
+        # macOS can return EPERM for a group left with only an exited child.
+        # Preserve the original cancellation only after confirming its exit.
+        if child.poll() is None:
+            raise
     finally:
         child.wait(timeout=5)
 
