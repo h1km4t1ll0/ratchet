@@ -81,6 +81,17 @@ pub fn task_restart(consent: bool, running: bool, active: bool, pending: bool, s
     consent && running && !active && !pending && same && configured && completed > 0
 }
 
+/// Waiting never grants a model attempt. Only an opted-in worker can
+/// keep waiting beyond the ordinary minute of workspace contention.
+#[total]
+pub fn task_wait(automatic: bool, seconds: usize) -> bool
+    ensures { result ≡ (ltb seconds 60 || (automatic && ltb seconds 3600)) }
+    ensures bounded { result ≡ true → ltb seconds 3600 ≡ true }
+    ensures consent { result ≡ true → ltb seconds 60 ≡ false → automatic ≡ true }
+{
+    seconds < 60 || (automatic && seconds < 3600)
+}
+
 /// A manual resume must name the task and the number
 /// of completed phases the administrator saw, under exclusive ownership.
 #[total]

@@ -1,9 +1,11 @@
-"""Exercise startup contention before an idle checkpoint has been claimed."""
+"""Exercise workspace contention before and after checkpoint admission."""
 
 import fcntl
 import json
+import time
 import unittest
 from contextlib import contextmanager
+from threading import Event
 
 import task_restart as fixture
 
@@ -39,19 +41,46 @@ class DuplicateTenant(ClaimUnavailable):
 
 class TaskBoot(fixture.RestartFixture):
     @contextmanager
-    def busy_workspace(self):
-        # Hold the same file lock as an interactive request. restart() waits
-        # for the other tenant's task to be read without polling either task.
+    def workspace_lock(self):
+        # Hold the same file lock as an interactive request.
         with (self.root / ".ratchet/default-lock").open("a") as workspace:
             fcntl.flock(workspace, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield workspace
+
+    @contextmanager
+    def busy_workspace(self):
+        # restart() waits for the other tenant's task to be read without polling either task.
+        with self.workspace_lock():
             self.restart()
             self.assertEqual(len(self.db.requests), 1)
             self.assertEqual(self.replies(), [fixture.FIRST])
             yield
 
+    def waiting_for_workspace(self):
+        deadline = time.monotonic() + 6
+        while True:
+            task = self.api("taskStatus")
+            self.assertEqual((task["status"], task["completed"], task["callsUsed"]), ("running", 1, 1))
+            self.assertNotIn("waitingForWorkspace", json.loads(self.rows["task"]))
+            if task.get("waitingForWorkspace") == 1:
+                break
+            self.assertLess(time.monotonic(), deadline, "missing workspace wait state")
+            time.sleep(0.05)
+        self.assert_public(task)
+        self.assertNotIn("waitingForCodex", task)
+        self.assertEqual(self.api("state")["task"], task)
+        self.assertIsNone(self.api("taskStatus", fixture.OTHER))
+        return task
+
+    def assert_wait_cleared(self, task):
+        self.assertNotIn("waitingForWorkspace", task)
+        self.assertNotIn("waitingForCodex", task)
+        self.assertNotIn("waitingForWorkspace", json.loads(self.rows["task"]))
+
     def assert_finished_once(self, saved, entered):
         self.assertTrue(entered.wait(8), "missing automatic second phase")
         done = self.wait_for("completed")
+        self.assert_wait_cleared(done)
         self.assertEqual((done["runId"], done["completed"], done["callsUsed"]), (saved["runId"], 2, 2))
         self.assertEqual(self.replies(), [fixture.FIRST, fixture.FINAL])
         self.assertEqual(len(self.db.requests), 2)
@@ -61,21 +90,117 @@ class TaskBoot(fixture.RestartFixture):
         saved = self.checkpoint()
         entered, _ = self.answer(fixture.FINAL)
         with self.busy_workspace():
-            pending = self.api("taskStatus")
-            self.assert_public(pending)
-            self.assertEqual((pending["status"], pending["completed"], pending["callsUsed"]), ("running", 1, 1))
+            self.assertEqual(self.waiting_for_workspace()["runId"], saved["runId"])
             self.assertEqual(json.loads(self.rows["task"]), saved)
         self.assert_finished_once(saved, entered)
 
     def test_stop_wins_before_the_workspace_is_released(self):
         saved = self.checkpoint()
         with self.busy_workspace():
-            self.api("taskStop", runId=saved["runId"])
+            self.waiting_for_workspace()
+            self.assert_wait_cleared(self.api("taskStop", runId=saved["runId"]))
             stopped = self.wait_for("stopped")
+            self.assert_wait_cleared(stopped)
             self.assertEqual((stopped["completed"], stopped["callsUsed"]), (1, 1))
         self.assertEqual(self.api("taskStatus"), stopped)
         self.assertEqual(self.replies(), [fixture.FIRST])
         self.assertEqual(len(self.db.requests), 1)
+
+    @contextmanager
+    def paired_worker_waiting_for_workspace(self):
+        # The worker already owns the task and has no Codex connection.
+        # Block the next phase before letting the scripted host reconnect.
+        task = self.wait_for_pairing()
+        self.assertNotIn("waitingForWorkspace", task)
+        with self.workspace_lock() as workspace:
+            self.assertEqual(self.api("taskStatus"), task)
+            with self.bridge(fixture.FINAL) as requests:
+                pending = self.waiting_for_workspace()
+                self.assertEqual(pending["runId"], task["runId"])
+                self.assertEqual((pending["meteredCalls"], pending["reportedTokens"]), (1, 17))
+                self.assertEqual(requests, [])
+                yield workspace, requests, task["runId"]
+        self.assertEqual(self.db.requests, [])
+
+    def test_paired_worker_spends_its_remaining_call_only_after_workspace_release(self):
+        with self.paired_worker_waiting_for_workspace() as (workspace, requests, run):
+            fcntl.flock(workspace, fcntl.LOCK_UN)
+            done = self.wait_for("completed")
+            self.assert_wait_cleared(done)
+            self.assertEqual((done["runId"], done["completed"]), (run, 2))
+            self.assertEqual((done["callsUsed"], done["meteredCalls"], done["reportedTokens"]), (2, 2, 34))
+            self.assertEqual(len(requests), 1)
+            self.assertIn(fixture.FIRST, str(requests[0]["messages"]))
+        self.assertEqual(self.replies(), [fixture.FIRST, fixture.FINAL])
+
+    def test_stop_clears_the_paired_worker_wait_without_contacting_the_host(self):
+        with self.paired_worker_waiting_for_workspace() as (_, requests, run):
+            self.assert_wait_cleared(self.api("taskStop", runId=run))
+            stopped = self.wait_for("stopped")
+            self.assert_wait_cleared(stopped)
+            self.assertEqual((stopped["callsUsed"], stopped["meteredCalls"], stopped["reportedTokens"]), (1, 1, 17))
+            self.assertEqual(requests, [])
+        self.assertEqual(self.replies(), [fixture.FIRST])
+
+    def test_an_active_phase_holding_the_workspace_is_not_waiting_for_it(self):
+        saved = self.checkpoint()
+        entered, release = self.answer(fixture.FINAL, hold=True)
+        self.restart()
+        try:
+            self.assertTrue(entered.wait(8))
+            state = self.api("state")
+            self.assertTrue(state["busy"])
+            self.assertEqual(state["task"]["status"], "running")
+            self.assert_wait_cleared(state["task"])
+        finally:
+            release.set()
+        self.assert_finished_once(saved, entered)
+
+    def test_restart_after_every_report_draft_and_review_in_one_full_mission(self):
+        # Hold the ACK after each durable checkpoint. Every next request must
+        # come from a new process without a manual resume or another budget.
+        plan = "\n".join(f"{n}. Inspect part {n}" for n in range(1, 13))
+        reports = [f"Finding from part {n}." for n in range(1, 12)]
+        reports[0] = plan + "\n\n" + reports[0]
+        draft = "Only ten parts were checked."
+        corrected = "All eleven parts were checked."
+        review = [draft, "REVISE\nInclude the last part.", corrected, "PASS\nAll parts accounted for."]
+        owners = set()
+        for used, answer in enumerate(reports + review, 1):
+            self.answer(answer)
+            entered, release = Event(), Event()
+            self.db.pause_checkpoint = dict(callsUsed=used), entered, release
+            try:
+                if used == 1:
+                    task = self.api("taskStart", **dict(fixture.CHAT, phases=12, callLimit=15, autoResume=1, review=1))
+                elif used == 2:
+                    with self.workspace_lock():
+                        self.restart()
+                        paused = self.api("taskStatus")
+                        self.assertEqual((paused["runId"], paused["status"], paused["callsUsed"]),
+                                         (task["runId"], "running", 1))
+                else:
+                    self.restart()
+                self.assertTrue(entered.wait(10), f"missing checkpoint after request {used}")
+                self.kill()
+            finally:
+                release.set()
+            saved = json.loads(self.rows["task"])
+            owners.add(saved["resumeOwner"])
+            self.assertEqual(len(owners), used)
+            self.assertEqual((saved["runId"], saved["callLimit"]), (task["runId"], 15))
+            self.assertEqual((len(self.db.requests), saved["callsUsed"]), (used, used))
+            self.assertEqual((saved["completed"], len(saved["evidence"])), (min(used, 11),) * 2)
+            self.assertNotIn(draft, self.rows["sessions/notes"])
+            self.assertNotIn(corrected, self.rows["sessions/notes"])
+        self.assertEqual((saved["reviewState"], saved["repairs"]), ("approved", 1))
+        self.restart()
+        done = self.wait_for("completed")
+        self.assertEqual((done["callsUsed"], done["completed"], done["repairs"]), (15, 12, 1))
+        self.assertEqual(self.replies(), reports + [corrected])
+        self.assertEqual(len(self.db.requests), 15)
+        for n in range(1, 12):
+            self.assertIn(f"Finding from part {n}.", str(self.db.requests[-1]["messages"]))
 
     def test_waiter_cannot_switch_to_a_different_revision_of_the_same_run(self):
         saved = self.checkpoint()

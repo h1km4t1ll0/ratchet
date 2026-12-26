@@ -15,6 +15,7 @@ use crate::json::{Value, quote as q};
 use std::fs::File;
 
 const OWNER: &str = "task_owner";
+const WORKSPACE_WAIT: &str = "task_workspace_wait";
 // Includes one pending 64 KiB report (sixfold JSON escaping in the
 // worst case), a bounded tool trace and twelve saved excerpts.
 const RECORD_BYTES: usize = 1572864;
@@ -86,6 +87,10 @@ impl Task {
     fn live(&self) -> bool { matches!(self.status.as_str(), "running" | "stopping") }
 
     fn render(&self, private: bool) -> String {
+        self.render_state(private, false)
+    }
+
+    fn render_state(&self, private: bool, workspace_wait: bool) -> String {
         let mut extra = if private {
             let active = if self.active { 1 } else { 0 };
             format!(",\"active\":{active},\"attempt\":{},\"checkpoint\":{},\"revision\":{}",
@@ -94,7 +99,8 @@ impl Task {
         if let Some(budget) = &self.budget { extra.push_str(&budget.render()); }
         if let Some(plan) = &self.plan { extra.push_str(&plan.render(private)); }
         extra.push_str(&self.parallel.render(private, self.live()));
-        extra.push_str(&self.restart.render(private, self.status == "running"));
+        extra.push_str(&self.restart.render(private, self.status == "running" && !workspace_wait));
+        if workspace_wait && !private { extra.push_str(",\"waitingForWorkspace\":1"); }
         extra.push_str(&self.review.render(private));
         if !self.outline.is_empty() {
             let names: Vec<String> = self.outline.iter().map(|name| q(name)).collect();
@@ -209,6 +215,7 @@ pub fn status() -> Res<String> {
     let source = db::optional("task", RECORD_BYTES)?;
     if source.is_empty() { return Ok("null".to_string()); }
     let mut task = Task::parse(&source)?;
+    let mut waiting = false;
     if task.live() {
         // Stop must not mistake this recovery probe for a live worker.
         // Take control before the nonblocking ownership check.
@@ -223,10 +230,14 @@ pub fn status() -> Res<String> {
             if task.live() && !task.awaiting_scan() {
                 task.status = "interrupted".to_string();
                 task.error = INTERRUPTED.to_string();
+            } else if task.status == "running" {
+                waiting = matches!(store::try_lock_named("task_pending"), Ok(None));
             }
+        } else if task.status == "running" && !task.active {
+            waiting = matches!(store::try_lock_named(WORKSPACE_WAIT), Ok(None));
         }
     }
-    Ok(task.render(false))
+    Ok(task.render_state(false, waiting))
 }
 
 #[unconfined]

@@ -110,6 +110,8 @@ fn inspect() -> Res<Option<Pending>> {
         || snapshot.active || !snapshot.attempt.is_empty() || snapshot.parallel.partner != 0 {
         return Ok(None);
     }
+    // Serialize marker creation with status probes, which also try the lock.
+    let _control = control()?;
     Ok(Some(Pending {
         tenant: scope::tenant(), revision: snapshot.revision, run: snapshot.run,
         owner: snapshot.restart.owner, id: snapshot.id,
@@ -186,8 +188,8 @@ fn scan() -> Res<Vec<Pending>> {
 fn drain(mut queue: Vec<Pending>) {
     // One scanner, no tenant control, owner or workspace lock during sleep.
     // A per-tenant marker keeps Stop available only for waiting tenants.
-    for _ in 0..3600 {
-        if queue.is_empty() { return; }
+    let started = std::time::Instant::now();
+    while !queue.is_empty() && gate::tasks::task_wait(true, started.elapsed().as_secs() as usize) {
         std::thread::sleep(std::time::Duration::from_secs(1));
         let mut deferred = Vec::new();
         for item in queue { dispatch(item, &mut deferred); }

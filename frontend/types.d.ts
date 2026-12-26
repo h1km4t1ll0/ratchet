@@ -121,6 +121,7 @@ export interface BackgroundTask {
   dependencies?: number[][]
   parallelism?: number
   autoResume?: 1
+  waitingForWorkspace?: 1
   waitingForCodex?: 1
   partner?: number
   staged?: number

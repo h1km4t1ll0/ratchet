@@ -148,6 +148,52 @@ class RestartFixture(EngineFixture):
         self.assertEqual(self.replies(), [FIRST, FINAL])
         self.assertEqual(len(self.db.requests), used)
 
+    @contextmanager
+    def bridge(self, *answers, dual=False):
+        # Reuse the scripted host without changing the saved provider on pairing.
+        host = codex_bridge.CodexBridge()
+        host.dual = dual
+        host.ready, host.closing = Event(), Event()
+        host.requests, host.script = [], Queue()
+        for answer in answers:
+            host.script.put((answer if callable(answer) else dict(ok=True, answer=answer, tokens=17), False))
+        with subprocess.Popen(["/engine", "codex-bridge"], cwd=self.root, env=self.env,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8") as host.bridge:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                running = pool.submit(host.host)
+                try:
+                    self.assertTrue(host.ready.wait(8), "missing bridge handshake")
+                    self.assertFalse(running.done())
+                    yield host.requests
+                finally:
+                    host.disconnect()
+                    running.result(timeout=5)
+
+    def waiting_for_codex(self):
+        deadline = time.monotonic() + 6
+        while True:
+            task = self.api("taskStatus")
+            self.assertEqual(task["status"], "running")
+            if task.get("waitingForCodex") == 1:
+                break
+            self.assertLess(time.monotonic(), deadline, "missing Codex wait state")
+            time.sleep(0.05)
+        self.assert_public(task)
+        return task
+
+    def wait_for_pairing(self):
+        self.db.settings = dict(self.db.settings, codex="on")
+        with self.bridge(FIRST) as requests:
+            self.checkpoint(codex=True)
+            self.assertEqual(len(requests), 1)
+        self.restart()
+        task = self.waiting_for_codex()
+        self.assertEqual((task["callsUsed"], task["meteredCalls"], task["reportedTokens"]), (1, 1, 17))
+        self.assertEqual(self.replies(), [FIRST])
+        self.assertIsNone(self.api("taskStatus", OTHER))
+        self.assertEqual(self.db.requests, [])
+        return task
+
 
 class TaskRestart(RestartFixture):
     def test_only_admin_can_explicitly_request_automatic_restart(self):
@@ -366,52 +412,6 @@ class TaskRestart(RestartFixture):
         self.assert_idle_restart("failed")
         self.assertEqual(self.replies(), [FIRST])
         self.assertEqual(len(self.db.requests), 2)
-
-    @contextmanager
-    def bridge(self, *answers, dual=False):
-        # Reuse the scripted host without changing the saved provider on pairing.
-        host = codex_bridge.CodexBridge()
-        host.dual = dual
-        host.ready, host.closing = Event(), Event()
-        host.requests, host.script = [], Queue()
-        for answer in answers:
-            host.script.put((answer if callable(answer) else dict(ok=True, answer=answer, tokens=17), False))
-        with subprocess.Popen(["/engine", "codex-bridge"], cwd=self.root, env=self.env,
-                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8") as host.bridge:
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                running = pool.submit(host.host)
-                try:
-                    self.assertTrue(host.ready.wait(8), "missing bridge handshake")
-                    self.assertFalse(running.done())
-                    yield host.requests
-                finally:
-                    host.disconnect()
-                    running.result(timeout=5)
-
-    def waiting_for_codex(self):
-        deadline = time.monotonic() + 6
-        while True:
-            task = self.api("taskStatus")
-            self.assertEqual(task["status"], "running")
-            if task.get("waitingForCodex") == 1:
-                break
-            self.assertLess(time.monotonic(), deadline, "missing Codex wait state")
-            time.sleep(0.05)
-        self.assert_public(task)
-        return task
-
-    def wait_for_pairing(self):
-        self.db.settings = dict(self.db.settings, codex="on")
-        with self.bridge(FIRST) as requests:
-            self.checkpoint(codex=True)
-            self.assertEqual(len(requests), 1)
-        self.restart()
-        task = self.waiting_for_codex()
-        self.assertEqual((task["callsUsed"], task["meteredCalls"], task["reportedTokens"]), (1, 1, 17))
-        self.assertEqual(self.replies(), [FIRST])
-        self.assertIsNone(self.api("taskStatus", OTHER))
-        self.assertEqual(self.db.requests, [])
-        return task
 
     def test_late_codex_pairing_uses_the_last_reserved_slot_once(self):
         task = self.wait_for_pairing()

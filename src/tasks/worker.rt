@@ -229,27 +229,40 @@ fn await_pairing(run: &str, claim: &str, contact: &mut Contact) -> Res<bool> {
     }
 }
 
+// Contention is observable without writing a checkpoint or making a
+// reservation. A process exit releases the marker even after a hard kill.
+#[unconfined]
+fn workspace(run: &str, claim: &str) -> Res<Option<std::fs::File>> {
+    if let Some(lock) = store::try_lock_named(store::WORKSPACE_LOCK)? { return Ok(Some(lock)); }
+    let started = std::time::Instant::now();
+    let _marker = {
+        let _control = control()?;
+        store::lock_named(super::WORKSPACE_WAIT)?
+    };
+    loop {
+        {
+            let _control = control()?;
+            let mut task = current()?;
+            if !task.ready(run, claim)? { return Ok(None); }
+            if !gate::tasks::task_wait(!claim.is_empty(), started.elapsed().as_secs() as usize) {
+                task.save("failed", false, "Workspace busy. Resume to continue.")?;
+                return Ok(None);
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        if let Some(lock) = store::try_lock_named(store::WORKSPACE_LOCK)? { return Ok(Some(lock)); }
+    }
+}
+
 #[unconfined]
 pub(super) fn run(run: &str, claim: &str, waiting: bool, mut contact: Contact) -> Res<()> {
     // Let other work use the tenant between phases. Do not retry a model
     // call on failure. Only waiting to acquire the workspace is retried.
-    let mut waits = 0;
     loop {
-        if waiting && waits == 0 && !await_pairing(run, claim, &mut contact)? { return Ok(()); }
-        if let Ok(_workspace) = store::lock() {
+        if waiting && !await_pairing(run, claim, &mut contact)? { return Ok(()); }
+        {
+            let Some(_workspace) = workspace(run, claim)? else { return Ok(()); };
             if !phase(run, claim, &contact)? { return Ok(()); }
-            waits = 0;
-        } else {
-            if waits % 10 == 0 {
-                let _control = control()?;
-                let mut task = current()?;
-                if !task.ready(run, claim)? { return Ok(()); }
-                if waits >= 600 {
-                    task.save("failed", false, "Workspace busy. Resume to continue.")?;
-                    return Ok(());
-                }
-            }
-            waits += 1;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }

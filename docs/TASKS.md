@@ -85,7 +85,7 @@ The chat keeps the full reports. For each phase, Hex saves the first 1,024 chara
 
 Select a number under **Reports** to jump to that phase's answer. Select **Background task** below the answer to return to the controls. Both shortcuts stay in the chat and preserve your draft. Numbers appear only for completed phases whose replies are loaded. If a phase ran twice after an interruption, the shortcut leads to the latest attempt.
 
-Only one background task can run per tenant. A phase or pair holds the workspace lock during execution and releases it before the next phase. Other tenants can run independently. If the workspace stays busy for about a minute between phases, the task pauses with an error.
+Only one background task can run per tenant. A phase or pair holds the workspace lock during execution and releases it before the next phase. Other tenants can run independently. If another operation is using the workspace, the task card shows **Waiting for the workspace**. Hex checks again every second without spending a model attempt. You can still stop the task. By default, Hex pauses after about a minute. Selecting **Auto-resume after an engine restart** also allows up to an hour of waiting between phases.
 
 ## Continue after an engine restart
 
@@ -133,6 +133,8 @@ The [replacement rule](../gate/src/tasks.rt) checks the run, published count and
 ## Verification
 
 The [Rattle contracts](../gate/src/tasks.rt) check phase admission against run identity, running state and budget. A manual resume requires an administrator, matching identity, resumable state and matching progress. The separate `task_restart` rule requires opt-in, a running task, a completed phase, no active or pending attempt, matching identity and unchanged settings. The [startup scan](../src/tasks/restart.rt) supplies those facts. The [restart suite](../tests/task_restart.py) kills the engine around real checkpoints and uses a scripted Codex host. Use one engine per database namespace.
+
+The [restart stress test](../tests/task_boot.py) runs one twelve-phase mission with a scripted provider. It kills the engine after each of eleven saved reports and after each of four review steps. Fifteen requests cover the reports, a draft, a rejection, a correction and a second review. Each new process has to read the existing budget and evidence. Only the corrected answer may appear after the eleven reports. This tests crash recovery at known checkpoints. It does not measure continuous uptime or model quality.
 
 The recovery contract requires an active attempt, matching run and attempt identities, and the same completed count the worker started from. The engine compares identifiers and checks the stored answer at runtime. The [restart tests](../tests/task_checkpoint.py) interrupt the database write after the answer is visible. They cover stale controls, a concurrent stop, an unrelated tenant and replies that must leave the count unchanged.
 

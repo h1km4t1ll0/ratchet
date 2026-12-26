@@ -261,8 +261,9 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
     const usageChanged = task?.callsUsed !== previous?.callsUsed || task?.callLimit !== previous?.callLimit ||
       task?.meteredCalls !== previous?.meteredCalls || task?.reportedTokens !== previous?.reportedTokens
     const reviewChanged = !sameReview(task, previous)
-    const waitingChanged = task?.waitingForCodex !== previous?.waitingForCodex
-    // Usage, pairing and private review changes publish no messages.
+    const waitingChanged = task?.waitingForWorkspace !== previous?.waitingForWorkspace ||
+      task?.waitingForCodex !== previous?.waitingForCodex
+    // Usage, wait state and private review changes publish no messages.
     // Keep the checkpoint object alive for an in-flight message read or Stop.
     if ((usageChanged || reviewChanged || waitingChanged) && !missed && task && previous && samePhase(task, previous) &&
         (!reviewChanged || (taskActive(task) && previous.reviewState && task.reviewState)) && task.error === previous.error &&
@@ -271,6 +272,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
       const card = here(task.id) ? find('#feed .task-card') : null
       const current = card?.dataset.run === task.runId ? card : undefined
       if (waitingChanged) {
+        previous.waitingForWorkspace = task.waitingForWorkspace
         previous.waitingForCodex = task.waitingForCodex
         if (current) required('.task-status b', current).innerHTML = taskLabel(task, workingPartner(task))
       }

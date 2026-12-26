@@ -662,6 +662,7 @@
   "Run independent phases in pairs": "Bağımsız aşamaları ikişer ikişer çalıştır",
   "Auto-resume after an engine restart": "Motor yeniden başladığında otomatik olarak devam et",
   "Only from a saved checkpoint. Hex won’t automatically retry model calls that were in progress.": "Yalnızca kayıtlı bir kontrol noktasından devam edilir. Hex, yeniden başlatma sırasında süren model çağrılarını otomatik olarak tekrarlamaz.",
+  "Waiting for the workspace": "Çalışma alanının boşalması bekleniyor",
   "Codex disconnected. Run ./ratchet codex on the host.": "Codex bağlantısı kesildi. Ana makinede ./ratchet codex komutunu çalıştırın.",
   "Report saved, waiting to publish": "Rapor kaydedildi, yayımlanmayı bekliyor",
   "Model attempts": "Model çağrısı denemeleri",

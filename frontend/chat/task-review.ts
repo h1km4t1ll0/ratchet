@@ -11,7 +11,9 @@ export function autoResumeStatus({ status, autoResume }: BackgroundTask) {
   return `<span class="task-scope task-auto-resume" title="${autoResumeHint()}">${icon('check', 14)}${autoResumeTitle()}</span>`
 }
 
-export function taskLabel({ status, waitingForCodex, completed }: BackgroundTask, partner = 0) {
+export function taskLabel({ status, waitingForWorkspace, waitingForCodex, completed }: BackgroundTask, partner = 0) {
+  if (status === 'running' && waitingForWorkspace === 1)
+    return `<span class="task-waiting-workspace">${tr('Waiting for the workspace')}</span>`
   if (status === 'running' && waitingForCodex === 1)
     return `<span class="task-waiting-codex">${tr('Codex disconnected. Run ./ratchet codex on the host.')}</span>`
   return {

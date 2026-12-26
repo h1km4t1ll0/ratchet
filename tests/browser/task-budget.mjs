@@ -3,6 +3,29 @@ import { base, state, checkpoint } from './fixture.mjs'
 import { openEmptyChat } from '../composer.mjs'
 import { checkTaskReview } from './task-review.mjs'
 
+// A workspace wait can begin and end between two writes of the same checkpoint.
+async function checkWorkspaceWait(model, card, draft) {
+  const task = model.task
+  const label = card.locator('[role=status] b')
+  const stop = card.locator('[data-act=taskStop]')
+  const ru = await card.evaluate(el => el.ownerDocument.documentElement.lang === 'ru')
+  const working = ru ? 'В работе' : 'Working'
+  const waiting = ru ? 'Ждём, пока освободится рабочее пространство' : 'Waiting for the workspace'
+  assert.equal(await label.innerText(), working)
+  await draft.fill('Keep this question')
+  await draft.evaluate(el => el.setSelectionRange(5, 9, 'backward'))
+  for (const [snapshot, text] of [[{ ...task, waitingForWorkspace: 1 }, waiting], [task, working]]) {
+    model.task = snapshot
+    await label.filter({ hasText: text }).waitFor()
+    assert.equal(await label.innerText(), text)
+    assert.ok(await stop.isVisible() && await stop.isEnabled())
+    assert.ok(await card.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth))
+    assert.deepEqual(await card.locator('progress').evaluate(el => [el.value, el.max]), [task.completed, task.phases])
+    assert.deepEqual(await draft.evaluate(el => [el.value, el === document.activeElement,
+      el.selectionStart, el.selectionEnd, el.selectionDirection]), ['Keep this question', true, 5, 9, 'backward'])
+  }
+}
+
 export async function checkTaskBudget(page) {
   const id = 'task-budget', runId = '6'.repeat(32), prompt = 'Review the latest changes'
   const model = { ...state, config: { ...state.config, steps: '6' }, busy: false, task: null, jobs: [], sessions: [] }
@@ -79,9 +102,9 @@ export async function checkTaskBudget(page) {
     assert.deepEqual(changes, [{ op: 'taskStart', id, prompt, phases: 4, callLimit: 5 }])
     assert.match(await usage.innerText(), /0 \/ 5/)
     const initialReads = reads
+    await checkWorkspaceWait(model, card, draft)
 
     // Neither the phase nor its timestamp changes as the provider reports usage.
-    await draft.fill('Keep this question')
     model.task = { ...model.task, callsUsed: 3, meteredCalls: 2, reportedTokens: 128 }
     await usage.filter({ hasText: /128 \(2 \/ 3\)/ }).waitFor()
     assert.match(await usage.innerText(), /3 \/ 5/)
@@ -234,7 +257,12 @@ async function checkPairs(page) {
     assert.deepEqual(requests[1], { op: 'taskStart', id: new URL(page.url()).hash.split('/').pop(),
       prompt, phases: 4, callLimit: 5, parallelism: 2 })
     await plan.locator('summary').click()
-    await draft.fill('Keep this question')
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await checkWorkspaceWait(model, card, draft)
+    assert.ok(await plan.locator('ol').isVisible())
+    assert.equal(await reports.count(), 1)
+    await page.setViewportSize({ width: 320, height: 640 })
+    console.log('PASS  workspace waits preserve Stop, progress and draft selection at startup and between phases')
 
     // Both updates share the checkpoint and timestamp. The staged report is still private.
     model.task = { ...model.task, partner: 3 }

@@ -662,6 +662,7 @@
   "Run independent phases in pairs": "Onafhankelijke fasen in paren uitvoeren",
   "Auto-resume after an engine restart": "Automatisch hervatten na een herstart van de engine",
   "Only from a saved checkpoint. Hex won’t automatically retry model calls that were in progress.": "Alleen vanaf een opgeslagen controlepunt. Hex herhaalt modelaanroepen die nog bezig waren niet automatisch.",
+  "Waiting for the workspace": "Wachten tot de werkruimte vrij is",
   "Codex disconnected. Run ./ratchet codex on the host.": "De verbinding met Codex is verbroken. Voer ./ratchet codex uit op de host.",
   "Report saved, waiting to publish": "Rapport opgeslagen, wacht op publicatie",
   "Model attempts": "Pogingen om het model aan te roepen",

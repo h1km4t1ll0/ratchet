@@ -662,6 +662,7 @@
   "Run independent phases in pairs": "Uruchamiaj niezależne etapy parami",
   "Auto-resume after an engine restart": "Wznów automatycznie po restarcie silnika",
   "Only from a saved checkpoint. Hex won’t automatically retry model calls that were in progress.": "Tylko z zapisanego punktu kontrolnego. Hex nie ponowi automatycznie wywołań modelu, które trwały w chwili restartu.",
+  "Waiting for the workspace": "Oczekiwanie na zwolnienie obszaru roboczego",
   "Codex disconnected. Run ./ratchet codex on the host.": "Utracono połączenie z Codex. Uruchom ./ratchet codex na hoście.",
   "Report saved, waiting to publish": "Raport zapisany, oczekuje na publikację",
   "Model attempts": "Próby wywołania modelu",
