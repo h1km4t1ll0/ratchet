@@ -68,7 +68,10 @@ impl Run {
         let publish = live && !matches!(purpose, Purpose::Background);
         let prompt::Prepared { system, native, admin, project, available, tools, mut target, mut export, file_count } =
             self.prepare(prompt, live, device)?;
-        let history = if live { store::history(&self.session)? } else { String::new() };
+        // The planner can read the original conversation. Later phases get
+        // their declared inputs without unrelated turns or sibling reports.
+        let isolated = self.task.as_ref().is_some_and(|task| task.isolated);
+        let history = if live && !isolated { store::history(&self.session)? } else { String::new() };
         let prefix = format!("{history}{}", http::message("user", prompt));
         let mut window = context::new(system, prefix);
         let mut repeated = false;

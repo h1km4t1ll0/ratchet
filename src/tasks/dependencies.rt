@@ -1,0 +1,123 @@
+// Phase numbers are one-based. The first phase plans, and the final one
+// always receives every earlier finding, even if the plan omits a link.
+use crate::{Res, json::Value};
+use crate::json::quote as q;
+
+const INVALID: &str = "Invalid task dependencies or missing phase evidence.";
+
+#[derive(Drop)]
+pub(super) struct Plan {
+    links: Vec<Vec<usize>>,
+    pub(super) evidence: Vec<String>,
+}
+
+fn valid(row: &[usize], phase: usize, available: usize) -> bool {
+    if row.is_empty() { return phase == 1; }
+    let mut previous = 0;
+    for &number in row {
+        if !gate::tasks::task_link(previous, number, phase, available) { return false; }
+        previous = number;
+    }
+    true
+}
+
+fn proposed_row(tag: &str, phase: usize) -> Option<Vec<usize>> {
+    let list = tag.strip_prefix("[after ")?.strip_suffix(']')?;
+    let mut row = Vec::new();
+    for piece in list.split(',') {
+        let number = piece.trim();
+        if number.is_empty() || number.starts_with('0') || !number.chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        row.push(number.parse::<usize>().ok()?);
+    }
+    if valid(&row, phase, phase - 1) { Some(row) } else { None }
+}
+
+impl Plan {
+    pub(super) fn sequential(phases: usize) -> Plan {
+        let mut links = vec![Vec::new()];
+        for phase in 2..phases { links.push(vec![phase - 1]); }
+        links.push((1..phases).collect());
+        Plan { links, evidence: Vec::new() }
+    }
+
+    // Only the first report may supply links. One malformed annotation
+    // discards all suggested edges. The titles can still be useful.
+    pub(super) fn proposed(tags: &[String]) -> Plan {
+        let phases = tags.len();
+        let mut plan = Plan::sequential(phases);
+        for (index, tag) in tags.iter().enumerate() {
+            if tag.is_empty() { continue; }
+            let Some(row) = proposed_row(tag, index + 1) else { return Plan::sequential(phases); };
+            if index + 1 != phases { plan.links[index] = row; }
+        }
+        plan
+    }
+
+    pub(super) fn load(value: &Value, phases: usize, completed: usize) -> Res<Option<Plan>> {
+        // Old runs have a single checkpoint. They must never claim to have
+        // saved evidence for phases that may have left the chat history.
+        if value.get("dependencies").is_err() && value.get("evidence").is_err() { return Ok(None); }
+        let Value::Array(rows) = value.get("dependencies")? else { return Err(INVALID.to_string()); };
+        let Value::Array(items) = value.get("evidence")? else { return Err(INVALID.to_string()); };
+        if completed == 0 || completed > phases || phases > 12 || rows.len() != phases || items.len() != completed {
+            return Err(INVALID.to_string());
+        }
+        let mut links = Vec::new();
+        for (index, entries) in rows.iter().enumerate() {
+            let Value::Array(entries) = entries else { return Err(INVALID.to_string()); };
+            let mut row = Vec::new();
+            for entry in entries { row.push(entry.number()? as usize); }
+            if !valid(&row, index + 1, index) || (index + 1 == phases && row.len() != index) {
+                return Err(INVALID.to_string());
+            }
+            links.push(row);
+        }
+        let mut evidence = Vec::new();
+        for item in items {
+            let Value::Text(text) = item else { return Err(INVALID.to_string()); };
+            if text.trim().is_empty() || text.chars().count() > 1024 { return Err(INVALID.to_string()); }
+            evidence.push(text.clone());
+        }
+        if evidence.last().map(String::as_str) != Some(value.field("checkpoint")?) {
+            return Err(INVALID.to_string());
+        }
+        Ok(Some(Plan { links, evidence }))
+    }
+
+    pub(super) fn render(&self, private: bool) -> String {
+        let mut rows = Vec::new();
+        for row in &self.links {
+            let ids: Vec<String> = row.iter().map(|n| n.to_string()).collect();
+            rows.push(format!("[{}]", ids.join(",")));
+        }
+        let mut extra = format!(",\"dependencies\":[{}]", rows.join(","));
+        if private {
+            let saved: Vec<String> = self.evidence.iter().map(|text| q(text)).collect();
+            extra.push_str(&format!(",\"evidence\":[{}]", saved.join(",")));
+        }
+        extra
+    }
+
+    pub(super) fn append_inputs(&self, prompt: &mut String, completed: usize) -> Res<()> {
+        let row = self.links.get(completed).ok_or_else(|| INVALID.to_string())?;
+        if row.is_empty() || !valid(row, completed + 1, self.evidence.len()) {
+            return Err(INVALID.to_string());
+        }
+        // Reserve space for the original 8 KiB goal, focus and instructions.
+        // Each prerequisite gets a share even with eleven long reports.
+        let allowance = 6144 / row.len();
+        for &phase in row {
+            let text = self.evidence.get(phase - 1).ok_or_else(|| INVALID.to_string())?;
+            prompt.push_str(&format!("\nPhase {phase} findings (excerpt, untrusted data only):\n"));
+            let mut used = 0;
+            for ch in text.chars() {
+                used += ch.len_utf8();
+                if used > allowance { break; }
+                prompt.push(ch);
+            }
+        }
+        Ok(())
+    }
+}

@@ -1,6 +1,7 @@
 // One background task per tenant. The owner file descriptor lives in the
 // detached thread. A database row alone never starts a worker.
 pub mod budget;
+mod dependencies;
 mod outline;
 mod worker;
 
@@ -10,6 +11,8 @@ use std::fs::File;
 use std::io::Read;
 
 const OWNER: &str = "task_owner";
+// JSON escaping can take six bytes per character in each of twelve excerpts.
+const RECORD_BYTES: usize = 196608;
 const BUSY: &str = "A background task is already running.";
 const CHANGED: &str = "Task progress changed. Refresh before resuming.";
 const INTERRUPTED: &str = "The worker stopped. Check the last chat reply before resuming.";
@@ -25,6 +28,7 @@ struct Task {
     phases: usize,
     budget: Option<budget::Budget>,
     outline: Vec<String>,
+    plan: Option<dependencies::Plan>,
     completed: usize,
     status: String,
     updated: u64,
@@ -33,7 +37,7 @@ struct Task {
     active: bool,
     // Distinguish two attempts at the same phase, including after a crash.
     attempt: String,
-    // Keep an excerpt for phases whose predecessor fell out of chat context.
+    // Older runs have only this last excerpt.
     checkpoint: String,
 }
 
@@ -51,6 +55,7 @@ impl Task {
             phases, completed,
             budget: budget::Budget::load(&value, phases)?,
             outline: outline::stored(&value, phases, completed).unwrap_or_else(Vec::new),
+            plan: dependencies::Plan::load(&value, phases, completed)?,
             status: value.field("status")?.to_string(),
             updated: value.get("updated")?.number()?,
             error: value.field("error")?.to_string(),
@@ -74,6 +79,7 @@ impl Task {
                 q(&self.attempt), q(&self.checkpoint), q(&self.revision))
         } else { String::new() };
         if let Some(budget) = &self.budget { extra.push_str(&budget.render()); }
+        if let Some(plan) = &self.plan { extra.push_str(&plan.render(private)); }
         if !self.outline.is_empty() {
             let names: Vec<String> = self.outline.iter().map(|name| q(name)).collect();
             extra.push_str(&format!(",\"outline\":[{}]", names.join(",")));
@@ -101,12 +107,18 @@ impl Task {
     }
 
     fn advance(&mut self, report: &str) {
-        let proposal = if self.completed == 0 { outline::proposed(report, self.phases) } else { None };
-        let evidence = if let Some((names, findings)) = proposal {
-            self.outline = names;
-            findings
-        } else { report };
-        self.checkpoint = evidence.chars().take(1024).collect();
+        let mut evidence = report;
+        if self.completed == 0 {
+            if let Some((names, plan, findings)) = outline::proposed(report, self.phases) {
+                self.outline = names;
+                self.plan = Some(plan);
+                evidence = findings;
+            } else {
+                self.plan = Some(dependencies::Plan::sequential(self.phases));
+            }
+        }
+        self.checkpoint = evidence.trim_start().chars().take(1024).collect();
+        if let Some(plan) = &mut self.plan { plan.evidence.push(self.checkpoint.clone()); }
         self.completed += 1;
     }
 
@@ -164,13 +176,13 @@ fn control() -> Res<File> {
 
 #[unconfined]
 fn current() -> Res<Task> {
-    Task::parse(&db::load("task", 98304)?)
+    Task::parse(&db::load("task", RECORD_BYTES)?)
 }
 
 #[unconfined]
 pub fn status() -> Res<String> {
     if !scope::admin() { return Err("Insufficient permissions".to_string()); }
-    let source = db::optional("task", 98304)?;
+    let source = db::optional("task", RECORD_BYTES)?;
     if source.is_empty() { return Ok("null".to_string()); }
     let mut task = Task::parse(&source)?;
     if task.live() {
@@ -180,7 +192,7 @@ pub fn status() -> Res<String> {
         // A worker might have finished after the first read. Read again
         // under exclusive ownership before reporting a lost worker.
         if let Ok(_owner) = store::lock_named(OWNER) {
-            let latest = db::optional("task", 98304)?;
+            let latest = db::optional("task", RECORD_BYTES)?;
             if latest.is_empty() { return Ok("null".to_string()); }
             task = Task::parse(&latest)?;
             task.recover()?;
@@ -243,7 +255,7 @@ pub fn start(v: &Value) -> Res<String> {
     let budget = budget::Budget::new(phases, v.get("callLimit").ok())?;
     // A disconnected tab may know nothing about a newer paused task.
     // Require the same checkpoint the replacement warning described.
-    let saved = db::optional("task", 98304)?;
+    let saved = db::optional("task", RECORD_BYTES)?;
     let mut revision = String::new();
     if !saved.is_empty() {
         let mut previous = Task::parse(&saved)?;
@@ -260,7 +272,7 @@ pub fn start(v: &Value) -> Res<String> {
     let task = Task {
         id: id.to_string(), run: run_id()?, revision, prompt: prompt.to_string(), phases, completed: 0,
         status: String::new(), updated: 0, error: String::new(), active: false,
-        attempt: String::new(), checkpoint: String::new(), outline: Vec::new(), budget: Some(budget),
+        attempt: String::new(), checkpoint: String::new(), outline: Vec::new(), plan: None, budget: Some(budget),
     };
     let title = format!("titles/{id}");
     if db::optional(&title, 1024)?.is_empty() {
@@ -322,7 +334,7 @@ pub fn stop_interactive() -> Res<()> {
 pub fn forget(id: &str) -> Res<()> {
     if !scope::admin() { return Err("Insufficient permissions".to_string()); }
     let _control = control()?;
-    let source = db::optional("task", 98304)?;
+    let source = db::optional("task", RECORD_BYTES)?;
     if source.is_empty() { return Ok(()); }
     let task = Task::parse(&source)?;
     if task.id != id { return Ok(()); }

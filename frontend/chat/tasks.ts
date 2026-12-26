@@ -104,8 +104,28 @@ function refreshTaskLink(task: BackgroundTask) {
   link.title = title
 }
 
+function reportButton(phase: number, phases: number, title?: string) {
+  const label = `${tr('Reports')} · ${phase} / ${phases}`
+  return button('taskReport', null, String(phase), phase, 'secondary', title ? label + ' · ' + title : label)
+}
+
+// Never display a partial graph. The last phase must use every preceding report.
+function taskDependencies(rows: BackgroundTask['dependencies'], phases: number) {
+  if (!Array.isArray(rows) || rows.length !== phases) return
+  for (const [index, row] of rows.entries()) {
+    if (!Array.isArray(row) || row.length > index || (index > 0 && !row.length)) return
+    let last = 0
+    for (const phase of row) {
+      if (!Number.isInteger(phase) || phase <= last || phase > index) return
+      last = phase
+    }
+  }
+  return rows[phases - 1].length === phases - 1 ? rows : undefined
+}
+
 // Phase titles are model output. Only the worker's count marks progress.
-function taskOutline({ outline, completed, phases, status }: BackgroundTask) {
+function taskOutline(task: BackgroundTask, reports: ReadonlyMap<number, number>) {
+  const { outline, completed, phases, status } = task
   if (!Array.isArray(outline) || outline.length !== phases || phases < 3 || phases > 12 ||
       !Number.isInteger(completed) || completed < 1 || completed > phases ||
       (status === 'completed') !== (completed === phases)) return ''
@@ -115,11 +135,18 @@ function taskOutline({ outline, completed, phases, status }: BackgroundTask) {
         !/[^\s\p{Default_Ignorable_Code_Point}\u2800]/u.test(title) ||
         /[\p{Cc}\p{Cs}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(title)) return ''
   }
+  const dependencies = taskDependencies(task.dependencies, phases)
+  const available = new Set(reports.values())
   const focus = status === 'completed' ? '' : `<bdi> · ${h(outline[completed])}</bdi>`
   const steps = outline.map((title, index) => {
     const mark = index < completed ? ' class="task-done"'
       : index === completed && status === 'running' ? ' aria-current="step"' : ''
-    return `<li${mark}>${h(title)}</li>`
+    const sources = dependencies?.[index].map(phase => available.has(phase)
+      ? reportButton(phase, phases, outline[phase - 1])
+      : `<span title="${h(outline[phase - 1])}">${phase}</span>`)
+    const inputs = sources?.length
+      ? `<div class="task-dependencies" role="group" aria-label="${tr('Input')} · ${tr('Reports')}">← ${tr('Reports')} ${sources.join(' ')}</div>` : ''
+    return `<li${mark}><span>${h(title)}</span>${inputs}</li>`
   })
   return `<details class="task-outline"><summary>${tr('Phases')}${focus}</summary><ol>${steps.join('')}</ol></details>`
 }
@@ -131,8 +158,7 @@ export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, numb
   const warning = exhausted(task) ? tr('Too few attempts left to finish. Start a new task.') : ''
   const control = status === 'running' ? button('taskStop', 'stop', tr('Stop'), runId)
     : resumable(task) ? button('taskResume', 'play', tr('Resume'), runId) : ''
-  const links = [...reports.values()].map(phase => button('taskReport', null, String(phase), phase,
-    'secondary', `${tr('Reports')} · ${phase} / ${phases}`))
+  const links = [...reports.values()].map(phase => reportButton(phase, phases))
   return `<section class="task-card" data-run="${h(runId)}" data-status="${h(status)}" tabindex="-1" aria-label="${h(tr('Background task'))}">
     <div class="task-heading">
       <span class="hex" aria-hidden="true" data-pose="${taskActive(task) ? 'dive' : status === 'completed' ? 'found' : 'ready'}"></span>
@@ -145,7 +171,7 @@ export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, numb
       <span>${tr('Phases completed')} · ${completed} / ${phases}</span></div>
     <progress max="${phases}" value="${completed}" aria-label="${h(tr('Phases completed'))}"></progress>
     ${usage ? `<div class="task-usage task-status">${usage}</div>` : ''}
-    ${taskOutline(task)}
+    ${taskOutline(task, reports)}
     ${links.length ? `<div class="task-reports">${tr('Reports')}${links.join('')}</div>` : ''}
     ${task.error && tr(task.error) !== warning ? `<p class="danger">${h(tr(task.error))}</p>` : ''}
     ${warning ? `<p class="danger task-budget-warning">${h(warning)}</p>` : ''}

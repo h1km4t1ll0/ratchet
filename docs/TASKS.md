@@ -30,15 +30,29 @@ When the provider supplies token counts, the card shows their sum. For example, 
 
 For tasks with at least three phases, Hex asks the model to include a plan in its first report. The card shows the current phase title while working and the next title when paused. Expand the title to see the full list. After completion, open **Phases** to review it. A check mark means Hex saved a report for that phase. Review the report to judge the result.
 
-The plan travels with the task in the tenant database. If you resume after a restart, Hex uses the saved title for the next phase even when the first reply has left the model's context. Titles are suggestions. They cannot change the phase count, enable a tool or authorize an action.
+You supply the goal. Hex can plan separate investigations and decide which findings to combine. For example, a release review might start with this plan.
 
-Hex recognizes one numbered line per phase in order, followed by a blank line and the first findings. Each title can use up to 160 UTF-8 bytes. If the model skips the plan or gives an incomplete list, the task continues with ordinary phase numbers. Planning adds no separate model call.
+```text
+1. Identify the release criteria
+2. Check the implementation [after 1]
+3. Check the documentation [after 1]
+4. Compare the code and documentation [after 2,3]
+5. Verify the findings and summarize open questions
+```
+
+Phases run one at a time. Here the documentation check gets the release criteria without seeing the implementation report. Phase four gets excerpts from phases two and three. The final review always gets an excerpt from every earlier report. Expand **Phases** to see those inputs. Select a report number to open the saved reply. A plain number means the reply is outside the loaded chat or has yet to arrive.
+
+Hex saves the plan and findings in the tenant database. After a restart, the next phase can still use the required findings even if the original replies no longer fit in chat history. Planning uses the first model call that produces a report. A plan cannot change the phase count, enable tools or grant permission.
+
+Hex recognizes one numbered line per phase, followed by a blank line and the first findings. Each title can use up to 160 UTF-8 bytes. A middle phase with no `[after …]` annotation uses the previous report. References must list earlier phase numbers in increasing order without duplicates. If the plan is missing, incomplete or has a malformed reference, all middle phases use the previous report. The final review still gets all earlier findings.
 
 ## What Hex can access
 
-Background tasks run with a read-only role in the originating tenant. Hex can use enabled workspace lookups and chat context. It cannot change files, create tools, publish schedules, operate a computer or use the administrator's connected project root. As in chat, the configured model may receive conversation history and data retrieved by the agent.
+Background tasks run with a read-only role in the originating tenant. Hex can use enabled workspace lookups and relevant saved memory. It cannot change files, create tools, publish schedules, operate a computer or use the administrator's connected project root. The configured model may receive information retrieved by the agent.
 
-The chat shows the goal, phase numbers, tool history and replies. The engine sends its phase instructions to the model separately from the visible chat header. If an earlier result no longer fits in the chat context, Hex can use the first 1,024 characters of the last completed report as an excerpt. For a first report with a plan, the excerpt starts at the findings. The original report stays in the chat.
+The first phase can use the conversation. Later phases get the original goal, their focus and their required excerpts. Hex leaves unrelated chat messages out of those requests. If you add information in chat while a task is paused, start a new task to incorporate it. Tasks that already had progress before this feature keep their original history and last checkpoint.
+
+The chat keeps the full reports. For each phase, Hex saves the first 1,024 characters of findings after any initial plan. The input excerpts share 6 KiB equally, so a final review of eleven long reports gets their beginnings. Check the full reports for details that may have fallen outside that limit.
 
 Select a number under **Reports** to jump to that phase's answer. Select **Background task** below the answer to return to the controls. Both shortcuts stay in the chat and preserve your draft. Numbers appear only for completed phases whose replies are loaded. If a phase ran twice after an interruption, the shortcut leads to the latest attempt.
 
@@ -74,6 +88,8 @@ Starting another task replaces the current task's resume information. The server
 The [Rattle contracts](../gate/src/tasks.rt) check phase admission against run identity, running state and budget. They also require an administrator, matching identity, resumable state and matching progress for a resume. These checks operate on the inputs supplied by the [engine](../src/tasks.rt). Workspace ownership relies on the same tenant file locks as other Ratchet operations. Use one engine per database namespace.
 
 The recovery contract requires an active attempt, matching run and attempt identities, and the same completed count the worker started from. The engine compares identifiers and checks the stored answer at runtime. The [restart tests](../tests/task_checkpoint.py) interrupt the database write after the answer is visible. They cover stale controls, a concurrent stop, an unrelated tenant and replies that must leave the count unchanged.
+
+The `task_link` contract checks that each dependency points to an earlier available phase, follows the previous number and stays within the twelve-phase limit. The [engine](../src/tasks/dependencies.rt) checks the saved graph, excerpt count and final coverage at runtime. The [dependency tests](../tests/task_dependencies.py) check which excerpts reach each request across a restart, a delegated lookup and a long conversation. They also check that invalid stored inputs stop the task before another request.
 
 The `task_call` contract requires a live, matching attempt and enough capacity to preserve a call for each later phase. It rejects limits above 480. The [engine](../src/tasks/budget.rt) checks the stored identity, computes how many phases remain and records usage. The [budget tests](../tests/task_budget.py) exercise those runtime boundaries, including a failed database write and a restart while a provider call is in flight.
 

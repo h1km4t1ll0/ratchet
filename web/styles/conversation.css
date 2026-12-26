@@ -412,12 +412,13 @@ details pre {
   display: none;
 }
 .task-outline ol {
+  --reports-margin: 2px 0 8px;
   overflow-wrap: anywhere;
   margin: 8px 0 0;
   padding-inline-start: 2em;
   line-height: 1.6;
 }
-.task-outline .task-done::after {
+.task-outline .task-done > span::after {
   content: ' ✓';
   color: var(--green);
 }
@@ -425,22 +426,22 @@ details pre {
   color: #ffae80;
   font-weight: 600;
 }
-.task-reports {
+:is(.task-reports, .task-dependencies) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin-top: 12px;
+  margin: var(--reports-margin, 12px 0 0);
   color: var(--dim);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-.task-reports button {
+:is(.task-reports, .task-dependencies) button {
   width: 36px;
   min-height: 36px;
   padding: 4px;
 }
-.task-reports button:hover {
+:is(.task-reports, .task-dependencies) button:hover {
   border-color: var(--phase-color);
 }
 .task-return {

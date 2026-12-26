@@ -48,6 +48,10 @@ expect_rejection() {
 expect_rejection permit 's/ \&\& confirmed$//' 'the missing consent check'
 expect_rejection runner_verdict 's/fields == 2 \&\& passed/fields == 2/' 'a failed verdict'
 expect_rejection confirmed_gain 's/^    !(old1 || old2) \&\& (new1 \&\& new2)/    !(old1 || old2) \&\& (new1 || new2)/' 'a gain that only appears in one round'
+expect_rejection task_link 's/previous < dependency/previous <= dependency/' 'a repeated phase dependency'
+expect_rejection task_link 's/dependency < phase/dependency <= phase/' 'a phase depending on itself'
+expect_rejection task_link 's/phase <= 12/phase <= 13/' 'a dependency for a thirteenth phase'
+expect_rejection task_link 's/dependency <= available/previous <= available/' 'a dependency without available evidence'
 if [ "${1:-}" = --smoke ]; then exit 0; fi
 
 expect_rejection promote 's/^    after > before/    after >= before/' 'a first-round tie'

@@ -118,6 +118,7 @@ export interface BackgroundTask {
   phases: number
   completed: number
   outline?: string[]
+  dependencies?: number[][]
   callLimit?: number
   callsUsed?: number
   meteredCalls?: number

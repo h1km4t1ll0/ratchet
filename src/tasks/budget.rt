@@ -64,6 +64,7 @@ pub struct Attempt {
     run: String,
     id: String,
     pub allowance: usize,
+    pub isolated: bool,
 }
 
 impl Task {
@@ -78,7 +79,8 @@ impl Task {
     }
 
     pub(super) fn billing(&self) -> Res<Attempt> {
-        Ok(Attempt { run: self.run.clone(), id: self.attempt.clone(), allowance: self.allowance()? })
+        Ok(Attempt { run: self.run.clone(), id: self.attempt.clone(), allowance: self.allowance()?,
+            isolated: self.plan.is_some() })
     }
 }
 

@@ -10,6 +10,18 @@ pub fn task_phase(same: bool, running: bool, completed: usize, phases: usize) ->
     same && running && completed < phases && phases >= 2 && phases <= 12
 }
 
+/// Consume evidence from earlier phases in strictly increasing order.
+/// Phase numbers start at one, with zero preceding the first dependency.
+#[total]
+pub fn task_link(previous: usize, dependency: usize, phase: usize, available: usize) -> bool
+    ensures { result ≡ ((ltb previous dependency && ltb dependency phase) && (not (ltb 12 phase) && not (ltb available dependency))) }
+    ensures ordering { result ≡ true → (ltb previous dependency && ltb dependency phase) ≡ true }
+    ensures bounded { result ≡ true → ltb 12 phase ≡ false }
+    ensures available { result ≡ true → ltb available dependency ≡ false }
+{
+    previous < dependency && dependency < phase && phase <= 12 && dependency <= available
+}
+
 /// Orphaned work is inert. A resume must name the task and the number
 /// of completed phases the administrator saw, under exclusive ownership.
 #[total]

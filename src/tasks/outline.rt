@@ -1,6 +1,7 @@
 // An outline describes the existing phase budget. It never schedules a
 // phase, grants access or establishes that work has been completed.
 use crate::json::Value;
+use super::dependencies::Plan;
 
 fn title(text: &str) -> Option<String> {
     let name = text.trim();
@@ -13,19 +14,28 @@ fn title(text: &str) -> Option<String> {
 
 // Keep the original answer in chat. Only use the numbered prefix when
 // all the titles and the first findings arrived together.
-pub(super) fn proposed(report: &str, phases: usize) -> Option<(Vec<String>, &str)> {
+pub(super) fn proposed(report: &str, phases: usize) -> Option<(Vec<String>, Plan, &str)> {
     if phases < 3 { return None; }
     let mut names = Vec::new();
+    let mut tags = Vec::new();
     let mut rest = report.trim_start();
     for index in 1..=phases {
         let (line, next) = rest.split_once('\n')?;
         let prefix = format!("{index}. ");
-        names.push(title(line.trim().strip_prefix(prefix.as_str())?)?);
+        let label = line.trim().strip_prefix(prefix.as_str())?;
+        if let Some((name, links)) = label.split_once("[after") {
+            // A missing title or separator invalidates the numbered plan.
+            names.push(title(name.strip_suffix(' ')?)?);
+            tags.push(format!("[after{links}"));
+        } else {
+            names.push(title(label)?);
+            tags.push(String::new());
+        }
         rest = next;
     }
     let (separator, findings) = rest.split_once('\n')?;
     if !separator.trim().is_empty() || findings.trim().is_empty() { return None; }
-    Some((names, findings.trim()))
+    Some((names, Plan::proposed(&tags), findings.trim()))
 }
 
 // Missing and malformed outlines fall back to the ordinary phase prompts.
