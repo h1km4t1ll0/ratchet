@@ -4,6 +4,7 @@ pub mod budget;
 mod dependencies;
 mod outline;
 mod parallel;
+mod review;
 mod worker;
 
 use crate::{Res, db, fresh_id, json, now_ms, scope, store};
@@ -31,6 +32,7 @@ struct Task {
     outline: Vec<String>,
     plan: Option<dependencies::Plan>,
     parallel: parallel::Parallel,
+    review: review::Review,
     completed: usize,
     status: String,
     updated: u64,
@@ -59,6 +61,7 @@ impl Task {
             outline: outline::stored(&value, phases, completed).unwrap_or_else(Vec::new),
             plan: dependencies::Plan::load(&value, phases, completed)?,
             parallel: parallel::Parallel::load(&value, phases)?,
+            review: review::Review::load(&value)?,
             status: value.field("status")?.to_string(),
             updated: value.get("updated")?.number()?,
             error: value.field("error")?.to_string(),
@@ -71,6 +74,7 @@ impl Task {
             return Err("Invalid background task.".to_string());
         }
         task.validate_parallel()?;
+        task.validate_review()?;
         Ok(task)
     }
 
@@ -85,6 +89,7 @@ impl Task {
         if let Some(budget) = &self.budget { extra.push_str(&budget.render()); }
         if let Some(plan) = &self.plan { extra.push_str(&plan.render(private)); }
         extra.push_str(&self.parallel.render(private, self.live()));
+        extra.push_str(&self.review.render(private));
         if !self.outline.is_empty() {
             let names: Vec<String> = self.outline.iter().map(|name| q(name)).collect();
             extra.push_str(&format!(",\"outline\":[{}]", names.join(",")));
@@ -135,6 +140,9 @@ impl Task {
     // Recover at most one committed reply. Never run the next phase here.
     #[unconfined]
     fn recover(&mut self) -> Res<()> {
+        // Reviewed answers commit with their checkpoint. A chat row alone
+        // cannot turn a draft or an interrupted review into an approval.
+        if self.review_turn() { return Ok(()); }
         if !self.live() || !self.active || self.attempt.is_empty() || self.completed >= self.phases {
             return Ok(());
         }
@@ -224,7 +232,9 @@ fn launch(mut task: Task, owner: File) -> Res<String> {
     // Admission runs under exclusive ownership. A crashed worker has no
     // remaining reservation. Only a durably staged report saves a call.
     task.parallel.partner = 0;
-    task.allowance()?;
+    if task.review.rejected() { return Err("Task cannot be resumed.".to_string()); }
+    if !task.review.approved() { task.allowance()?; }
+    task.review.rotate()?;
     task.save("running", false, "")?;
     let result = task.render(false);
     let tenant = scope::tenant();
@@ -257,6 +267,8 @@ pub fn start(v: &Value) -> Res<String> {
     let _workspace = store::lock()?;
     let budget = budget::Budget::new(phases, v.get("callLimit").ok())?;
     let parallel = parallel::Parallel::new(v, phases)?;
+    let review = review::Review::new(v)?;
+    if review.enabled() { budget.require_review(phases)?; }
     // A disconnected tab may know nothing about a newer paused task.
     // Require the same checkpoint the replacement warning described.
     let saved = db::optional("task", RECORD_BYTES)?;
@@ -264,7 +276,9 @@ pub fn start(v: &Value) -> Res<String> {
     if !saved.is_empty() {
         let mut previous = Task::parse(&saved)?;
         previous.recover()?;
-        if previous.status != "completed" || v.get("runId").is_ok() || v.get("completed").is_ok() || v.get("staged").is_ok() {
+        if previous.status != "completed" || v.get("runId").is_ok() || v.get("completed").is_ok()
+            || v.get("staged").is_ok() || v.get("reviewKey").is_ok() {
+            previous.review.check_key(v)?;
             let same = v.field("runId").unwrap_or("") == previous.run;
             let seen = v.get("completed").and_then(|n| n.number()).map_err(|_| CHANGED.to_string())?;
             let reviewed = match v.get("staged") {
@@ -281,7 +295,7 @@ pub fn start(v: &Value) -> Res<String> {
     let task = Task {
         id: id.to_string(), run: fresh_id()?, revision, prompt: prompt.to_string(), phases, completed: 0,
         status: String::new(), updated: 0, error: String::new(), active: false,
-        attempt: String::new(), checkpoint: String::new(), outline: Vec::new(), plan: None, budget: Some(budget), parallel,
+        attempt: String::new(), checkpoint: String::new(), outline: Vec::new(), plan: None, budget: Some(budget), parallel, review,
     };
     let title = format!("titles/{id}");
     if db::optional(&title, 1024)?.is_empty() {
@@ -299,6 +313,7 @@ pub fn resume(v: &Value) -> Res<String> {
     let _workspace = store::lock()?;
     let mut task = current()?;
     task.recover()?;
+    task.review.check_key(v)?;
     let same = v.field("runId")? == task.run;
     let reviewed = v.get("completed")?.number()? as usize;
     // Holding OWNER makes any remaining live record an interrupted one.

@@ -16,6 +16,15 @@ pub(super) struct Budget {
 }
 
 impl Budget {
+    pub(super) fn require_review(&self, phases: usize) -> Res<()> {
+        if self.limit <= phases { return Err(INVALID.to_string()); }
+        Ok(())
+    }
+
+    pub(super) fn can_repair(&self, checking: bool, revise: bool, repairs: usize) -> bool {
+        gate::tasks::task_repair(checking, revise, repairs, self.used, self.limit)
+    }
+
     // The caller has already checked the phase range. Only a new task
     // accepts a requested limit. Existing tasks keep their original cap.
     #[unconfined]
@@ -75,7 +84,9 @@ impl Task {
     fn later(&self) -> Res<usize> {
         let slots = if self.parallel.partner != 0 || self.parallel.held.is_some() { 2 } else { 1 };
         if self.completed + slots > self.phases { return Err(STALE.to_string()); }
-        Ok(self.phases - self.completed - slots)
+        // Preserve the verifier's call during research, synthesis and a
+        // correction, including when a pair divides the remaining budget.
+        Ok(self.phases - self.completed - slots + self.review.reserved())
     }
 
     pub(super) fn allowance(&self) -> Res<usize> {

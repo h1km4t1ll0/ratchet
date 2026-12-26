@@ -67,11 +67,25 @@ impl Task {
         }
         events.push_str(&self.reply(&item.report, &crate::fresh_id()?));
         self.advance(&item.report);
+        self.commit_report("task-publish", &events)
+    }
+
+    #[unconfined]
+    fn publish_approved(&mut self) -> Res<()> {
+        let report = self.review.release(self.completed + 1 == self.phases)?;
+        let events = format!("{}\n{}", self.header(), self.reply(&report, &crate::fresh_id()?));
+        self.advance(&report);
+        self.status = "completed".to_string();
+        self.commit_report("task-finish", &events)
+    }
+
+    #[unconfined]
+    fn commit_report(&mut self, operation: &str, events: &str) -> Res<()> {
         let expected = self.revision.clone();
         self.revision = crate::fresh_id()?;
         self.updated = now_ms();
         let batch = format!("{}\n{events}\n", self.render(true));
-        if db::rpc("task-publish", &expected, &batch)? != "saved" {
+        if db::rpc(operation, &expected, &batch)? != "saved" {
             return Err(super::CHANGED.to_string());
         }
         Ok(())
@@ -124,6 +138,10 @@ fn phase(run: &str) -> Res<bool> {
             task.save("failed", false, "Task chat no longer exists.")?;
             return Ok(false);
         }
+        if task.review.approved() {
+            task.publish_approved()?;
+            return Ok(false);
+        }
         if task.parallel.staged() == task.completed + 1 {
             task.publish_staged()?;
             return Ok(true);
@@ -140,6 +158,7 @@ fn phase(run: &str) -> Res<bool> {
         task.save("running", true, "")?;
         task
     };
+    if task.review_turn() { return task.review_step(); }
     // Both workers share the workspace lock and cancellation signal.
     // Join before advancing the prefix or admitting another attempt.
     let (partner, primary) = if task.parallel.partner == 0 {

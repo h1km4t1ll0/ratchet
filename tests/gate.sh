@@ -60,6 +60,12 @@ expect_rejection task_replace 's/^    authorized && same_run/    same_run/' 'rep
 expect_rejection task_replace 's/^    authorized && same_run/    authorized/' 'replacing a different run'
 expect_rejection task_replace 's/shown == published/shown <= published/' 'discarding an unseen checkpoint'
 expect_rejection task_replace 's/reviewed == staged/reviewed <= staged/' 'discarding an unseen second report'
+expect_rejection task_repair 's/^    checking && revise/    checking/' 'a correction without an explicit request'
+expect_rejection task_repair 's/repairs == 0/repairs <= 1/' 'a second automatic correction'
+expect_rejection task_repair 's/limit - used >= 2/limit - used >= 1/' 'a correction without a reserved recheck'
+expect_rejection task_release 's/^    approved && noted/    noted/' 'publishing before approval'
+expect_rejection task_release 's/^    approved && noted/    approved/' 'publishing without the review reason'
+expect_rejection task_release 's/final_phase && repairs <= 1/repairs <= 1/' 'publishing a draft before the final phase'
 if [ "${1:-}" = --smoke ]; then exit 0; fi
 
 expect_rejection promote 's/^    after > before/    after >= before/' 'a first-round tie'
@@ -90,7 +96,7 @@ expect_rejection task_recover 's/ && same_attempt && base/ \&\& base/' 'recoveri
 expect_rejection task_recover 's/base == completed/base <= completed/' 'recovering an already counted phase'
 expect_rejection task_call 's/^    active && current/    current/' 'dispatching a call after a stop'
 expect_rejection task_call 's/^    active && current/    active/' 'billing a different background attempt'
-expect_rejection task_call 's/limit <= 480/limit <= 481/' 'exceeding the maximum task budget'
+expect_rejection task_call '/^    active && current/s/limit <= 480/limit <= 481/' 'exceeding the maximum task budget'
 expect_rejection task_call 's/later < limit - used/later <= limit - used/' 'spending the last call reserved for a later phase'
 expect_rejection task_call 's/later < limit - used/later < limit/' 'forgetting previous attempts on resume'
 expect_rejection runner_verdict 's/terminated \&\& fields == 2/fields == 2/' 'a truncated verdict'

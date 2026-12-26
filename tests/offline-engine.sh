@@ -9,7 +9,7 @@ run_group() {
     # On ARM Macs both x86-64 processes need room for translation.
     memory=256m
     case "$arch:$suite" in
-        arm64:background_tasks.py|arm64:task_checkpoint.py|arm64:task_dependencies.py|arm64:task_parallel.py|arm64:codex_bridge.py|arm64:mcp_client.py) memory=512m ;;
+        arm64:background_tasks.py|arm64:task_checkpoint.py|arm64:task_dependencies.py|arm64:task_parallel.py|arm64:task_review.py|arm64:codex_bridge.py|arm64:mcp_client.py) memory=512m ;;
     esac
     docker run --rm --platform linux/amd64 --network none --read-only --pids-limit 64 --memory="$memory" \
         --cap-drop=ALL --security-opt=no-new-privileges --user "$(id -u):$(id -g)" "$@" \
@@ -22,6 +22,7 @@ run_group() {
         -v "$PWD/tests/task_checkpoint.py:/suite/task_checkpoint.py:ro" \
         -v "$PWD/tests/task_dependencies.py:/suite/task_dependencies.py:ro" \
         -v "$PWD/tests/task_parallel.py:/suite/task_parallel.py:ro" \
+        -v "$PWD/tests/task_review.py:/suite/task_review.py:ro" \
         -v "$PWD/tests/task_budget.py:/suite/task_budget.py:ro" \
         -v "$PWD/tests/codex_bridge.py:/suite/codex_bridge.py:ro" \
         -v "$PWD/tests/stream_stop.py:/suite/stream_stop.py:ro" \
@@ -30,11 +31,14 @@ run_group() {
         -v "$PWD/tests/receipts:/suite/receipts:ro" \
         python:3.12-slim python -B "/suite/$suite"
 }
-for suite in runner_frames.py output_limits.py saved_programs.py background_tasks.py task_checkpoint.py task_dependencies.py task_parallel.py task_budget.py codex_bridge.py stream_stop.py mcp_client.py mcp_native.py; do
+for suite in runner_frames.py output_limits.py saved_programs.py background_tasks.py task_checkpoint.py task_dependencies.py task_parallel.py task_review.py task_budget.py codex_bridge.py stream_stop.py mcp_client.py mcp_native.py; do
     echo "Testing $suite"
     if [ "$suite" = task_parallel.py ]; then
         sample=$(run_group -e RATCHET_TEST_CAPTURE=1)
         test -n "$sample"
+    elif [ "$suite" = task_review.py ]; then
+        final=$(run_group -e RATCHET_TEST_CAPTURE=1)
+        test -n "$final"
     else
         run_group
     fi
@@ -42,7 +46,7 @@ done
 
 # Test the real transaction as well as the engine's behavior on a lost
 # acknowledgement. Only the throwaway cluster sees the rollback trigger.
-printf '%s\n' "$sample" | docker run --rm -i --network none --read-only --memory=384m --pids-limit 64 \
+printf '%s\n' "$sample" "$final" | docker run --rm -i --network none --read-only --memory=384m --pids-limit 64 \
     --cap-drop=ALL --security-opt=no-new-privileges --user postgres \
     --tmpfs /tmp:rw,size=192m,mode=1777 -e PGDATA=/tmp/cluster -e PGHOST=/tmp \
     -v "$PWD/deploy/postgres:/schema:ro" -v "$PWD/tests/receipts:/suite:ro" \
@@ -50,7 +54,7 @@ printf '%s\n' "$sample" | docker run --rm -i --network none --read-only --memory
         initdb -A trust --locale=C -E UTF8 >/dev/null
         pg_ctl -l /tmp/pg.log -o "-k /tmp -c listen_addresses= -c shared_buffers=16MB" -w start ||
             { cat /tmp/pg.log; exit 1; }
-        psql -X -q -v ON_ERROR_STOP=1 -d postgres -f /schema/init.sql -f /suite/task-revisions.sql -f /suite/task-packet.sql
+        psql -X -q -v ON_ERROR_STOP=1 -d postgres -f /schema/init.sql -f /suite/task-revisions.sql -f /suite/task-finish.sql -f /suite/task-packet.sql
         pg_ctl -m fast -w stop
     '
-echo "PASS  PostgreSQL committed the exact Rattle phase batch once and rejected its replay"
+echo "PASS  PostgreSQL committed the exact Rattle phase and final review batches once and rejected each replay"

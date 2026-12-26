@@ -144,16 +144,19 @@ REVOKE ALL ON FUNCTION ratchet_private.auth(text,text,jsonb) FROM PUBLIC;
 
 \ir reports.psql
 
--- Publish a saved phase under the same row lock as task-write. Keep the
+-- Publish a saved phase or approved answer under the task-write lock. Keep the
 -- original JSON for storage. Only the comparison copies need a substitute
 -- for NUL, which PostgreSQL jsonb cannot represent. Protect escaped
 -- backslashes first so a literal \u0000 stays distinct from a NUL.
-CREATE OR REPLACE FUNCTION ratchet_private.task_publish(ns text, expected text, batch text)
+CREATE OR REPLACE FUNCTION ratchet_private.task_publish(ns text, expected text, batch text, reviewed boolean)
 RETURNS text LANGUAGE plpgsql SET search_path = pg_catalog, ratchet_private AS $$
 DECLARE
   original text; lines text[]; normalized text;
   marker text := gen_random_uuid()::text;
   prior jsonb; following jsonb; held jsonb; event jsonb;
+  unchanged jsonb; report jsonb; draft text;
+  -- Unicode White_Space used by the engine's trim_start before taking a checkpoint.
+  whitespace text := U&' \0009\000A\000B\000C\000D\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000';
   phase_no int; last_line int; chat text;
 BEGIN
   IF expected IS NULL OR expected !~ '^[0-9a-f]{32}$' THEN
@@ -167,25 +170,44 @@ BEGIN
   END IF;
   prior := normalized::jsonb;
   IF prior->'revision' IS DISTINCT FROM to_jsonb(expected) THEN RETURN 'stale'; END IF;
-  held := prior->'held';
   lines := string_to_array(left(batch,-1),chr(10));
   last_line := cardinality(lines);
   IF (right(batch,1)=chr(10) AND strpos(batch,chr(13))=0 AND last_line BETWEEN 3 AND 131
-      AND prior @> '{"status":"running","active":0,"parallelism":2}' AND NOT prior ? 'partner'
+      AND prior @> '{"status":"running","active":0}' AND NOT prior ? 'partner'
       AND jsonb_typeof(prior->'id')='string' AND prior->>'id' ~ '^[A-Za-z0-9_-]{1,64}$'
       AND jsonb_typeof(prior->'runId')='string' AND prior->>'runId' ~ '^[0-9a-f]{32}$'
-      AND (prior->'phases')::text ~ '^([4-9]|1[0-2])$'
-      AND (prior->'completed')::text ~ '^([2-9]|10)$'
-      AND (held->'first')::text ~ '^([2-9]|10)$' AND held->'first' <= prior->'completed'
-      AND held->'run'=prior->'runId' AND jsonb_typeof(held->'report')='string'
-      AND held->>'report'<>'' AND jsonb_array_length(held->'trace')=last_line-3) IS NOT TRUE THEN
-    RAISE EXCEPTION 'Invalid staged task' USING ERRCODE='22023';
+      AND (prior->'phases')::text ~ '^([2-9]|1[0-2])$'
+      AND (prior->'completed')::text ~ '^([1-9]|1[01])$') IS NOT TRUE THEN
+    RAISE EXCEPTION 'Invalid publication task' USING ERRCODE='22023';
   END IF;
   phase_no := (prior->>'completed')::int + 1;
-  IF (phase_no < (prior->>'phases')::int AND prior->'staged'=to_jsonb(phase_no)
-      AND held->'phase'=prior->'staged' AND jsonb_array_length(prior->'evidence')=phase_no-1
+  IF (jsonb_array_length(prior->'evidence')=phase_no-1
       AND prior->'evidence'-> -1=prior->'checkpoint') IS NOT TRUE THEN
-    RAISE EXCEPTION 'Invalid staged phase' USING ERRCODE='22023';
+    RAISE EXCEPTION 'Invalid prior evidence' USING ERRCODE='22023';
+  END IF;
+  IF reviewed THEN
+    -- The approval and exact draft must both come from the locked record.
+    IF (last_line=3 AND phase_no=(prior->>'phases')::int AND NOT prior ?| ARRAY['held','staged']
+        AND prior @> '{"attempt":"","reviewState":"approved"}'
+        AND (prior->'repairs')::text IN ('0','1') AND jsonb_typeof(prior->'reviewNote')='string'
+        AND ltrim(prior->>'reviewNote',whitespace)<>'' AND jsonb_typeof(prior->'reviewKey')='string'
+        AND prior->>'reviewKey' ~ '^[0-9a-f]{32}$' AND jsonb_typeof(prior->'reviewDraft')='string') IS NOT TRUE THEN
+      RAISE EXCEPTION 'Invalid final review' USING ERRCODE='22023';
+    END IF;
+    report := prior->'reviewDraft';
+    draft := ltrim(prior->>'reviewDraft',whitespace);
+    unchanged := (prior-'reviewDraft') || '{"status":"completed"}'::jsonb;
+  ELSE
+    held := prior->'held';
+    IF (prior->'parallelism'='2'::jsonb AND phase_no < (prior->>'phases')::int
+        AND prior->'staged'=to_jsonb(phase_no) AND held->'phase'=prior->'staged'
+        AND (held->'first')::text ~ '^([2-9]|10)$' AND held->'first' <= prior->'completed'
+        AND held->'run'=prior->'runId' AND jsonb_typeof(held->'report')='string'
+        AND held->>'report'<>'' AND jsonb_array_length(held->'trace')=last_line-3) IS NOT TRUE THEN
+      RAISE EXCEPTION 'Invalid staged phase' USING ERRCODE='22023';
+    END IF;
+    report := held->'report';
+    unchanged := prior-'held'-'staged';
   END IF;
   FOR i IN 1..last_line LOOP
     normalized := replace(replace(lines[i],E'\\\\',E'\\u005C'),E'\\u0000',marker);
@@ -194,18 +216,23 @@ BEGIN
     END IF;
     event := normalized::jsonb;
     IF i=1 THEN
-      -- Only the checkpoint, evidence suffix, completion count, time and
-      -- revision can change. In particular, publishing costs no calls.
+      -- Publication adds one checkpoint without consuming a model attempt.
       following := event;
+      IF reviewed AND (starts_with(draft,following->>'checkpoint')
+          AND length(replace(following->>'checkpoint',marker,'x'))=
+            least(1024,length(replace(draft,marker,'x')))
+          AND following->>'revision' NOT IN (prior->>'reviewKey',prior->>'runId')) IS NOT TRUE THEN
+        RAISE EXCEPTION 'Invalid final checkpoint' USING ERRCODE='22023';
+      END IF;
       IF (jsonb_typeof(following->'revision')='string' AND following->>'revision' ~ '^[0-9a-f]{32}$'
           AND following->>'revision'<>expected AND (following->'updated')::text ~ '^[0-9]{1,20}$'
           AND jsonb_typeof(following->'checkpoint')='string'
           AND length(replace(following->>'checkpoint',marker,'x')) BETWEEN 1 AND 1024
-          AND following = (prior-'held'-'staged') || jsonb_build_object(
+          AND following = unchanged || jsonb_build_object(
             'revision',following->'revision','updated',following->'updated','completed',phase_no,
             'checkpoint',following->'checkpoint',
             'evidence',(prior->'evidence') || jsonb_build_array(following->'checkpoint'))) IS NOT TRUE THEN
-        RAISE EXCEPTION 'Invalid staged checkpoint' USING ERRCODE='22023';
+        RAISE EXCEPTION 'Invalid publication checkpoint' USING ERRCODE='22023';
       END IF;
       CONTINUE;
     END IF;
@@ -221,10 +248,11 @@ BEGIN
     ELSIF i=last_line THEN
       IF (jsonb_typeof(event->'attempt')='string' AND event->>'attempt' ~ '^[0-9a-f]{32}$'
           AND event->>'attempt' NOT IN (expected,following->>'revision',prior->>'runId')
+          AND (NOT reviewed OR event->>'attempt'<>prior->>'reviewKey')
           AND event=jsonb_build_object('role','assistant','time',event->'time',
             'taskReport',prior->'runId','attempt',event->'attempt','base',phase_no-1,
-            'content',held->'report')) IS NOT TRUE THEN
-        RAISE EXCEPTION 'Invalid staged answer' USING ERRCODE='22023';
+            'content',report)) IS NOT TRUE THEN
+        RAISE EXCEPTION 'Invalid publication answer' USING ERRCODE='22023';
       END IF;
     ELSIF (event=held->'trace'->(i-3) AND event->>'role' IN
         ('action','observation','count_receipt','export_receipt','error')
@@ -241,6 +269,11 @@ BEGIN
   END LOOP;
   RETURN 'saved';
 END $$;
+REVOKE ALL ON FUNCTION ratchet_private.task_publish(text,text,text,boolean) FROM PUBLIC;
+CREATE OR REPLACE FUNCTION ratchet_private.task_publish(ns text, expected text, batch text)
+RETURNS text LANGUAGE sql SET search_path = pg_catalog, ratchet_private AS $$
+  SELECT ratchet_private.task_publish(ns,expected,batch,false)
+$$;
 REVOKE ALL ON FUNCTION ratchet_private.task_publish(text,text,text) FROM PUBLIC;
 
 CREATE OR REPLACE FUNCTION public.ratchet(op text, ns text, k text, v text)
@@ -257,6 +290,7 @@ BEGIN
   CASE op
   WHEN 'auth' THEN result := ratchet_private.auth(ns,k,v::jsonb);
   WHEN 'task-publish' THEN result := ratchet_private.task_publish(ns,k,v);
+  WHEN 'task-finish' THEN result := ratchet_private.task_publish(ns,k,v,true);
   WHEN 'task-write' THEN
     -- A client can disconnect while a gateway request is still in flight.
     -- Only a worker holding the current revision can replace or remove it.

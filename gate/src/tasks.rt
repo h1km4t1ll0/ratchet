@@ -58,6 +58,28 @@ pub fn task_replace(authorized: bool, same_run: bool, shown: usize, published: u
     authorized && same_run && shown == published && reviewed == staged
 }
 
+/// A correction and its independent recheck each need one reservation.
+/// A missing decision or a second objection cannot start another loop.
+#[total]
+pub fn task_repair(checking: bool, revise: bool, repairs: usize, used: usize, limit: usize) -> bool
+    ensures { result ≡ (((checking && revise) && eqb repairs 0) && (not (ltb 480 limit) && (ltb used limit && ltb 1 (limit - used)))) }
+    ensures requested { result ≡ true → (checking && revise) ≡ true }
+    ensures single { result ≡ true → eqb repairs 0 ≡ true }
+    ensures recheck { result ≡ true → ltb 1 (limit - used) ≡ true }
+{
+    checking && revise && repairs == 0 && (limit <= 480 && (used < limit && limit - used >= 2))
+}
+
+/// This checks publication policy. The reviewer can still misjudge the facts.
+#[total]
+pub fn task_release(approved: bool, noted: bool, final_phase: bool, repairs: usize) -> bool
+    ensures { result ≡ (((approved && noted) && final_phase) && not (ltb 1 repairs)) }
+    ensures reviewed { result ≡ true → (approved && noted) ≡ true }
+    ensures ready { result ≡ true → final_phase ≡ true }
+{
+    approved && noted && final_phase && repairs <= 1
+}
+
 /// Recover only the answer for the in-flight attempt and the exact
 /// checkpoint it started from. Ownership and record parsing are external.
 #[total]

@@ -56,6 +56,13 @@ class Peer(BaseHTTPRequestHandler):
 
     def task_publish(self, rows, data):
         """Check the staged phase and commit its checkpoint and transcript together."""
+        return self.commit_report(rows, data, final=False)
+
+    def task_finish(self, rows, data):
+        """Only the approved private draft may become the final chat answer."""
+        return self.commit_report(rows, data, final=True)
+
+    def commit_report(self, rows, data, final):
         with self.server.task_lock:
             try:
                 old = json.loads(rows["task"])
@@ -66,16 +73,29 @@ class Peer(BaseHTTPRequestHandler):
                     return "stale"
                 new = json.loads(record)
                 header, *trace, answer = [json.loads(line) for line in transcript[:-1].split("\n")]
-                held, run = old["held"], old["runId"]
+                run = old["runId"]
                 phase = old["completed"] + 1
-                if old["staged"] != phase or held["phase"] != phase or held["run"] != run:
-                    return "stale"
-                if any(task["active"] != 0 or task["status"] != "running" for task in (old, new)):
+                if old["status"] != "running" or old["active"] != 0 or new["active"] != 0:
                     return "stale"
                 if not new["revision"] or new["revision"] == old["revision"] or new["completed"] != phase:
                     return "stale"
-                if "held" in new or "staged" in new or trace != held["trace"]:
+                if "held" in new or "staged" in new:
                     return "stale"
+                if final:
+                    report = old["reviewDraft"]
+                    if phase != old["phases"] or new["status"] != "completed" or trace or "reviewDraft" in new:
+                        return "stale"
+                    if not report or any(task["reviewState"] != "approved" for task in (old, new)):
+                        return "stale"
+                    if new["repairs"] != old["repairs"] or new.get("reviewNote") != old.get("reviewNote"):
+                        return "stale"
+                else:
+                    held = old["held"]
+                    report = held["report"]
+                    if old["staged"] != phase or held["phase"] != phase or held["run"] != run:
+                        return "stale"
+                    if new["status"] != "running" or trace != held["trace"]:
+                        return "stale"
                 if any(new[key] != old[key] for key in ("runId", "id", "phases", "callLimit", "callsUsed",
                                                        "meteredCalls", "reportedTokens")):
                     return "stale"
@@ -83,7 +103,7 @@ class Peer(BaseHTTPRequestHandler):
                         "user", run, phase, old["phases"]):
                     return "stale"
                 if (answer["role"], answer["taskReport"], answer["base"], answer["content"]) != (
-                        "assistant", run, old["completed"], held["report"]):
+                        "assistant", run, old["completed"], report):
                     return "stale"
                 if not re.fullmatch("[0-9a-f]{32}", answer["attempt"]):
                     return "stale"
@@ -93,12 +113,15 @@ class Peer(BaseHTTPRequestHandler):
             rows.update({"task": record, session: rows.get(session, "") + transcript})
             return "saved"
 
+    def model_reply(self, request):
+        return self.server.answers.get_nowait()
+
     def do_POST(self):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/model":
             self.server.requests.append(data)
             try:
-                reply, started, release, partial, finished = self.server.answers.get_nowait()
+                reply, started, release, partial, finished = self.model_reply(data)
             except Empty:
                 return self.respond({}, 503)
             try:
@@ -125,6 +148,8 @@ class Peer(BaseHTTPRequestHandler):
             result = self.task_write(rows, data)
         elif op == "task-publish":
             result = self.task_publish(rows, data)
+        elif op == "task-finish":
+            result = self.task_finish(rows, data)
         elif key == "task" and op in ("put", "append", "delete"):
             self.server.unexpected.append(op)
             return self.respond({}, 400)

@@ -269,6 +269,24 @@ With paired investigations, a second worker can finish before the first. The [Ra
 
 External adapters supporting paired phases must also implement `task-publish`. The key is the expected task revision. The value contains one compact JSON object per line, each terminated by LF. The first line holds the replacement task. The next lines hold the phase header, zero or more tool events and the assistant reply. Check the revision, run, phase and saved report against the stored task. In a single transaction, append each chat event to that task's session in order and replace the checkpoint. Return `saved` on success. A stale revision must return `stale` without appending anything. This keeps a lost acknowledgement from producing a duplicate tool history.
 
+### Final answer review
+
+Set `review: 1` on `taskStart` to reserve a separate review of the final phase. The [Rattle worker](../src/tasks/review.rt) saves its draft in the tenant task record and starts a fresh, tool-free review. The reviewer gets the goal, the saved evidence excerpts and the entire current draft. A correction also gets the reviewer's objection. Neither the earlier draft nor the objection goes into the second review. An oversized request fails before dispatch.
+
+The public task status exposes `reviewState`, `repairs`, an optional `reviewNote` and an opaque `reviewKey`. Include the current key when resuming or replacing a paused reviewed task. A later review can invalidate that choice even though the published phase count stays the same. The key identifies a checkpoint. Authorization still requires the tenant administrator.
+
+| State | Next operation |
+| --- | --- |
+| `requested` | Gather evidence, then save an unpublished draft. |
+| `checking` | Require an exact `PASS` or `REVISE` line followed by one line of rationale up to 512 UTF-8 bytes. |
+| `repairing` | Generate a changed answer and return to `checking` with `repairs: 1`. |
+| `approved` | Publish the approved draft once. This step uses no model attempts. |
+| `rejected` | Keep the final answer out of chat. The run cannot resume. |
+
+External adapters must implement `task-finish` for reviewed tasks. It uses the revision and line format of `task-publish` with exactly three records. Validate the final checkpoint, phase header and assistant reply against the locked, inactive worker's approved draft. Preserve the review decision, usage and prior evidence. Append both events and replace the task in one transaction, removing `reviewDraft`. Return `saved` on commit and `stale` on any later delivery with the old revision. The engine can resume from saved approval even with no attempts left.
+
+The [contracts](../gate/src/tasks.rt) constrain when the engine can request a correction or publish an approved draft. The reviewer is a separate call to the configured model and can miss errors. The model's judgment and the database transaction have their own tests outside the Rattle proof.
+
 ## Improving behavior
 
 Feedback drafts a rule and example for review. The separate [evaluation loop](../src/evolve.rt) compares instructions on saved examples, checks regressions across repeated runs and records the decision. At least one specific case must fail both baseline runs and pass both candidate runs. Any baseline pass must survive both candidate runs. The decision records the number of reproducible gains in `repeat.confirmed`. Holdouts participate in evaluation but stay out of the optimizer prompt. [changes.rt](../src/changes.rt) creates reviewable source replacements. Installation remains a separate human step.
