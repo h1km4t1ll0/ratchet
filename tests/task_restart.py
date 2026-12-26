@@ -64,7 +64,7 @@ class RestartPeer(Peer):
         return result
 
 
-class TaskRestart(EngineFixture):
+class RestartFixture(EngineFixture):
     def setUp(self):
         super().setUp()
         self.db.settings = dict(SETTINGS, token=TOKEN)
@@ -148,6 +148,8 @@ class TaskRestart(EngineFixture):
         self.assertEqual(self.replies(), [FIRST, FINAL])
         self.assertEqual(len(self.db.requests), used)
 
+
+class TaskRestart(RestartFixture):
     def test_only_admin_can_explicitly_request_automatic_restart(self):
         for invalid in (0, 2, -1, "1", True, None):
             with self.subTest(value=invalid):

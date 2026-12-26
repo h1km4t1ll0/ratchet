@@ -89,42 +89,105 @@ impl Restart {
     }
 }
 
-#[unconfined]
-fn resume_checkpoint() -> Res<()> {
-    let source = db::optional("task", RECORD_BYTES)?;
-    if source.is_empty() { return Ok(()); }
-    let snapshot = Task::parse(&source)?;
-    if snapshot.restart.owner.is_empty() || snapshot.status != "running" { return Ok(()); }
+// Keep only the identity seen at boot. In particular a queued tenant must
+// never adopt a newer checkpoint when an interactive turn releases its lock.
+#[derive(Drop)]
+struct Pending {
+    tenant: String,
+    revision: String,
+    run: String,
+    owner: String,
+    id: String,
+    _marker: std::fs::File,
+}
 
+#[unconfined]
+fn inspect() -> Res<Option<Pending>> {
+    let source = db::optional("task", RECORD_BYTES)?;
+    if source.is_empty() { return Ok(None); }
+    let snapshot = Task::parse(&source)?;
+    if snapshot.restart.owner.is_empty() || snapshot.status != "running" || snapshot.completed == 0
+        || snapshot.active || !snapshot.attempt.is_empty() || snapshot.parallel.partner != 0 {
+        return Ok(None);
+    }
+    Ok(Some(Pending {
+        tenant: scope::tenant(), revision: snapshot.revision, run: snapshot.run,
+        owner: snapshot.restart.owner, id: snapshot.id,
+        _marker: store::lock_named("task_pending")?,
+    }))
+}
+
+// Only a busy workspace may defer admission. Every database or launch
+// error drops the entry, including a lost acknowledgement of a claim.
+#[unconfined]
+fn admit(snapshot: &Pending) -> Res<bool> {
+    scope::enter(&snapshot.tenant, "scheduler")?;
     let _control = control()?;
     let owner = store::lock_named(OWNER)?;
-    let _workspace = store::lock()?;
+    let Ok(_workspace) = store::lock() else { return Ok(false); };
     let task = super::current()?;
     let same = task.revision == snapshot.revision && task.run == snapshot.run
-        && task.restart.owner == snapshot.restart.owner && task.id == snapshot.id;
+        && task.restart.owner == snapshot.owner && task.id == snapshot.id;
     let pending = !task.attempt.is_empty() || task.parallel.partner != 0;
     if task.budget.is_none() || task.plan.is_none() || !task.error.is_empty()
         || !gate::tasks::task_phase(same, task.status == "running", task.completed, task.phases)
         || !gate::tasks::task_restart(!task.restart.owner.is_empty(), task.status == "running",
             task.active, pending, same, task.restart.unchanged()?, task.completed) {
-        return Ok(());
+        return Ok(true);
     }
-    if db::optional(&format!("titles/{}", task.id), 1024)?.is_empty() { return Ok(()); }
+    if db::optional(&format!("titles/{}", task.id), 1024)?.is_empty() { return Ok(true); }
     // launch writes a fresh private revision before starting the worker.
     // A conflicting save, a missing acknowledgement or a stale claim aborts.
     launch(task, owner, true, String::new())?;
-    Ok(())
+    Ok(true)
 }
 
 #[unconfined]
-fn scan() -> Res<()> {
-    let teams = db::rpc("tenants", "", "")?;
+fn dispatch(item: Pending, deferred: &mut Vec<Pending>) {
+    match admit(&item) {
+        Ok(false) => deferred.push(item),
+        Ok(true) => {}
+        Err(e) => eprintln!("task restart: {e}"),
+    }
+}
+
+// Only discovery can retry database errors. No tenant has been admitted yet.
+#[unconfined]
+fn tenants() -> Res<String> {
+    for delay in [250, 500, 1000, 2000, 4000] {
+        if let Ok(teams) = db::rpc("tenants", "", "") { return Ok(teams); }
+        std::thread::sleep(std::time::Duration::from_millis(delay));
+    }
+    db::rpc("tenants", "", "")
+}
+
+#[unconfined]
+fn scan() -> Res<Vec<Pending>> {
+    let teams = tenants()?;
+    let mut deferred = Vec::new();
     for team in teams.lines() {
         if scope::enter(team, "scheduler").is_ok() && store::setup().is_ok() {
-            if let Err(e) = resume_checkpoint() { eprintln!("task restart: {e}"); }
+            match inspect() {
+                Ok(Some(item)) => dispatch(item, &mut deferred),
+                Ok(None) => {}
+                Err(e) => eprintln!("task restart: {e}"),
+            }
         }
     }
-    Ok(())
+    Ok(deferred)
+}
+
+#[unconfined]
+fn drain(mut queue: Vec<Pending>) {
+    // One scanner, no tenant control, owner or workspace lock during sleep.
+    // A per-tenant marker keeps Stop available only for waiting tenants.
+    for _ in 0..3600 {
+        if queue.is_empty() { return; }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let mut deferred = Vec::new();
+        for item in queue { dispatch(item, &mut deferred); }
+        queue = deferred;
+    }
 }
 
 // A tab can reconnect before the database has returned the tenant list.
@@ -141,8 +204,14 @@ fn boot_lock() -> Res<std::fs::File> {
 pub(super) fn start_scan() -> Res<()> {
     let lock = boot_lock()?;
     std::thread::spawn_detached(move || {
-        let _lock = lock;
-        if let Err(e) = scan() { eprintln!("task startup: {e}"); }
+        let result = {
+            let _lock = lock;
+            scan()
+        };
+        match result {
+            Ok(items) => drain(items),
+            Err(e) => eprintln!("task startup: {e}"),
+        }
     });
     Ok(())
 }
@@ -151,6 +220,7 @@ impl Task {
     #[unconfined]
     pub(super) fn awaiting_scan(&self) -> bool {
         !self.restart.owner.is_empty() && self.status == "running" && self.completed > 0
-            && !self.active && self.attempt.is_empty() && boot_lock().is_err()
+            && !self.active && self.attempt.is_empty()
+            && (boot_lock().is_err() || store::lock_named("task_pending").is_err())
     }
 }

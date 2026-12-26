@@ -93,7 +93,9 @@ Select **Auto-resume after an engine restart** when starting a task. This choice
 
 For example, the first phase of a two-phase investigation has saved its report. If the engine restarts before asking the model for the second report, Hex can make that request. If the second request might already have reached the provider, Hex leaves the task **Interrupted**. Check the last reply and remaining budget before choosing **Resume**.
 
-The engine checks each tenant once at startup. A missing checkpoint, an unfinished call, a stop request, a failure or a change to the saved connection or permissions prevents automatic continuation. A busy workspace or unavailable database during the check can also leave the task for manual review. After a settings change, manually resuming uses the current settings and clears the previous opt-in.
+If the database is still starting, Hex retries loading the tenant list. If another operation holds the workspace, Hex waits for it to finish and checks the same saved revision again. You can still select **Stop**. Other tenants can continue. [Startup tests](../tests/task_boot.py) cover both cases.
+
+After about an hour of contention, check the task and choose **Resume** if needed. A missing or changed checkpoint, an unfinished call, a stop request, a failed database write or a change to the saved connection or permissions prevents automatic continuation. After a settings change, manually resuming uses the current settings and clears the previous opt-in.
 
 For Codex, restart `./ratchet codex` on the host. A resumed task can wait for pairing without spending an attempt. **Stop** works while waiting. A final answer that already has a saved approval can publish without waiting for Codex or spending another call.
 
