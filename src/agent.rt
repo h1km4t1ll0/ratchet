@@ -28,7 +28,7 @@ impl Run {
     }
 
     #[unconfined]
-    pub fn finish_count(&self, plan: &crate::measure::file::Request, execution: Res<String>) -> Res<String> {
+    pub fn finish_count(&self, plan: &crate::measure::file::Request, execution: Res<String>, publish: bool) -> Res<String> {
         // A complete read is needed locally. Never send
         // the file to the provider or keep it in chat.
         let (count_receipt, answer) = match execution.and_then(|data| plan.evaluate(&data)) {
@@ -40,7 +40,7 @@ impl Run {
         };
         self.trace("observation", &answer)?;
         self.trace("count_receipt", &count_receipt)?;
-        self.trace("assistant", &answer)?;
+        if publish { self.trace("assistant", &answer)?; }
         Ok(answer)
     }
 
@@ -61,13 +61,16 @@ impl Run {
         let sub = matches!(purpose, Purpose::Delegate);
         let report = matches!(purpose, Purpose::Report | Purpose::Background);
         let live = !self.session.is_empty() && !sub;
+        // The task worker publishes the final answer together with its
+        // attempt identity. Tool traces still belong to this session.
+        let publish = live && !matches!(purpose, Purpose::Background);
         let prompt::Prepared { system, native, admin, project, available, tools, mut target, mut export, file_count } =
             self.prepare(prompt, live, device)?;
         let history = if live { store::history(&self.session)? } else { String::new() };
         let prefix = format!("{history}{}", http::message("user", prompt));
         let mut window = context::new(system, prefix);
         let mut repeated = false;
-        if live && !matches!(purpose, Purpose::Background) {
+        if publish {
             out.turn = crate::now_ms();
             store::log_at(&self.session, "user", prompt, out.turn)?;
         }
@@ -117,7 +120,7 @@ impl Run {
                 };
                 if report { context::check_report(&answer)?; }
                 let answer = crate::export::reply(export.as_ref(), answer);
-                if live { self.trace("assistant", &answer)?; }
+                if publish { self.trace("assistant", &answer)?; }
                 return Ok(answer);
             }
             let (response,call) = completion?;
@@ -145,7 +148,7 @@ impl Run {
                             if native && call.is_none() {
                                 if report { return Err(context::INCOMPLETE.to_string()); }
                                 let response = crate::export::reply(export.as_ref(), response);
-                                if live { self.trace("assistant", &response)?; }
+                                if publish { self.trace("assistant", &response)?; }
                                 return Ok(response);
                             }
                             return Err(calls::INVALID.to_string());
@@ -201,7 +204,7 @@ impl Run {
                             })
                         };
                         if let Some(plan) = &file_count {
-                            return self.finish_count(plan, execution);
+                            return self.finish_count(plan, execution, publish);
                         }
                         if tool == "read" {
                             if let Some(scope) = &mut target {
@@ -258,7 +261,7 @@ impl Run {
             }
             if report { context::check_report(&response)?; }
             let response = crate::export::reply(export.as_ref(), response);
-            if live { self.trace("assistant", &response)?; }
+            if publish { self.trace("assistant", &response)?; }
             return Ok(response);
         }
         Err("At least one model step is required.".to_string())

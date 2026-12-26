@@ -61,22 +61,28 @@ fn phase(run: &str) -> Res<bool> {
             return Ok(false);
         }
         let _ = std::fs::remove_file(&scope::temp("stop"));
+        task.attempt = super::run_id()?;
         task.save("running", true, "")?;
         task
     };
     let result = task.ask();
+    if let Ok(report) = &result {
+        // Store provenance with the reply, never in the model's prompt.
+        // An ambiguous append must leave the active attempt recoverable.
+        let row = format!("{{\"role\":\"assistant\",\"time\":{},\"content\":{},\"taskReport\":{},\"attempt\":{},\"base\":{}}}",
+            now_ms(), q(report), q(&task.run), q(&task.attempt), task.completed);
+        db::append(&format!("sessions/{}", task.id), &row)?;
+    }
     let _control = control()?;
     let mut latest = current()?;
-    if latest.run != run || latest.completed != task.completed || !latest.active || !latest.live() {
+    if latest.run != run || latest.attempt != task.attempt || latest.completed != task.completed || !latest.active || !latest.live() {
         return Err("Background task changed.".to_string());
     }
     let stopped = latest.status == "stopping" || relay::cancelled().is_err();
     match result {
         Ok(report) => {
-            // The agent already wrote this complete report to chat.
-            // A stop arriving after that write must not erase the checkpoint.
-            latest.checkpoint = report.chars().take(1024).collect();
-            latest.completed += 1;
+            // A stop arriving after the append must not erase the checkpoint.
+            latest.advance(&report);
             if latest.completed == latest.phases {
                 latest.save("completed", false, "")?;
             } else if stopped {

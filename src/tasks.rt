@@ -24,6 +24,8 @@ struct Task {
     error: String,
     // Only the phase currently holding the workspace lock may be signalled.
     active: bool,
+    // Distinguish two attempts at the same phase, including after a crash.
+    attempt: String,
     // Keep an excerpt for phases whose predecessor fell out of chat context.
     checkpoint: String,
 }
@@ -41,6 +43,7 @@ impl Task {
             updated: value.get("updated")?.number()?,
             error: value.field("error")?.to_string(),
             active: value.get("active")?.number()? == 1,
+            attempt: value.field("attempt").unwrap_or("").to_string(),
             checkpoint: value.field("checkpoint")?.to_string(),
         };
         if task.prompt.trim().is_empty() || task.prompt.len() > 8192 || task.completed > task.phases
@@ -55,7 +58,7 @@ impl Task {
     fn render(&self, private: bool) -> String {
         let extra = if private {
             let active = if self.active { 1 } else { 0 };
-            format!(",\"active\":{active},\"checkpoint\":{}", q(&self.checkpoint))
+            format!(",\"active\":{active},\"attempt\":{},\"checkpoint\":{}", q(&self.attempt), q(&self.checkpoint))
         } else { String::new() };
         format!("{{\"id\":{},\"runId\":{},\"prompt\":{},\"phases\":{},\"completed\":{},\"status\":{},\"updated\":{},\"error\":{}{extra}}}",
             q(&self.id), q(&self.run), q(&self.prompt), self.phases, self.completed,
@@ -66,9 +69,45 @@ impl Task {
     fn save(&mut self, status: &str, active: bool, error: &str) -> Res<()> {
         self.status = status.to_string();
         self.active = active;
+        if !active { self.attempt.clear(); }
         self.updated = now_ms();
         self.error = error.chars().take(512).collect();
         db::save("task", &self.render(true))
+    }
+
+    fn advance(&mut self, report: &str) {
+        self.checkpoint = report.chars().take(1024).collect();
+        self.completed += 1;
+    }
+
+    // The caller owns OWNER and the control lock and has reread the task.
+    // Recover at most one committed reply. Never run the next phase here.
+    #[unconfined]
+    fn recover(&mut self) -> Res<()> {
+        if !self.live() || !self.active || self.attempt.is_empty() || self.completed >= self.phases {
+            return Ok(());
+        }
+        let rows = db::optional(&format!("sessions/{}", self.id), 16777216)?;
+        for line in rows.lines().rev() {
+            let row = json::parse(line)?;
+            if row.field("role")? != "assistant" || row.get("job").is_ok() || row.get("decision").is_ok() {
+                continue;
+            }
+            let same = row.field("taskReport").unwrap_or("") == self.run;
+            let attempt = row.field("attempt").unwrap_or("") == self.attempt;
+            let base = match row.get("base").and_then(|n| n.number()) {
+                Ok(n) => n as usize,
+                Err(_) => continue,
+            };
+            if !gate::tasks::task_recover(self.active, same, attempt, base, self.completed) { continue; }
+            let answer = row.field("content")?;
+            crate::context::check_report(answer)?;
+            self.advance(answer);
+            return if self.completed == self.phases { self.save("completed", false, "") }
+                else if self.status == "stopping" { self.save("stopped", false, "") }
+                else { self.save("interrupted", false, INTERRUPTED) };
+        }
+        Ok(())
     }
 }
 
@@ -95,12 +134,16 @@ pub fn status() -> Res<String> {
     if source.is_empty() { return Ok("null".to_string()); }
     let mut task = Task::parse(&source)?;
     if task.live() {
+        // Stop must not mistake this recovery probe for a live worker.
+        // Take control before the nonblocking ownership check.
+        let _control = control()?;
         // A worker might have finished after the first read. Read again
         // under exclusive ownership before reporting a lost worker.
         if let Ok(_owner) = store::lock_named(OWNER) {
             let latest = db::optional("task", 98304)?;
             if latest.is_empty() { return Ok("null".to_string()); }
             task = Task::parse(&latest)?;
+            task.recover()?;
             if task.live() {
                 task.status = "interrupted".to_string();
                 task.error = INTERRUPTED.to_string();
@@ -148,15 +191,16 @@ pub fn start(v: &Value) -> Res<String> {
     if !gate::tasks::task_phase(true, true, 0, phases) {
         return Err("Choose between 2 and 12 phases.".to_string());
     }
+    let _control = control()?;
     let owner = store::lock_named(OWNER).map_err(|_| BUSY.to_string())?;
     let _workspace = store::lock()?;
-    let _control = control()?;
     // A disconnected tab may know nothing about a newer paused task.
     // Require the same checkpoint the replacement warning described.
     let saved = db::optional("task", 98304)?;
     if !saved.is_empty() {
-        let previous = Task::parse(&saved)?;
-        if previous.status != "completed" {
+        let mut previous = Task::parse(&saved)?;
+        previous.recover()?;
+        if previous.status != "completed" || v.get("runId").is_ok() || v.get("completed").is_ok() {
             let same = v.field("runId").unwrap_or("") == previous.run;
             let seen = v.get("completed").and_then(|n| n.number()).map_err(|_| CHANGED.to_string())?;
             if !gate::tasks::task_resume(scope::admin(), same, true, seen as usize, previous.completed) {
@@ -166,7 +210,8 @@ pub fn start(v: &Value) -> Res<String> {
     }
     let task = Task {
         id: id.to_string(), run: run_id()?, prompt: prompt.to_string(), phases, completed: 0,
-        status: String::new(), updated: 0, error: String::new(), active: false, checkpoint: String::new(),
+        status: String::new(), updated: 0, error: String::new(), active: false,
+        attempt: String::new(), checkpoint: String::new(),
     };
     let title = format!("titles/{id}");
     if db::optional(&title, 1024)?.is_empty() {
@@ -179,10 +224,11 @@ pub fn start(v: &Value) -> Res<String> {
 #[unconfined]
 pub fn resume(v: &Value) -> Res<String> {
     if !scope::admin() { return Err("Insufficient permissions".to_string()); }
+    let _control = control()?;
     let owner = store::lock_named(OWNER).map_err(|_| BUSY.to_string())?;
     let _workspace = store::lock()?;
-    let _control = control()?;
-    let task = current()?;
+    let mut task = current()?;
+    task.recover()?;
     let same = v.field("runId")? == task.run;
     let reviewed = v.get("completed")?.number()? as usize;
     // Holding OWNER makes any remaining live record an interrupted one.

@@ -234,7 +234,7 @@ fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Val
         store::log(id, "action", &action)?;
         let execution = run.tool(&json::parse(&action)?, false);
         if let Some(plan) = &count {
-            let result = run.finish_count(plan, execution);
+            let result = run.finish_count(plan, execution, true);
             if let Err(e) = &result { store::log(id, "error", e)?; }
             return result;
         }

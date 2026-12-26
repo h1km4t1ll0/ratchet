@@ -143,7 +143,7 @@ class EngineFixture(unittest.TestCase):
     def tearDown(self):
         self.assertEqual(self.db.unexpected, [])
 
-    def launch(self):
+    def launch(self, probe="taskStatus"):
         with (self.root / "engine.log").open("ab") as log:
             process = subprocess.Popen(["/engine", "serve"], env=self.env, cwd=self.root,
                                        stdout=log, stderr=subprocess.STDOUT)
@@ -154,7 +154,7 @@ class EngineFixture(unittest.TestCase):
         while time.monotonic() < deadline:
             self.assertIsNone(process.poll(), "engine exited before serving requests")
             try:
-                self.api("taskStatus")
+                self.api(probe)
                 return
             except ConnectionRefusedError:
                 time.sleep(0.05)

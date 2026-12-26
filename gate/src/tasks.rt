@@ -21,3 +21,15 @@ pub fn task_resume(admin: bool, same: bool, resumable: bool, reviewed: usize, co
 {
     admin && same && resumable && reviewed == completed
 }
+
+/// Recover only the answer for the in-flight attempt and the exact
+/// checkpoint it started from. Ownership and record parsing are external.
+#[total]
+pub fn task_recover(active: bool, same_run: bool, same_attempt: bool, base: usize, completed: usize) -> bool
+    ensures { result ≡ ((active && same_run) && (same_attempt && eqb base completed)) }
+    ensures identity { result ≡ true → (same_run && same_attempt) ≡ true }
+    ensures progress { result ≡ true → eqb base completed ≡ true }
+    ensures in_flight { result ≡ true → active ≡ true }
+{
+    active && same_run && same_attempt && base == completed
+}

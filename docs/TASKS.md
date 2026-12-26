@@ -41,13 +41,19 @@ The provider may continue computing after the connection closes. Connecting, sen
 | Interrupted | Review the chat before resuming. The worker no longer owns the run. |
 | Done | Read the final answer. A new task starts a separate run. |
 
-After an engine restart, opening a chat or checking status never restarts a phase. **Resume** requires the original run ID and the completed count you saw. If progress changed, refresh and check the new result. The next attempt starts at the first phase without a saved checkpoint. A crash between saving a reply and recording its checkpoint can leave that reply in chat, so an explicit resume may repeat work.
+After an engine restart, opening a chat or checking status never restarts a phase. **Resume** requires the original run ID and the completed count you saw. If progress changed, refresh and check the new result. The next attempt starts at the first phase without a saved checkpoint.
+
+If the engine stopped after saving the answer but before updating progress, Hex looks for a report from that exact attempt. It can recover one phase without another model call. A recovered final answer marks the task **Done**. A pending stop becomes **Stopped**. Other unfinished tasks stay **Interrupted** until you choose **Resume**.
+
+The answer and checkpoint still use separate database writes. Recovery needs the tagged answer in the recent chat history (up to 256 records and 4 MiB on PostgreSQL). Older versions wrote untagged answers. If the answer is missing, untagged or still in transit, check the last reply before resuming. Work without a confirmed checkpoint can repeat.
 
 Starting another task replaces the current task's resume information. The server checks the run and completed count shown in the replacement warning. A stale tab cannot silently discard a newer checkpoint. Earlier replies remain in their original chat. Stop an active task before deleting that chat.
 
 ## Verification
 
 The [Rattle contracts](../gate/src/tasks.rt) check phase admission against run identity, running state and budget. They also require an administrator, matching identity, resumable state and matching progress for a resume. These checks operate on the inputs supplied by the [engine](../src/tasks.rt). Workspace ownership relies on the same tenant file locks as other Ratchet operations. Use one engine per database namespace.
+
+The recovery contract requires an active attempt, matching run and attempt identities, and the same completed count the worker started from. The engine compares identifiers and checks the stored answer at runtime. The [restart tests](../tests/task_checkpoint.py) interrupt the database write after the answer is visible. They cover stale controls, a concurrent stop, an unrelated tenant and replies that must leave the count unchanged.
 
 The [offline HTTP tests](../tests/background_tasks.py) exercise the compiled server with a disposable database peer and scripted provider. They cover cancellation, rejected writes, independent tenants and a provider failure. One test kills the server during phase two after a report too long for ordinary chat history. On resume, it checks that the model gets the first 1,024 characters and that the full report appears once in chat. The tests do not grade the factual accuracy of a model's answer.
 

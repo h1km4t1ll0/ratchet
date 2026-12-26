@@ -1,0 +1,198 @@
+"""Restart the isolated HTTP engine after a report is durable but its task write is lost."""
+
+import json
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+
+import background_tasks as fixture
+
+
+REPORTS = ["First report survived.", "Final report survived."]
+
+
+class InterruptedRecords(dict):
+    """Block one task PUT before the disposable peer applies it."""
+
+    def __init__(self, records, phase):
+        super().__init__(records)
+        self.phase = phase
+        self.pending = Event()
+        self.release = Event()
+        self.discarded = Event()
+
+    def __setitem__(self, key, value):
+        if key == "task" and not self.pending.is_set() and json.loads(value)["completed"] == self.phase:
+            self.pending.set()
+            self.release.wait(12)
+            self.discarded.set()
+            return
+        super().__setitem__(key, value)
+
+
+class TaskCheckpoint(fixture.EngineFixture):
+    def stop_engine(self):
+        self.process.kill()
+        self.process.wait(timeout=5)
+
+    def crash_before_checkpoint(self, phase):
+        records = InterruptedRecords(self.db.records["test"], phase)
+        self.db.records["test"] = records
+        for report in REPORTS[:phase]:
+            self.answer(report)
+        try:
+            run = self.api("taskStart", **fixture.CHAT)["runId"]
+            self.assertTrue(records.pending.wait(8), "worker never attempted the checkpoint")
+            self.assertEqual(self.replies(), REPORTS[:phase])
+            self.assertEqual(json.loads(records["task"])["completed"], phase - 1)
+            self.assertFalse(records.discarded.is_set())
+            self.stop_engine()
+        finally:
+            records.release.set()
+        self.assertTrue(records.discarded.wait(3))
+        self.assertEqual(json.loads(records["task"])["completed"], phase - 1)
+        return run
+
+    def assert_recovered(self, run, status, completed):
+        task = self.api("taskStatus")
+        self.assertEqual((task["runId"], task["status"], task["completed"]), (run, status, completed))
+        self.assertNotIn("attempt", task)
+        self.assertNotIn("checkpoint", task)
+        saved = json.loads(self.db.records["test"]["task"])
+        self.assertEqual((saved["status"], saved["completed"], saved["active"]), (status, completed, 0))
+        self.assertEqual(saved["checkpoint"], REPORTS[completed - 1])
+        state = self.api("state")
+        self.assertEqual(state["task"], task)
+        self.assertFalse(state["busy"])
+        self.assertEqual(self.replies(), REPORTS[:completed])
+        self.assertEqual(len(self.db.requests), completed)
+
+    def test_saved_phase_requires_resume_at_the_recovered_count(self):
+        run = self.crash_before_checkpoint(1)
+        # A stale tab can resume before the first status poll.
+        self.launch("me")
+        self.api("taskResume", reject=True, runId=run, completed=0)
+        self.assert_recovered(run, "interrupted", 1)
+        self.assertEqual(len(self.db.requests), 1)
+        self.answer(REPORTS[1])
+        self.api("taskResume", runId=run, completed=1)
+        self.assertEqual(self.wait_for("completed")["completed"], 2)
+        self.assertEqual(len(self.db.requests), 2)
+        self.assertIn(REPORTS[0], str(self.db.requests[-1]["messages"]))
+        self.assertNotIn("taskReport", str(self.db.requests[-1]["messages"]))
+        self.assertEqual(self.replies(), REPORTS)
+        rows = self.api("messages", id="notes")
+        self.assertEqual([row["phase"] for row in rows if row.get("taskRun") == run], [1, 2])
+
+    def test_saved_final_report_completes_without_another_worker(self):
+        run = self.crash_before_checkpoint(2)
+        self.launch()
+        self.assert_recovered(run, "completed", 2)
+        for count in (1, 2):
+            self.api("taskResume", reject=True, runId=run, completed=count)
+        self.assertEqual(len(self.db.requests), 2)
+        self.assertEqual(self.replies(), REPORTS)
+
+    def test_replacement_warning_cannot_discard_recovered_progress(self):
+        run = self.crash_before_checkpoint(2)
+        self.launch("me")
+        self.api("taskStart", reject=True, **fixture.CHAT, runId=run, completed=1)
+        self.assert_recovered(run, "completed", 2)
+
+    def test_stop_after_the_append_survives_an_engine_restart(self):
+        saved, release = Event(), Event()
+        self.db.pause_report = REPORTS[0], saved, release
+        self.answer(REPORTS[0])
+        try:
+            run = self.api("taskStart", **fixture.CHAT)["runId"]
+            self.assertTrue(saved.wait(8))
+            self.assertEqual(self.api("taskStop", runId=run)["status"], "stopping")
+            self.stop_engine()
+        finally:
+            release.set()
+        self.launch()
+        self.assert_recovered(run, "stopped", 1)
+        self.assertIsNone(self.api("taskStatus", fixture.OTHER))
+
+    def test_stop_does_not_signal_a_recovery_reader(self):
+        run = self.crash_before_checkpoint(1)
+        self.launch("me")
+        reading, release = Event(), Event()
+
+        class HoldRead(dict):
+            def get(self, key, default=None):
+                if key == "sessions/notes":
+                    reading.set()
+                    release.wait(12)
+                return super().get(key, default)
+
+        self.db.records["test"] = HoldRead(self.db.records["test"])
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            status = pool.submit(self.api, "taskStatus", timeout=10)
+            try:
+                self.assertTrue(reading.wait(5))
+                self.api("taskStop", reject=True, runId=run, timeout=6)
+                self.assertFalse((self.root / ".ratchet" / "default-stop").exists())
+            finally:
+                release.set()
+            self.assertEqual(status.result()["completed"], 1)
+        self.assert_recovered(run, "interrupted", 1)
+
+    def test_legacy_task_with_an_untagged_answer_needs_explicit_resume(self):
+        run = self.crash_before_checkpoint(1)
+        records = self.db.records["test"]
+        task = json.loads(records["task"])
+        del task["attempt"]
+        records["task"] = json.dumps(task)
+        rows = [json.loads(line) for line in records["sessions/notes"].splitlines()]
+        rows[-1] = {field: rows[-1][field] for field in ("role", "content", "time")}
+        records["sessions/notes"] = "".join(json.dumps(row) + "\n" for row in rows)
+        self.launch()
+        status = self.api("taskStatus")
+        self.assertEqual((status["status"], status["completed"]), ("interrupted", 0))
+        self.assertEqual(len(self.db.requests), 1)
+        self.answer("Fresh findings.")
+        self.answer(REPORTS[1])
+        self.api("taskResume", runId=run, completed=0)
+        self.assertEqual(self.wait_for("completed")["completed"], 2)
+        self.assertEqual(self.replies(), [REPORTS[0], "Fresh findings.", REPORTS[1]])
+
+    def test_only_the_active_workers_report_can_advance_progress(self):
+        run = self.crash_before_checkpoint(1)
+        snapshot = self.db.records["test"].copy()
+        lines = snapshot["sessions/notes"].splitlines()
+        raw = lines.pop()
+        report = json.loads(raw)
+        self.assertEqual((report["role"], report["taskReport"], report["base"]), ("assistant", run, 0))
+        self.assertTrue(report["attempt"])
+        self.assertNotEqual(report["attempt"], run)
+        ordinary = {field: report[field] for field in ("role", "content", "time")}
+        variants = {
+            "wrong run": dict(report, taskReport=report["attempt"]),
+            "wrong attempt": dict(report, attempt=run),
+            "wrong base": dict(report, base=1),
+            "error": dict(report, role="error"),
+            "scheduled job": dict(report, job="other"),
+            "decision": dict(report, decision="other"),
+            "ordinary reply": ordinary,
+            "quoted report": dict(ordinary, content=raw),
+        }
+        # Restart from the same crash each time so one rejected row cannot
+        # mask another or change the next attempt's persisted progress.
+        for case, row in variants.items():
+            with self.subTest(case=case):
+                records = snapshot.copy()
+                records["sessions/notes"] = "\n".join([*lines, json.dumps(row, separators=(",", ":")), ""])
+                self.db.records["test"] = records
+                try:
+                    self.launch()
+                    task = self.api("taskStatus")
+                    self.assertEqual((task["runId"], task["status"], task["completed"]), (run, "interrupted", 0))
+                    self.assertFalse(self.api("state")["busy"])
+                    self.assertEqual(len(self.db.requests), 1)
+                finally:
+                    self.stop_engine()
+
+
+if __name__ == "__main__":
+    unittest.main()
