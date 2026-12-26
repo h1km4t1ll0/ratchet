@@ -50,8 +50,7 @@ for file in transitions guards local-reports skill-reports faults; do
 done
 echo 'PASS  atomic task claims, competing receipts, stale clocks, namespace isolation and chat deletion'
 docker compose run --name "$ns-runner" -d --no-deps runner >/dev/null
-docker compose run --name "$ns" -d --no-deps -e RATCHET_RUNNER="$ns-runner:7881" \
-  -e RATCHET_NAMESPACE="$ns" -p 127.0.0.1::7000 engine serve >/dev/null
+sh "$repo/tests/launch-engine.sh" "$ns" -p 127.0.0.1::7000 >/dev/null
 export TEST_API="http://$(docker port "$ns" 7000/tcp)/api"
 export TEST_DATABASE="$database"
 node "$repo/tests/receipts/restart.mjs" || { docker logs "$ns"; exit 1; }

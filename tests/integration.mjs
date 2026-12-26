@@ -51,6 +51,7 @@ const credentials = { username: 'root', password }
 assert.equal((await root('me')).setup, true)
 await assert.rejects(root('state'), /AUTH/)
 await root('bootstrap', credentials)
+assert.deepEqual((await root('state')).mcpServers, [])
 const referenceCheckout = process.env.RATCHET_COMPARE_REFERENCE || process.env.RATCHET_COMPARE_OUROBOROS
 if (referenceCheckout) {
   const { comparePreflight } = await import('./compare.mjs')

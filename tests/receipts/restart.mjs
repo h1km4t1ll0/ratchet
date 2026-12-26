@@ -52,6 +52,7 @@ async function recover() {
 }
 await waitFor(() => api('me').then(m => m.setup).catch(() => false), 'Engine setup')
 await api('bootstrap', { username: 'admin', password: randomBytes(22).toString('hex') })
+assert.deepEqual((await api('state')).mcpServers, [])
 const cfg = { provider: 'offline', model: '', tools: 'read,list', steps: '8', token: '' }
 await api('config', cfg)
 await api('createJob', {

@@ -39,7 +39,7 @@ fi
 docker compose run --name "$ns-project" -d --no-deps project >/dev/null
 docker compose run --name "$ns-runner" -d --no-deps runner >/dev/null
 sh tests/runner-review.sh "$ns-runner"
-docker compose run --name "$ns" -d --no-deps -e RATCHET_PROJECT_ADDR="$ns-project:7882" -e RATCHET_RUNNER="$ns-runner:7881" -e RATCHET_NAMESPACE="$ns" -p 127.0.0.1::7000 engine serve >/dev/null
+sh tests/launch-engine.sh "$ns" -e RATCHET_PROJECT_ADDR="$ns-project:7882" -p 127.0.0.1::7000 >/dev/null
 address=$(docker port "$ns" 7000/tcp)
 export RATCHET_TEST_ENGINE="$ns"
 export TEST_API="http://$address/api"

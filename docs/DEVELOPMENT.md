@@ -47,6 +47,8 @@ Both CI and `./ratchet test` run the [offline engine suite](../tests/offline-eng
 - [Background tasks](../tests/background_tasks.py) start the HTTP server, interrupt a phase and check the last durable checkpoint after restart. They also cover stale tabs and independent tenants.
 - [MCP transport](../tests/mcp_client.py) exercises discovery, pagination, event streams and failed calls. [Native model calls](../tests/mcp_native.py) verify that denied and uncertain invocations end the turn without retrying.
 
+The [test launcher](../tests/launch-engine.sh) clears MCP and plugin connections for Compose integration tests, receipt tests and live benchmarks, even when the host or project `.env` defines them. The benchmark can still reach its designated model proxy. MCP tests supply their own loopback server.
+
 With Go installed, `node tests/checks.mjs` also tests the [runner request parser](../runtime/runner/request.go). At `bc2ecfc`, decoding a request directly into a Go struct accepted duplicate fields, so the last mode or source could replace the first one. A null value could erase a supplied review pin. The [runner integration test](../tests/runner_review.py) first verifies two distinct programs. It then requires the runner to close malformed requests before returning even a cached verdict. The test repeats both accepted executions afterwards.
 
 The [runner](../runtime/runner) needs the same proof kit as the engine. Compose mounts `build/proofkit` read-only. For Kubernetes, use the [bundled image](../deploy/README.md#build-the-images). Keep the compiler and checked inputs together when upgrading Rattle.
