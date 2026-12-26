@@ -66,6 +66,10 @@ impl Budget {
             || tokens > metered as u64 * u32::MAX as u64 {
             return Err(INVALID.to_string());
         }
+        let completed = value.get("completed")?.number()?;
+        if completed > phases as u64 || limit < phases - (completed as usize) {
+            return Err(INVALID.to_string());
+        }
         Ok(Some(Budget { limit, used, metered, tokens }))
     }
 
