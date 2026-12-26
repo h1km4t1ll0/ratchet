@@ -73,12 +73,24 @@ def frame(**fields):
 def cases():
     digest = "f" * 64
     verdict = frame(verdict="passed", sha256=digest)
+    yield "closed before verdict", "verify", b""
+    yield "malformed verdict", "verify", b"{bad json}\n"
+    yield "missing digest", "verify", frame(verdict="passed")
+    yield "missing verdict", "verify", frame(sha256=digest)
+    yield "truncated diagnostic", "verify", frame(build="rattle build: theorem")[:-1]
+    yield "mixed diagnostic", "verify", frame(build="rattle build: theorem", verdict="passed")
+    yield "empty diagnostic", "verify", frame(build=" \t")
     yield "extra verdict field", "verify", frame(verdict="passed", sha256=digest, error="failure")
     yield "truncated verdict", "verify", verdict[:-1]
     yield "short digest", "verify", frame(verdict="passed", sha256=digest[1:])
     yield "non-hex digest", "verify", frame(verdict="passed", sha256="z" + digest[1:])
     yield "negative verdict", "verify", frame(verdict="failed", sha256=digest)
     output = verdict + frame(line="incomplete output")
+    yield "malformed output", "run", output + b"{bad json}\n"
+    yield "mixed error", "run", output + frame(error="failure", done=True)
+    yield "truncated error", "run", output + frame(error="failure")[:-1]
+    yield "empty error", "run", output + frame(error=" ")
+    yield "execution failure", "run", output + frame(error="program exited")
     for value in (False, None, 1, "true", [], {}):
         yield f"invalid completion {value!r}", "run", output + frame(done=value)
     yield "mixed completion", "run", output + frame(done=True, line="not a terminal frame")
@@ -169,7 +181,7 @@ def exercise_rebuilds(settings, peer, env):
     local = dict(env, RATCHET_MODEL="fixture",
                  RATCHET_URL=f"http://127.0.0.1:{settings.server_port}/v1/chat/completions")
     diagnostic = "rattle build: theorem (exit status 1) error: expected `String`, found `usize`"
-    for job in (False, True):
+    for job in (True, False):
         head = "fn run() { " if job else "fn transform(s: &str) -> String { "
         fields = dict(title="Daily", cron="0 9 * * *") if job else dict(name="measure_size", example="abc")
         prompt = dict(input="Check text", intent="schedule", offset="0") if job else dict(input="/tool Analyze text")
@@ -196,6 +208,23 @@ def exercise_rebuilds(settings, peer, env):
                 raise AssertionError((label, job, len(settings.calls), len(peer.requests), result.stderr[:180]))
             if label == "identical" and "repeated build was skipped" not in settings.calls[-1][-1]["content"]:
                 raise AssertionError("Missing duplicate diagnostic")
+        # A failed runner connection is not a request to rewrite the script.
+        verdict = frame(verdict="passed", sha256="d" * 64)
+        for reply, error in [
+            (b"", b"Rattle runner stopped before the verdict."),
+            (b"{broken\n", b"Invalid Rattle verdict."),
+            (frame(build=diagnostic, verdict="passed"), b"Invalid Rattle verdict."),
+            (verdict, b"The Rattle runner stopped execution."),
+            (verdict + b"{broken\n", b"Invalid Rattle runner frame."),
+        ]:
+            settings.calls, settings.drafts, settings.changes = [], [first] * 3, []
+            peer.requests, peer.replies = [], [reply] * 3
+            result = subprocess.run(["/engine", "api", payload], env=local, capture_output=True, timeout=15)
+            if (result.returncode != 1 or result.stdout or error not in result.stderr
+                    or len(settings.calls) != 1 or len(peer.requests) != 1
+                    or any(key.startswith(("custom/", "jobs/")) for _, key in settings.changes)):
+                raise AssertionError((job, error, len(settings.calls), len(peer.requests), result.stderr[:180]))
+    print("PASS  broken runner exchanges stop tool and schedule drafts without further model calls")
     print("PASS  tool and schedule requests skip duplicate rejected builds but never cache a timeout")
 
 
@@ -314,6 +343,10 @@ def main():
             request = json.dumps({"op": op, "script": "fn run() {}"})
             result = subprocess.run(["/engine", "api", request], env=env, capture_output=True, timeout=10)
             expected = b"Invalid Rattle verdict." if mode == "verify" else b"Invalid Rattle runner frame."
+            if label == "closed before verdict":
+                expected = b"Rattle runner stopped before the verdict."
+            if label == "execution failure":
+                expected = b"Rattle execution failed: program exited"
             if label in ("missing completion", "output resembling completion"):
                 expected = b"The Rattle runner stopped execution."
             if peer.mode != mode or result.returncode != 1 or result.stdout or result.stderr.strip() != expected:
@@ -328,7 +361,7 @@ def main():
             server.shutdown()
     if failures:
         raise AssertionError(failures)
-    print(f"PASS  rejected {len(list(cases()))} malformed runner exchanges")
+    print(f"PASS  rejected {len(list(cases()))} malformed or failed runner exchanges")
 
 
 if __name__ == "__main__":

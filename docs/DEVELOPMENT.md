@@ -55,6 +55,8 @@ The [incomplete draft tests](../tests/drafts.mjs) drive both generators through 
 
 The [negative protocol suite](../tests/runner_frames.py) counts actual runner submissions against synthetic peers. Only the same source with a previous theorem compiler diagnostic in the same generation request can skip a build. A timeout, abnormal exit or verdict failure receives no such treatment. Skipping a build never supplies a successful receipt or an extra turn.
 
+An interrupted connection or malformed runner reply ends the draft without asking the model for another implementation. A complete compiler diagnostic can still start a repair attempt. Ratchet checks the JSON format, the presence of a trailing newline and the shape of diagnostic frames at runtime. The Rattle gate checks the parsed verdict and stream flags.
+
 Integration tests use a running Compose database, a new namespace, disposable containers and temporary workspaces. Never point them at production data. The default suite uses a scripted operator. Additional tests are opt-in.
 
 | Command | Coverage |

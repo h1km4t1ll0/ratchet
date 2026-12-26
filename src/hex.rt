@@ -14,6 +14,10 @@ Optional last call hex::ask(instruction) summarizes previously printed data with
 Example: {\"title\":\"Files\",\"cron\":\"0 9 * * 1-5\",\"script\":\"fn run() { let files = hex::files(\\\".\\\"); let count = files.lines().count(); hex::post(&format!(\\\"Files: {count}\\\")); }\"}";
 
 const CHANGED_SCHEDULE:&str="Repair changed the task title or schedule. Nothing was enabled.";
+const INVALID_VERDICT: &str = "Invalid Rattle verdict.";
+const INVALID_FRAME: &str = "Invalid Rattle runner frame.";
+const NO_VERDICT: &str = "Rattle runner stopped before the verdict.";
+const STOPPED: &str = "The Rattle runner stopped execution.";
 
 #[unconfined]
 fn candidate(parsed:&json::Value,offset:&str,fields:&mut crate::repair::Fields,builds:&crate::repair::Builds,attempt:usize)->Res<String>{
@@ -54,7 +58,9 @@ pub fn generate(request:&str,offset:&str)->Res<String>{
             Err(error)=>{
                 crate::relay::cancelled()?;
                 if error==CHANGED_SCHEDULE {return Err(error);}
-                if attempt==2 || error.starts_with("Rattle runner") {
+                // Rewriting the program cannot repair a broken runner exchange.
+                if attempt==2 || error.starts_with("Rattle runner") || error==INVALID_VERDICT
+                    || error==INVALID_FRAME || error==STOPPED {
                     return Err(format!("Task not enabled. {error}"));
                 }
                 // Never send runtime output, file contents or tool arguments back for repair.
@@ -281,17 +287,24 @@ fn dispatch(script:&str,id:&str,mode:Mode,input:Option<&str>,reviewed:Option<&st
         Some(expected) => format!(",\"reviewed\":{}", q(expected)),
         None => String::new(),
     };
-    pipe.write_all(format!("{{\"source\":{},\"mode\":{}{pin}}}\n",q(&source),q(action)).as_bytes()).map_err(ioerr)?;
+    pipe.write_all(format!("{{\"source\":{},\"mode\":{}{pin}}}\n",q(&source),q(action)).as_bytes())
+        .map_err(|_|NO_VERDICT.to_string())?;
     let mut reader=BufReader::new(pipe.try_clone().map_err(ioerr)?.take(2097152));
     let mut first=String::new();
-    reader.read_line(&mut first).map_err(ioerr)?;
+    reader.read_line(&mut first).map_err(|_|NO_VERDICT.to_string())?;
     crate::relay::cancelled()?;
-    let receipt=json::parse(&first)?;
-    if let Ok(e)=receipt.field("build"){return Err(e.to_string());}
-    let digest=receipt.field("sha256")?;
-    if !gate::runner_verdict(first.ends_with('\n'), fields(&receipt), receipt.field("verdict")? == "passed",
+    if first.is_empty() {return Err(NO_VERDICT.to_string());}
+    let receipt=json::parse(&first).map_err(|_|INVALID_VERDICT.to_string())?;
+    if let Ok(e)=receipt.field("build"){
+        if !first.ends_with('\n') || fields(&receipt)!=1 || e.trim().is_empty() {
+            return Err(INVALID_VERDICT.to_string());
+        }
+        return Err(e.to_string());
+    }
+    let digest=receipt.field("sha256").unwrap_or("");
+    if !gate::runner_verdict(first.ends_with('\n'), fields(&receipt), receipt.field("verdict").ok() == Some("passed"),
         digest.len(), digest.chars().all(|c|c.is_ascii_hexdigit())) {
-        return Err("Invalid Rattle verdict.".to_string());
+        return Err(INVALID_VERDICT.to_string());
     }
     // Independently enforce the binding before consuming any program
     // output, sending input or servicing an SDK request.
@@ -309,14 +322,19 @@ fn dispatch(script:&str,id:&str,mode:Mode,input:Option<&str>,reviewed:Option<&st
     let mut instruction=String::new();
     loop {
         let mut raw=String::new();
-        if reader.read_line(&mut raw).map_err(ioerr)?==0 {return Err("The Rattle runner stopped execution.".to_string());}
+        if reader.read_line(&mut raw).map_err(|_|STOPPED.to_string())?==0 {return Err(STOPPED.to_string());}
         crate::relay::cancelled()?;
-        let msg=json::parse(&raw)?;
-        if let Ok(e)=msg.field("error"){return Err(format!("Rattle execution failed: {e}"));}
+        let msg=json::parse(&raw).map_err(|_|INVALID_FRAME.to_string())?;
+        if let Ok(e)=msg.field("error"){
+            if !raw.ends_with('\n') || fields(&msg)!=1 || e.trim().is_empty() {
+                return Err(INVALID_FRAME.to_string());
+            }
+            return Err(format!("Rattle execution failed: {e}"));
+        }
         let done = matches!(msg.get("done"), Ok(json::Value::Scalar(value)) if value == "true");
         let line = msg.field("line");
         if !gate::runner_frame(raw.ends_with('\n'), fields(&msg), line.is_ok(), done) {
-            return Err("Invalid Rattle runner frame.".to_string());
+            return Err(INVALID_FRAME.to_string());
         }
         if done { break; }
         if !model.is_empty(){return Err("Model call must be the last step.".to_string());}
@@ -366,7 +384,7 @@ fn dispatch(script:&str,id:&str,mode:Mode,input:Option<&str>,reviewed:Option<&st
             }
             if !trace.iter().any(|name|name.as_str()==call){trace.push(call.to_string());}
             let reply=answer.replace("%","%25").replace("\n","%0A").replace("\r","%0D");
-            pipe.write_all(format!("{reply}\n").as_bytes()).map_err(ioerr)?;
+            pipe.write_all(format!("{reply}\n").as_bytes()).map_err(|_|STOPPED.to_string())?;
         } else {
             append(&mut output,line);
         }
