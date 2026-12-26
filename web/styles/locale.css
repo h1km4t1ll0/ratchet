@@ -128,7 +128,8 @@
   .agent-nav summary svg:last-child {
     transition: transform 170ms ease-out;
   }
-  details[open] > :not(summary) {
+  /* Progress refreshes restore an open phase list without a user click. */
+  details[open]:not(.task-outline) > :not(summary) {
     animation: disclose 160ms ease-out;
   }
   @media (max-width: 800px) {

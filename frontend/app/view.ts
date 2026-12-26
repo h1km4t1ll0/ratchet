@@ -27,6 +27,31 @@ function placeEditor(thread: Element, editor: HTMLFormElement) {
   else if (editor.previousElementSibling !== anchor) anchor.after(editor)
 }
 
+// A single report can occur in several phase rows and the footer. Preserve
+// the reader's exact place while a poll inserts replies above the card.
+function holdReportLink(feed: HTMLElement) {
+  const active = feed.querySelector<HTMLButtonElement>('.task-card [data-act=taskReport]:focus')
+  const card = active?.closest<HTMLElement>('.task-card')
+  if (!active || !card?.dataset.run || feed.closest('[inert]')) return
+  const run = card.dataset.run, report = active.dataset.id
+  const row = active.closest('li')
+  const position = row ? [...card.querySelectorAll('.task-outline li')].indexOf(row) : -1
+  const top = active.getBoundingClientRect().top
+  return () => {
+    const current = feed.querySelector<HTMLElement>('.task-card')
+    if (current?.dataset.run !== run || feed.closest('[inert]') ||
+        (document.activeElement !== document.body && document.activeElement !== active)) return
+    const group = position < 0 ? current.querySelector('.task-reports')
+      : current.querySelectorAll('.task-outline[open] li')[position]
+    if (!group) return
+    const link = [...group.querySelectorAll<HTMLButtonElement>('[data-act=taskReport]')]
+      .find(button => button.dataset.id === report)
+    if (!link) return
+    link.focus({ preventScroll: true })
+    feed.scrollTop += link.getBoundingClientRect().top - top
+  }
+}
+
 export function workspaceView(app: Workspace, { drafts, isChecking, bind, repaint }: View) {
   // Only announce a run observed in this tab under this login. Keep no chat content.
   let watched: { user: Workspace['user']; id: string; runId: string } | undefined
@@ -74,7 +99,8 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
     const { state: s, user: me, chatId: id, pending, messages } = app
     const feed = $('#feed')
     if (!feed) return
-    const reviewing = feed.querySelector('[data-task-report]:focus-within')
+    const restoreLink = force ? undefined : holdReportLink(feed)
+    const reviewing = restoreLink || feed.querySelector('[data-task-report]:focus-within')
     const pin = !reviewing && feed.scrollHeight - feed.scrollTop - feed.clientHeight < 140
     const previousY = feed.scrollTop
     // Tool traces can arrive before the card. Only the same run may
@@ -120,6 +146,7 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
     repaint()
     restrict()
     feed.scrollTop = pin || force ? feed.scrollHeight : previousY
+    restoreLink?.()
     const send = $<HTMLButtonElement>('.send')
     if (!send) return
     const running = pending || (s.busy && !taskActive(s.task))

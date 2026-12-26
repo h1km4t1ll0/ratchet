@@ -72,18 +72,34 @@ export async function checkTaskDependencies(page) {
     assert.ok(await card.evaluate(el => document.activeElement === el))
     assert.equal(reads, initialReads)
 
+    // Report 3 appears in several rows and in the footer. Follow the same
+    // button through both the status render and an insert above the card.
+    const reading = inputs(12).locator('button[data-id="3"]')
+    await reading.evaluate(el => {
+      el.scrollIntoView({ block: 'center' })
+      el.focus({ preventScroll: true })
+    })
+    const top = await reading.evaluate(el => el.getBoundingClientRect().top)
+    const checkPosition = async () => {
+      assert.ok(await reading.evaluate(el => el === document.activeElement), 'phase 12 lost report 3')
+      assert.ok(Math.abs(await reading.evaluate(el => el.getBoundingClientRect().top) - top) <= 1,
+        'refreshed reports moved the focused button')
+    }
+
     // The poll can announce the next checkpoint before the new phase header arrives.
     model.busy = false
     model.task = { ...model.task, status: 'stopped', completed: 4, updated: 2 }
     await card.locator('[data-act=taskResume]').waitFor()
+    await checkPosition()
     assert.deepEqual(await available(12), [2, 3])
+    rows.push(...report(4, 'Saved fourth reply'))
+    release.resolve()
+    await inputs(12).locator('[data-id="4"]').waitFor()
+    await checkPosition()
     await draft.focus()
     await stale.evaluate(el => el.click())
     assert.ok(await draft.evaluate(el => el === document.activeElement))
     await stale.dispose()
-    rows.push(...report(4, 'Saved fourth reply'))
-    release.resolve()
-    await inputs(12).locator('[data-id="4"]').waitFor()
     await page.setViewportSize({ width: 1280, height: 800 })
     await inputs(12).locator('[data-id="4"]').click()
     assert.match(await page.locator('.msg[data-task-report="4"]:focus').innerText(), /Saved fourth reply/)
