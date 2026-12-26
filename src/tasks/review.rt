@@ -87,6 +87,9 @@ impl Review {
         }
         let mut review = Self::empty();
         review.state = v.field("reviewState")?.to_string();
+        // Only a missing set of review fields represents a legacy task.
+        // An explicit empty state cannot disable the publication guard.
+        if review.state.is_empty() { return Err(INVALID.to_string()); }
         review.key = v.field("reviewKey")?.to_string();
         review.repairs = v.get("repairs")?.number()? as usize;
         if review.key.len() != 32 || !review.key.chars().all(|c| c.is_ascii_digit() || ('a' <= c && c <= 'f'))

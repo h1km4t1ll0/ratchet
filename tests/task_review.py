@@ -341,6 +341,37 @@ class TaskReview(EngineFixture):
     def test_revision_requires_two_remaining_attempts(self):
         self.assert_rejection(4, ())
 
+    def test_partial_review_record_cannot_fall_back_to_ordinary_publication(self):
+        for reply in (FINDING, DRAFT, "PASS"):
+            self.answer(reply)
+        self.start(5)
+        paused = self.wait_for("failed")
+        self.assert_released(time.monotonic())
+        self.assert_review(paused, "checking", 0)
+        rows = self.db.records["test"]
+        original, history = rows["task"], rows["sessions/notes"]
+        snapshot = json.loads(original)
+        empty = dict(snapshot, reviewState="")
+        del empty["reviewDraft"]
+        missing = dict(snapshot)
+        del missing["reviewState"]
+        for record in (empty, missing, dict(snapshot, reviewState="approved"),
+                       dict(snapshot, reviewKey=""), dict(snapshot, repairs=2),
+                       dict(snapshot, reviewDraft=""), dict(snapshot, reviewState="repairing")):
+            with self.subTest(state=record.get("reviewState")):
+                broken = json.dumps(record)
+                rows["task"] = broken
+                self.api("taskStatus", reject=True)
+                self.api("taskResume", runId=paused["runId"], completed=1, reject=True)
+                self.resume(paused, reject=True)
+                self.assertEqual((rows["task"], rows["sessions/notes"]), (broken, history))
+                self.assertEqual(len(self.db.requests), 3)
+        rows["task"] = original
+        self.answer(PASS)
+        self.resume(paused)
+        self.assert_approved(self.wait_for("completed"), DRAFT)
+        self.assertEqual(len(self.db.requests), 4)
+
     def test_second_revision_request_is_terminal_even_with_extra_budget(self):
         self.assert_rejection(8, (FIXED, REVISE))
 
