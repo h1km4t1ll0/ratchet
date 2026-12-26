@@ -80,7 +80,11 @@ impl Task {
             status: value.field("status")?.to_string(),
             updated: value.get("updated")?.number()?,
             error: value.field("error")?.to_string(),
-            active: value.get("active")?.number()? == 1,
+            active: match value.get("active")?.number()? {
+                0 => false,
+                1 => true,
+                _ => return Err("Invalid background task.".to_string()),
+            },
             attempt: value.field("attempt").unwrap_or("").to_string(),
             checkpoint: value.field("checkpoint")?.to_string(),
         };
