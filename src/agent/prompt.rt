@@ -63,6 +63,7 @@ impl Run {
     #[unconfined]
     pub(super) fn prepare(&self, prompt: &str, live: bool, device: &str) -> Res<Prepared> {
         let mut system = SYSTEM.to_string();
+        if let Some(attempt) = &self.task { attempt.assign(&mut system); }
         let cfg = crate::config::get()?;
         let native = cfg.native();
         if native {

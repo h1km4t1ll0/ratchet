@@ -45,6 +45,11 @@ expect_rejection() {
     cp "$original" "$target"
     echo "PASS  Rattle rejected $description"
 }
+expect_rejection mission_worker 's/worker > 0/worker >= 0/' 'an unassigned development call'
+expect_rejection mission_worker 's/worker <= 5/worker <= 6/' 'an unknown development role'
+expect_rejection mission_worker 's/spent < 4/spent <= 4/' 'a fifth research call'
+expect_rejection mission_worker 's/worker < 4/worker <= 4/' 'a third implementation pass'
+expect_rejection mission_worker 's/spent < 2/spent <= 2/' 'a third review pass'
 expect_rejection permit 's/ \&\& confirmed$//' 'the missing consent check'
 expect_rejection runner_verdict 's/fields == 2 \&\& passed/fields == 2/' 'a failed verdict'
 expect_rejection confirmed_gain 's/^    !(old1 || old2) \&\& (new1 \&\& new2)/    !(old1 || old2) \&\& (new1 || new2)/' 'a gain that only appears in one round'

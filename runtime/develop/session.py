@@ -17,6 +17,14 @@ TOOLS = "list,read,search"
 ASK_SECONDS = 600
 # Allow all 16 turns to run sequentially at the engine's four-minute limit.
 MISSION_SECONDS = 4200
+# Fixed receipt order, independent of the model's phase titles.
+MISSION_WORKERS = (
+    ("Planner", 4),
+    ("Source researcher", 4),
+    ("Boundary researcher", 4),
+    ("Implementer", 2),
+    ("Reviewer", 2),
+)
 
 
 def _unique_fields(pairs):
@@ -52,12 +60,31 @@ def _source_check(check):
     return True
 
 
+def valid_worker_calls(task):
+    """Reconcile a live worker snapshot, including roles that have not started yet."""
+    counts = task.get("workerCalls")
+    return (isinstance(counts, list) and len(counts) == len(MISSION_WORKERS)
+            and all(type(n) is int and 0 <= n <= limit for n, (_, limit) in zip(counts, MISSION_WORKERS))
+            and type(task.get("callsUsed")) is int and sum(counts) == task["callsUsed"])
+
+
+def _finished_workers(task, repairs, source_repaired):
+    # Earlier checked engines recorded only the total. Never infer a split.
+    if "workerCalls" not in task:
+        return True
+    if not valid_worker_calls(task):
+        return False
+    planner, source, boundary, implementer, reviewer = task["workerCalls"]
+    return (min(planner, source, boundary) >= 1 and implementer == 1 + repairs
+            and reviewer == 1 + repairs - int(source_repaired))
+
+
 def _approved(task, prompt, calls, source_repaired):
     # Accept only public fields from a completed, reviewed four-phase task.
     required = dict(id="mission", prompt=prompt, phases=4, completed=4, status="completed",
                     reviewState="approved", parallelism=2, callLimit=16, callsUsed=calls)
     extra = {"runId", "repairs", "reviewNote", "reviewKey", "updated", "error",
-             "meteredCalls", "reportedTokens", "dependencies", "outline"}
+             "meteredCalls", "reportedTokens", "dependencies", "outline", "workerCalls"}
     if not isinstance(task, dict) or set(task) - required.keys() - extra:
         return False
     for key, value in required.items():
@@ -73,6 +100,7 @@ def _approved(task, prompt, calls, source_repaired):
             and type(repairs) is int and repairs in (0, 1)
             and (not source_repaired or repairs == 1)
             and minimum <= calls <= 16 and task.get("error", "") == ""
+            and _finished_workers(task, repairs, source_repaired)
             and _text(note, 512) and not re.search(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", note))
 
 

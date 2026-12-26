@@ -8,9 +8,26 @@ import tempfile
 from threading import Event, Lock, Thread
 import time
 
+if __package__:
+    from .session import valid_worker_calls
+else:
+    from session import valid_worker_calls
+
 
 def _now():
     return time.time_ns() // 1_000_000
+
+
+def _report_inputs(rows):
+    """Four ordered lists of earlier report numbers, never report content."""
+    if not isinstance(rows, list) or len(rows) != 4:
+        return False
+    for phase, row in enumerate(rows):
+        if not isinstance(row, list) or len(row) > phase or (phase and not row):
+            return False
+        if any(type(n) is not int or not 1 <= n <= phase for n in row) or row != sorted(set(row)):
+            return False
+    return len(rows[-1]) == 3
 
 
 def public_task(task):
@@ -25,6 +42,10 @@ def public_task(task):
     outline = task.get("outline")
     if isinstance(outline, list) and len(outline) == 4 and all(isinstance(s, str) for s in outline):
         result["outline"] = outline
+    if valid_worker_calls(task):
+        result["workerCalls"] = task["workerCalls"].copy()
+        if _report_inputs(task.get("dependencies")):
+            result["dependencies"] = [row.copy() for row in task["dependencies"]]
     return result
 
 

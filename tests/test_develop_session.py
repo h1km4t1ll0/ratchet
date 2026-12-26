@@ -319,6 +319,52 @@ class SessionTests(unittest.TestCase):
             self.receipt = json.dumps(expected).encode()
             self.assert_mission_rejected()
 
+    def test_worker_calls_cover_both_correction_paths_and_legacy_receipts(self):
+        for repairs, local, workers in (
+            (0, False, None),
+            (0, False, [1, 1, 1, 1, 1]),
+            (0, False, [4, 4, 4, 1, 1]),
+            (1, False, [2, 4, 3, 2, 2]),
+            (1, False, [4, 4, 4, 2, 2]),
+            (1, True, [1, 1, 1, 2, 1]),
+            (1, True, [4, 4, 4, 2, 1]),
+        ):
+            with self.subTest(workers=workers):
+                self.mission_calls = sum(workers) if workers else 8
+                expected = receipt(repairs=repairs, callsUsed=self.mission_calls)
+                expected["sourceCheck"]["repaired"] = local
+                if workers is not None:
+                    expected["task"]["workerCalls"] = workers
+                self.receipt = json.dumps(expected).encode()
+                with self.open() as agent:
+                    self.assertEqual(agent.mission(MISSION), expected)
+                    self.assertEqual(agent.calls, self.mission_calls)
+
+    def test_worker_counts_must_be_integers_within_each_budget_and_add_up(self):
+        for workers in (
+            None, "11111", {}, [], [1, 1, 1, 2], [1] * 6,
+            [1, True, 1, 1, 1], [1, 1, 1.0, 1, 1], [1, 1, 1, "1", 1],
+            [1, 1, 1, 1, None], [1, 1, 1, 1, [1]], [1, 1, 1, 1, True],
+            [2, 1, 1, 1, 1], [0, 1, 2, 1, 1], [2, 0, 1, 1, 1], [1, 2, 0, 1, 1],
+        ):
+            with self.subTest(workers=workers):
+                self.receipt = json.dumps(receipt(workerCalls=workers)).encode()
+                self.assert_mission_rejected()
+
+    def test_even_matching_totals_cannot_shift_calls_between_roles(self):
+        for repairs, local, workers in (
+            (0, False, [5, 1, 1, 1, 1]), (0, False, [1, 5, 1, 1, 1]), (0, False, [1, 1, 5, 1, 1]),
+            (0, False, [1, 1, 1, 2, 1]), (0, False, [1, 1, 1, 1, 2]),
+            (1, False, [2, 1, 1, 2, 1]), (1, False, [2, 1, 1, 1, 2]),
+            (1, True, [1, 1, 1, 1, 2]), (1, True, [1, 1, 1, 2, 2]),
+        ):
+            with self.subTest(repairs=repairs, local=local, workers=workers):
+                self.mission_calls = sum(workers)
+                invalid = receipt(repairs=repairs, callsUsed=self.mission_calls, workerCalls=workers)
+                invalid["sourceCheck"]["repaired"] = local
+                self.receipt = json.dumps(invalid).encode()
+                self.assert_mission_rejected()
+
     def test_unchecked_or_malformed_edit_locations_end_the_session(self):
         old = receipt()
         check = old.pop("sourceCheck")

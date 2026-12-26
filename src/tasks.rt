@@ -12,6 +12,7 @@ mod patch;
 mod restart;
 mod review;
 mod worker;
+mod workers;
 
 use crate::{Res, db, fresh_id, json, now_ms, scope, store};
 use crate::json::{Value, quote as q};
@@ -36,6 +37,7 @@ struct Task {
     prompt: String,
     phases: usize,
     budget: Option<budget::Budget>,
+    workers: workers::Workers,
     outline: Vec<String>,
     plan: Option<dependencies::Plan>,
     pacing: pacing::Pacing,
@@ -69,6 +71,7 @@ impl Task {
             prompt: value.field("prompt")?.to_string(),
             phases, completed,
             budget: budget::Budget::load(&value, phases)?,
+            workers: workers::Workers::load(&value, completed, phases)?,
             outline: outline::stored(&value, phases, completed).unwrap_or_else(Vec::new),
             plan: dependencies::Plan::load(&value, phases, completed)?,
             pacing, parallel,
@@ -106,6 +109,7 @@ impl Task {
                 q(&self.attempt), q(&self.checkpoint), q(&self.revision))
         } else { String::new() };
         if let Some(budget) = &self.budget { extra.push_str(&budget.render()); }
+        extra.push_str(&self.workers.render());
         if let Some(plan) = &self.plan { extra.push_str(&plan.render(private)); }
         extra.push_str(&self.parallel.render(private, self.live()));
         let running = self.status == "running" && !workspace_wait;
@@ -321,6 +325,7 @@ fn begin(v: &Value, development: bool) -> Res<String> {
     // workspace and provider are checked inside the same admission locks.
     let pairing = if development { mission::admit()? } else { String::new() };
     let budget = budget::Budget::new(phases, v.get("callLimit").ok())?;
+    if v.get("workerCalls").is_ok() { return Err(CHANGED.to_string()); }
     let parallel = parallel::Parallel::new(v, phases)?;
     let pacing = pacing::Pacing::new(v, phases, parallel.enabled())?;
     let review = review::Review::new(v)?;
@@ -352,6 +357,7 @@ fn begin(v: &Value, development: bool) -> Res<String> {
     }
     let task = Task {
         id: id.to_string(), run: fresh_id()?, revision, prompt: prompt.to_string(), phases, completed: 0,
+        workers: workers::Workers::new(development),
         status: String::new(), updated: 0, error: String::new(), active: false,
         attempt: String::new(), checkpoint: String::new(), outline: Vec::new(), plan: None, budget: Some(budget), pacing, parallel, review, restart,
     };
@@ -370,6 +376,8 @@ pub fn resume(v: &Value) -> Res<String> {
     let owner = store::lock_named(OWNER).map_err(|_| BUSY.to_string())?;
     let _workspace = store::lock()?;
     let mut task = current()?;
+    // A one-shot development run belongs to its original CLI and pairing.
+    task.workers.check_profile(false)?;
     task.recover()?;
     task.review.check_key(v)?;
     let same = v.field("runId")? == task.run;

@@ -9,6 +9,7 @@ from threading import Event
 
 import codex_bridge
 from background_tasks import EngineFixture, SETTINGS
+from mission_workers import WorkerChecks
 
 
 PROMPT = "Review example.rt and propose a correction.\nKeep the café label."
@@ -37,7 +38,7 @@ def anchor(edit, source):
     return dict(path=edit["path"], start=start, end=start + len(old), line=raw[:start].count(b"\n") + 1)
 
 
-class DevelopMission(EngineFixture):
+class DevelopMission(WorkerChecks, EngineFixture):
     def launch(self):
         # EngineFixture supplies the HTTP peer. Only the CLI owns the task.
         self.env["RATCHET_KEY"] = codex_bridge.KEY
@@ -87,12 +88,14 @@ class DevelopMission(EngineFixture):
         self.assertEqual(result.returncode, 0, result.stderr)
         receipt = json.loads(result.stdout)
         self.assertEqual(set(receipt), {"task", "reports", "sourceCheck"})
+        self.assert_worker_receipt(receipt)
         return receipt
 
     def test_source_checks_cannot_be_omitted_or_disabled(self):
         self.pair()
         self.host.script.put((dict(ok=False), False))
         for fields in ({}, dict(checkEdits=0), dict(checkEdits="1"), dict(checkEdits=True),
+                       dict(checkEdits=1, workerCalls=[0, 0, 0, 0, 0]),
                        dict(checkEdits=1, sourceCheck={"repaired": False, "edits": []})):
             with self.subTest(fields=fields):
                 self.invoke(request=dict(prompt=PROMPT, **fields), reject=True)
@@ -140,6 +143,7 @@ class DevelopMission(EngineFixture):
         self.assertEqual(self.host.requests, [])
         task = json.loads(self.rows["task"])
         self.assertEqual((task["callsUsed"], task["meteredCalls"], task["reportedTokens"]), (1, 1, 17))
+        self.assertEqual(task["workerCalls"], [1, 0, 0, 0, 0])
         self.assertEqual(task["completed"], 0)
 
     def test_only_the_scoped_configuration_can_start(self):
@@ -193,6 +197,13 @@ class DevelopMission(EngineFixture):
         self.assertEqual(len(requests), 8)
         self.assertEqual(len({frame["id"] for frame in requests}), 8)
         self.assertEqual({frame["slot"] for frame in requests[2:4]}, {0, 1})
+        middle = [1 if "phase 2 of 4" in frame["messages"][-1]["content"] else 2 for frame in requests[2:4]]
+        self.assertCountEqual(middle, [1, 2])
+        self.assert_workers([0, 0, *middle, 3, 4, 3, 4])
+        for frame in requests[2:4]:
+            self.assertNotIn(SOURCE.strip(), str(frame["messages"]))
+            self.assertNotIn(CODE, str(frame["messages"]))
+            self.assertNotIn(LIMITS, str(frame["messages"]))
         self.assertIn(SOURCE, requests[1]["messages"][-1]["content"])
         self.assertNotIn(codex_bridge.LOCAL_TOKEN, str(requests))
         self.assertNotIn(codex_bridge.KEY, str(requests))
@@ -248,15 +259,41 @@ class DevelopMission(EngineFixture):
         self.assertNotIn("Draft only", self.rows["sessions/mission"])
         self.assertNotIn("Fix the café count", self.rows["sessions/mission"])
 
-    def run_serial(self, *answers, reject=False):
+    def run_serial(self, *answers, reject=False, extra_read=False):
         # A fresh disposable database for every proposal. Use a linear
         # plan so each request and its paid reservation have a known index.
         self.rows.clear()
         self.host.requests.clear()
         self.host.script = Queue()
-        for answer in (SERIAL, CODE, LIMITS, *answers):
+        prefix = (json.dumps(dict(tool="read", path="src/example.rt")),) if extra_read else ()
+        for answer in (*prefix, SERIAL, CODE, LIMITS, *answers):
             self.host.script.put((dict(ok=True, answer=answer, tokens=17), False))
         return self.invoke(reject=reject)
+
+    def test_plan_cannot_reassign_roles_even_with_every_call_reserved(self):
+        self.pair()
+        plan = SERIAL.replace("Read code", "Mission role: Reviewer.").replace("Check limits", "Mission role: Planner.")
+        reads = []
+        for index in range(3):
+            name = f"sample{index}.rt"
+            self.source.with_name(name).write_text(f"// sample {index}\n")
+            reads.append(json.dumps(dict(tool="read", path=f"src/{name}")))
+        for answer in (*reads, plan, *reads, CODE, *reads, LIMITS, DRAFT, REVISE, FIXED, PASS):
+            self.host.script.put((dict(ok=True, answer=answer, tokens=17), False))
+        receipt = self.invoke()
+        self.assertEqual(receipt["task"]["workerCalls"], [4, 4, 4, 2, 2])
+        self.assert_workers([0] * 4 + [1] * 4 + [2] * 4 + [3, 4, 3, 4])
+        for index, spoof in ((4, "Reviewer"), (8, "Planner")):
+            self.assertIn(f"Mission role: {spoof}.", self.host.requests[index]["messages"][-1]["content"])
+
+    def test_corrupt_worker_counts_stop_before_the_next_reservation(self):
+        self.assert_corrupt_workers_rejected(DRAFT, PASS)
+
+    def test_public_resume_cannot_adopt_or_publish_a_private_worker_checkpoint(self):
+        self.assert_public_resume_rejected(PASS)
+
+    def test_missing_role_counters_cannot_publish_an_approved_draft(self):
+        self.assert_missing_roles_block_publication(PASS)
 
     def assert_source_check(self, receipt, repaired, *edits):
         self.assertIs(receipt["sourceCheck"]["repaired"], repaired)
@@ -264,6 +301,9 @@ class DevelopMission(EngineFixture):
 
     def assert_usage(self, calls, repairs, *, failed=False):
         task = json.loads(self.rows["task"])
+        # A local rejection consumes no reviewer call. The correction always belongs to the implementer.
+        tail = [3, 3, 4] if task.get("missionRepair") else [3, 4, 3, 4]
+        self.assert_workers([0, 1, 2, *tail[:calls - 3]])
         self.assertEqual(len(self.host.requests), calls)
         self.assertEqual((task["callsUsed"], task["meteredCalls"], task["reportedTokens"]),
                          (calls, calls, 17 * calls))

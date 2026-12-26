@@ -36,6 +36,7 @@ run_group() {
         -v "$PWD/tests/task_budget.py:/suite/task_budget.py:ro" \
         -v "$PWD/tests/codex_bridge.py:/suite/codex_bridge.py:ro" \
         -v "$PWD/tests/develop_mission.py:/suite/develop_mission.py:ro" \
+        -v "$PWD/tests/mission_workers.py:/suite/mission_workers.py:ro" \
         -v "$PWD/tests/stream_stop.py:/suite/stream_stop.py:ro" \
         -v "$PWD/tests/mcp_client.py:/suite/mcp_client.py:ro" \
         -v "$PWD/tests/mcp_native.py:/suite/mcp_native.py:ro" \

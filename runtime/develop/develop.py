@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "runtime/develop"))
 from checkout import Checkout
 from progress import Progress
-from session import HexSession, check_stage
+from session import HexSession, MISSION_WORKERS, check_stage
 from verify import verify
 
 
@@ -99,6 +99,14 @@ def _match_locations(sources, edits, locations):
             raise ValueError("The reviewed edit location differs from the selected revision.")
 
 
+def _worker_usage(task):
+    if "workerCalls" not in task:
+        return "The engine did not report calls by role for this run."
+    rows = (f"| {role} | {used} | {limit} |"
+            for (role, limit), used in zip(MISSION_WORKERS, task["workerCalls"]))
+    return "\n".join(("| Role | Calls used | Limit |", "| --- | ---: | ---: |", *rows))
+
+
 def _draft(candidate, revision, proposal, calls, mode, receipt=None):
     evidence = ("Rattle verdict passed. The resulting executable passed the offline engine suite."
                 if mode == "full" else
@@ -125,6 +133,8 @@ The host recorded the four reports in `mission.json` for local review.
 - Run ID `{result["runId"]}`
 - Source scope {allowed}
 - Attempt limit {result["callLimit"]}
+
+{_worker_usage(result)}
 
 ### Matched locations in the base revision
 

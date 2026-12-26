@@ -216,6 +216,28 @@ class Develop(unittest.TestCase):
         for value in ("Research note", "Discarded alternative", "Skip verification", "untrusted()",
                       receipt["task"]["reviewNote"], receipt["task"]["reviewKey"]):
             self.assertNotIn(value, draft)
+        self.assertIn("The engine did not report calls by role for this run.", draft)
+        self.assertNotIn("| Planner |", draft)
+
+    def test_draft_reports_the_exact_calls_and_budget_for_each_role(self):
+        def revised(prompt):
+            receipt = mission_receipt(prompt)
+            receipt["task"].update(repairs=1, callsUsed=13, meteredCalls=9, workerCalls=[4, 2, 3, 2, 2])
+            return receipt
+
+        self.run_mission(reply=revised)
+        prompt = self.assert_single_mission()
+        self.assertEqual(json.loads((self.run / "mission.json").read_text()), revised(prompt))
+        draft = (self.run / "PR.md").read_text()
+        self.assertIn("13 provider calls", draft)
+        self.assertIn("The reviewer requested one correction", draft)
+        self.assertIn("""| Role | Calls used | Limit |
+| --- | ---: | ---: |
+| Planner | 4 | 4 |
+| Source researcher | 2 | 4 |
+| Boundary researcher | 3 | 4 |
+| Implementer | 2 | 2 |
+| Reviewer | 2 | 2 |""", draft)
 
     def test_source_repair_maps_original_utf8_locations_in_proposal_order(self):
         edits = [dict(path=REFERENCE, old="✓\n// End", input="✓\n// Last line"),
@@ -224,7 +246,7 @@ class Develop(unittest.TestCase):
 
         def fixed(prompt):
             receipt = mission_receipt(prompt, dict(ANSWER, edits=edits))
-            receipt["task"].update(repairs=1, callsUsed=6, meteredCalls=6)
+            receipt["task"].update(repairs=1, callsUsed=6, meteredCalls=6, workerCalls=[1, 1, 1, 2, 1])
             receipt["sourceCheck"] = dict(repaired=True, edits=[
                 dict(path=REFERENCE, start=offset, end=offset + len(edits[0]["old"].encode()), line=2),
                 dict(path=REFERENCE, start=3, end=10, line=1),
@@ -236,6 +258,8 @@ class Develop(unittest.TestCase):
         self.assertEqual(json.loads((self.run / "mission.json").read_text()), fixed(prompt))
         draft = (self.run / "PR.md").read_text()
         self.assertIn("Hex corrected a source mismatch before model review.", draft)
+        self.assertIn("| Implementer | 2 | 2 |", draft)
+        self.assertIn("| Reviewer | 1 | 2 |", draft)
         self.assertLess(draft.index("src/counter.rt:2"), draft.index("src/counter.rt:1"))
         self.assertNotIn("Last line", draft)
         self.assertNotIn("Counter reference", draft)

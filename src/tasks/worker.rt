@@ -142,6 +142,8 @@ fn phase(run: &str, claim: &str, contact: &Contact) -> Res<bool> {
         let _control = control()?;
         let mut task = current()?;
         if !task.ready(run, claim)? { return Ok(false); }
+        // Staged and approved reports can publish without a new reservation.
+        task.workers.check_profile(contact.development())?;
         // A clock adjustment during the workspace wait can make a phase
         // early again. Release the workspace and return to the same gap.
         if !task.pacing.due() { return Ok(true); }

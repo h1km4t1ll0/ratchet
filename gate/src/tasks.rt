@@ -20,6 +20,18 @@ pub fn task_contact(current: bool, codex: bool, bound: bool, same: bool) -> bool
     current && ((!codex && !bound) || (codex && bound && same))
 }
 
+/// A research lane may spend up to four calls. The implementer and
+/// reviewer get at most one original pass and one correction pass each.
+#[total]
+pub fn mission_worker(worker: usize, spent: usize) -> bool
+    ensures { result ≡ ((ltb 0 worker && not (ltb 5 worker)) && (ltb spent 2 || (ltb worker 4 && ltb spent 4))) }
+    ensures known { result ≡ true → (ltb 0 worker && not (ltb 5 worker)) ≡ true }
+    ensures research { result ≡ true → ltb spent 4 ≡ true }
+    ensures correction { result ≡ true → ltb worker 4 ≡ false → ltb spent 2 ≡ true }
+{
+    worker > 0 && worker <= 5 && (spent < 2 || (worker < 4 && spent < 4))
+}
+
 /// Two replacements on one original file may touch at an endpoint.
 /// The byte ranges are half open and each must remove at least one byte.
 #[total]

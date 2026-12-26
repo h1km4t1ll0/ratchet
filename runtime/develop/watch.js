@@ -18,6 +18,8 @@ const stages = new Map([
   ['stopped', 'Mission stopped'],
 ])
 const phases = ['Plan the change', 'Locate the edit', 'Check edge cases', 'Propose the patch']
+const roles = ['Planner', 'Source researcher', 'Boundary researcher', 'Implementer', 'Reviewer']
+const limits = [4, 4, 4, 2, 2]
 const rows = phases.map(() => {
   const row = document.createElement('li')
   const node = document.createElement('span')
@@ -25,9 +27,19 @@ const rows = phases.map(() => {
   node.setAttribute('aria-hidden', 'true')
   const title = document.createElement('bdi')
   const status = document.createElement('small')
-  row.append(node, title, status)
+  const content = document.createElement('div')
+  const line = document.createElement('div')
+  line.className = 'worker-line'
+  const [worker, calls, inputs] = ['worker', 'worker-calls', 'inputs'].map(name => {
+    const item = document.createElement('span')
+    item.className = name
+    line.append(item)
+    return item
+  })
+  content.append(title, line)
+  row.append(node, content, status)
   byId('plan').append(row)
-  return { row, node, title, status }
+  return { row, node, title, status, line, worker, calls, inputs }
 })
 const stamp = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'medium' })
 
@@ -37,25 +49,56 @@ function elapsed(start, end) {
   return minutes >= 60 ? Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm' : minutes + 'm ' + seconds % 60 + 's'
 }
 
+// A total alone cannot identify who made a call. Ignore partial or inconsistent snapshots.
+function workerUsage({ workerCalls, callsUsed }) {
+  if (!Array.isArray(workerCalls) || workerCalls.length !== limits.length ||
+      !workerCalls.every((n, i) => validCount(n) && n <= limits[i]) ||
+      workerCalls.reduce((sum, n) => sum + n, 0) !== callsUsed) return
+  return workerCalls.map((n, i) => n + ' / ' + limits[i] + ' calls')
+}
+
+function reportInputs(graph) {
+  if (!Array.isArray(graph) || graph.length !== phases.length) return
+  for (const [phase, row] of graph.entries()) {
+    if (!Array.isArray(row) || row.length > phase || (phase > 0 && !row.length) ||
+        !row.every((n, i) => Number.isInteger(n) && n > (i ? row[i - 1] : 0) && n <= phase)) return
+  }
+  if (graph.at(-1).length === phases.length - 1) return graph
+}
+
 function showPlan(task, live, stopped) {
   const done = task.completed || 0
+  const usage = workerUsage(task)
+  const dependencies = usage && reportInputs(task.dependencies)
+  const review = task.reviewState
   set('progress', done + ' of 4 saved')
-  rows.forEach(({ row, node, title, status }, index) => {
+  rows.forEach(({ row, node, title, status, line, worker, calls, inputs }, index) => {
     const number = index + 1
     const saved = number <= done
     const staged = number === task.staged
     const partner = number === task.partner
-    const working = live && (partner || number === done + 1) && !saved && !staged
+    const reviewing = usage && number === 4 && (review === 'checking' || review === 'approved')
+    const working = live && (partner || number === done + 1) && !saved && !staged && !reviewing
     const state = saved ? 'saved' : staged ? 'staged' : working ? 'active' : 'pending'
     const label = saved ? 'Saved' : staged ? 'Awaiting publication'
       : working ? partner ? 'In parallel' : 'Working'
-      : stopped ? 'Unfinished' : live ? 'Queued' : 'Pending'
+      : stopped ? 'Unfinished' : live && reviewing ? review === 'approved' ? 'Approved' : 'In review'
+      : live ? 'Queued' : 'Pending'
     if (row.dataset.state !== state) row.dataset.state = state
-    text(node, saved ? '✓' : String(number))
+    // Keep report numbers visible beside the dependency references.
+    text(node, saved && !dependencies ? '✓' : String(number))
     text(title, task.outline?.[index] || phases[index])
     text(status, label)
+    line.hidden = !usage
+    text(worker, usage ? roles[index] : '')
+    text(calls, usage?.[index] || '')
+    const links = dependencies?.[index]
+    inputs.hidden = !links?.length
+    text(inputs, links?.length ? (links.length === 1 ? 'Uses report ' : 'Uses reports ') + links.join(', ') : '')
   })
-  const review = task.reviewState
+  set('reviewTitle', usage ? roles[4] : 'Model review')
+  byId('reviewCalls').hidden = !usage
+  set('reviewCalls', usage?.[4] || '')
   const corrected = task.repairs > 0
   const result = review === 'approved' ? corrected ? 'Approved after correction' : 'Approved'
     : review === 'rejected' ? 'Rejected'

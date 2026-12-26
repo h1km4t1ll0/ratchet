@@ -63,6 +63,7 @@ fn receipt(run: &str, prompt: &str) -> Res<String> {
     let same = task.id == "mission" && task.run == run && task.prompt == prompt && task.phases == 4;
     let finished = task.status == "completed" && !task.active && task.error.is_empty();
     if !same || !finished { return Err("Development mission did not complete.".to_string()); }
+    task.workers.finish(task.review.repairs(), task.review.locally_repaired())?;
     let items = reports(&task, &db::load("sessions/mission", 16777216)?)?;
     let proposal = items.last().ok_or_else(|| CHANGED.to_string())?;
     let check = patch::check(proposal)?;

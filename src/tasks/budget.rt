@@ -85,6 +85,7 @@ pub struct Attempt {
     run: String,
     id: String,
     phase: usize,
+    worker: usize,
     pub trace: Option<Vec<String>>,
     pub allowance: usize,
     pub isolated: bool,
@@ -122,13 +123,18 @@ impl Task {
             let share = allowance / 2;
             allowance = if secondary { share } else { allowance - share };
         }
-        Ok(Attempt { contact: contact.for_attempt(), run: self.run.clone(), id: self.attempt.clone(), phase, allowance,
+        let worker = self.workers.role(contact.development(), phase, self.review.checking())?;
+        Ok(Attempt { contact: contact.for_attempt(), run: self.run.clone(), id: self.attempt.clone(), phase, worker, allowance,
             trace: if secondary { Some(Vec::new()) } else { None },
             isolated: self.plan.is_some() })
     }
 }
 
 impl Attempt {
+    pub fn assign(&self, system: &mut String) {
+        super::workers::assign(self.worker, system);
+    }
+
     pub fn buffer(&mut self, time: u64, role: &str, text: &str) -> Res<bool> {
         let Some(trace) = &mut self.trace else { return Ok(false); };
         super::parallel::push(trace, time, role, text)?;
@@ -151,6 +157,11 @@ impl Attempt {
         let same = self.matches(&task);
         if task.completed >= task.phases || !task.pacing.due() { return Err(STALE.to_string()); }
         let later = task.later()?;
+        // Reserve both counters in one revision before dispatch. A local
+        // source mismatch never reaches this point and costs no review call.
+        let worker = task.workers.role(self.contact.development(), self.phase, task.review.checking())?;
+        if worker != self.worker { return Err(STALE.to_string()); }
+        task.workers.reserve(worker)?;
         let budget = task.budget.as_mut().ok_or_else(|| INVALID.to_string())?;
         if !gate::tasks::task_call(active, same, budget.used, budget.limit, later) {
             return Err(if active && same { EXHAUSTED } else { STALE }.to_string());

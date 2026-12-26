@@ -24,7 +24,19 @@ Repeat `--file` for up to eight existing Rattle files under `src/`. Each file ca
 
 The [development command in Rattle](../src/tasks/mission.rt) starts one four-phase task in the temporary tenant database. The planner identifies the relevant code. Two researchers can work concurrently when their plan gives them independent inputs. One looks for an exact excerpt to edit and the other checks edge cases. The final phase uses the findings and source excerpts to propose literal replacements. A fresh Codex context reviews the complete proposal. It can ask for one correction, which must pass a new review. A failed review stops the run before the checkout changes.
 
-The mission shares a limit of 16 calls, including review and correction. The host allows 70 minutes for this step. The ordinary command keeps its four-call budget. Use a [checked engine](DEVELOPMENT.md#reuse-a-checked-engine-in-an-isolated-checkout) built from the same revision. The private command requires the source check protocol before spending a call.
+The Rattle engine assigns five roles. A title in a plan or a comment in a source file cannot change a role or transfer its remaining calls. Each role gets its own context. Researchers receive only the reports their phase depends on.
+
+| Role | Maximum calls | Output |
+| --- | ---: | --- |
+| Planner | 4 | An investigation plan and the first finding |
+| Source researcher | 4 | A unique excerpt from the original file |
+| Boundary researcher | 4 | An edge case or a regression to test |
+| Implementer | 2 | A proposed patch and at most one correction |
+| Reviewer | 2 | An independent decision on each patch that passes the source check |
+
+The engine reserves a role's call and a shared call together before dispatch. A local source mismatch spends no reviewer call. The [Rattle gate](../gate/src/tasks.rt) checks the role limits. A separate build verifies the candidate after review.
+
+The mission has 16 calls and 70 minutes in total. The ordinary command keeps its four-call budget. Use a [checked engine](DEVELOPMENT.md#reuse-a-checked-engine-in-an-isolated-checkout) built from the same revision. The private command requires the source check protocol before spending a call.
 
 ## Watch a development mission
 
@@ -37,7 +49,7 @@ Start `./ratchet watch` in one terminal and open the private link it prints. Lea
 
 The page follows the newest opted-in mission in this checkout. To follow only one run, use its directory name, for example `./ratchet watch draft-example`. The link works on this computer until you stop the viewer with Ctrl+C. Closing the page or stopping the viewer leaves Hex running.
 
-The plan shows saved reports and concurrent research. Each attempt counts against the shared limit, even if the provider reports no tokens. The model's review and the Rattle build have separate outcomes. With `--verify interface`, the diff remains unverified even when the interface check succeeds. A stale heartbeat means the viewer cannot confirm progress.
+The plan shows saved reports, their dependencies and concurrent research. The viewer and `PR.md` show calls reserved per role when the engine records them. Earlier runs retain their totals. Each attempt counts against the shared limit, even if the provider reports no tokens. The model's review and the Rattle build have separate outcomes. With `--verify interface`, the diff remains unverified even when the interface check succeeds. A stale heartbeat means the viewer cannot confirm progress.
 
 The host writes a private `progress.json` in the run directory. Anyone with the local link can read the goal, selected file names, plan, usage, review note and proposed diff. Keep the link private. The viewer binds to IPv4 loopback, offers no write operations and does not serve the checkout, raw conversation or credentials. Runs without `--watch` do not publish snapshots.
 
@@ -75,6 +87,10 @@ git fetch --no-tags "$run/checkout" "refs/heads/$branch:refs/heads/$branch"
 ```
 
 The command never pushes, opens a GitHub pull request, changes a tenant or installs a new engine. The regular GitHub workflows check a branch after you publish it.
+
+### After a merge
+
+Keep the run directory and its evidence. Fetch the latest `origin/main` and confirm that it contains the exact reviewed tip with `git merge-base --is-ancestor "$tip" origin/main`. Remove merged development and verification branches from GitHub and the integration checkout. Check each branch still points to the reviewed commit before deleting it. Leave changed or unmerged branches for review.
 
 ## What runs
 

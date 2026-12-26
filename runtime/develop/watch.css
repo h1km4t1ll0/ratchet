@@ -129,6 +129,16 @@ body[data-ready] .hex { background-position: 97% center }
   font-weight: 650;
 }
 #plan bdi { font-weight: 520 }
+.worker-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.worker-line span, #reviewCalls { white-space: nowrap }
+.worker { color: #cdd7e3; font-weight: 520 }
 #plan li:is([data-state="active"], [data-state="saved"], [data-state="staged"]) { color: var(--ink) }
 #plan li[data-state="saved"] .node {
   background: #1e3932;
@@ -141,8 +151,8 @@ body[data-ready] .hex { background-position: 97% center }
   color: #301909;
   border-color: var(--orange);
 }
-#plan li[data-state="active"] small { color: var(--orange) }
-#plan li[data-state="staged"] small { color: var(--green) }
+#plan li[data-state="active"] > small { color: var(--orange) }
+#plan li[data-state="staged"] > small { color: var(--green) }
 .review { border-top: 1px solid var(--line); background: #1a1d21 }
 #note, #summary, #proof { margin-top: 8px; color: var(--muted); font-size: 14px }
 

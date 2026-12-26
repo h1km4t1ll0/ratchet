@@ -18,10 +18,14 @@ const run = {
   task: { completed: 1, partner: 3, callsUsed: 4, callLimit: 16, meteredCalls: 3, reportedTokens: 5124,
     outline: ['Identify the input', 'Check the source', injection, 'Propose the change'] },
 }
+const workers = {
+  ...run.task, workerCalls: [2, 1, 1, 0, 0], dependencies: [[], [1], [1], [1, 2, 3]],
+}
 const patch = {
-  ...run, stage: 'verifying', title: 'Validate the results', summary: injection, reviewNote: 'Checked ' + injection,
+  ...run, updated: now + 22000, stage: 'verifying', title: 'Validate the results', summary: injection, reviewNote: 'Checked ' + injection,
   diff: 'diff --git a/src/lib.rt b/src/lib.rt\n@@ -1 +1 @@\n-previous\n+' + injection + 'x'.repeat(180) + '\n',
-  task: { ...run.task, completed: 4, partner: undefined, callsUsed: 8, repairs: 1, reviewState: 'approved' },
+  task: { ...workers, completed: 4, partner: undefined, callsUsed: 8, workerCalls: [2, 1, 1, 2, 2],
+    repairs: 1, reviewState: 'approved' },
 }
 
 // Use a different context from the signed-in chat. Every request stays in the fixture.
@@ -94,9 +98,38 @@ export async function checkDevelopWatch(browser) {
     assert.equal(await page.innerText('#tokens'), '5,124')
     assert.equal(await page.innerText('#coverage'), '3 of 4 calls metered')
     assert.equal(await page.locator('meter').evaluate(el => el.value), 4)
+    const breakdown = page.locator('#plan .worker:visible, #reviewCalls:visible')
+    assert.equal(await breakdown.count(), 0, 'Legacy totals give no per-worker usage')
+    assert.ok(await fits())
+    await poll({ ...run, task: workers })
+    await visible('#plan .worker', 'Planner')
+    assert.deepEqual(await page.locator('#plan .worker').allTextContents(),
+      ['Planner', 'Source researcher', 'Boundary researcher', 'Implementer'])
+    assert.deepEqual(await page.locator('#plan .worker-calls').allTextContents(),
+      ['2 / 4 calls', '1 / 4 calls', '1 / 4 calls', '0 / 2 calls'])
+    assert.equal(await page.innerText('#reviewCalls'), '0 / 2 calls')
+    assert.deepEqual(await page.locator('#plan .inputs:visible').allTextContents(),
+      ['Uses report 1', 'Uses report 1', 'Uses reports 1, 2, 3'])
+    assert.equal(await page.locator('#plan [data-state=active]').count(), 2)
     assert.ok(await fits())
     await page.setViewportSize({ width: 320, height: 640 })
     assert.ok(await fits())
+    await poll({ ...run, task: { ...workers, partner: undefined, staged: 3 } })
+    await visible('#plan li[data-state=staged]', 'Awaiting publication')
+    assert.equal(await page.locator('#plan [data-state=active]').count(), 1)
+    assert.ok(await fits())
+    await poll({ ...run, task: { ...workers, partner: undefined, callsUsed: 5, completed: 2,
+      workerCalls: [2, 2, 1, 0, 0], dependencies: [[], [1], [2], [1, 2, 3]] } })
+    await visible('#plan .inputs', 'Uses report 2')
+    assert.equal(await page.locator('#plan [data-state=active]').count(), 1)
+    await poll({ ...run, task: { ...workers, callsUsed: 6, workerCalls: [2, 3, 1, 0, 0],
+      dependencies: [[], [1], [injection], [1, 2, 3]] } })
+    await visible('#calls', '6 / 16')
+    assert.equal(await breakdown.count(), 5)
+    assert.equal(await page.locator('#plan .inputs:visible, #plan img').count(), 0)
+    await poll({ ...run, task: { ...workers, callsUsed: 7 } })
+    await visible('#calls', '7 / 16')
+    assert.equal(await breakdown.count(), 0, 'An inconsistent total must not be attributed to workers')
     await poll(null, 503)
     await visible('#status', 'Disconnected')
     await inert()
@@ -106,9 +139,16 @@ export async function checkDevelopWatch(browser) {
     await visible('#status', 'No heartbeat')
     await inert()
 
+    await poll({ ...run, updated: now + 20000, task: { ...workers, completed: 3, partner: undefined,
+      callsUsed: 6, workerCalls: [2, 1, 1, 1, 1], reviewState: 'checking' } })
+    await visible('#review', 'Checking proposal')
+    assert.equal(await page.innerText('#reviewCalls'), '1 / 2 calls')
+    assert.equal(await page.locator('#plan [data-state=active]').count(), 0, 'The reviewer is checking the draft')
     await poll(patch)
     await visible('#stage', 'Checking the patch')
     assert.equal(await page.innerText('#review'), 'Approved after correction')
+    assert.equal(await page.innerText('#reviewCalls'), '2 / 2 calls')
+    assert.equal(await page.locator('#plan .worker-calls').last().innerText(), '2 / 2 calls')
     assert.equal(await page.innerText('#note'), patch.reviewNote)
     assert.equal(await page.textContent('#diff'), patch.diff)
     assert.equal(await page.locator('#diff .added').count(), 1)
@@ -137,13 +177,15 @@ export async function checkDevelopWatch(browser) {
     await visible('#stage', 'Ready for review')
     assert.match(await page.innerText('#proof[data-passed]'), /proof.*passed/)
     assert.ok(await fits())
-    await poll({ ...run, branch: 'hex/draft-another', stage: 'starting', task: undefined, updated: now + 18000 })
+    await poll({ ...run, branch: 'hex/draft-another', stage: 'starting', task: undefined, updated: now + 30000 })
     await visible('#branch', 'hex/draft-another')
     assert.ok(await page.locator('#proposal').isHidden())
     for (const selector of ['#title', '#summary', '#diff', '#note', '#revision'])
       assert.equal(await page.textContent(selector), '', 'Previous mission remained in ' + selector)
     assert.equal(await page.innerText('#calls'), '— / 16')
     assert.equal(await page.innerText('#tokens'), '—')
+    assert.equal(await breakdown.count(), 0)
+    assert.equal(await page.locator('#plan .inputs:visible').count(), 0)
     assert.equal(await page.locator('#proof[data-passed], #review[data-approved]').count(), 0)
     assert.ok(requests.every(auth => auth === 'Bearer ' + key))
     assert.ok(!(await page.content()).includes(key))
