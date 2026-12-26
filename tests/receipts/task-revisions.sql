@@ -24,6 +24,10 @@ BEGIN
   INSERT INTO ratchet_private.objects(space,key,value) VALUES(peer,'task',legacy::text);
   SET LOCAL ROLE ratchet_api;
   ASSERT current_user='ratchet_api';
+  ASSERT public.ratchet('task-route',ns,'','http://model/one')->>'value'
+    = encode(public.digest(convert_to('http://model/one','UTF8'),'sha256'),'hex');
+  ASSERT public.ratchet('task-route',ns,'','http://model/two')->>'value'
+    <> public.ratchet('task-route',ns,'','http://model/one')->>'value';
   FOREACH operation IN ARRAY ARRAY['put','append','delete'] LOOP
     BEGIN
       PERFORM public.ratchet(operation,peer,'task',CASE WHEN operation='delete' THEN '' ELSE rival END);

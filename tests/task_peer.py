@@ -1,5 +1,6 @@
 """Disposable database and model peer shared by isolated engine tests."""
 
+import hashlib
 import json
 import re
 from http.server import BaseHTTPRequestHandler
@@ -116,6 +117,12 @@ class Peer(BaseHTTPRequestHandler):
     def model_reply(self, request):
         return self.server.answers.get_nowait()
 
+    def tenants(self):
+        return "default\nother"
+
+    def read_record(self, rows, data):
+        return rows.get(data["k"], "")
+
     def do_POST(self):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/model":
@@ -143,9 +150,11 @@ class Peer(BaseHTTPRequestHandler):
             identity = ACCOUNTS.get(key)
             result = json.dumps(dict(tenant=identity[0], role=identity[1]) if identity else {})
         elif op == "get":
-            result = rows.get(key, "")
+            result = self.read_record(rows, data)
         elif op == "task-write":
             result = self.task_write(rows, data)
+        elif op == "task-route":
+            result = hashlib.sha256(value.encode("utf-8")).hexdigest()
         elif op == "task-publish":
             result = self.task_publish(rows, data)
         elif op == "task-finish":
@@ -183,7 +192,7 @@ class Peer(BaseHTTPRequestHandler):
         elif op == "health":
             result = "fixture"
         elif op == "tenants":
-            result = "default\nother"
+            result = self.tenants()
         else:
             self.server.unexpected.append(op)
             return self.respond({}, 400)

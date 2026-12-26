@@ -45,6 +45,7 @@ Both CI and `./ratchet test` run the [offline engine suite](../tests/offline-eng
 
 - [Runner replies](../tests/runner_frames.py), [repair limits](../tests/output_limits.py) and [saved tools and schedules](../tests/saved_programs.py) exercise malformed messages, failed writes and changed executable identities.
 - [Background tasks](../tests/background_tasks.py) start the HTTP server, interrupt a phase and check the last durable checkpoint after restart. They also cover stale tabs and independent tenants.
+- [Automatic restart](../tests/task_restart.py) kills and restarts the server with a committed checkpoint, an uncertain request and a previously approved answer. It checks opt-in, competing writes, changed settings, provider call counts and late Codex pairing.
 - [Task budgets](../tests/task_budget.py) exercise shared call limits, delegation and rejected reservations. [Checkpoint tests](../tests/task_checkpoint.py) interrupt a phase after its reply is saved and check partial token reporting across restarts.
 - [Phase dependencies](../tests/task_dependencies.py) check the exact inputs sent to each phase, including after a restart. They cover unrelated chat messages, malformed plans, missing evidence and eleven long reports sharing a single final review.
 - [Paired phases](../tests/task_parallel.py) hold two provider connections open, complete them out of order and restart the engine with a saved report. The [Codex bridge tests](../tests/codex_bridge.py) repeat the overlap check with a scripted host.

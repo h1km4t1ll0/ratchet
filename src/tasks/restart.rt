@@ -1,0 +1,156 @@
+// A restart is a new worker admission, never a repeated HTTP request.
+// One fresh owner id fences a previous worker between phase boundaries.
+use super::{Task, OWNER, RECORD_BYTES, CHANGED, control, launch};
+use crate::{Res, config, db, fresh_id, json::Value, json::quote as q, scope, store};
+
+const INVALID: &str = "Invalid automatic task restart record.";
+
+#[derive(Drop)]
+pub(super) struct Restart {
+    identity: String,
+    pub(super) owner: String,
+    pub(super) waiting: bool,
+}
+
+#[unconfined]
+fn identity(settings: &config::Settings) -> Res<String> {
+    let route = match settings.provider.as_str() {
+        "codex" | "relay" | "offline" => String::new(),
+        _ => {
+            let digest = db::rpc("task-route", "", &settings.endpoint()?)?;
+            if digest.len() != 64 || !digest.chars().all(|c| c.is_ascii_hexdigit()) {
+                return Err("The database adapter needs task-route support.".to_string());
+            }
+            digest
+        }
+    };
+    Ok(format!("{}:{route}:{}", settings.revision, settings.public()))
+}
+
+fn key(value: &str) -> bool {
+    value.len() == 32 && value.chars().all(|c| c.is_ascii_digit() || ('a' <= c && c <= 'f'))
+}
+
+impl Restart {
+    fn off() -> Restart {
+        Restart { identity: String::new(), owner: String::new(), waiting: false }
+    }
+
+    #[unconfined]
+    pub(super) fn new(value: &Value) -> Res<Restart> {
+        let Ok(option) = value.get("autoResume") else { return Ok(Self::off()); };
+        if option.number()? != 1 { return Err(INVALID.to_string()); }
+        Ok(Restart { identity: identity(&config::get()?)?, owner: String::new(), waiting: false })
+    }
+
+    pub(super) fn load(value: &Value) -> Res<Restart> {
+        let Ok(option) = value.get("autoResume") else { return Ok(Self::off()); };
+        let owner = value.field("resumeOwner")?;
+        let saved = value.field("resumeConfig")?;
+        if option.number()? != 1 || !key(owner) || !key(value.field("revision")?)
+            || value.get("active")?.number()? > 1 || value.field("attempt").is_err()
+            || saved.is_empty() || saved.len() > 8192 {
+            return Err(INVALID.to_string());
+        }
+        let waiting = value.get("waitingForCodex").and_then(|v| v.number()).ok() == Some(1);
+        Ok(Restart { identity: saved.to_string(), owner: owner.to_string(), waiting })
+    }
+
+    pub(super) fn render(&self, private: bool, running: bool) -> String {
+        if self.identity.is_empty() { return String::new(); }
+        let mut fields = ",\"autoResume\":1".to_string();
+        if private {
+            fields.push_str(&format!(",\"resumeConfig\":{},\"resumeOwner\":{}", q(&self.identity), q(&self.owner)));
+        }
+        if running && self.waiting { fields.push_str(",\"waitingForCodex\":1"); }
+        fields
+    }
+
+    #[unconfined]
+    pub(super) fn unchanged(&self) -> Res<bool> {
+        if self.identity.is_empty() { return Ok(true); }
+        Ok(self.identity == identity(&config::get()?)?)
+    }
+
+    #[unconfined]
+    pub(super) fn claim(&mut self, automatic: bool, approved: bool) -> Res<String> {
+        if self.identity.is_empty() { return Ok(String::new()); }
+        let cfg = config::get()?;
+        if self.identity != identity(&cfg)? {
+            if automatic { return Err(CHANGED.to_string()); }
+            // A manual resume may use new settings. Future restarts require
+            // fresh consent for that connection, so drop the old opt-in.
+            *self = Self::off();
+            return Ok(String::new());
+        }
+        self.owner = fresh_id()?;
+        self.waiting = automatic && !approved && cfg.provider == "codex" && crate::codex::connected().is_err();
+        Ok(self.owner.clone())
+    }
+}
+
+#[unconfined]
+fn resume_checkpoint() -> Res<()> {
+    let source = db::optional("task", RECORD_BYTES)?;
+    if source.is_empty() { return Ok(()); }
+    let snapshot = Task::parse(&source)?;
+    if snapshot.restart.owner.is_empty() || snapshot.status != "running" { return Ok(()); }
+
+    let _control = control()?;
+    let owner = store::lock_named(OWNER)?;
+    let _workspace = store::lock()?;
+    let task = super::current()?;
+    let same = task.revision == snapshot.revision && task.run == snapshot.run
+        && task.restart.owner == snapshot.restart.owner && task.id == snapshot.id;
+    let pending = !task.attempt.is_empty() || task.parallel.partner != 0;
+    if task.budget.is_none() || task.plan.is_none() || !task.error.is_empty()
+        || !gate::tasks::task_phase(same, task.status == "running", task.completed, task.phases)
+        || !gate::tasks::task_restart(!task.restart.owner.is_empty(), task.status == "running",
+            task.active, pending, same, task.restart.unchanged()?, task.completed) {
+        return Ok(());
+    }
+    if db::optional(&format!("titles/{}", task.id), 1024)?.is_empty() { return Ok(()); }
+    // launch writes a fresh private revision before starting the worker.
+    // A conflicting save, a missing acknowledgement or a stale claim aborts.
+    launch(task, owner, true)?;
+    Ok(())
+}
+
+#[unconfined]
+fn scan() -> Res<()> {
+    let teams = db::rpc("tenants", "", "")?;
+    for team in teams.lines() {
+        if scope::enter(team, "scheduler").is_ok() && store::setup().is_ok() {
+            if let Err(e) = resume_checkpoint() { eprintln!("task restart: {e}"); }
+        }
+    }
+    Ok(())
+}
+
+// A tab can reconnect before the database has returned the tenant list.
+// Keep its Stop control and polling active until admission has finished.
+#[unconfined]
+fn boot_lock() -> Res<std::fs::File> {
+    let file = std::fs::OpenOptions::new().create(true).write(true)
+        .open(".ratchet/task_startup").map_err(crate::ioerr)?;
+    file.try_lock().map_err(|_| "A task startup scan is in progress.".to_string())?;
+    Ok(file)
+}
+
+#[unconfined]
+pub(super) fn start_scan() -> Res<()> {
+    let lock = boot_lock()?;
+    std::thread::spawn_detached(move || {
+        let _lock = lock;
+        if let Err(e) = scan() { eprintln!("task startup: {e}"); }
+    });
+    Ok(())
+}
+
+impl Task {
+    #[unconfined]
+    pub(super) fn awaiting_scan(&self) -> bool {
+        !self.restart.owner.is_empty() && self.status == "running" && self.completed > 0
+            && !self.active && self.attempt.is_empty() && boot_lock().is_err()
+    }
+}

@@ -113,7 +113,10 @@ impl Task {
     }
 
     #[unconfined]
-    fn ready(&mut self, run: &str) -> Res<bool> {
+    fn ready(&mut self, run: &str, claim: &str) -> Res<bool> {
+        if self.restart.owner != claim || self.active || !self.attempt.is_empty() || self.parallel.partner != 0 {
+            return Err(super::CHANGED.to_string());
+        }
         if self.run == run && self.status == "stopping" {
             self.save("stopped", false, "")?;
             return Ok(false);
@@ -129,11 +132,15 @@ impl Task {
 // The control lock is only needed around state changes. A stop request can
 // still signal a provider call in progress, just as in an interactive chat.
 #[unconfined]
-fn phase(run: &str) -> Res<bool> {
+fn phase(run: &str, claim: &str) -> Res<bool> {
     let task = {
         let _control = control()?;
         let mut task = current()?;
-        if !task.ready(run)? { return Ok(false); }
+        if !task.ready(run, claim)? { return Ok(false); }
+        if !task.restart.unchanged()? {
+            task.save("failed", false, "Settings changed. Review the current connection before resuming.")?;
+            return Ok(false);
+        }
         if db::optional(&format!("titles/{}", task.id), 1024)?.is_empty() {
             task.save("failed", false, "Task chat no longer exists.")?;
             return Ok(false);
@@ -195,20 +202,42 @@ fn phase(run: &str) -> Res<bool> {
     Ok(false)
 }
 
+// A paired host can reconnect after the engine starts. Waiting consumes
+// neither a model reservation nor the workspace lock. Stop still wins.
 #[unconfined]
-pub(super) fn run(run: &str) -> Res<()> {
+fn await_pairing(run: &str, claim: &str) -> Res<bool> {
+    loop {
+        {
+            let _control = control()?;
+            let mut task = current()?;
+            if !task.ready(run, claim)? { return Ok(false); }
+            if !task.restart.unchanged()? {
+                task.save("failed", false, "Settings changed. Review the current connection before resuming.")?;
+                return Ok(false);
+            }
+            // Commit a paid, ready sibling before waiting for a future call.
+            if !task.restart.waiting || task.parallel.staged() == task.completed + 1
+                || crate::codex::connected().is_ok() { return Ok(true); }
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+}
+
+#[unconfined]
+pub(super) fn run(run: &str, claim: &str, waiting: bool) -> Res<()> {
     // Let other work use the tenant between phases. Do not retry a model
     // call on failure. Only waiting to acquire the workspace is retried.
     let mut waits = 0;
     loop {
+        if waiting && waits == 0 && !await_pairing(run, claim)? { return Ok(()); }
         if let Ok(_workspace) = store::lock() {
-            if !phase(run)? { return Ok(()); }
+            if !phase(run, claim)? { return Ok(()); }
             waits = 0;
         } else {
             if waits % 10 == 0 {
                 let _control = control()?;
                 let mut task = current()?;
-                if !task.ready(run)? { return Ok(()); }
+                if !task.ready(run, claim)? { return Ok(()); }
                 if waits >= 600 {
                     task.save("failed", false, "Workspace busy. Resume to continue.")?;
                     return Ok(());

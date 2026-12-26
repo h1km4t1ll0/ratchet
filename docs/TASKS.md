@@ -87,6 +87,16 @@ Select a number under **Reports** to jump to that phase's answer. Select **Backg
 
 Only one background task can run per tenant. A phase or pair holds the workspace lock during execution and releases it before the next phase. Other tenants can run independently. If the workspace stays busy for about a minute between phases, the task pauses with an error.
 
+## Continue after an engine restart
+
+Select **Auto-resume after an engine restart** when starting a task. This choice applies to that task only and is off by default. Once a phase has finished and its checkpoint is saved, Hex can continue with the next step after an engine restart, even with the chat closed. It keeps the original plan, evidence, attempt limit and usage.
+
+For example, the first phase of a two-phase investigation has saved its report. If the engine restarts before asking the model for the second report, Hex can make that request. If the second request might already have reached the provider, Hex leaves the task **Interrupted**. Check the last reply and remaining budget before choosing **Resume**.
+
+The engine checks each tenant once at startup. A missing checkpoint, an unfinished call, a stop request, a failure or a change to the saved connection or permissions prevents automatic continuation. A busy workspace or unavailable database during the check can also leave the task for manual review. After a settings change, manually resuming uses the current settings and clears the previous opt-in.
+
+For Codex, restart `./ratchet codex` on the host. A resumed task can wait for pairing without spending an attempt. **Stop** works while waiting. A final answer that already has a saved approval can publish without waiting for Codex or spending another call.
+
 ## Stop and resume
 
 **Stop** requests cancellation. A report saved before cancellation still counts toward progress. If the HTTP model has gone quiet, Hex checks for cancellation every half second while waiting for headers or reply data. It closes the connection and discards any partial reply. **Resume** starts with the first unfinished phase.
@@ -118,7 +128,7 @@ The [replacement rule](../gate/src/tasks.rt) checks the run, published count and
 
 ## Verification
 
-The [Rattle contracts](../gate/src/tasks.rt) check phase admission against run identity, running state and budget. They also require an administrator, matching identity, resumable state and matching progress for a resume. These checks operate on the inputs supplied by the [engine](../src/tasks.rt). Workspace ownership relies on the same tenant file locks as other Ratchet operations. Use one engine per database namespace.
+The [Rattle contracts](../gate/src/tasks.rt) check phase admission against run identity, running state and budget. A manual resume requires an administrator, matching identity, resumable state and matching progress. The separate `task_restart` rule requires opt-in, a running task, a completed phase, no active or pending attempt, matching identity and unchanged settings. The [startup scan](../src/tasks/restart.rt) supplies those facts. The [restart suite](../tests/task_restart.py) kills the engine around real checkpoints and uses a scripted Codex host. Use one engine per database namespace.
 
 The recovery contract requires an active attempt, matching run and attempt identities, and the same completed count the worker started from. The engine compares identifiers and checks the stored answer at runtime. The [restart tests](../tests/task_checkpoint.py) interrupt the database write after the answer is visible. They cover stale controls, a concurrent stop, an unrelated tenant and replies that must leave the count unchanged.
 

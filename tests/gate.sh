@@ -66,6 +66,13 @@ expect_rejection task_repair 's/limit - used >= 2/limit - used >= 1/' 'a correct
 expect_rejection task_release 's/^    approved && noted/    noted/' 'publishing before approval'
 expect_rejection task_release 's/^    approved && noted/    approved/' 'publishing without the review reason'
 expect_rejection task_release 's/final_phase && repairs <= 1/repairs <= 1/' 'publishing a draft before the final phase'
+expect_rejection task_restart 's/^    consent && running/    running/' 'restarting without administrator consent'
+expect_rejection task_restart 's/^    consent && running/    consent/' 'restarting a stopped task'
+expect_rejection task_restart 's/ && !active && !pending/ \&\& !pending/' 'replaying an active call on restart'
+expect_rejection task_restart 's/ && !active && !pending/ \&\& !active/' 'replaying an unresolved attempt on restart'
+expect_rejection task_restart 's/ && same && configured/ \&\& configured/' 'restarting from an obsolete revision'
+expect_rejection task_restart 's/ && same && configured/ \&\& same/' 'sending a checkpoint to a changed provider'
+expect_rejection task_restart 's/completed > 0/completed >= 0/' 'restarting without a saved phase'
 if [ "${1:-}" = --smoke ]; then exit 0; fi
 
 expect_rejection promote 's/^    after > before/    after >= before/' 'a first-round tie'

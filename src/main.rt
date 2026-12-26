@@ -112,6 +112,9 @@ fn serve() -> Res<()> {
         std::thread::sleep(std::time::Duration::from_secs(1));
     }
     println!("Ratchet ready, database {}", db::health()?);
+    // Scan once per engine start. The periodic job loop is not a retry
+    // mechanism for a lost task worker or an uncertain provider response.
+    tasks::startup()?;
     std::thread::spawn_detached(|| loop {
         std::thread::sleep(std::time::Duration::from_secs(15));
         if let Ok(teams) = db::rpc("tenants", "", "") {

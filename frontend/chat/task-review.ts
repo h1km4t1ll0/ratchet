@@ -1,8 +1,41 @@
 import type { BackgroundTask, State } from '../types.js'
+import { icon } from '../art.js'
 import { h } from '../controls.js'
 import { tr } from '../i18n.js'
 
-export function reviewOption(steps: number) {
+const autoResumeTitle = () => tr('Auto-resume after an engine restart')
+const autoResumeHint = () => tr('Only from a saved checkpoint. Hex won’t automatically retry model calls that were in progress.')
+
+export function autoResumeStatus({ status, autoResume }: BackgroundTask) {
+  if (status !== 'running' || autoResume !== 1) return ''
+  return `<span class="task-scope task-auto-resume" title="${autoResumeHint()}">${icon('check', 14)}${autoResumeTitle()}</span>`
+}
+
+export function taskLabel({ status, waitingForCodex, completed }: BackgroundTask, partner = 0) {
+  if (status === 'running' && waitingForCodex === 1)
+    return `<span class="task-waiting-codex">${tr('Codex disconnected. Run ./ratchet codex on the host.')}</span>`
+  return {
+    running: tr('Working') + (partner ? ` · ${completed + 1} + ${partner}` : ''),
+    stopping: tr('Stopping…'), stopped: tr('Stopped'), failed: tr('Task failed with an error'),
+    interrupted: tr('Interrupted'), completed: tr('Done'),
+  }[status]
+}
+
+export function taskOptions(steps: number, provider: string) {
+  const pairing = ['local', 'openai', 'deepseek', 'openrouter', 'codex'].includes(provider)
+    ? `<label class="phase-limit"><span class="grow"><span>${tr('Run independent phases in pairs')}</span>
+        <small>${tr('Phases')} · 4–12</small></span>
+        <input type="checkbox" class="switch" name="parallelism"></label>` : ''
+  return `${pairing}
+    ${reviewOption(steps)}
+    <label class="phase-limit">
+      <span class="grow"><span id="autoResumeTitle">${autoResumeTitle()}</span><small id="autoResumeHint">${autoResumeHint()}</small></span>
+      <input type="checkbox" class="switch" name="autoResume" autocomplete="off"
+        aria-labelledby="autoResumeTitle" aria-describedby="autoResumeHint">
+    </label>`
+}
+
+function reviewOption(steps: number) {
   const hint = steps > 1
     ? tr('One extra attempt lets the model check the answer before posting. Two more allow one correction and a second check.')
     : tr('Set the step limit to at least 2 to enable review.')

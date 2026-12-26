@@ -35,7 +35,20 @@ pub fn task_pair(enabled: bool, supported: bool, first: usize, other: usize, pha
     enabled && supported && last > 0 && last < first && first < other && other < phases && phases <= 12
 }
 
-/// Orphaned work is inert. A resume must name the task and the number
+/// Only a committed phase boundary can restart without a new admin
+/// request. A potentially dispatched call is never automatically retried.
+#[total]
+pub fn task_restart(consent: bool, running: bool, active: bool, pending: bool, same: bool, configured: bool, completed: usize) -> bool
+    ensures { result ≡ (((consent && running) && (not active && not pending)) && ((same && configured) && ltb 0 completed)) }
+    ensures authorized { result ≡ true → (consent && running) ≡ true }
+    ensures idle { result ≡ true → (active || pending) ≡ false }
+    ensures unchanged { result ≡ true → (same && configured) ≡ true }
+    ensures checkpoint { result ≡ true → ltb 0 completed ≡ true }
+{
+    consent && running && !active && !pending && same && configured && completed > 0
+}
+
+/// A manual resume must name the task and the number
 /// of completed phases the administrator saw, under exclusive ownership.
 #[total]
 pub fn task_resume(admin: bool, same: bool, resumable: bool, reviewed: usize, completed: usize) -> bool

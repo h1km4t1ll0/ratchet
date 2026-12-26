@@ -8,22 +8,26 @@ export async function checkTaskDraft(page) {
   const goal = form.locator('[name=prompt]')
   const copy = form.locator('button#taskDraft[type=button]')
   const start = form.locator('.primary')
+  const autoResume = form.locator('input[type=checkbox][name=autoResume]')
+  const badge = page.locator('.task-card .task-auto-resume')
+  const config = { ...state.config }
   const original = '  Review this draft\n雪  '
-  const starts = [], limits = [], unexpected = []
+  const starts = [], unexpected = []
   let task = null, hold
   const handler = async route => {
     const req = route.request().postDataJSON()
     const reply = data => route.fulfill({ json: { data } })
-    if (req.op === 'state') return reply({ ...state, task, busy: !!task, sessions: [], jobs: [] })
+    if (req.op === 'state') return reply({ ...state, config, task, busy: !!task, sessions: [], jobs: [] })
     if (req.op === 'messages') return reply([])
     if (req.op === 'taskStatus') return reply(task)
     if (req.op === 'taskStart') {
-      starts.push(req.prompt)
-      limits.push(req.callLimit)
+      starts.push(req)
       if (starts.length === 1) return route.fulfill({ json: { error: 'Start refused' } })
       if (hold) await hold.promise
       task = { id: req.id, prompt: req.prompt, phases: req.phases, completed: 0, status: 'running',
         runId: 'e'.repeat(32), updated: Date.now(), error: '' }
+      if (req.autoResume === 1) Object.assign(task, { autoResume: 1, parallelism: req.parallelism,
+        callLimit: req.callLimit, callsUsed: 0, reviewState: 'requested', reviewKey: 'b'.repeat(32), repairs: 0 })
       return reply(task)
     }
     if (['chat', 'localTask', 'taskResume', 'taskStop'].includes(req.op)) unexpected.push(req.op)
@@ -37,6 +41,7 @@ export async function checkTaskDraft(page) {
     assert.equal(await goal.inputValue(), '')
     assert.equal(await copy.isVisible(), eligible, text)
     assert.ok(await start.isDisabled())
+    assert.ok(await autoResume.isEnabled() && !await autoResume.isChecked())
   }
   async function cancel(text) {
     await page.keyboard.press('Escape')
@@ -70,16 +75,48 @@ export async function checkTaskDraft(page) {
     assert.ok(await goal.evaluate(el => document.activeElement === el))
     assert.ok(await start.isEnabled())
     assert.ok(await copy.isHidden())
+    await autoResume.check()
     await cancel(original)
     assert.deepEqual(starts, [])
 
     await open(original, true)
     await copy.click()
+    await autoResume.check()
     await start.click()
     await form.getByText('Start refused').waitFor()
+    assert.ok(await autoResume.isChecked())
     assert.equal(await goal.inputValue(), original)
     await cancel(original)
 
+    // At phone width all three options must be reachable without losing the source draft.
+    config.provider = 'local'
+    await checkpoint(page)
+    await page.reload()
+    await open(original, true)
+    await copy.click()
+    await goal.fill('Review both sources')
+    await form.locator('[name=phases]').fill('4')
+    await form.locator('[name=parallelism]').check()
+    await form.locator('[name=review]').check()
+    await autoResume.check()
+    const title = await form.locator('#autoResumeTitle').innerText()
+    assert.equal(title, ru ? 'Автоматически продолжать после перезапуска движка' : 'Auto-resume after an engine restart')
+    assert.equal(await autoResume.getAttribute('aria-describedby'), 'autoResumeHint')
+    const hint = await form.locator('#autoResumeHint').innerText()
+    assert.match(hint, ru ? /не будет автоматически повторять/ : /won’t automatically retry/)
+    assert.ok(await form.locator('.task-fields').evaluate(el => el.scrollWidth <= el.clientWidth))
+    assert.ok(await start.evaluate(el => {
+      const box = el.getBoundingClientRect()
+      return box.top >= 0 && box.bottom <= innerHeight && box.right <= innerWidth
+    }))
+    await start.click()
+    await badge.waitFor()
+    assert.equal((await badge.textContent()).trim(), title)
+    assert.equal(await badge.getAttribute('title'), hint)
+    assert.equal(await draft.inputValue(), original)
+    assert.ok(await page.locator('.task-card').evaluate(el => el.scrollWidth <= el.clientWidth))
+
+    config.provider = state.config.provider
     await page.setViewportSize({ width: 1280, height: 800 })
     for (const scenario of ['unchanged', 'edited goal', 'new draft']) {
       task = null
@@ -87,6 +124,10 @@ export async function checkTaskDraft(page) {
       await page.reload()
       await open(original, true)
       await copy.click()
+      if (scenario === 'unchanged') {
+        await autoResume.check()
+        await autoResume.uncheck()
+      }
       if (scenario === 'edited goal') await goal.fill('Revised goal')
       if (scenario === 'new draft') hold = Promise.withResolvers()
       const sent = page.waitForRequest(r => r.url() === base + '/api' && r.postDataJSON().op === 'taskStart')
@@ -100,13 +141,20 @@ export async function checkTaskDraft(page) {
         hold.resolve()
       }
       await page.locator('.task-card [data-act=taskStop]').waitFor()
+      assert.equal(await badge.count(), 0)
       assert.equal(await page.locator('.task-card .task-usage').count(), 0, 'legacy tasks have no usage data')
       const expected = scenario === 'new draft' ? 'New private text' : scenario === 'edited goal' ? original : ''
       assert.equal(await draft.inputValue(), expected, scenario)
     }
-    assert.deepEqual(starts, [original.trim(), original.trim(), 'Revised goal', original.trim()])
-    assert.deepEqual(limits, starts.map(() => 3 * Number(state.config.steps)))
+    const plain = { op: 'taskStart', id: 'task-draft', prompt: original.trim(), phases: 3, callLimit: 3 * Number(config.steps) }
+    assert.deepEqual(starts, [
+      { ...plain, autoResume: 1 },
+      { ...plain, prompt: 'Review both sources', phases: 4, callLimit: 4 * Number(config.steps),
+        parallelism: 2, review: 1, autoResume: 1 },
+      plain, { ...plain, prompt: 'Revised goal' }, plain,
+    ])
     assert.deepEqual(unexpected, [])
+    console.log('PASS  auto-resume requires explicit opt-in and works with paired phases and review on a phone')
     console.log('PASS  only a successful unchanged copied task clears the original draft')
   } finally {
     hold?.resolve()

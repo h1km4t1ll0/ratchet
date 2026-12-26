@@ -120,6 +120,8 @@ export interface BackgroundTask {
   outline?: string[]
   dependencies?: number[][]
   parallelism?: number
+  autoResume?: 1
+  waitingForCodex?: 1
   partner?: number
   staged?: number
   reviewState?: 'requested' | 'checking' | 'repairing' | 'approved' | 'rejected'

@@ -291,6 +291,10 @@ BEGIN
   WHEN 'auth' THEN result := ratchet_private.auth(ns,k,v::jsonb);
   WHEN 'task-publish' THEN result := ratchet_private.task_publish(ns,k,v);
   WHEN 'task-finish' THEN result := ratchet_private.task_publish(ns,k,v,true);
+  WHEN 'task-route' THEN
+    -- Bind restart consent to the configured endpoint without recording
+    -- a potentially sensitive URL in the durable task or public status.
+    result := encode(public.digest(convert_to(v,'UTF8'),'sha256'),'hex');
   WHEN 'task-write' THEN
     -- A client can disconnect while a gateway request is still in flight.
     -- Only a worker holding the current revision can replace or remove it.

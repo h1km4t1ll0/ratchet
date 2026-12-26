@@ -1,9 +1,10 @@
 // One background task per tenant. The owner file descriptor lives in the
-// detached thread. A database row alone never starts a worker.
+// detached thread. Only opted-in, idle checkpoints can restart at boot.
 pub mod budget;
 mod dependencies;
 mod outline;
 mod parallel;
+mod restart;
 mod review;
 mod worker;
 
@@ -32,6 +33,7 @@ struct Task {
     outline: Vec<String>,
     plan: Option<dependencies::Plan>,
     parallel: parallel::Parallel,
+    restart: restart::Restart,
     review: review::Review,
     completed: usize,
     status: String,
@@ -61,6 +63,7 @@ impl Task {
             outline: outline::stored(&value, phases, completed).unwrap_or_else(Vec::new),
             plan: dependencies::Plan::load(&value, phases, completed)?,
             parallel: parallel::Parallel::load(&value, phases)?,
+            restart: restart::Restart::load(&value)?,
             review: review::Review::load(&value)?,
             status: value.field("status")?.to_string(),
             updated: value.get("updated")?.number()?,
@@ -89,6 +92,7 @@ impl Task {
         if let Some(budget) = &self.budget { extra.push_str(&budget.render()); }
         if let Some(plan) = &self.plan { extra.push_str(&plan.render(private)); }
         extra.push_str(&self.parallel.render(private, self.live()));
+        extra.push_str(&self.restart.render(private, self.status == "running"));
         extra.push_str(&self.review.render(private));
         if !self.outline.is_empty() {
             let names: Vec<String> = self.outline.iter().map(|name| q(name)).collect();
@@ -102,6 +106,7 @@ impl Task {
     #[unconfined]
     fn save(&mut self, status: &str, active: bool, error: &str) -> Res<()> {
         self.status = status.to_string();
+        if active || status != "running" { self.restart.waiting = false; }
         self.active = active;
         if !active {
             self.attempt.clear();
@@ -213,7 +218,7 @@ pub fn status() -> Res<String> {
             if latest.is_empty() { return Ok("null".to_string()); }
             task = Task::parse(&latest)?;
             task.recover()?;
-            if task.live() {
+            if task.live() && !task.awaiting_scan() {
                 task.status = "interrupted".to_string();
                 task.error = INTERRUPTED.to_string();
             }
@@ -223,7 +228,10 @@ pub fn status() -> Res<String> {
 }
 
 #[unconfined]
-fn launch(mut task: Task, owner: File) -> Res<String> {
+pub fn startup() -> Res<()> { restart::start_scan() }
+
+#[unconfined]
+fn launch(mut task: Task, owner: File, automatic: bool) -> Res<String> {
     // An explicit resume can upgrade a pre-budget task. Account for the
     // remaining phases from here, without estimating earlier token use.
     if task.budget.is_none() {
@@ -234,6 +242,8 @@ fn launch(mut task: Task, owner: File) -> Res<String> {
     task.parallel.partner = 0;
     if task.review.rejected() { return Err("Task cannot be resumed.".to_string()); }
     if !task.review.approved() { task.allowance()?; }
+    let claim = task.restart.claim(automatic, task.review.approved())?;
+    let waiting = task.restart.waiting;
     task.review.rotate()?;
     task.save("running", false, "")?;
     let result = task.render(false);
@@ -241,7 +251,7 @@ fn launch(mut task: Task, owner: File) -> Res<String> {
     let run = task.run;
     std::thread::spawn_detached(move || {
         let _owner = owner;
-        if let Err(e) = scope::enter(&tenant, "task").and_then(|_| worker::run(&run)) {
+        if let Err(e) = scope::enter(&tenant, "task").and_then(|_| worker::run(&run, &claim, waiting)) {
             // If persistence fails, releasing the owner makes the last
             // durable running record interrupted. Never replay it here.
             eprintln!("background task {run}: {e}");
@@ -268,6 +278,7 @@ pub fn start(v: &Value) -> Res<String> {
     let budget = budget::Budget::new(phases, v.get("callLimit").ok())?;
     let parallel = parallel::Parallel::new(v, phases)?;
     let review = review::Review::new(v)?;
+    let restart = restart::Restart::new(v)?;
     if review.enabled() { budget.require_review(phases)?; }
     // A disconnected tab may know nothing about a newer paused task.
     // Require the same checkpoint the replacement warning described.
@@ -295,14 +306,14 @@ pub fn start(v: &Value) -> Res<String> {
     let task = Task {
         id: id.to_string(), run: fresh_id()?, revision, prompt: prompt.to_string(), phases, completed: 0,
         status: String::new(), updated: 0, error: String::new(), active: false,
-        attempt: String::new(), checkpoint: String::new(), outline: Vec::new(), plan: None, budget: Some(budget), parallel, review,
+        attempt: String::new(), checkpoint: String::new(), outline: Vec::new(), plan: None, budget: Some(budget), parallel, review, restart,
     };
     let title = format!("titles/{id}");
     if db::optional(&title, 1024)?.is_empty() {
         let label: String = prompt.chars().take(64).collect();
         db::save(&title, &label)?;
     }
-    launch(task, owner)
+    launch(task, owner, false)
 }
 
 #[unconfined]
@@ -325,7 +336,7 @@ pub fn resume(v: &Value) -> Res<String> {
         || db::optional(&format!("titles/{}", task.id), 1024)?.is_empty() {
         return Err("Task cannot be resumed.".to_string());
     }
-    launch(task, owner)
+    launch(task, owner, false)
 }
 
 #[unconfined]
@@ -333,8 +344,13 @@ pub fn stop(v: &Value) -> Res<String> {
     if !scope::admin() { return Err("Insufficient permissions".to_string()); }
     let _control = control()?;
     let mut task = current()?;
-    if v.field("runId")? != task.run || !task.live() || store::lock_named(OWNER).is_ok() {
+    if v.field("runId")? != task.run || !task.live() {
         return Err("Task is no longer running.".to_string());
+    }
+    if let Ok(_owner) = store::lock_named(OWNER) {
+        if !task.awaiting_scan() { return Err("Task is no longer running.".to_string()); }
+        task.save("stopped", false, "")?;
+        return Ok(task.render(false));
     }
     let active = task.active;
     task.save("stopping", active, "")?;

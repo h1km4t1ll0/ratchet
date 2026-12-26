@@ -12,6 +12,9 @@ pub struct Settings {
     pub token: String,
     pub tools: String,
     pub steps: usize,
+    // Changes on every settings save, even when only a credential changes.
+    // The task record must never contain a token or a derivative of one.
+    pub revision: String,
 }
 
 impl Settings {
@@ -65,13 +68,14 @@ fn stored() -> Res<(Settings, bool)> {
         let model = http::env("RATCHET_MODEL", "");
         let provider = if model.is_empty() { "offline" } else { "local" };
         return Ok((Settings { provider: provider.to_string(), model, protocol: "auto".to_string(), token: String::new(),
-            tools: "list,read,search,recall,skill,delegate".to_string(), steps: 12 }, false));
+            tools: "list,read,search,recall,skill,delegate".to_string(), steps: 12, revision: String::new() }, false));
     }
     let v = json::parse(&data)?;
     Ok((Settings {
         provider: v.field("provider")?.to_string(), model: v.field("model")?.to_string(),
         protocol: v.field("toolProtocol").unwrap_or("auto").to_string(),
         token: v.field("token")?.to_string(), tools: v.field("tools")?.to_string(),
+        revision: v.field("revision").unwrap_or("").to_string(),
         steps: v.field("steps")?.parse::<usize>().map_err(|_| "invalid step limit".to_string())?,
     }, v.field("codex").unwrap_or("") == "on"))
 }
@@ -130,8 +134,8 @@ pub fn update(v: &json::Value) -> Res<()> {
     }
     let choice = if use_codex { "on" } else { "off" };
     let data = format!(
-        "{{\"provider\":{},\"model\":{},\"token\":{},\"toolProtocol\":{},\"tools\":{},\"steps\":\"{steps}\",\"codex\":\"{choice}\"}}",
-        q(provider), q(model), q(token), q(protocol), q(tools));
+        "{{\"provider\":{},\"model\":{},\"token\":{},\"toolProtocol\":{},\"tools\":{},\"steps\":\"{steps}\",\"codex\":\"{choice}\",\"revision\":{}}}",
+        q(provider), q(model), q(token), q(protocol), q(tools), q(&crate::fresh_id()?));
     let key = http::env("RATCHET_KEY", "");
     if key.len() < 32 { return Err("Missing RATCHET_KEY".to_string()); }
     db::rpc("save-settings", "", &format!("{{\"key\":{},\"data\":{}}}",q(&key),q(&data)))?;
