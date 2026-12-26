@@ -45,6 +45,7 @@ Both CI and `./ratchet test` run the [offline engine suite](../tests/offline-eng
 
 - [Runner replies](../tests/runner_frames.py), [repair limits](../tests/output_limits.py) and [saved tools and schedules](../tests/saved_programs.py) exercise malformed messages, failed writes and changed executable identities.
 - [Background tasks](../tests/background_tasks.py) start the HTTP server, interrupt a phase and check the last durable checkpoint after restart. They also cover stale tabs and independent tenants.
+- [Chat cancellation](../tests/stream_stop.py) pauses a streamed response inside a UTF-8 character. Stop must release the workspace while the provider is still waiting. Without cancellation, the full answer must arrive from a single request.
 - [MCP transport](../tests/mcp_client.py) exercises discovery, pagination, event streams and failed calls. [Native model calls](../tests/mcp_native.py) verify that denied and uncertain invocations end the turn without retrying.
 
 The [test launcher](../tests/launch-engine.sh) clears MCP and plugin connections for Compose integration tests, receipt tests and live benchmarks, even when the host or project `.env` defines them. The benchmark can still reach its designated model proxy. MCP tests supply their own loopback server.

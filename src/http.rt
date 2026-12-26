@@ -1,6 +1,6 @@
 pub const MAX_CONTEXT: usize = 196608;
 use crate::{Res, ioerr, json, calls};
-use std::io::{Read, Write, BufRead, BufReader};
+use std::io::{Read, Write, BufRead, BufReader, Error, ErrorKind};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
@@ -82,16 +82,41 @@ pub fn post(url: &str, body: &str, token: &str) -> Res<String> {
 
 #[unconfined]
 pub fn post_limit(url: &str, body: &str, token: &str, limit: usize) -> Res<String> {
-    request("POST", url, body, token, limit, &mut silent())
+    request("POST", url, body, token, limit, false, &mut silent())
 }
 
 #[unconfined]
 pub fn models(url: &str, token: &str) -> Res<String> {
-    request("GET", url, "", token, 4194304, &mut silent())
+    request("GET", url, "", token, 4194304, false, &mut silent())
+}
+
+// Poll beneath BufReader so a pause in a header, chunk or UTF-8 character
+// never loses bytes or resends a completion. Storage must still work on Stop.
+#[derive(Drop)]
+struct ResponseReader {
+    stream: TcpStream,
+    model: bool,
+}
+
+impl Read for ResponseReader {
+    #[unconfined]
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if !self.model { return self.stream.read(buffer); }
+        let start = std::time::Instant::now();
+        loop {
+            crate::relay::cancelled().map_err(|why| Error::other(why))?;
+            match self.stream.read(buffer) {
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => {
+                    if start.elapsed().as_secs() >= 120 { return Err(ErrorKind::TimedOut.into()); }
+                }
+                result => return result,
+            }
+        }
+    }
 }
 
 #[unconfined]
-fn request(method: &str, url: &str, body: &str, token: &str, limit: usize, out: &mut Live) -> Res<String> {
+fn request(method: &str, url: &str, body: &str, token: &str, limit: usize, model: bool, out: &mut Live) -> Res<String> {
     let rest = url.strip_prefix("http://").ok_or("use a local http:// bridge for TLS".to_string())?;
     let (host, path) = rest.split_once('/').ok_or("expected host:port/path".to_string())?;
     if !rest.chars().all(|c| c.is_ascii_graphic()) || !token.chars().all(|c| c.is_ascii_graphic()) {
@@ -106,11 +131,15 @@ fn request(method: &str, url: &str, body: &str, token: &str, limit: usize, out: 
     }
     let mut stream = conn.ok_or(format!("cannot connect to {host}"))?;
     configure(&stream, if method == "GET" { 8 } else { 120 })?;
+    if model {
+        crate::relay::cancelled()?;
+        stream.set_read_timeout(Some(Duration::from_millis(500))).map_err(ioerr)?;
+    }
     let auth = if token.is_empty() { String::new() } else { format!("Authorization: Bearer {token}\r\n") };
     let accept = if out.socket.is_some() { "text/event-stream, application/json" } else { "application/json" };
     let request = format!("{method} /{path} HTTP/1.1\r\nHost: {host}\r\n{auth}Content-Type: application/json\r\nAccept: {accept}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
     stream.write_all(request.as_bytes()).map_err(ioerr)?;
-    let mut reader = BufReader::new(stream.take((limit + 16384) as u64));
+    let mut reader = BufReader::new(ResponseReader { stream, model }.take((limit + 16384) as u64));
     let mut status = String::new();
     reader.read_line(&mut status).map_err(ioerr)?;
     let code = status.split_whitespace().nth(1).unwrap_or("");
@@ -263,7 +292,11 @@ pub fn complete_with_effort(messages: &str, effort: &str, out: &mut Live, tools:
     let stream_opts = if stream { "\"stream_options\":{\"include_usage\":true}," } else { "" };
     let body = format!("{{\"model\":{model},\"stream\":{stream},{stream_opts}\"temperature\":0,{options}{tools}\"messages\":[{messages}]}}");
     let start = std::time::Instant::now();
-    let result = if stream { request("POST", &url, &body, &cfg.token, 4194304, out) } else { post(&url, &body, &cfg.token) };
+    let result = if stream {
+        request("POST", &url, &body, &cfg.token, 4194304, true, out)
+    } else {
+        request("POST", &url, &body, &cfg.token, 1048576, true, &mut silent())
+    };
     let elapsed = start.elapsed().as_millis() as u64;
     let response = result.and_then(|raw| json::parse(&raw));
     let tokens = response.as_ref().ok().and_then(|v| v.get("usage").ok())

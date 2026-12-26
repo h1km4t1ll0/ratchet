@@ -37,29 +37,44 @@ class Peer(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def respond(self, obj, code=200):
+    def respond(self, obj, code=200, pause=None):
         body = json.dumps(obj).encode()
         try:
             self.send_response(code)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
+            if pause is not None:
+                started, release = pause
+                split = len(body) // 2
+                self.wfile.write(body[:split])
+                self.wfile.flush()
+                started.set()
+                if not release.wait(12):
+                    return
+                body = body[split:]
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
-            pass  # The crash test deliberately loses a provider connection.
+            pass  # A stopped worker or killed engine may have disconnected.
 
     def do_POST(self):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/model":
             self.server.requests.append(data)
             try:
-                reply, started, release = self.server.answers.get_nowait()
+                reply, started, release, partial, finished = self.server.answers.get_nowait()
             except Empty:
                 return self.respond({}, 503)
-            started.set()
-            if not release.wait(12) or reply is None:
-                return self.respond({}, 503)
-            choice = dict(message=dict(content=reply)) if isinstance(reply, str) else reply
-            return self.respond(dict(choices=[choice]))
+            try:
+                if not partial:
+                    started.set()
+                    if not release.wait(12) or reply is None:
+                        return self.respond({}, 503)
+                choice = dict(message=dict(content=reply)) if isinstance(reply, str) else reply
+                pause = (started, release) if partial else None
+                return self.respond(dict(choices=[choice]), pause=pause)
+            finally:
+                if finished is not None:
+                    finished.set()
 
         op, key, value = data["op"], data["k"], data["v"]
         rows = self.server.records.setdefault(data["ns"], {})
@@ -98,7 +113,7 @@ class Peer(BaseHTTPRequestHandler):
         self.respond(dict(value=result))
 
 
-class BackgroundTasks(unittest.TestCase):
+class EngineFixture(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -149,16 +164,16 @@ class BackgroundTasks(unittest.TestCase):
         self.assertEqual(response.status, 200, (op, payload))
         return payload["data"]
 
-    def answer(self, reply, hold=False):
+    def answer(self, reply, hold=False, *, partial=False, finished=None):
         started, release = Event(), Event()
-        self.db.answers.put((reply, started, release))
+        self.db.answers.put((reply, started, release, partial, finished))
         self.addCleanup(release.set)
         if not hold:
             release.set()
         return started, release
 
-    def wait_for(self, target, ticket=ADMIN):
-        deadline = time.monotonic() + 8
+    def wait_for(self, target, ticket=ADMIN, timeout=8):
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             task = self.api("taskStatus", ticket)
             if task["status"] == target:
@@ -169,6 +184,70 @@ class BackgroundTasks(unittest.TestCase):
     def replies(self, ticket=ADMIN):
         rows = self.api("messages", ticket, id="notes")
         return [r["content"] for r in rows if r["role"] == "assistant"]
+
+    def assert_released(self, before):
+        # The saved status can arrive just before the worker drops its lock.
+        while self.api("state")["busy"]:
+            self.assertLess(time.monotonic() - before, 3)
+            time.sleep(0.05)
+        self.assertLess(time.monotonic() - before, 3)
+
+
+class BackgroundTasks(EngineFixture):
+    def stop_stalled_provider(self, partial):
+        self.answer("Saved findings.")
+        finished = Event()
+        started, release = self.answer("Obsolete answer.", hold=True, partial=partial, finished=finished)
+        run = self.api("taskStart", **CHAT)["runId"]
+        self.assertTrue(started.wait(8))
+        self.assertEqual(self.api("taskStatus")["completed"], 1)
+        before = time.monotonic()
+        self.api("taskStop", runId=run)
+        stopped = self.wait_for("stopped", timeout=3)
+        self.assert_released(before)
+        self.assertEqual((stopped["runId"], stopped["completed"]), (run, 1))
+        # A real mutation needs the workspace lock. The old provider has
+        # still sent neither a complete reply nor a connection close.
+        self.api("rename", id="notes", input="Review in progress")
+        self.assertEqual(self.db.records["test"]["titles/notes"], "Review in progress")
+        self.assertEqual(self.replies(), ["Saved findings."])
+        self.assertEqual(len(self.db.requests), 2)
+        self.assertFalse(finished.is_set())
+
+        # Release the stale response while the new attempt owns the phase.
+        resumed, finish_resume = self.answer("New answer.", hold=True)
+        self.api("taskResume", runId=run, completed=1)
+        self.assertTrue(resumed.wait(3))
+        self.assertFalse(finished.is_set())
+        release.set()
+        self.assertTrue(finished.wait(3))
+        self.assertEqual(self.api("taskStatus")["completed"], 1)
+        finish_resume.set()
+        self.assertEqual(self.wait_for("completed")["completed"], 2)
+        self.assertEqual(self.replies(), ["Saved findings.", "New answer."])
+        self.assertNotIn("Obsolete answer.", str(self.api("messages", id="notes")))
+        self.assertEqual(len(self.db.requests), 3)
+
+    def test_stop_before_response_headers(self):
+        self.stop_stalled_provider(partial=False)
+
+    def test_stop_during_partial_response_body(self):
+        self.stop_stalled_provider(partial=True)
+
+    def test_delayed_response_is_not_retried(self):
+        first = self.answer("Slow headers.", hold=True)
+        second = self.answer("Slow body.", hold=True, partial=True)
+        self.api("taskStart", **CHAT)
+        for completed, (started, release) in enumerate((first, second)):
+            self.assertTrue(started.wait(8))
+            time.sleep(1.25)
+            current = self.api("taskStatus")
+            self.assertEqual((current["status"], current["completed"]), ("running", completed))
+            self.assertEqual(len(self.db.requests), completed + 1)
+            release.set()
+        self.wait_for("completed")
+        self.assertEqual(self.replies(), ["Slow headers.", "Slow body."])
+        self.assertEqual(len(self.db.requests), 2)
 
     def test_async_stop_and_continue_from_reviewed_progress(self):
         db = self.db.records["test"]

@@ -18,7 +18,9 @@ Only one background task can run per tenant. A phase holds the workspace lock du
 
 ## Stop and resume
 
-**Stop** requests cancellation. A model request already in flight may take time to return. Hex records a report that finished before cancellation and starts no further phases. A partial reply does not advance the count.
+**Stop** cancels the current phase and keeps completed reports. If the HTTP model has gone quiet, Hex checks for cancellation every half second while waiting for headers or reply data. It closes the connection and discards any partial reply. **Resume** continues from the last saved phase.
+
+The provider may continue computing after the connection closes. Connecting, sending a request, running a tool and saving progress can still delay a stop. A slow reply alone never causes Hex to resend the request. The idle timeout for model replies is two minutes.
 
 | Status | What to do |
 | --- | --- |
