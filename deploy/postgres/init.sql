@@ -144,6 +144,105 @@ REVOKE ALL ON FUNCTION ratchet_private.auth(text,text,jsonb) FROM PUBLIC;
 
 \ir reports.psql
 
+-- Publish a saved phase under the same row lock as task-write. Keep the
+-- original JSON for storage. Only the comparison copies need a substitute
+-- for NUL, which PostgreSQL jsonb cannot represent. Protect escaped
+-- backslashes first so a literal \u0000 stays distinct from a NUL.
+CREATE OR REPLACE FUNCTION ratchet_private.task_publish(ns text, expected text, batch text)
+RETURNS text LANGUAGE plpgsql SET search_path = pg_catalog, ratchet_private AS $$
+DECLARE
+  original text; lines text[]; normalized text;
+  marker text := gen_random_uuid()::text;
+  prior jsonb; following jsonb; held jsonb; event jsonb;
+  phase_no int; last_line int; chat text;
+BEGIN
+  IF expected IS NULL OR expected !~ '^[0-9a-f]{32}$' THEN
+    RAISE EXCEPTION 'Invalid task revision' USING ERRCODE='22023';
+  END IF;
+  SELECT value INTO original FROM objects WHERE space=ns AND key='task' FOR UPDATE;
+  IF NOT FOUND THEN RETURN 'stale'; END IF;
+  normalized := replace(replace(original,E'\\\\',E'\\u005C'),E'\\u0000',marker);
+  IF normalized IS NOT JSON OBJECT WITH UNIQUE KEYS THEN
+    RAISE EXCEPTION 'Invalid saved task' USING ERRCODE='22023';
+  END IF;
+  prior := normalized::jsonb;
+  IF prior->'revision' IS DISTINCT FROM to_jsonb(expected) THEN RETURN 'stale'; END IF;
+  held := prior->'held';
+  lines := string_to_array(left(batch,-1),chr(10));
+  last_line := cardinality(lines);
+  IF (right(batch,1)=chr(10) AND strpos(batch,chr(13))=0 AND last_line BETWEEN 3 AND 131
+      AND prior @> '{"status":"running","active":0,"parallelism":2}' AND NOT prior ? 'partner'
+      AND jsonb_typeof(prior->'id')='string' AND prior->>'id' ~ '^[A-Za-z0-9_-]{1,64}$'
+      AND jsonb_typeof(prior->'runId')='string' AND prior->>'runId' ~ '^[0-9a-f]{32}$'
+      AND (prior->'phases')::text ~ '^([4-9]|1[0-2])$'
+      AND (prior->'completed')::text ~ '^([2-9]|10)$'
+      AND (held->'first')::text ~ '^([2-9]|10)$' AND held->'first' <= prior->'completed'
+      AND held->'run'=prior->'runId' AND jsonb_typeof(held->'report')='string'
+      AND held->>'report'<>'' AND jsonb_array_length(held->'trace')=last_line-3) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Invalid staged task' USING ERRCODE='22023';
+  END IF;
+  phase_no := (prior->>'completed')::int + 1;
+  IF (phase_no < (prior->>'phases')::int AND prior->'staged'=to_jsonb(phase_no)
+      AND held->'phase'=prior->'staged' AND jsonb_array_length(prior->'evidence')=phase_no-1
+      AND prior->'evidence'-> -1=prior->'checkpoint') IS NOT TRUE THEN
+    RAISE EXCEPTION 'Invalid staged phase' USING ERRCODE='22023';
+  END IF;
+  FOR i IN 1..last_line LOOP
+    normalized := replace(replace(lines[i],E'\\\\',E'\\u005C'),E'\\u0000',marker);
+    IF normalized IS NOT JSON OBJECT WITH UNIQUE KEYS THEN
+      RAISE EXCEPTION 'Invalid publication row' USING ERRCODE='22023';
+    END IF;
+    event := normalized::jsonb;
+    IF i=1 THEN
+      -- Only the checkpoint, evidence suffix, completion count, time and
+      -- revision can change. In particular, publishing costs no calls.
+      following := event;
+      IF (jsonb_typeof(following->'revision')='string' AND following->>'revision' ~ '^[0-9a-f]{32}$'
+          AND following->>'revision'<>expected AND (following->'updated')::text ~ '^[0-9]{1,20}$'
+          AND jsonb_typeof(following->'checkpoint')='string'
+          AND length(replace(following->>'checkpoint',marker,'x')) BETWEEN 1 AND 1024
+          AND following = (prior-'held'-'staged') || jsonb_build_object(
+            'revision',following->'revision','updated',following->'updated','completed',phase_no,
+            'checkpoint',following->'checkpoint',
+            'evidence',(prior->'evidence') || jsonb_build_array(following->'checkpoint'))) IS NOT TRUE THEN
+        RAISE EXCEPTION 'Invalid staged checkpoint' USING ERRCODE='22023';
+      END IF;
+      CONTINUE;
+    END IF;
+    IF ((event->'time')::text ~ '^[0-9]{1,20}$') IS NOT TRUE THEN
+      RAISE EXCEPTION 'Invalid publication time' USING ERRCODE='22023';
+    END IF;
+    IF i=2 THEN
+      IF event <> jsonb_build_object('role','user','time',event->'time','taskRun',prior->'runId',
+          'phase',phase_no,'phases',prior->'phases',
+          'content',format('Phase %s of %s',phase_no,prior->>'phases')) THEN
+        RAISE EXCEPTION 'Invalid phase header' USING ERRCODE='22023';
+      END IF;
+    ELSIF i=last_line THEN
+      IF (jsonb_typeof(event->'attempt')='string' AND event->>'attempt' ~ '^[0-9a-f]{32}$'
+          AND event->>'attempt' NOT IN (expected,following->>'revision',prior->>'runId')
+          AND event=jsonb_build_object('role','assistant','time',event->'time',
+            'taskReport',prior->'runId','attempt',event->'attempt','base',phase_no-1,
+            'content',held->'report')) IS NOT TRUE THEN
+        RAISE EXCEPTION 'Invalid staged answer' USING ERRCODE='22023';
+      END IF;
+    ELSIF (event=held->'trace'->(i-3) AND event->>'role' IN
+        ('action','observation','count_receipt','export_receipt','error')
+        AND jsonb_typeof(event->'content')='string' AND event-'time'-'role'-'content'='{}'::jsonb) IS NOT TRUE THEN
+      RAISE EXCEPTION 'Invalid staged event' USING ERRCODE='22023';
+    END IF;
+  END LOOP;
+  UPDATE objects SET value=lines[1],updated_at=clock_timestamp() WHERE space=ns AND key='task';
+  chat := 'sessions/' || (prior->>'id');
+  INSERT INTO objects(space,key,value) VALUES(ns,chat,'')
+    ON CONFLICT(space,key) DO UPDATE SET updated_at=clock_timestamp();
+  FOR i IN 2..last_line LOOP
+    INSERT INTO events(space,key,value) VALUES(ns,chat,lines[i]||chr(10));
+  END LOOP;
+  RETURN 'saved';
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.task_publish(text,text,text) FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION public.ratchet(op text, ns text, k text, v text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, ratchet_private AS $$
 DECLARE result text; previous_note objects%ROWTYPE; next_text text;
@@ -157,6 +256,7 @@ BEGIN
   END IF;
   CASE op
   WHEN 'auth' THEN result := ratchet_private.auth(ns,k,v::jsonb);
+  WHEN 'task-publish' THEN result := ratchet_private.task_publish(ns,k,v);
   WHEN 'task-write' THEN
     -- A client can disconnect while a gateway request is still in flight.
     -- Only a worker holding the current revision can replace or remove it.

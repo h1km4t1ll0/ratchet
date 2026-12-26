@@ -190,8 +190,11 @@ async function render(next = page, reset = false, destination?: string) {
       return { state, extra }
     const advanced = () => {
       const loaded = state.task, current = s?.task
-      return current && current !== initialTask && current.id === chatId && loaded?.runId === current.runId &&
-        (loaded.completed < current.completed || loaded.updated < current.updated)
+      if (!current || current === initialTask || current.id !== chatId || loaded?.runId !== current.runId) return false
+      if (loaded.completed < current.completed || loaded.updated < current.updated) return true
+      // A pair can start and save a reply within one millisecond, before publication.
+      if (loaded.completed !== current.completed || loaded.updated !== current.updated || loaded.staged) return false
+      return !!current.staged || (!!current.partner && !loaded.partner && loaded.status === 'running')
     }
     // State and messages are independent reads. Recover a missing report
     // once, then catch up once if a poll overtook either message read.

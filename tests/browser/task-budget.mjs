@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { base, state, checkpoint } from './fixture.mjs'
+import { openEmptyChat } from '../composer.mjs'
 
 export async function checkTaskBudget(page) {
   const id = 'task-budget', runId = '6'.repeat(32), prompt = 'Review the latest changes'
@@ -57,6 +58,7 @@ export async function checkTaskBudget(page) {
     assert.deepEqual(await bounds(), ['3', '18', '18'])
     await phases.fill('4')
     assert.deepEqual(await bounds(), ['4', '24', '24'])
+    assert.ok(await form.locator('[name=parallelism]').isHidden(), 'MLX is serial')
     assert.ok(await start.isEnabled() && await fits(form))
     for (const invalid of ['', '3', '4.5', '25']) {
       await limit.fill(invalid)
@@ -122,6 +124,160 @@ export async function checkTaskBudget(page) {
     console.log('PASS  task limits follow phases, usage preserves focus and an exhausted run requires reviewed replacement')
   } finally {
     deliverStop.resolve()
+    await page.unroute(base + '/api', handler)
+    await page.setViewportSize(size)
+  }
+  await checkPairs(page)
+}
+
+async function checkPairs(page) {
+  const model = { ...state, config: { ...state.config }, task: null, busy: false, sessions: [], jobs: [] }
+  const prompt = 'Check the manual and release notes'
+  const runId = 'a'.repeat(32)
+  const outline = ['Collect sources', 'Review the manual', 'Review release notes', 'Verify']
+  const requests = []
+  const deliverState = Promise.withResolvers()
+  let delayed
+  const handler = async route => {
+    const req = route.request().postDataJSON()
+    const reply = data => route.fulfill({ json: { data } })
+    if (req.op === 'state' && delayed) {
+      const snapshot = delayed
+      delayed = undefined
+      await deliverState.promise
+      return reply(snapshot)
+    }
+    if (req.op === 'state') return reply(model)
+    if (req.op === 'taskStatus') return reply(model.task)
+    if (req.op === 'messages') return reply(outline.slice(0, model.task?.completed ?? 0).flatMap((content, i) => [
+      { role: 'user', taskRun: runId, phases: 4, phase: i + 1, content: prompt, time: 1 },
+      { role: 'assistant', content, time: 2 },
+    ]))
+    if (!['taskStart', 'taskResume', 'taskStop', 'chat'].includes(req.op)) return route.fallback()
+    requests.push(req)
+    if (req.op === 'taskStart') {
+      if (requests.length === 1) return route.fulfill({ json: { error: 'Start refused' } })
+      model.busy = true
+      model.task = { id: req.id, prompt, runId, phases: 4, completed: 1, status: 'running', error: '', updated: 1,
+        callLimit: 5, callsUsed: 3, parallelism: 2, outline, dependencies: [[], [1], [1], [1, 2, 3]] }
+    } else if (req.op === 'taskResume') {
+      model.busy = true
+      model.task = { ...model.task, status: 'running', completed: 2, callsUsed: 4, updated: 3 }
+    }
+    return reply(model.task)
+  }
+  const form = page.locator('dialog[open] #taskStart')
+  const phases = form.locator('[name=phases]')
+  const pair = form.locator('input[type=checkbox][name=parallelism]')
+  const draft = page.locator('#compose textarea')
+  const card = page.locator('.task-card')
+  const plan = card.locator('.task-outline')
+  const reports = card.locator('.task-reports [data-act=taskReport]')
+  const size = page.viewportSize()
+  await page.route(base + '/api', handler)
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    for (const provider of ['relay', 'offline', 'openai', 'deepseek', 'openrouter', 'codex', 'local']) {
+      model.config.provider = provider
+      await openEmptyChat(page, selector => page.locator(selector).click())
+      if (provider === 'local') await page.setViewportSize({ width: 320, height: 640 })
+      await draft.fill('/task ' + prompt)
+      await draft.press('Enter')
+      if (provider === 'offline') {
+        await page.locator('dialog[open] [data-act=picker]').waitFor()
+        assert.ok(await form.isHidden())
+      } else {
+        await phases.waitFor()
+        assert.ok(await pair.isHidden())
+        const fieldTop = () => phases.evaluate(el => el.closest('dialog').offsetTop + el.offsetTop)
+        const top = await fieldTop()
+        await phases.fill('4')
+        assert.equal(await pair.isVisible(), provider !== 'relay', provider)
+        if (provider !== 'relay') {
+          assert.ok(!await pair.isChecked())
+          assert.equal(await fieldTop(), top)
+        }
+        if (provider === 'openai') {
+          await pair.check()
+          await pair.uncheck()
+          await form.locator('.primary').click()
+          await form.getByText('Start refused').waitFor()
+          assert.ok(!Object.hasOwn(requests[0], 'parallelism'))
+        }
+        if (provider === 'local') break
+      }
+      await page.keyboard.press('Escape')
+    }
+    await pair.check()
+    const ru = await page.evaluate(() => document.documentElement.lang === 'ru')
+    assert.equal(await pair.evaluate(el => el.labels[0].innerText.trim()),
+      ru ? 'Выполнять независимые этапы парами' : 'Run independent phases in pairs')
+    await phases.fill('3')
+    assert.ok(await pair.isHidden())
+    await phases.fill('4')
+    assert.ok(!await pair.isChecked())
+    await pair.check()
+    await form.locator('[name=callLimit]').fill('5')
+    await form.locator('.primary').click()
+    await reports.first().waitFor()
+    assert.deepEqual(requests[1], { op: 'taskStart', id: new URL(page.url()).hash.split('/').pop(),
+      prompt, phases: 4, callLimit: 5, parallelism: 2 })
+    await plan.locator('summary').click()
+    await draft.fill('Keep this question')
+
+    // Both updates share the checkpoint and timestamp. The staged report is still private.
+    model.task = { ...model.task, partner: 3 }
+    await plan.locator('li:nth-child(3) .task-partner').waitFor()
+    assert.match(await card.locator('[role=status]').innerText(), /2 \+ 3/)
+    assert.ok(await draft.evaluate(el => el === document.activeElement))
+
+    // Reopen this chat while a poll saves the sibling. The first usable
+    // replacement must show the saved reply without waiting for another poll.
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const previous = await draft.elementHandle()
+    delayed = { ...model }
+    await Promise.all([
+      page.waitForRequest(r => r.url() === base + '/api' && r.postDataJSON().op === 'state'),
+      page.locator('#rail .recent [data-act=open].active').click(),
+    ])
+    model.task = { ...model.task, partner: undefined, staged: 3, meteredCalls: 2, reportedTokens: 24 }
+    await plan.locator('li:nth-child(3) .task-staged').waitFor()
+    deliverState.resolve()
+    await previous.waitForElementState('hidden')
+    await previous.dispose()
+    assert.equal(await plan.locator('li:nth-child(3) .task-staged').count(), 1)
+    await page.setViewportSize({ width: 320, height: 640 })
+    await plan.locator('summary').click()
+    assert.ok((await card.locator('[role=status]').innerText()).includes(
+      ru ? 'Отчёт сохранён и ждёт публикации' : 'Report saved, waiting to publish'))
+    assert.equal(await plan.locator('.task-partner').count(), 0)
+    assert.equal(await card.locator('progress').getAttribute('value'), '1')
+    assert.equal(await reports.count(), 1)
+    assert.ok(await card.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth))
+    assert.equal(await draft.inputValue(), 'Keep this question')
+    model.busy = false
+    model.task = { ...model.task, status: 'interrupted', updated: 2 }
+    const resume = card.locator('[data-act=taskResume]')
+    await resume.waitFor()
+    assert.ok(await plan.locator('.task-staged').isVisible())
+    assert.equal(await card.locator('.task-budget-warning').count(), 0)
+    await resume.click()
+    await reports.nth(1).waitFor()
+    assert.deepEqual(requests[2], { op: 'taskResume', runId, completed: 1 })
+    assert.ok(await plan.locator('li:nth-child(3) .task-staged').isVisible())
+    assert.equal(await plan.locator('li[aria-current=step]').count(), 0)
+    model.task = { ...model.task, staged: undefined, completed: 3, updated: 4 }
+    await reports.nth(2).waitFor()
+    assert.equal(await plan.locator('.task-staged').count(), 0)
+    assert.equal(await plan.locator('li[aria-current=step] > span').innerText(), outline[3])
+    model.busy = false
+    model.task = { ...model.task, status: 'completed', completed: 4, callsUsed: 5, updated: 5 }
+    await reports.nth(3).waitFor()
+    assert.equal(await draft.inputValue(), 'Keep this question')
+    assert.equal(requests.length, 3)
+    console.log('PASS  paired phases require opt-in and saved reports preserve the remaining attempt budget')
+  } finally {
+    deliverState.resolve()
     await page.unroute(base + '/api', handler)
     await page.setViewportSize(size)
   }

@@ -659,6 +659,8 @@
   "Background task": "Achtergrondtaak",
   "Phases": "Fasen",
   "Phases completed": "Voltooide fasen",
+  "Run independent phases in pairs": "Onafhankelijke fasen in paren uitvoeren",
+  "Report saved, waiting to publish": "Rapport opgeslagen, wacht op publicatie",
   "Model attempts": "Pogingen om het model aan te roepen",
   "Model attempt limit": "Limiet voor modelaanroepen",
   "Failed and cancelled calls count toward the limit.": "Mislukte en geannuleerde aanroepen tellen ook mee.",

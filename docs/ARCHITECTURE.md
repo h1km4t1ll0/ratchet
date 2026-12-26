@@ -263,7 +263,11 @@ Stop old workers before upgrading the database and engine together. With Compose
 
 In `task-write`, the key is the expected revision and the value is the complete replacement task. An empty key allows insertion only into an empty slot. An empty value deletes only the matching revision. Every replacement carries a fresh 32-character lowercase hexadecimal revision. For older records without a revision, the stored run ID serves as the first expected revision. The engine keeps the revision out of chat and public status responses.
 
-The database compares and writes atomically within one tenant. It returns `saved` on success or `stale` on conflict. Generic `put`, `append` and `delete` cannot change the task. This check covers the task record only. Chat appends, model requests and an initial insert into an empty slot have separate lifetimes. Keep one engine per namespace.
+The database compares and writes atomically within one tenant. It returns `saved` on success or `stale` on conflict. Generic `put`, `append` and `delete` cannot change the task. Ordinary chat appends, model requests and the initial insert into an empty slot have separate lifetimes. Keep one engine per namespace.
+
+With paired investigations, a second worker can finish before the first. The [Rattle scheduler](../src/tasks/parallel.rt) saves its report and ordered tool events inside the private task record with `task-write`. They stay there until all preceding phases have published. A crashed worker without a saved result consumes its spent attempts but earns no checkpoint.
+
+External adapters supporting paired phases must also implement `task-publish`. The key is the expected task revision. The value contains one compact JSON object per line, each terminated by LF. The first line holds the replacement task. The next lines hold the phase header, zero or more tool events and the assistant reply. Check the revision, run, phase and saved report against the stored task. In a single transaction, append each chat event to that task's session in order and replace the checkpoint. Return `saved` on success. A stale revision must return `stale` without appending anything. This keeps a lost acknowledgement from producing a duplicate tool history.
 
 ## Improving behavior
 

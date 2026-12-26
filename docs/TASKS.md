@@ -40,11 +40,21 @@ You supply the goal. Hex can plan separate investigations and decide which findi
 5. Verify the findings and summarize open questions
 ```
 
-Phases run one at a time. Here the documentation check gets the release criteria without seeing the implementation report. Phase four gets excerpts from phases two and three. The final review always gets an excerpt from every earlier report. Expand **Phases** to see those inputs. Select a report number to open the saved reply. A plain number means the reply is outside the loaded chat or has yet to arrive.
+Here the documentation check gets the release criteria without seeing the implementation report. Phase four gets excerpts from phases two and three. The final review always gets an excerpt from every earlier report. Expand **Phases** to see those inputs. Select a report number to open the saved reply. A plain number means the reply is outside the loaded chat or has yet to arrive.
 
 Hex saves the plan and findings in the tenant database. After a restart, the next phase can still use the required findings even if the original replies no longer fit in chat history. Planning uses the first model call that produces a report. A plan cannot change the phase count, enable tools or grant permission.
 
 Hex recognizes one numbered line per phase, followed by a blank line and the first findings. Each title can use up to 160 UTF-8 bytes. A middle phase with no `[after …]` annotation uses the previous report. References must list earlier phase numbers in increasing order without duplicates. If the plan is missing, incomplete or has a malformed reference, all middle phases use the previous report. The final review still gets all earlier findings.
+
+## Run independent phases in pairs
+
+Choose at least four phases and enable **Run independent phases in pairs** before starting. This option is off by default. It works with [Codex](CODEX.md#run-independent-phases-together), OpenAI, OpenRouter, DeepSeek and local OpenAI-compatible servers. The server must support simultaneous requests for a speedup. MLX, relay and older Codex bridges run one phase at a time.
+
+In the release example, Hex can check the implementation and documentation at the same time. Each worker gets its own conversation and tool results. The engine can also look past a blocked phase to find an independent one. If every phase needs the preceding report, the task stays sequential. The first and last phases always run alone.
+
+Hex sets aside one attempt for every other unfinished phase, then splits the available attempts between the two workers. An odd extra attempt goes to the earlier phase. Each worker still follows the workspace step limit. Unused attempts stay in the shared budget for later phases. Two requests can reach your provider at once.
+
+If the documentation check finishes first, the card shows **Report saved, waiting to publish**. The report and its tool history are already in the tenant database. Hex publishes them in phase order without asking the provider again. The progress bar counts published checkpoints. Hex waits for both workers before starting the next phase and keeps at most one unpublished report. Its tool history can use up to 768 KiB encoded as JSON. Exceeding that limit fails the phase.
 
 ## What Hex can access
 
@@ -56,13 +66,15 @@ The chat keeps the full reports. For each phase, Hex saves the first 1,024 chara
 
 Select a number under **Reports** to jump to that phase's answer. Select **Background task** below the answer to return to the controls. Both shortcuts stay in the chat and preserve your draft. Numbers appear only for completed phases whose replies are loaded. If a phase ran twice after an interruption, the shortcut leads to the latest attempt.
 
-Only one background task can run per tenant. A phase holds the workspace lock during execution and releases it between phases. Other tenants can run independently. If the workspace stays busy for about a minute between phases, the task pauses with an error.
+Only one background task can run per tenant. A phase or pair holds the workspace lock during execution and releases it before the next phase. Other tenants can run independently. If the workspace stays busy for about a minute between phases, the task pauses with an error.
 
 ## Stop and resume
 
 **Stop** requests cancellation. A report saved before cancellation still counts toward progress. If the HTTP model has gone quiet, Hex checks for cancellation every half second while waiting for headers or reply data. It closes the connection and discards any partial reply. **Resume** starts with the first unfinished phase.
 
 The provider may continue computing after the connection closes. Connecting, sending a request, running a tool and saving progress can still delay a stop. A slow reply alone never causes Hex to resend the request. The idle timeout for model replies is two minutes.
+
+**Stop** signals both workers. If either worker fails, Hex waits for the other worker and saves any successful result. Check the reports before resuming. Hex reuses a saved second report even when the first worker has to repeat its investigation. Calls sent before the interruption still count toward the limit.
 
 | Status | What to do |
 | --- | --- |
@@ -79,7 +91,7 @@ If the engine stopped after saving the answer but before updating progress, Hex 
 
 Every successful checkpoint, stop or budget change replaces the task's private revision. A late update from an earlier process cannot undo a later save. If two writes race, the database accepts one. A rejected call reservation stops before contacting the provider. Refresh the task before deciding whether to resume.
 
-The answer and checkpoint still use separate database writes. Recovery needs the tagged answer in the recent chat history (up to 256 records and 4 MiB on PostgreSQL). Older versions wrote untagged answers. If the answer is missing, untagged or still in transit, check the last reply before resuming. Work without a confirmed checkpoint can repeat.
+The leading worker saves its answer and checkpoint separately. Recovery needs the tagged answer in the recent chat history (up to 256 records and 4 MiB on PostgreSQL). Older versions wrote untagged answers. If the answer is missing, untagged or still in transit, check the last reply before resuming. Work without a confirmed checkpoint can repeat. The second worker's saved report, tool events and checkpoint publish in one database transaction.
 
 Starting another task replaces the current task's resume information. The server checks the run and completed count shown in the replacement warning. A stale tab cannot silently discard a newer checkpoint. Earlier replies remain in their original chat. Stop an active task before deleting that chat.
 
@@ -90,6 +102,8 @@ The [Rattle contracts](../gate/src/tasks.rt) check phase admission against run i
 The recovery contract requires an active attempt, matching run and attempt identities, and the same completed count the worker started from. The engine compares identifiers and checks the stored answer at runtime. The [restart tests](../tests/task_checkpoint.py) interrupt the database write after the answer is visible. They cover stale controls, a concurrent stop, an unrelated tenant and replies that must leave the count unchanged.
 
 The `task_link` contract checks that each dependency points to an earlier available phase, follows the previous number and stays within the twelve-phase limit. The [engine](../src/tasks/dependencies.rt) checks the saved graph, excerpt count and final coverage at runtime. The [dependency tests](../tests/task_dependencies.py) check which excerpts reach each request across a restart, a delegated lookup and a long conversation. They also check that invalid stored inputs stop the task before another request.
+
+The `task_pair` contract requires opt-in, provider support and two distinct intermediate phases. It checks that the highest prerequisite of the second worker precedes both phases. The [scheduler](../src/tasks/parallel.rt) supplies these inputs and validates the stored report. The [paired worker tests](../tests/task_parallel.py) hold both requests open before returning either answer. They cover reversed completion, cancellation, corrupt records and crashes before and after the first answer reaches chat.
 
 The `task_call` contract requires a live, matching attempt and enough capacity to preserve a call for each later phase. It rejects limits above 480. The [engine](../src/tasks/budget.rt) checks the stored identity, computes how many phases remain and records usage. The [budget tests](../tests/task_budget.py) exercise those runtime boundaries, including a failed database write and a restart while a provider call is in flight.
 

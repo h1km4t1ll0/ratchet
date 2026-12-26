@@ -119,6 +119,9 @@ export interface BackgroundTask {
   completed: number
   outline?: string[]
   dependencies?: number[][]
+  parallelism?: number
+  partner?: number
+  staged?: number
   callLimit?: number
   callsUsed?: number
   meteredCalls?: number

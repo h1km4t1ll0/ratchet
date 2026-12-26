@@ -9,8 +9,13 @@ import { formState } from '../hex/forms.js'
 export const taskActive = (task: State['task']) => task?.status === 'running' || task?.status === 'stopping'
 const paused = (task: BackgroundTask) => task.completed < task.phases &&
   ['stopped', 'interrupted', 'failed'].includes(task.status)
+const savedPhase = ({ parallelism, completed, phases, staged = 0 }: BackgroundTask) =>
+  parallelism === 2 && Number.isInteger(staged) && staged > completed && staged < phases ? staged : 0
+const workingPartner = ({ parallelism, completed, phases, partner = 0, status }: BackgroundTask) =>
+  parallelism === 2 && status === 'running' && Number.isInteger(partner) && partner > completed + 1 && partner < phases ? partner : 0
+// A saved reply needs publication in order, but no further model attempt.
 const exhausted = (task: BackgroundTask) => paused(task) && task.callLimit != null && task.callsUsed != null &&
-  task.callLimit - task.callsUsed < task.phases - task.completed
+  task.callLimit - task.callsUsed < task.phases - task.completed - Number(!!savedPhase(task))
 const resumable = (task: BackgroundTask) => paused(task) && !exhausted(task)
 
 function taskUsage({ callLimit, callsUsed, meteredCalls, reportedTokens }: BackgroundTask) {
@@ -137,23 +142,27 @@ function taskOutline(task: BackgroundTask, reports: ReadonlyMap<number, number>)
   }
   const dependencies = taskDependencies(task.dependencies, phases)
   const available = new Set(reports.values())
+  const partner = workingPartner(task), staged = savedPhase(task)
   const focus = status === 'completed' ? '' : `<bdi> · ${h(outline[completed])}</bdi>`
   const steps = outline.map((title, index) => {
     const mark = index < completed ? ' class="task-done"'
-      : index === completed && status === 'running' ? ' aria-current="step"' : ''
+      : index === completed && status === 'running' && staged !== index + 1 ? ' aria-current="step"' : ''
+    const state = partner === index + 1 ? `<strong class="task-partner"> · ${tr('Working')}</strong>`
+      : staged === index + 1 ? `<strong class="task-staged"> · ${tr('Report saved, waiting to publish')}</strong>` : ''
     const sources = dependencies?.[index].map(phase => available.has(phase)
       ? reportButton(phase, phases, outline[phase - 1])
       : `<span title="${h(outline[phase - 1])}">${phase}</span>`)
     const inputs = sources?.length
       ? `<div class="task-dependencies" role="group" aria-label="${tr('Input')} · ${tr('Reports')}">← ${tr('Reports')} ${sources.join(' ')}</div>` : ''
-    return `<li${mark}><span>${h(title)}</span>${inputs}</li>`
+    return `<li${mark}><span>${h(title)}</span>${state}${inputs}</li>`
   })
   return `<details class="task-outline"><summary>${tr('Phases')}${focus}</summary><ol>${steps.join('')}</ol></details>`
 }
 
 export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, number>) {
   const { status, prompt, completed, phases, runId } = task
-  const label = taskLabel(status)
+  const partner = workingPartner(task), staged = savedPhase(task)
+  const label = taskLabel(status) + (partner ? ` · ${completed + 1} + ${partner}` : '')
   const usage = taskUsage(task)
   const warning = exhausted(task) ? tr('Too few attempts left to finish. Start a new task.') : ''
   const control = status === 'running' ? button('taskStop', 'stop', tr('Stop'), runId)
@@ -168,7 +177,8 @@ export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, numb
     </div>
     <div class="task-goal pre">${h(prompt)}</div>
     <div role="status" class="task-status"><b>${label}</b>
-      <span>${tr('Phases completed')} · ${completed} / ${phases}</span></div>
+      <span>${tr('Phases completed')} · ${completed} / ${phases}</span>
+      ${staged ? `<span>${staged} · ${tr('Report saved, waiting to publish')}</span>` : ''}</div>
     <progress max="${phases}" value="${completed}" aria-label="${h(tr('Phases completed'))}"></progress>
     ${usage ? `<div class="task-usage task-status">${usage}</div>` : ''}
     ${taskOutline(task, reports)}
@@ -189,7 +199,8 @@ type TaskCommand = 'taskStart' | 'taskResume' | 'taskStop'
 
 function samePhase(a: State['task'], b: State['task']) {
   return a?.id === b?.id && a?.runId === b?.runId && a?.status === b?.status &&
-    a?.completed === b?.completed
+    a?.completed === b?.completed && a?.parallelism === b?.parallelism &&
+    a?.partner === b?.partner && a?.staged === b?.staged
 }
 
 // Returning to a chat gives us a new state object, even if the worker has
@@ -321,6 +332,9 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
         ${button('picker', 'model', tr('Select model'), '', 'primary')}`)
     }
     const original = required<HTMLTextAreaElement>('#compose textarea')
+    const pairing = ['local', 'openai', 'deepseek', 'openrouter', 'codex'].includes(app.state.config.provider)
+      ? `<label class="inline-tool"><span class="grow">${tr('Run independent phases in pairs')}</span>
+          <input type="checkbox" class="switch" name="parallelism"></label>` : ''
     const draft = !command && canCopyDraft(original.value) ? original.value : ''
     const insert = draft ? `<button id="taskDraft" type="button" class="quiet">${icon('copy', 15)}${tr('Insert draft')}</button>` : ''
     const warning = previous && paused(previous)
@@ -337,6 +351,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
       <label class="phase-limit"><span>${tr('Model attempt limit')} · <span id="taskRange"></span></span>
         <input type="number" name="callLimit" required step="1" aria-describedby="taskLimitHint"></label>
       <small id="taskLimitHint">${tr('Failed and cancelled calls count toward the limit.')}</small>
+      ${pairing}
       ${warning}
       <div class="hex-error" role="alert"></div>
       <div class="hex-bottom">${button('close', null, tr('Cancel'), '', 'quiet')}${submit(tr('Start task'))}</div>
@@ -345,6 +360,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
     const input = required<HTMLTextAreaElement>('textarea', form)
     const phases = required<HTMLInputElement>('[name=phases]', form)
     const limit = required<HTMLInputElement>('[name=callLimit]', form)
+    const pair = form.querySelector<HTMLInputElement>('[name=parallelism]')
     const range = required('#taskRange', form)
     const steps = Number(app.state.config.steps)
     const start = required<HTMLButtonElement>('.primary', form)
@@ -355,6 +371,12 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
     let customLimit = false
     input.value = command?.replace(/^\/task\s*/, '') || ''
     const update = (event?: Event) => {
+      if (pair) {
+        pair.disabled = !phases.validity.valid || phases.valueAsNumber < 4
+        if (pair.disabled) pair.checked = false
+        // Keep the numeric fields in place while the phase count is edited.
+        pair.labels![0].style.visibility = pair.disabled ? 'hidden' : ''
+      }
       if (event?.target === limit) customLimit = limit.valueAsNumber !== Number(limit.max)
       if (phases.validity.valid && (!event || event.target === phases)) {
         const count = phases.valueAsNumber
@@ -390,13 +412,14 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
         return
       }
       const prompt = input.value.trim()
+      const parallel = pair?.checked && !pair.disabled ? { parallelism: 2 } : {}
       void wait(form, start, tr('Working'), async () => {
         const request = begin('taskStart')
         try {
           const reviewed = previous && paused(previous)
             ? { runId: previous.runId, completed: previous.completed } : {}
           const task = await api('taskStart', {
-            id, prompt, phases: phases.valueAsNumber, callLimit: limit.valueAsNumber, ...reviewed,
+            id, prompt, phases: phases.valueAsNumber, callLimit: limit.valueAsNumber, ...parallel, ...reviewed,
           })
           if (!task || task.id !== id) throw Error(tr('Could not confirm the task result'))
           if (!request.current()) return request.reconcile()

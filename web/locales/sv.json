@@ -659,6 +659,8 @@
   "Background task": "Bakgrundsuppgift",
   "Phases": "Faser",
   "Phases completed": "Slutförda faser",
+  "Run independent phases in pairs": "Kör oberoende faser parvis",
+  "Report saved, waiting to publish": "Rapporten är sparad och väntar på publicering",
   "Model attempts": "Försök att anropa modellen",
   "Model attempt limit": "Gräns för modellanrop",
   "Failed and cancelled calls count toward the limit.": "Misslyckade och avbrutna anrop räknas också.",

@@ -35,6 +35,12 @@ fn proposed_row(tag: &str, phase: usize) -> Option<Vec<usize>> {
 }
 
 impl Plan {
+    // Rows are validated in increasing order when proposed and on every
+    // reload, so the last number bounds all required reports.
+    pub(super) fn last_input(&self, phase: usize) -> usize {
+        self.links.get(phase - 1).and_then(|row| row.last()).copied().unwrap_or(0)
+    }
+
     pub(super) fn sequential(phases: usize) -> Plan {
         let mut links = vec![Vec::new()];
         for phase in 2..phases { links.push(vec![phase - 1]); }

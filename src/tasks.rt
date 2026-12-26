@@ -3,16 +3,17 @@
 pub mod budget;
 mod dependencies;
 mod outline;
+mod parallel;
 mod worker;
 
-use crate::{Res, db, ioerr, json, now_ms, scope, store};
+use crate::{Res, db, fresh_id, json, now_ms, scope, store};
 use crate::json::{Value, quote as q};
 use std::fs::File;
-use std::io::Read;
 
 const OWNER: &str = "task_owner";
-// JSON escaping can take six bytes per character in each of twelve excerpts.
-const RECORD_BYTES: usize = 196608;
+// Includes one pending 64 KiB report (sixfold JSON escaping in the
+// worst case), a bounded tool trace and twelve saved excerpts.
+const RECORD_BYTES: usize = 1572864;
 const BUSY: &str = "A background task is already running.";
 const CHANGED: &str = "Task progress changed. Refresh before resuming.";
 const INTERRUPTED: &str = "The worker stopped. Check the last chat reply before resuming.";
@@ -29,6 +30,7 @@ struct Task {
     budget: Option<budget::Budget>,
     outline: Vec<String>,
     plan: Option<dependencies::Plan>,
+    parallel: parallel::Parallel,
     completed: usize,
     status: String,
     updated: u64,
@@ -56,6 +58,7 @@ impl Task {
             budget: budget::Budget::load(&value, phases)?,
             outline: outline::stored(&value, phases, completed).unwrap_or_else(Vec::new),
             plan: dependencies::Plan::load(&value, phases, completed)?,
+            parallel: parallel::Parallel::load(&value, phases)?,
             status: value.field("status")?.to_string(),
             updated: value.get("updated")?.number()?,
             error: value.field("error")?.to_string(),
@@ -67,6 +70,7 @@ impl Task {
             || !gate::tasks::task_phase(true, true, 0, task.phases) {
             return Err("Invalid background task.".to_string());
         }
+        task.validate_parallel()?;
         Ok(task)
     }
 
@@ -80,6 +84,7 @@ impl Task {
         } else { String::new() };
         if let Some(budget) = &self.budget { extra.push_str(&budget.render()); }
         if let Some(plan) = &self.plan { extra.push_str(&plan.render(private)); }
+        extra.push_str(&self.parallel.render(private, self.live()));
         if !self.outline.is_empty() {
             let names: Vec<String> = self.outline.iter().map(|name| q(name)).collect();
             extra.push_str(&format!(",\"outline\":[{}]", names.join(",")));
@@ -93,7 +98,10 @@ impl Task {
     fn save(&mut self, status: &str, active: bool, error: &str) -> Res<()> {
         self.status = status.to_string();
         self.active = active;
-        if !active { self.attempt.clear(); }
+        if !active {
+            self.attempt.clear();
+            self.parallel.partner = 0;
+        }
         self.error = error.chars().take(512).collect();
         self.persist()
     }
@@ -101,7 +109,7 @@ impl Task {
     #[unconfined]
     fn persist(&mut self) -> Res<()> {
         let expected = self.revision.clone();
-        self.revision = run_id()?;
+        self.revision = fresh_id()?;
         self.updated = now_ms();
         write(&expected, &self.render(true))
     }
@@ -120,6 +128,7 @@ impl Task {
         self.checkpoint = evidence.trim_start().chars().take(1024).collect();
         if let Some(plan) = &mut self.plan { plan.evidence.push(self.checkpoint.clone()); }
         self.completed += 1;
+        if self.parallel.staged() == self.completed { self.parallel.held = None; }
     }
 
     // The caller owns OWNER and the control lock and has reread the task.
@@ -206,21 +215,15 @@ pub fn status() -> Res<String> {
 }
 
 #[unconfined]
-fn run_id() -> Res<String> {
-    let mut bytes = [0u8; 16];
-    File::open("/dev/urandom").map_err(ioerr)?.read_exact(&mut bytes).map_err(ioerr)?;
-    let mut id = String::new();
-    for byte in bytes { id.push_str(&format!("{byte:02x}")); }
-    Ok(id)
-}
-
-#[unconfined]
 fn launch(mut task: Task, owner: File) -> Res<String> {
     // An explicit resume can upgrade a pre-budget task. Account for the
     // remaining phases from here, without estimating earlier token use.
     if task.budget.is_none() {
         task.budget = Some(budget::Budget::new(task.phases - task.completed, None)?);
     }
+    // Admission runs under exclusive ownership. A crashed worker has no
+    // remaining reservation. Only a durably staged report saves a call.
+    task.parallel.partner = 0;
     task.allowance()?;
     task.save("running", false, "")?;
     let result = task.render(false);
@@ -253,6 +256,7 @@ pub fn start(v: &Value) -> Res<String> {
     let owner = store::lock_named(OWNER).map_err(|_| BUSY.to_string())?;
     let _workspace = store::lock()?;
     let budget = budget::Budget::new(phases, v.get("callLimit").ok())?;
+    let parallel = parallel::Parallel::new(v, phases)?;
     // A disconnected tab may know nothing about a newer paused task.
     // Require the same checkpoint the replacement warning described.
     let saved = db::optional("task", RECORD_BYTES)?;
@@ -270,9 +274,9 @@ pub fn start(v: &Value) -> Res<String> {
         revision = previous.revision;
     }
     let task = Task {
-        id: id.to_string(), run: run_id()?, revision, prompt: prompt.to_string(), phases, completed: 0,
+        id: id.to_string(), run: fresh_id()?, revision, prompt: prompt.to_string(), phases, completed: 0,
         status: String::new(), updated: 0, error: String::new(), active: false,
-        attempt: String::new(), checkpoint: String::new(), outline: Vec::new(), plan: None, budget: Some(budget),
+        attempt: String::new(), checkpoint: String::new(), outline: Vec::new(), plan: None, budget: Some(budget), parallel,
     };
     let title = format!("titles/{id}");
     if db::optional(&title, 1024)?.is_empty() {

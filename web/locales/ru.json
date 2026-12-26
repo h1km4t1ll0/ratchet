@@ -659,6 +659,8 @@
   "Background task": "Фоновая задача",
   "Phases": "Этапы",
   "Phases completed": "Завершено этапов",
+  "Run independent phases in pairs": "Выполнять независимые этапы парами",
+  "Report saved, waiting to publish": "Отчёт сохранён и ждёт публикации",
   "Model attempts": "Попытки вызова модели",
   "Model attempt limit": "Лимит вызовов модели",
   "Failed and cancelled calls count toward the limit.": "Неудачные и отменённые вызовы тоже учитываются.",

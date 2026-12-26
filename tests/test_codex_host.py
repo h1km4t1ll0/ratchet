@@ -208,5 +208,153 @@ for line in sys.stdin:
         self.assertEqual(last['params'], dict(threadId=THREAD, turnId=TURN))
 
 
+class Pairing(unittest.IsolatedAsyncioTestCase):
+    """Drive both sides of the adapter's stdio loop without launching a process."""
+
+    async def asyncSetUp(self):
+        self.stdout = asyncio.StreamReader()
+        self.stdin = self
+        self.replies = asyncio.Queue()
+        self.started = asyncio.Queue()
+        self.cancelled = asyncio.Queue()
+        self.results = {}
+        self.cleanup = asyncio.Event()
+        self.cleanup.set()
+        mock = patch.multiple(bridge, session=self.session, print=lambda *a, **k: None, create=True)
+        mock.start()
+        self.addCleanup(mock.stop)
+        self.adapter = asyncio.create_task(bridge.pair(self, 'unused'))
+
+    async def asyncTearDown(self):
+        self.cleanup.set()
+        if not self.adapter.done():
+            self.stdout.feed_eof()
+            with self.assertRaises(EOFError):
+                await asyncio.wait_for(self.adapter, timeout=3)
+
+    def write(self, data):
+        self.replies.put_nowait(json.loads(data))
+
+    async def drain(self):
+        pass
+
+    async def session(self, binary, messages):
+        name = messages[0]['content']
+        self.results[name] = asyncio.get_running_loop().create_future()
+        self.started.put_nowait(name)
+        try:
+            return await self.results[name]
+        except asyncio.CancelledError:
+            self.cancelled.put_nowait(name)
+            await self.cleanup.wait()
+            raise
+
+    def feed(self, **frame):
+        self.stdout.feed_data((json.dumps(frame) + '\n').encode())
+
+    async def exchange(self, **frame):
+        self.feed(**frame)
+        return await asyncio.wait_for(self.replies.get(), timeout=2)
+
+    async def negotiate(self):
+        reply = await self.exchange(ping=True, active='', slots=2, pair='current')
+        self.assertEqual(reply, dict(ok=True, slots=2, pair='current'))
+        self.assertTrue(self.started.empty())
+
+    async def start(self, slot, name):
+        reply = await self.exchange(pair='current', slot=slot, id=name, messages=[dict(content=name)])
+        self.assertEqual(reply, dict(ok=True, pair='current', slot=slot))
+        self.assertEqual(await asyncio.wait_for(self.started.get(), timeout=2), name)
+
+    async def poll(self, slot, name):
+        reply = await self.exchange(ping=True, pair='current', slot=slot, active=name)
+        self.assertEqual((reply.pop('pair'), reply.pop('slot')), ('current', slot))
+        return reply
+
+    async def result(self, slot, name):
+        for _ in range(10):
+            reply = await self.poll(slot, name)
+            if 'id' in reply:
+                return reply
+        self.fail('Turn did not finish')
+
+    async def test_old_engine_stays_single_slot(self):
+        self.assertEqual(await self.exchange(ping=True, active=''), dict(ok=True))
+        await self.exchange(id='first', pair='old', messages=[dict(content='first')])
+        self.assertEqual(await asyncio.wait_for(self.started.get(), timeout=2), 'first')
+        self.results['first'].set_result(dict(ok=True, answer=ANSWER))
+        for _ in range(10):
+            reply = await self.exchange(ping=True, active='first')
+            if 'id' in reply:
+                break
+        self.assertEqual(reply, dict(ok=True, id='first', answer=ANSWER))
+        self.feed(slot=1, id='second', messages=[dict(content='second')])
+        with self.assertRaises(ValueError):
+            await asyncio.wait_for(self.adapter, timeout=2)
+        self.assertTrue(self.started.empty())
+
+    async def test_concurrent_turns_complete_in_reverse_order(self):
+        await self.negotiate()
+        await self.start(0, 'alpha')
+        await self.start(1, 'beta')
+        self.results['beta'].set_result(dict(ok=True, answer=ANSWER, tokens=17))
+        self.assertEqual(await self.poll(0, 'alpha'), dict(ok=True))
+        self.assertEqual(await self.result(1, 'beta'), dict(ok=True, id='beta', answer=ANSWER, tokens=17))
+        self.assertEqual(await self.poll(1, 'beta'), dict(ok=True))
+        self.results['alpha'].set_exception(ValueError('private error'))
+        self.assertEqual(await self.result(0, 'alpha'), dict(ok=False, id='alpha'))
+        self.assertTrue(self.started.empty())
+
+    async def test_cancel_one_slot_without_waiting_for_its_process_to_exit(self):
+        await self.negotiate()
+        await self.start(0, 'alpha')
+        await self.start(1, 'beta')
+        self.cleanup.clear()
+        self.assertEqual(await self.poll(0, ''), dict(ok=True))
+        self.assertEqual(await asyncio.wait_for(self.cancelled.get(), timeout=2), 'alpha')
+        await self.exchange(pair='current', slot=0, id='gamma', messages=[dict(content='gamma')])
+        self.results['beta'].set_result(dict(ok=True, answer='second'))
+        self.assertEqual(await self.result(1, 'beta'), dict(ok=True, answer='second', id='beta'))
+        self.assertTrue(self.cancelled.empty())
+        self.assertTrue(self.started.empty(), 'A third process started during cleanup')
+        self.cleanup.set()
+        for _ in range(10):
+            await self.poll(0, 'gamma')
+            if not self.started.empty():
+                break
+        self.assertEqual(self.started.get_nowait(), 'gamma')
+        self.stdout.feed_eof()
+        with self.assertRaises(EOFError):
+            await asyncio.wait_for(self.adapter, timeout=2)
+        self.assertEqual(self.cancelled.get_nowait(), 'gamma')
+
+    async def test_reject_stale_pair_before_starting_a_turn(self):
+        await self.negotiate()
+        self.feed(pair='old', slot=1, id='stale', messages=[dict(content='stale')])
+        with self.assertRaises(ValueError):
+            await asyncio.wait_for(self.adapter, timeout=2)
+        self.assertTrue(self.started.empty())
+
+    async def test_disconnect_cancels_both_slots(self):
+        await self.negotiate()
+        await self.start(0, 'alpha')
+        await self.start(1, 'beta')
+        self.stdout.feed_eof()
+        with self.assertRaises(EOFError):
+            await asyncio.wait_for(self.adapter, timeout=2)
+        self.assertCountEqual([self.cancelled.get_nowait(), self.cancelled.get_nowait()], ['alpha', 'beta'])
+        self.assertTrue(self.started.empty())
+
+    async def test_duplicate_id_cannot_be_replayed_on_another_slot(self):
+        await self.negotiate()
+        await self.start(0, 'alpha')
+        self.results['alpha'].set_result(dict(ok=True, answer=ANSWER))
+        await self.result(0, 'alpha')
+        self.feed(pair='current', slot=1, id='alpha', messages=[dict(content='replay')])
+        with self.assertRaises(ValueError):
+            await asyncio.wait_for(self.adapter, timeout=2)
+        self.assertTrue(self.started.empty())
+
+
 if __name__ == '__main__':
     unittest.main()

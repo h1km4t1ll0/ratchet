@@ -1,6 +1,6 @@
 // One tenant, one host process. The CLI account stays outside the container.
 // Requests are consumed once and pinned to the original pairing.
-use crate::{Res, ioerr, json, now_ms, relay, scope, store};
+use crate::{Res, fresh_id, ioerr, json, now_ms, relay, scope, store};
 use crate::json::quote as q;
 use std::fs;
 use std::io::Write;
@@ -8,14 +8,31 @@ use std::io::Write;
 const OFFLINE: &str = "Codex disconnected. Run ./ratchet codex on the host.";
 
 #[unconfined]
-pub fn connected() -> Res<String> {
+fn pairing() -> Res<(String, bool)> {
     let source = store::optional(&scope::temp("codexStatus"), 512)?;
     if source.is_empty() || store::lock_named("codexHost").is_ok() {
         return Err(OFFLINE.to_string());
     }
     let status = json::parse(&source)?;
-    if status.get("time")?.number()? + 5000 < now_ms() { return Err(OFFLINE.to_string()); }
-    Ok(status.field("pair")?.to_string())
+    let time = status.get("time")?.number()?;
+    let now = now_ms();
+    let pair = status.field("pair")?;
+    if pair.is_empty() || time > now || now - time > 5000 { return Err(OFFLINE.to_string()); }
+    let dual = status.get("slots").and_then(|n| n.number()).ok() == Some(2);
+    Ok((pair.to_string(), dual))
+}
+
+#[unconfined]
+pub fn connected() -> Res<String> {
+    let (pair, _) = pairing()?;
+    Ok(pair)
+}
+
+/// Read the live pairing's handshake. Never start a probe turn.
+#[unconfined]
+pub fn parallel() -> Res<bool> {
+    let (_, dual) = pairing()?;
+    Ok(dual)
 }
 
 #[unconfined]
@@ -29,52 +46,98 @@ fn exchange(line: &str) -> Res<String> {
     Ok(reply)
 }
 
-#[unconfined]
-pub fn bridge() -> Res<()> {
-    let _guard = store::lock_named("codexHost")?;
-    let status = scope::temp("codexStatus");
-    let request = scope::temp("codexRequest");
-    let result = scope::temp("codexResult");
-    let pair = now_ms().to_string();
-    let _ = fs::remove_file(&status);
-    let mut active = String::new();
-    let mut consumed = String::new();
-    let mut pulse = 0;
-    loop {
-        let now = now_ms();
-        let raw = store::optional(&request, 2097152)?;
+fn success(reply: &json::Value) -> bool {
+    matches!(reply.get("ok"), Ok(json::Value::Scalar(s)) if s == "true")
+}
+
+#[derive(Drop)]
+struct Slot {
+    index: usize,
+    request: String,
+    result: String,
+    active: String,
+    consumed: String,
+}
+
+impl Slot {
+    fn new(index: usize) -> Slot {
+        let request = scope::temp(if index == 0 { "codexRequest" } else { "codexRequest2" });
+        let result = scope::temp(if index == 0 { "codexResult" } else { "codexResult2" });
+        Slot { index, request, result, active: String::new(), consumed: String::new() }
+    }
+
+    #[unconfined]
+    fn poll(&mut self, pair: &str, dual: bool, now: u64, heartbeat: bool) -> Res<()> {
+        let raw = store::optional(&self.request, 2097152)?;
         let mut frame = String::new();
         let mut current = String::new();
         if !raw.is_empty() {
             let item = json::parse(&raw)?;
             if item.field("pair")? == pair && item.get("expires")?.number()? > now {
                 current = item.field("id")?.to_string();
+                if self.active.is_empty() && !current.is_empty() && current != self.consumed {
+                    self.consumed = current.clone();
+                    self.active = current.clone();
+                    frame = if dual {
+                        format!("{{\"id\":{},\"pair\":{},\"slot\":{},\"messages\":{}}}",
+                            q(&current), q(pair), self.index, json::encode(item.get("messages")?))
+                    } else { raw };
+                }
             }
         }
-        // An idle frame cancels a previous turn even if a new request has
-        // already replaced it. Never replay a request after disconnection.
-        if !active.is_empty() && active != current {
-            active.clear();
-            pulse = 0;
-        } else if active.is_empty() && !current.is_empty() && current != consumed {
-            consumed = current.clone();
-            active = current;
-            frame = raw;
+        // A replacement waits for an idle frame on its own slot. Never
+        // let that cancellation retire the other slot's in-flight turn.
+        if !self.active.is_empty() && self.active != current {
+            self.active.clear();
+        } else if self.active.is_empty() && !heartbeat {
+            return Ok(());
         }
-        if !frame.is_empty() || !active.is_empty() || now >= pulse {
-            if frame.is_empty() { frame = format!("{{\"ping\":true,\"active\":{}}}", q(&active)); }
-            let reply = exchange(&frame)?;
-            let answer = json::parse(&reply)?;
-            if !active.is_empty() && answer.field("id").unwrap_or("") == active {
-                store::save(&result, &reply)?;
-                active.clear();
-            } else if !matches!(answer.get("ok")?, json::Value::Scalar(s) if s == "true") {
+        if frame.is_empty() {
+            let route = if dual { format!(",\"pair\":{},\"slot\":{}", q(pair), self.index) }
+                else { String::new() };
+            frame = format!("{{\"ping\":true,\"active\":{}{route}}}", q(&self.active));
+        }
+        let reply = exchange(&frame)?;
+        let answer = json::parse(&reply)?;
+        if dual && (answer.field("pair")? != pair || answer.get("slot")?.number()? as usize != self.index) {
+            return Err(OFFLINE.to_string());
+        }
+        if answer.get("id").is_ok() {
+            if self.active.is_empty() || answer.field("id")? != self.active {
                 return Err(OFFLINE.to_string());
             }
-            if now >= pulse {
-                store::save(&status, &format!("{{\"pair\":{},\"time\":{now}}}", q(&pair)))?;
-                pulse = now + 1000;
-            }
+            store::save(&self.result, &reply)?;
+            self.active.clear();
+        } else if !success(&answer) {
+            return Err(OFFLINE.to_string());
+        }
+        Ok(())
+    }
+}
+
+#[unconfined]
+pub fn bridge() -> Res<()> {
+    let _guard = store::lock_named("codexHost")?;
+    let status = scope::temp("codexStatus");
+    let _ = fs::remove_file(&status);
+    let pair = fresh_id()?;
+    // Older adapters acknowledge the ping without echoing the offer.
+    let hello = exchange(&format!("{{\"ping\":true,\"active\":\"\",\"slots\":2,\"pair\":{}}}", q(&pair)))?;
+    let ack = json::parse(&hello)?;
+    if !success(&ack) { return Err(OFFLINE.to_string()); }
+    let dual = ack.get("slots").and_then(|n| n.number()).ok() == Some(2);
+    if dual && ack.field("pair")? != pair { return Err(OFFLINE.to_string()); }
+    let slots = if dual { 2 } else { 1 };
+    let mut first = Slot::new(0);
+    let mut second = Slot::new(1);
+    let mut pulse = 0;
+    loop {
+        let now = now_ms();
+        first.poll(&pair, dual, now, pulse != 0 && now >= pulse)?;
+        if dual { second.poll(&pair, true, now, false)?; }
+        if now >= pulse {
+            store::save(&status, &format!("{{\"pair\":{},\"time\":{now},\"slots\":{slots}}}", q(&pair)))?;
+            pulse = now + 1000;
         }
         std::thread::sleep(std::time::Duration::from_millis(150));
     }
@@ -82,16 +145,22 @@ pub fn bridge() -> Res<()> {
 
 #[unconfined]
 pub fn ask(pair: &str, messages: &str) -> Res<String> {
-    let _guard = store::lock_named("codexCall")?;
-    let request = scope::temp("codexRequest");
-    let result = scope::temp("codexResult");
-    let _ = fs::remove_file(&result);
-    let id = now_ms();
-    let expires = id + 240000;
-    store::save(&request, &format!("{{\"id\":\"{id}\",\"pair\":{},\"expires\":{expires},\"messages\":[{messages}]}}", q(pair)))?;
-    let answer = wait(&result, pair, &id.to_string(), expires);
-    let _ = fs::remove_file(&request);
-    let _ = fs::remove_file(&result);
+    let (live, dual) = pairing()?;
+    if live != pair { return Err(OFFLINE.to_string()); }
+    // Select a free slot before publishing. Never retry a published call.
+    let (_guard, slot) = match store::lock_named("codexCall") {
+        Ok(guard) => (guard, Slot::new(0)),
+        Err(_) if dual => (store::lock_named("codexCall2")?, Slot::new(1)),
+        Err(error) => return Err(error),
+    };
+    relay::cancelled()?;
+    let _ = fs::remove_file(&slot.result);
+    let id = fresh_id()?;
+    let expires = now_ms() + 240000;
+    store::save(&slot.request, &format!("{{\"id\":\"{id}\",\"pair\":{},\"expires\":{expires},\"messages\":[{messages}]}}", q(pair)))?;
+    let answer = wait(&slot.result, pair, &id, expires);
+    let _ = fs::remove_file(&slot.request);
+    let _ = fs::remove_file(&slot.result);
     answer
 }
 
@@ -104,7 +173,7 @@ fn wait(file: &str, pair: &str, id: &str, expires: u64) -> Res<String> {
         if !raw.is_empty() {
             let reply = json::parse(&raw)?;
             if reply.field("id")? == id {
-                if !matches!(reply.get("ok")?, json::Value::Scalar(s) if s == "true") {
+                if !success(&reply) {
                     return Err("Codex did not complete the turn. Check the host connection.".to_string());
                 }
                 let text = reply.field("answer")?;

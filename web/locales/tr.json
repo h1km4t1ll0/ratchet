@@ -659,6 +659,8 @@
   "Background task": "Arka plan görevi",
   "Phases": "Aşamalar",
   "Phases completed": "Tamamlanan aşamalar",
+  "Run independent phases in pairs": "Bağımsız aşamaları ikişer ikişer çalıştır",
+  "Report saved, waiting to publish": "Rapor kaydedildi, yayımlanmayı bekliyor",
   "Model attempts": "Model çağrısı denemeleri",
   "Model attempt limit": "Model çağrısı sınırı",
   "Failed and cancelled calls count toward the limit.": "Başarısız ve iptal edilen çağrılar da sınıra dahildir.",

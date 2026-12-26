@@ -52,6 +52,10 @@ expect_rejection task_link 's/previous < dependency/previous <= dependency/' 'a 
 expect_rejection task_link 's/dependency < phase/dependency <= phase/' 'a phase depending on itself'
 expect_rejection task_link 's/phase <= 12/phase <= 13/' 'a dependency for a thirteenth phase'
 expect_rejection task_link 's/dependency <= available/previous <= available/' 'a dependency without available evidence'
+expect_rejection task_pair 's/^    enabled \&\& supported/    (enabled || supported)/' 'parallel work without consent or provider support'
+expect_rejection task_pair 's/last < first/last <= first/' 'a worker racing its unfinished prerequisite'
+expect_rejection task_pair 's/first < other/first <= other/' 'two workers taking the same phase'
+expect_rejection task_pair 's/other < phases/other <= phases/' 'a final review racing the evidence it needs'
 if [ "${1:-}" = --smoke ]; then exit 0; fi
 
 expect_rejection promote 's/^    after > before/    after >= before/' 'a first-round tie'
@@ -71,7 +75,7 @@ expect_rejection task_phase 's/^    same && running/    running/' 'running a pha
 expect_rejection task_phase 's/same && running && completed/same \&\& completed/' 'running another phase after a stop'
 expect_rejection task_phase 's/completed < phases/completed <= phases/' 'running a phase after the task budget is exhausted'
 expect_rejection task_phase 's/phases >= 2/phases >= 1/' 'an incomplete phase budget'
-expect_rejection task_phase 's/phases <= 12/phases <= 13/' 'a background task with thirteen phases'
+expect_rejection task_phase 's/phases >= 2 && phases <= 12/phases >= 2 \&\& phases <= 13/' 'a background task with thirteen phases'
 expect_rejection task_resume 's/^    admin && same/    same/' 'resuming a background task without admin privileges'
 expect_rejection task_resume 's/ && same && resumable/ \&\& resumable/' 'resuming a replacement task'
 expect_rejection task_resume 's/ && resumable && reviewed/ \&\& reviewed/' 'resuming a completed task'

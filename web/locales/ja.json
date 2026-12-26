@@ -659,6 +659,8 @@
   "Background task": "バックグラウンドタスク",
   "Phases": "フェーズ数",
   "Phases completed": "完了したフェーズ",
+  "Run independent phases in pairs": "独立したフェーズを2つずつ並行実行する",
+  "Report saved, waiting to publish": "レポートを保存済み、公開待ち",
   "Model attempts": "モデル呼び出しの試行回数",
   "Model attempt limit": "モデル呼び出しの上限",
   "Failed and cancelled calls count toward the limit.": "失敗またはキャンセルした呼び出しも回数に含まれます。",

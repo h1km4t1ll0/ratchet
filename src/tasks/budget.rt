@@ -63,30 +63,58 @@ impl Budget {
 pub struct Attempt {
     run: String,
     id: String,
+    phase: usize,
+    pub trace: Option<Vec<String>>,
     pub allowance: usize,
     pub isolated: bool,
 }
 
 impl Task {
+    // Exclude the second worker from future reservations. Its allowance
+    // is bounded independently, and a staged report needs no more calls.
+    fn later(&self) -> Res<usize> {
+        let slots = if self.parallel.partner != 0 || self.parallel.held.is_some() { 2 } else { 1 };
+        if self.completed + slots > self.phases { return Err(STALE.to_string()); }
+        Ok(self.phases - self.completed - slots)
+    }
+
     pub(super) fn allowance(&self) -> Res<usize> {
         let budget = self.budget.as_ref().ok_or_else(|| INVALID.to_string())?;
         if self.completed >= self.phases { return Err(STALE.to_string()); }
-        let later = self.phases - self.completed - 1;
+        let later = self.later()?;
         if !gate::tasks::task_call(true, true, budget.used, budget.limit, later) {
             return Err(EXHAUSTED.to_string());
         }
         Ok(budget.limit - budget.used - later)
     }
 
-    pub(super) fn billing(&self) -> Res<Attempt> {
-        Ok(Attempt { run: self.run.clone(), id: self.attempt.clone(), allowance: self.allowance()?,
+    pub(super) fn billing(&self, phase: usize) -> Res<Attempt> {
+        let mut allowance = self.allowance()?;
+        let secondary = phase == self.parallel.partner;
+        if !secondary && phase != self.completed + 1 { return Err(STALE.to_string()); }
+        if self.parallel.partner != 0 {
+            if allowance < 2 { return Err(EXHAUSTED.to_string()); }
+            // Never let a fast worker or its delegates spend the other
+            // worker's share. Only calls actually reserved count as used.
+            let share = allowance / 2;
+            allowance = if secondary { share } else { allowance - share };
+        }
+        Ok(Attempt { run: self.run.clone(), id: self.attempt.clone(), phase, allowance,
+            trace: if secondary { Some(Vec::new()) } else { None },
             isolated: self.plan.is_some() })
     }
 }
 
 impl Attempt {
+    pub fn buffer(&mut self, time: u64, role: &str, text: &str) -> Res<bool> {
+        let Some(trace) = &mut self.trace else { return Ok(false); };
+        super::parallel::push(trace, time, role, text)?;
+        Ok(true)
+    }
+
     fn matches(&self, task: &Task) -> bool {
         !self.id.is_empty() && self.id == task.attempt && self.run == task.run
+            && (self.phase == task.completed + 1 || self.phase == task.parallel.partner)
     }
 
     // Only the reservation holds control. Stop remains available during
@@ -98,7 +126,7 @@ impl Attempt {
         let active = task.active && task.status == "running";
         let same = self.matches(&task);
         if task.completed >= task.phases { return Err(STALE.to_string()); }
-        let later = task.phases - task.completed - 1;
+        let later = task.later()?;
         let budget = task.budget.as_mut().ok_or_else(|| INVALID.to_string())?;
         if !gate::tasks::task_call(active, same, budget.used, budget.limit, later) {
             return Err(if active && same { EXHAUSTED } else { STALE }.to_string());

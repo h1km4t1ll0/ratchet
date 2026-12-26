@@ -53,6 +53,16 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64
 }
 
+// Workers and bridge turns can start within the same millisecond.
+#[unconfined]
+fn fresh_id() -> Res<String> {
+    let mut bytes = [0u8; 16];
+    std::fs::File::open("/dev/urandom").map_err(ioerr)?.read_exact(&mut bytes).map_err(ioerr)?;
+    let mut id = String::new();
+    for byte in bytes { id.push_str(&format!("{byte:02x}")); }
+    Ok(id)
+}
+
 #[unconfined]
 fn request(stream: &mut TcpStream) -> Res<(String,String)> {
     let mut reader = BufReader::new(stream.take(163840));

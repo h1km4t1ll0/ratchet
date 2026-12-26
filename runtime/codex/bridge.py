@@ -166,42 +166,83 @@ async def session(binary, messages=None):
             await close(proc)
 
 
-async def cancel(task):
-    if task is not None:
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
+async def timed_session(binary, messages):
+    return await asyncio.wait_for(session(binary, messages), 225)
+
+
+class Slot:
+    def __init__(self):
+        self.request = self.pending = self.retiring = None
+
+    def stop(self):
+        self.request = None
+        if self.pending is not None:
+            self.pending.cancel()
+            self.retiring = asyncio.gather(self.pending, return_exceptions=True)
+            self.pending = None
+
+    def poll(self, frame, binary, seen):
+        if frame.get("ping") is True:
+            if self.request and frame.get("active") != self.request["id"]:
+                self.stop()
+        else:
+            identity = frame.get("id")
+            if (self.request or not isinstance(identity, str) or not identity or identity in seen
+                    or not isinstance(frame.get("messages"), list)):
+                raise ValueError("Invalid Ratchet frame")
+            seen.add(identity)
+            self.request = frame
+        # A previous process may still be closing after turn/interrupt.
+        # Keep servicing the other slot without starting a third process.
+        if not self.request or (self.retiring is not None and not self.retiring.done()):
+            return dict(ok=True)
+        if self.pending is None:
+            self.retiring = None
+            self.pending = asyncio.create_task(timed_session(binary, self.request["messages"]))
+        if not self.pending.done():
+            return dict(ok=True)
+        try:
+            reply = self.pending.result()
+        except Exception:
+            # Never echo credential errors, prompts or raw output into a tenant.
+            reply = dict(ok=False)
+        reply["id"] = self.request["id"]
+        self.request = self.pending = None
+        return reply
 
 
 async def pair(engine, binary):
-    pending = active = None
-    announced = False
+    slots = [Slot()]
+    pairing = None
+    seen = set()
+    first = True
     try:
         while True:
             frame = await read(engine)
-            if frame.get("ping") is True:
-                if pending is not None and frame.get("active") != active:
-                    await cancel(pending)
-                    pending = active = None
-                if not announced:
-                    print("Codex paired. Select Codex in Ratchet. Keep this process running.", flush=True)
-                    announced = True
-            else:
-                if pending is not None or not frame.get("id") or not isinstance(frame.get("messages"), list):
-                    raise ValueError("Invalid Ratchet frame")
-                active = frame["id"]
-                pending = asyncio.create_task(asyncio.wait_for(session(binary, frame["messages"]), 225))
-            reply = dict(ok=True)
-            if pending is not None and pending.done():
-                try:
-                    reply = pending.result()
-                except Exception:
-                    # Never echo credential errors, prompts or raw output into a tenant.
-                    reply = dict(ok=False)
-                reply["id"] = active
-                pending = active = None
+            if first:
+                first = False
+                print("Codex paired. Select Codex in Ratchet. Keep this process running.", flush=True)
+                if frame.get("ping") is True and frame.get("slots") == 2:
+                    pairing = frame.get("pair")
+                    if not isinstance(pairing, str) or not pairing or frame.get("active") != "":
+                        raise ValueError("Invalid pairing")
+                    slots.append(Slot())
+                    await write(engine, dict(ok=True, slots=2, pair=pairing))
+                    continue
+            # A legacy engine never negotiates a second slot. New engines
+            # bind every request, heartbeat and result to the original pair.
+            index = frame.get("slot", 0 if pairing is None else None)
+            if (type(index) is not int or index not in range(len(slots))
+                    or (pairing is not None and frame.get("pair") != pairing)):
+                raise ValueError("Invalid pairing or slot")
+            reply = slots[index].poll(frame, binary, seen)
+            if pairing is not None:
+                reply.update(pair=pairing, slot=index)
             await write(engine, reply)
     finally:
-        await cancel(pending)
+        for slot in slots:
+            slot.stop()
+        await asyncio.gather(*(slot.retiring for slot in slots if slot.retiring is not None))
 
 
 async def main():

@@ -4,13 +4,13 @@ set -eu
 cd "$(dirname "$0")/.."
 test -x build/runtime/ratchet || { echo "Run scripts/compile first." >&2; exit 1; }
 arch=$(docker version --format '{{.Server.Arch}}')
-for suite in runner_frames.py output_limits.py saved_programs.py background_tasks.py task_checkpoint.py task_dependencies.py task_budget.py codex_bridge.py stream_stop.py mcp_client.py mcp_native.py; do
+for suite in runner_frames.py output_limits.py saved_programs.py background_tasks.py task_checkpoint.py task_dependencies.py task_parallel.py task_budget.py codex_bridge.py stream_stop.py mcp_client.py mcp_native.py; do
     echo "Testing $suite"
     # These suites start a second engine for a CLI check or an approval.
     # On ARM Macs both x86-64 processes need room for translation.
     memory=256m
     case "$arch:$suite" in
-        arm64:background_tasks.py|arm64:task_checkpoint.py|arm64:task_dependencies.py|arm64:codex_bridge.py|arm64:mcp_client.py) memory=512m ;;
+        arm64:background_tasks.py|arm64:task_checkpoint.py|arm64:task_dependencies.py|arm64:task_parallel.py|arm64:codex_bridge.py|arm64:mcp_client.py) memory=512m ;;
     esac
     docker run --rm --platform linux/amd64 --network none --read-only --pids-limit 64 --memory="$memory" \
         --cap-drop=ALL --security-opt=no-new-privileges --user "$(id -u):$(id -g)" \
@@ -22,6 +22,7 @@ for suite in runner_frames.py output_limits.py saved_programs.py background_task
         -v "$PWD/tests/task_peer.py:/suite/task_peer.py:ro" \
         -v "$PWD/tests/task_checkpoint.py:/suite/task_checkpoint.py:ro" \
         -v "$PWD/tests/task_dependencies.py:/suite/task_dependencies.py:ro" \
+        -v "$PWD/tests/task_parallel.py:/suite/task_parallel.py:ro" \
         -v "$PWD/tests/task_budget.py:/suite/task_budget.py:ro" \
         -v "$PWD/tests/codex_bridge.py:/suite/codex_bridge.py:ro" \
         -v "$PWD/tests/stream_stop.py:/suite/stream_stop.py:ro" \
@@ -30,3 +31,18 @@ for suite in runner_frames.py output_limits.py saved_programs.py background_task
         -v "$PWD/tests/receipts:/suite/receipts:ro" \
         python:3.12-slim python -B "/suite/$suite"
 done
+
+# Test the real transaction as well as the engine's behavior on a lost
+# acknowledgement. Only the throwaway cluster sees the rollback trigger.
+docker run --rm --network none --read-only --memory=384m --pids-limit 64 \
+    --cap-drop=ALL --security-opt=no-new-privileges --user postgres \
+    --tmpfs /tmp:rw,size=192m,mode=1777 -e PGDATA=/tmp/cluster -e PGHOST=/tmp \
+    -v "$PWD/deploy/postgres:/schema:ro" -v "$PWD/tests/receipts:/suite:ro" \
+    postgres:16-alpine sh -eu -c '
+        initdb -A trust --locale=C -E UTF8 >/dev/null
+        pg_ctl -l /tmp/pg.log -o "-k /tmp -c listen_addresses= -c shared_buffers=16MB" -w start ||
+            { cat /tmp/pg.log; exit 1; }
+        psql -X -q -v ON_ERROR_STOP=1 -d postgres -f /schema/init.sql -f /suite/task-revisions.sql
+        pg_ctl -m fast -w stop
+    '
+echo "PASS  PostgreSQL task revisions and atomic phase publication"

@@ -22,6 +22,19 @@ pub fn task_link(previous: usize, dependency: usize, phase: usize, available: us
     previous < dependency && dependency < phase && phase <= 12 && dependency <= available
 }
 
+/// The caller checks every link in ascending order. The largest input
+/// must already be saved when the first worker starts. Both workers
+/// investigate, leaving the final review to run alone.
+#[total]
+pub fn task_pair(enabled: bool, supported: bool, first: usize, other: usize, phases: usize, last: usize) -> bool
+    ensures { result ≡ (((enabled && supported) && (ltb 0 last && ltb last first)) && ((ltb first other && ltb other phases) && not (ltb 12 phases))) }
+    ensures consent { result ≡ true → (enabled && supported) ≡ true }
+    ensures available { result ≡ true → (ltb 0 last && ltb last first) ≡ true }
+    ensures distinct { result ≡ true → (ltb first other && ltb other phases) ≡ true }
+{
+    enabled && supported && last > 0 && last < first && first < other && other < phases && phases <= 12
+}
+
 /// Orphaned work is inert. A resume must name the task and the number
 /// of completed phases the administrator saw, under exclusive ownership.
 #[total]

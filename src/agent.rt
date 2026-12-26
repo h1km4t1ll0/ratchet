@@ -24,13 +24,16 @@ enum Purpose { Conversation, Delegate, Report, Background }
 
 impl Run {
     #[unconfined]
-    fn trace(&self, role: &str, text: &str) -> Res<()> {
+    fn trace(&mut self, role: &str, text: &str) -> Res<()> {
+        if let Some(task) = &mut self.task {
+            if task.buffer(crate::now_ms(), role, text)? { return Ok(()); }
+        }
         if !self.session.is_empty() { store::log(&self.session, role, text)?; }
         Ok(())
     }
 
     #[unconfined]
-    pub fn finish_count(&self, plan: &crate::measure::file::Request, execution: Res<String>, publish: bool) -> Res<String> {
+    pub fn finish_count(&mut self, plan: &crate::measure::file::Request, execution: Res<String>, publish: bool) -> Res<String> {
         // A complete read is needed locally. Never send
         // the file to the provider or keep it in chat.
         let (count_receipt, answer) = match execution.and_then(|data| plan.evaluate(&data)) {
@@ -287,7 +290,7 @@ fn configured(id: &str, allow: bool, access: &str, effort: &str) -> Res<Run> {
 }
 
 #[unconfined]
-fn read_only(id: &str, prompt: &str, task: Option<Attempt>) -> Res<String> {
+fn read_only(id: &str, prompt: &str, task: Option<Attempt>) -> Res<(String, Vec<String>)> {
     let mut run = configured(id,false,"read","off")?;
     let purpose = if let Some(attempt) = task {
         run.steps = run.steps.min(attempt.allowance);
@@ -296,16 +299,17 @@ fn read_only(id: &str, prompt: &str, task: Option<Attempt>) -> Res<String> {
     } else { Purpose::Report };
     let reply = run.session_run(prompt, purpose, "", "0", &mut http::silent());
     if let Err(e) = &reply { run.trace("error", e)?; }
-    reply
+    let trace = run.task.and_then(|attempt| attempt.trace).unwrap_or_else(Vec::new);
+    Ok((reply?, trace))
 }
 
 #[unconfined]
 pub fn scheduled(id: &str, prompt: &str) -> Res<String> {
-    read_only(id, prompt, None)
+    read_only(id, prompt, None).map(|pair| pair.0)
 }
 
 #[unconfined]
-pub fn background(id: &str, prompt: &str, attempt: Attempt) -> Res<String> {
+pub fn background(id: &str, prompt: &str, attempt: Attempt) -> Res<(String, Vec<String>)> {
     read_only(id, prompt, Some(attempt))
 }
 

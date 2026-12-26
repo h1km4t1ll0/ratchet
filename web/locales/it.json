@@ -659,6 +659,8 @@
   "Background task": "Attività in background",
   "Phases": "Fasi",
   "Phases completed": "Fasi completate",
+  "Run independent phases in pairs": "Esegui le fasi indipendenti a coppie",
+  "Report saved, waiting to publish": "Rapporto salvato, in attesa di pubblicazione",
   "Model attempts": "Tentativi di chiamata al modello",
   "Model attempt limit": "Limite di chiamate al modello",
   "Failed and cancelled calls count toward the limit.": "Anche le chiamate non riuscite o annullate rientrano nel limite.",

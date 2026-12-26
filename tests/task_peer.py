@@ -1,6 +1,7 @@
 """Disposable database and model peer shared by isolated engine tests."""
 
 import json
+import re
 from http.server import BaseHTTPRequestHandler
 from queue import Empty
 
@@ -53,6 +54,45 @@ class Peer(BaseHTTPRequestHandler):
                 rows.pop("task", None)
             return "saved"
 
+    def task_publish(self, rows, data):
+        """Check the staged phase and commit its checkpoint and transcript together."""
+        with self.server.task_lock:
+            try:
+                old = json.loads(rows["task"])
+                if data["k"] != old["revision"]:
+                    return "stale"
+                record, transcript = data["v"].split("\n", 1)
+                if not transcript.endswith("\n"):
+                    return "stale"
+                new = json.loads(record)
+                header, *trace, answer = [json.loads(line) for line in transcript[:-1].split("\n")]
+                held, run = old["held"], old["runId"]
+                phase = old["completed"] + 1
+                if old["staged"] != phase or held["phase"] != phase or held["run"] != run:
+                    return "stale"
+                if any(task["active"] != 0 or task["status"] != "running" for task in (old, new)):
+                    return "stale"
+                if not new["revision"] or new["revision"] == old["revision"] or new["completed"] != phase:
+                    return "stale"
+                if "held" in new or "staged" in new or trace != held["trace"]:
+                    return "stale"
+                if any(new[key] != old[key] for key in ("runId", "id", "phases", "callLimit", "callsUsed",
+                                                       "meteredCalls", "reportedTokens")):
+                    return "stale"
+                if (header["role"], header["taskRun"], header["phase"], header["phases"]) != (
+                        "user", run, phase, old["phases"]):
+                    return "stale"
+                if (answer["role"], answer["taskReport"], answer["base"], answer["content"]) != (
+                        "assistant", run, old["completed"], held["report"]):
+                    return "stale"
+                if not re.fullmatch("[0-9a-f]{32}", answer["attempt"]):
+                    return "stale"
+                session = "sessions/" + old["id"]
+            except (KeyError, ValueError, TypeError):
+                return "stale"
+            rows.update({"task": record, session: rows.get(session, "") + transcript})
+            return "saved"
+
     def do_POST(self):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/model":
@@ -83,6 +123,8 @@ class Peer(BaseHTTPRequestHandler):
             result = rows.get(key, "")
         elif op == "task-write":
             result = self.task_write(rows, data)
+        elif op == "task-publish":
+            result = self.task_publish(rows, data)
         elif key == "task" and op in ("put", "append", "delete"):
             self.server.unexpected.append(op)
             return self.respond({}, 400)

@@ -659,6 +659,8 @@
   "Background task": "Úloha na pozadí",
   "Phases": "Fáze",
   "Phases completed": "Dokončené fáze",
+  "Run independent phases in pairs": "Spouštět nezávislé fáze po dvou",
+  "Report saved, waiting to publish": "Zpráva je uložená a čeká na zveřejnění",
   "Model attempts": "Pokusy o volání modelu",
   "Model attempt limit": "Limit volání modelu",
   "Failed and cancelled calls count toward the limit.": "Do limitu se počítají i neúspěšná a zrušená volání.",

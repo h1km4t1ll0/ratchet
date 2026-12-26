@@ -47,6 +47,8 @@ Both CI and `./ratchet test` run the [offline engine suite](../tests/offline-eng
 - [Background tasks](../tests/background_tasks.py) start the HTTP server, interrupt a phase and check the last durable checkpoint after restart. They also cover stale tabs and independent tenants.
 - [Task budgets](../tests/task_budget.py) exercise shared call limits, delegation and rejected reservations. [Checkpoint tests](../tests/task_checkpoint.py) interrupt a phase after its reply is saved and check partial token reporting across restarts.
 - [Phase dependencies](../tests/task_dependencies.py) check the exact inputs sent to each phase, including after a restart. They cover unrelated chat messages, malformed plans, missing evidence and eleven long reports sharing a single final review.
+- [Paired phases](../tests/task_parallel.py) hold two provider connections open, complete them out of order and restart the engine with a saved report. The [Codex bridge tests](../tests/codex_bridge.py) repeat the overlap check with a scripted host.
+- [PostgreSQL task revisions](../tests/receipts/task-revisions.sql) run in a disposable PostgreSQL 16 cluster with no network. A trigger fails the last event to check that the database rolls back the entire publication.
 - [Chat cancellation](../tests/stream_stop.py) pauses a streamed response inside a UTF-8 character. Stop must release the workspace while the provider is still waiting. Without cancellation, the full answer must arrive from a single request.
 - [MCP transport](../tests/mcp_client.py) exercises discovery, pagination, event streams and failed calls. [Native model calls](../tests/mcp_native.py) verify that denied and uncertain invocations end the turn without retrying.
 

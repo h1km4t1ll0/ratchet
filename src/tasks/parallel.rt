@@ -1,0 +1,163 @@
+// Only the front of the plan writes to the chat. The second researcher
+// saves a complete report in the task row as soon as it finishes. Its
+// tools and reply become visible together in the original phase order.
+use super::{Task, control, current};
+use crate::{Res, config, context, json::Value, json::quote as q};
+
+const INVALID: &str = "Invalid parallel task state.";
+const TRACE_LIMIT: usize = 786432;
+
+#[derive(Drop)]
+pub(super) struct Held {
+    first: usize,
+    phase: usize,
+    run: String,
+    pub(super) report: String,
+    pub(super) trace: Vec<String>,
+}
+
+#[derive(Drop)]
+pub(super) struct Parallel {
+    enabled: bool,
+    pub(super) partner: usize,
+    pub(super) held: Option<Held>,
+}
+
+// Reconstruct each event using just the fields the engine can emit.
+// Neither a forged chat header nor an extra receipt can be smuggled in
+// via a newline or another property in a stored event.
+fn event(time: u64, role: &str, content: &str) -> Res<String> {
+    if !matches!(role, "action" | "observation" | "count_receipt" | "export_receipt" | "error") {
+        return Err(INVALID.to_string());
+    }
+    Ok(format!("{{\"time\":{time},\"role\":{},\"content\":{}}}", q(role), q(content)))
+}
+
+pub(super) fn push(trace: &mut Vec<String>, time: u64, role: &str, text: &str) -> Res<()> {
+    let used = trace.iter().map(|row| row.len()).sum::<usize>();
+    let row = event(time, role, text)?;
+    if used + row.len() > TRACE_LIMIT {
+        return Err("The parallel phase tool history is too large.".to_string());
+    }
+    trace.push(row);
+    Ok(())
+}
+
+impl Parallel {
+    pub(super) fn new(value: &Value, phases: usize) -> Res<Parallel> {
+        let enabled = match value.get("parallelism") {
+            Err(_) => false,
+            Ok(n) => match n.number()? {
+                1 => false,
+                2 if phases >= 4 => true,
+                _ => return Err(INVALID.to_string()),
+            },
+        };
+        Ok(Parallel { enabled, partner: 0, held: None })
+    }
+
+    pub(super) fn staged(&self) -> usize {
+        self.held.as_ref().map(|item| item.phase).unwrap_or(0)
+    }
+
+    pub(super) fn load(value: &Value, phases: usize) -> Res<Parallel> {
+        let mut state = Self::new(value, phases)?;
+        if let Ok(n) = value.get("partner") {
+            state.partner = n.number()? as usize;
+            if state.partner == 0 { return Err(INVALID.to_string()); }
+        }
+        if let Ok(item) = value.get("held") {
+            let Value::Array(events) = item.get("trace")? else { return Err(INVALID.to_string()); };
+            if events.len() > 128 { return Err(INVALID.to_string()); }
+            let mut trace = Vec::new();
+            for entry in events {
+                trace.push(event(entry.get("time")?.number()?, entry.field("role")?, entry.field("content")?)?);
+            }
+            if trace.iter().map(|row| row.len()).sum::<usize>() > TRACE_LIMIT {
+                return Err(INVALID.to_string());
+            }
+            let report = item.field("report")?;
+            context::check_report(report)?;
+            let phase = value.get("staged")?.number()? as usize;
+            if phase == 0 || phase != item.get("phase")?.number()? as usize { return Err(INVALID.to_string()); }
+            state.held = Some(Held {
+                first: item.get("first")?.number()? as usize, phase,
+                run: item.field("run")?.to_string(), report: report.to_string(), trace,
+            });
+        } else if value.get("staged").is_ok() { return Err(INVALID.to_string()); }
+        Ok(state)
+    }
+
+    pub(super) fn render(&self, private: bool, live: bool) -> String {
+        let width = if self.enabled { 2 } else { 1 };
+        let mut data = format!(",\"parallelism\":{width}");
+        if self.partner > 0 && live { data.push_str(&format!(",\"partner\":{}", self.partner)); }
+        if let Some(item) = &self.held {
+            data.push_str(&format!(",\"staged\":{}", item.phase));
+            if private {
+                data.push_str(&format!(",\"held\":{{\"first\":{},\"phase\":{},\"run\":{},\"report\":{},\"trace\":[{}]}}",
+                    item.first, item.phase, q(&item.run), q(&item.report), item.trace.join(",")));
+            }
+        }
+        data
+    }
+}
+
+impl Task {
+    fn ready_pair(&self, first: usize, other: usize, supported: bool) -> bool {
+        let Some(plan) = &self.plan else { return false; };
+        if other == 0 { return false; }
+        gate::tasks::task_pair(self.parallel.enabled, supported, first, other, self.phases, plan.last_input(other))
+    }
+
+    pub(super) fn validate_parallel(&self) -> Res<()> {
+        if self.parallel.enabled && self.budget.is_none() { return Err(INVALID.to_string()); }
+        let first = self.completed + 1;
+        if self.parallel.partner != 0 && (!self.active || !self.live() || self.attempt.is_empty()
+            || !self.ready_pair(first, self.parallel.partner, true)) {
+            return Err(INVALID.to_string());
+        }
+        if let Some(item) = &self.parallel.held {
+            if self.parallel.partner != 0 || item.run != self.run || item.first > first || item.phase < first
+                || !self.ready_pair(item.first, item.phase, true) {
+                return Err(INVALID.to_string());
+            }
+        }
+        Ok(())
+    }
+
+    #[unconfined]
+    pub(super) fn partner(&self) -> Res<usize> {
+        let first = self.completed + 1;
+        if !self.parallel.enabled || self.parallel.held.is_some() || self.plan.is_none()
+            || first + 1 >= self.phases { return Ok(0); }
+        let supported = match config::get()?.provider.as_str() {
+            "local" | "openai" | "openrouter" | "deepseek" => true,
+            "codex" => crate::codex::parallel()?,
+            _ => false,
+        };
+        for other in first + 1..self.phases {
+            if self.ready_pair(first, other, supported) { return Ok(other); }
+        }
+        Ok(0)
+    }
+
+    // Saving a completed result is allowed during Stop. The worker must
+    // still own this exact attempt, even if its provider replied late.
+    #[unconfined]
+    pub(super) fn stage(&self, report: String, trace: Vec<String>) -> Res<()> {
+        context::check_report(&report)?;
+        let _control = control()?;
+        let mut task = current()?;
+        let phase = self.parallel.partner;
+        if phase == 0 || task.run != self.run || task.attempt != self.attempt || task.completed != self.completed
+            || task.parallel.partner != phase || !task.active || !task.live() {
+            return Err(INVALID.to_string());
+        }
+        task.parallel.partner = 0;
+        task.parallel.held = Some(Held {
+            first: self.completed + 1, phase, run: self.run.clone(), report, trace,
+        });
+        task.persist()
+    }
+}

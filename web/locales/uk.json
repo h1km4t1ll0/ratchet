@@ -659,6 +659,8 @@
   "Background task": "Фонове завдання",
   "Phases": "Етапи",
   "Phases completed": "Завершено етапів",
+  "Run independent phases in pairs": "Виконувати незалежні етапи парами",
+  "Report saved, waiting to publish": "Звіт збережено, він очікує на публікацію",
   "Model attempts": "Спроби виклику моделі",
   "Model attempt limit": "Ліміт викликів моделі",
   "Failed and cancelled calls count toward the limit.": "Невдалі та скасовані виклики також враховуються.",
