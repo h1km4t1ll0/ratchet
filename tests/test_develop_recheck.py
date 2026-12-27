@@ -254,6 +254,105 @@ class Recheck(unittest.TestCase):
         self.verify.assert_not_called()
         self.assertFalse((self.original / "PR.md").exists())
 
+    def early_stop(self, run, reply, error, close=None):
+        self.session.mission.side_effect = reply
+        self.session.calls = 7
+        self.HexSession.return_value.__exit__.side_effect = close
+        with self.assertRaises(error):
+            develop.propose(self.root, run, [SOURCE, REFERENCE], "Fix the counter", "full", mission=True, watch=True)
+        self.session.mission.assert_called_once()
+        self.HexSession.return_value.__exit__.assert_called_once()
+        self.verify.assert_not_called()
+        self.assertFalse((run / "PR.md").exists())
+        self.assertEqual(self.git("rev-parse", "HEAD", folder=run / "checkout"), self.base)
+        self.HexSession.reset_mock(side_effect=True)
+        view = json.loads((run / "progress.json").read_bytes())
+        self.assertEqual(view["stage"], "stopped")
+        self.assertNotIn("revision", view)
+        return view
+
+    def assert_recoverable(self, view):
+        self.assertEqual((view.get("checkStage"), view.get("retryDraft")), ("prepare", self.original.name))
+        diff = (self.original / "change.diff").read_bytes()
+        self.assertIn(b"-one\n+two\n", diff)
+        run = self.fresh()
+        self.recheck(run)
+        clone = run / "checkout"
+        self.verify.assert_called_once_with(self.root, clone, run, "full")
+        self.assertEqual((run / "change.diff").read_bytes(), diff)
+        self.assertEqual(self.git("diff", "HEAD^", "HEAD", folder=clone), diff.decode().strip())
+        self.assertEqual((clone / SOURCE).read_text(), "two\n")
+        self.assertIn(self.original.name, (run / "PR.md").read_text())
+
+    def test_complete_checkpoint_precedes_teardown_and_checkout_writes(self):
+        def cleanup(*_):
+            self.assertEqual((self.original / "checkout" / SOURCE).read_text(), "one\n")
+            for name in ("mission.json", "response.json", "change.diff", "recheck.json"):
+                path = self.original / name
+                self.assertTrue(path.is_file(), f"Missing {name} at session exit")
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            self.assertEqual(json.loads((self.original / "recheck.json").read_bytes())["version"], 1)
+            develop.recovery.load(self.root, self.original.name)
+            raise RuntimeError("Private cleanup error")
+
+        view = self.early_stop(self.original, mission_receipt, RuntimeError, cleanup)
+        self.assertNotIn("Private cleanup error", json.dumps(view))
+        self.assert_recoverable(view)
+
+    def test_damaged_checkout_stops_locally_but_the_approved_patch_can_be_rebuilt(self):
+        source = self.original / "checkout" / SOURCE
+
+        def changed(prompt):
+            source.write_text("unrelated change\n")
+            return mission_receipt(prompt)
+
+        view = self.early_stop(self.original, changed, ValueError)
+        self.assertEqual(source.read_text(), "unrelated change\n")
+        self.assert_recoverable(view)
+
+    def test_teardown_failure_cannot_suggest_damaged_or_stale_inputs(self):
+        for change in ("diff", "base"):
+            with self.subTest(change=change):
+                run = self.fresh()
+
+                def cleanup(*_):
+                    self.assertTrue((run / "recheck.json").is_file(), "Expected checkpoint before cleanup")
+                    if change == "diff":
+                        (run / "change.diff").write_text("stale")
+                    else:
+                        self.git("commit", "--allow-empty", "-qm", "Concurrent commit")
+                    raise RuntimeError("Cleanup timed out")
+
+                view = self.early_stop(run, mission_receipt, RuntimeError, cleanup)
+                self.assertIsNone(view.get("retryDraft"))
+                self.reject(run.name)
+
+    def test_no_checkpoint_without_approval_and_exact_workspace_and_locations(self):
+        for cause, error in (("unconfirmed", TimeoutError), ("rejected", RuntimeError),
+                             ("stale research", ValueError), ("wrong location", ValueError)):
+            with self.subTest(cause=cause):
+                run = self.fresh()
+
+                def finish(prompt):
+                    if cause == "unconfirmed":
+                        raise TimeoutError("Review did not finish")
+                    receipt = mission_receipt(prompt)
+                    if cause == "rejected":
+                        receipt["task"].update(status="failed", completed=3, reviewState="rejected",
+                                               repairs=1, workerCalls=[1, 1, 1, 2, 2])
+                        raise develop.MissionRejected(receipt["task"], 7)
+                    if cause == "stale research":
+                        (run / "workspace" / REFERENCE).write_text("new research\n")
+                    else:
+                        receipt["sourceCheck"]["edits"][0]["line"] = 2
+                    return receipt
+
+                view = self.early_stop(run, finish, error)
+                self.assertIsNone(view.get("retryDraft"))
+                self.assertFalse((run / "recheck.json").exists())
+                self.assertFalse((run / "change.diff").exists())
+                self.assertEqual((run / "checkout" / SOURCE).read_text(), "one\n")
+
     def test_verdict_cannot_publish_swapped_review_material(self):
         self.prepare()
         for name in ("change.diff", "mission.json", "response.json"):

@@ -181,6 +181,23 @@ def propose(root, run, files, task, mode, mission=False, watch=False, watch_chat
         _prepare(root, run, candidate, sources, task, prompt, mode, mission, progress)
 
 
+def _review(session, prompt, candidate, run, progress):
+    try:
+        with progress.observe(session, prompt) if progress else nullcontext():
+            return session.mission(prompt)
+    except MissionStopped as failure:
+        if progress:
+            progress.update("stopped", task=failure.task, stopReason=failure.reason)
+        raise
+    except MissionRejected as rejection:
+        reason = record_rejection(run, candidate.base, candidate.files, rejection.task, prompt, rejection.calls)
+        if reason:
+            if progress:
+                progress.update("stopped", task=rejection.task, reviewNote=reason)
+            raise RuntimeError(reason) from None
+        raise
+
+
 def _prepare(root, run, candidate, sources, task, prompt, mode, mission, progress):
     workspace = run / "workspace"
     workspace.mkdir()
@@ -188,34 +205,38 @@ def _prepare(root, run, candidate, sources, task, prompt, mode, mission, progres
         dest = workspace / path
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(text.encode())
-    receipt = None
     label = "a four-phase mission with up to 16 calls" if mission else "up to 4 calls"
     print(f"Asking Hex through Codex at {candidate.base[:12]} ({label})...", flush=True)
-    with HexSession(root, workspace, 4) as session:
+    evidence = None
+    try:
+        with HexSession(root, workspace, 4) as session:
+            if mission:
+                check_stage(workspace, sources)
+                receipt = _review(session, prompt, candidate, run, progress)
+                if progress:
+                    progress.approved(receipt)
+                evidence = recovery.Evidence(run, receipt, receipt["reports"][-1], session.calls)
+                proposal = parse(evidence.answer)
+                check_stage(workspace, sources)
+                _match_locations(sources, proposal["edits"], receipt["sourceCheck"]["edits"])
+                # Session shutdown and the original checkout can fail independently.
+                # Seal the patch from committed sources before either can lose it.
+                diff = candidate.preview(proposal["edits"])
+                evidence.checkpoint(candidate, task, diff)
+                if progress:
+                    progress.update(title=proposal["title"], summary=proposal["summary"], diff=diff)
+                print(f"To repeat verification without Codex, run ./ratchet develop --recheck {run.name}", flush=True)
+            else:
+                answer = session.ask(prompt, "implement")
+                evidence = recovery.Evidence(run, None, answer, session.calls)
+                proposal = parse(answer)
         if mission:
             check_stage(workspace, sources)
-            try:
-                with progress.observe(session, prompt) if progress else nullcontext():
-                    receipt = session.mission(prompt)
-            except MissionStopped as failure:
-                if progress:
-                    progress.update("stopped", task=failure.task, stopReason=failure.reason)
-                raise
-            except MissionRejected as rejection:
-                reason = record_rejection(run, candidate.base, candidate.files, rejection.task, prompt, rejection.calls)
-                if reason:
-                    if progress:
-                        progress.update("stopped", task=rejection.task, reviewNote=reason)
-                    raise RuntimeError(reason) from None
-                raise
-            if progress:
-                progress.approved(receipt)
-            answer = receipt["reports"][-1]
-        else:
-            answer = session.ask(prompt, "implement")
-        # Preserve the reviewed response even if the disposable session fails to close.
-        evidence = recovery.Evidence(run, receipt, answer, session.calls)
-    _finish(root, candidate, sources, task, mode, progress, evidence)
+    except (KeyboardInterrupt, RuntimeError, OSError, ValueError):
+        if progress and evidence:
+            progress.update("stopped", retryDraft=evidence.retry_target(root, candidate, None))
+        raise
+    _finish(root, candidate, proposal, mode, progress, evidence)
 
 
 def recheck(root, run, original, watch=False, watch_chat=False):
@@ -234,23 +255,23 @@ def recheck(root, run, original, watch=False, watch_chat=False):
         if progress:
             progress.approved(receipt)
         evidence = recovery.Evidence(run, receipt, receipt["reports"][-1], receipt["task"]["callsUsed"])
-        _finish(root, candidate, sources, saved.goal, "full", progress, evidence, saved)
-
-
-def _finish(root, candidate, sources, task, mode, progress, evidence, saved=None):
-    run, receipt = evidence.run, evidence.receipt
-    proposal = parse(evidence.answer)
-    if receipt is not None:
-        if saved is None:
-            check_stage(run / "workspace", sources)
+        proposal = parse(evidence.answer)
         _match_locations(sources, proposal["edits"], receipt["sourceCheck"]["edits"])
-    candidate.apply(proposal["edits"])
-    diff = candidate.diff()
-    evidence.save_diff(candidate, task, diff, saved)
-    if receipt is not None and saved is None:
-        print(f"To repeat verification without Codex, run ./ratchet develop --recheck {run.name}", flush=True)
+        _finish(root, candidate, proposal, "full", progress, evidence, saved)
+
+
+def _finish(root, candidate, proposal, mode, progress, evidence, saved=None):
+    run, receipt = evidence.run, evidence.receipt
+    try:
+        candidate.apply(proposal["edits"])
+        diff = candidate.diff()
+        evidence.match_diff(diff, saved)
+    except (KeyboardInterrupt, RuntimeError, OSError, ValueError):
+        if progress:
+            progress.update("stopped", retryDraft=evidence.retry_target(root, candidate, saved))
+        raise
     if progress:
-        progress.update("verifying", title=proposal["title"], summary=proposal["summary"], diff=diff)
+        progress.update("verifying", checkStage=None, title=proposal["title"], summary=proposal["summary"], diff=diff)
     print(f"Checking the proposed change ({mode})...", flush=True)
     if progress:
         try:

@@ -233,6 +233,55 @@ async function checkVerification(page, poll, visible, fits) {
   await hidden()
 }
 
+async function checkPreparation(page, poll, visible, fits) {
+  const applying = { ...run, updated: now + 240000, task: patch.task, chat: ['Saved plan'],
+    stage: 'applying', checkStage: 'prepare' }
+  const stopped = { ...applying, stage: 'stopped' }
+  const retry = page.locator('#retry')
+  const unavailable = async () => {
+    assert.ok(await retry.isHidden())
+    assert.equal(await page.textContent('#retryCommand'), '')
+    assert.doesNotMatch(await retry.textContent(), /approved Codex patch/)
+  }
+  const available = async id => {
+    await visible('#stage', 'Stopped · Local patch preparation')
+    await visible('#retry', 'Ratchet saved the approved Codex patch')
+    await visible('#retry', 'Local preparation stopped before verification')
+    await visible('#retry', 'No new Codex calls')
+    assert.equal(await page.textContent('#retryCommand'), './ratchet develop --recheck ' + id)
+    assert.equal(await page.locator('#proof[data-passed], #chatActivity:visible, #proposal:visible').count(), 0)
+    assert.ok(await fits())
+  }
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await poll(applying)
+  await visible('#stage', 'Preparing the patch locally')
+  await visible('#chatActivity', 'Preparing the patch locally')
+  await unavailable()
+  // Model approval alone is insufficient without a saved, matching checkpoint.
+  await poll(stopped)
+  await visible('#stage', 'Mission stopped')
+  await unavailable()
+  await poll({ ...stopped, retryDraft: 'draft-watch' })
+  await available('draft-watch')
+  await poll({ ...stopped, retryDraft: 'draft-other' })
+  await visible('#stage', 'Mission stopped')
+  await unavailable()
+
+  await page.setViewportSize({ width: 320, height: 640 })
+  const replay = { ...stopped, recheckOf: 'draft-original', retryDraft: 'draft-original' }
+  await poll(replay)
+  await available('draft-original')
+  await poll({ ...replay, retryDraft: 'draft-watch' })
+  await visible('#stage', 'Mission stopped')
+  await unavailable()
+  await poll(replay)
+  await available('draft-original')
+  await poll({ ...replay, checkStage: 'proof' })
+  await visible('#stage', 'Stopped · Rattle proofs and verdict')
+  await visible('#retry', 'Run full verification')
+  assert.doesNotMatch(await retry.textContent(), /Local preparation/)
+}
+
 // Use a different context from the signed-in chat. Every request stays in the fixture.
 export async function checkDevelopWatch(browser) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
@@ -398,6 +447,7 @@ export async function checkDevelopWatch(browser) {
     await checkSavedChat(page, poll, visible, fits)
     await checkRecheck(page, poll, visible, fits)
     await checkVerification(page, poll, visible, fits)
+    await checkPreparation(page, poll, visible, fits)
     assert.ok(requests.every(auth => auth === 'Bearer ' + key))
     assert.ok(!(await page.content()).includes(key))
     assert.deepEqual(errors, [])

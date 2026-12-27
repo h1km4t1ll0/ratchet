@@ -36,16 +36,27 @@ class Evidence:
         save_private(self.run / name, data)
         self._files[name] = data
 
-    def save_diff(self, candidate, goal, diff, saved):
+    def checkpoint(self, candidate, goal, diff):
+        """Publish the manifest last. A partial write cannot authorize a recheck."""
         raw = diff.encode()
-        if saved and raw != saved.diff:
-            raise ValueError("The reconstructed diff differs from the original mission.")
         self._save("change.diff", raw)
-        if self.receipt is not None and saved is None:
-            metadata = dict(version=1, draft=self.run.name, base=candidate.base, files=candidate.files,
-                            goal=goal, runId=self.receipt["task"]["runId"])
-            self._save("recheck.json", _record(metadata, self._files["mission.json"],
-                                               self._files["response.json"], raw))
+        metadata = dict(version=1, draft=self.run.name, base=candidate.base, files=candidate.files,
+                        goal=goal, runId=self.receipt["task"]["runId"])
+        self.check()
+        self._save("recheck.json", _record(metadata, self._files["mission.json"],
+                                           self._files["response.json"], raw))
+
+    def match_diff(self, diff, saved):
+        raw = diff.encode()
+        if self.receipt is None:
+            self._save("change.diff", raw)
+            return
+        expected = saved.diff if saved else self._files["change.diff"]
+        if raw != expected:
+            raise ValueError("The reconstructed diff differs from the original mission.")
+        if saved:
+            self._save("change.diff", raw)
+        self.check()
 
     def check(self):
         with directory(self.run.absolute()) as folder:

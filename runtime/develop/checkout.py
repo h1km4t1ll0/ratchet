@@ -233,6 +233,16 @@ class Checkout:
         self._check()
         return self._current.copy()
 
+    def preview(self, edits) -> str:
+        """Derive a reviewed diff without trusting the checkout exposed during research."""
+        self.check_base()
+        with tempfile.TemporaryDirectory(prefix="preview-", dir=self.path.parent) as tmp:
+            clean = Checkout(self._root, Path(tmp), self.files)
+            if clean.base != self.base or clean.sources() != self._original:
+                raise ValueError("Source revision changed during research.")
+            clean.apply(edits)
+            return clean.diff()
+
     def apply(self, edits):
         if self._committed:
             raise ValueError("Draft already committed.")

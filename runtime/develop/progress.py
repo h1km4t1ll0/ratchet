@@ -195,7 +195,7 @@ class Progress:
                     and task.get("reviewState") == "approved"
                     and isinstance(reports, list) and len(reports) == 4):
                 chat = reports[:3]
-        self.update("applying", task=task, reports=chat, reviewNote=task["reviewNote"])
+        self.update("applying", task=task, reports=chat, reviewNote=task["reviewNote"], checkStage="prepare")
 
     def _sample(self, session, prompt, stop):
         # Both reads share the original four-second poll budget. A failed

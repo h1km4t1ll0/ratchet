@@ -24,6 +24,8 @@ const checks = new Map([
   ['proof', 'Rattle proofs and verdict'],
   ['tests', 'Offline engine tests'],
 ])
+const retryNote = byId('retry').querySelector('p')
+const verificationNote = retryNote.textContent
 const phases = ['Plan the change', 'Locate the edit', 'Check edge cases', 'Propose the patch']
 const roles = ['Planner', 'Source researcher', 'Boundary researcher', 'Implementer', 'Reviewer']
 const limits = [4, 4, 4, 2, 2]
@@ -136,7 +138,7 @@ function showBudget(task, recheckOf) {
 function retryCommand({ stage, mode, checkStage, retryDraft, recheckOf, branch }) {
   if (!validDraft(retryDraft) || (recheckOf ? retryDraft !== recheckOf : branch !== 'hex/' + retryDraft))
     return ''
-  const interrupted = stage === 'stopped' && checks.has(checkStage)
+  const interrupted = stage === 'stopped' && (checkStage === 'prepare' || checks.has(checkStage))
   const partial = stage === 'ready' && mode === 'interface' && (checkStage == null || checkStage === 'interface')
   return interrupted || partial ? './ratchet develop --recheck ' + retryDraft : ''
 }
@@ -235,8 +237,12 @@ function savedReport(message, index) {
   return article
 }
 
+function stageName({ stage, checkStage }) {
+  return stage === 'applying' && checkStage === 'prepare' ? 'Preparing the patch locally' : stages.get(stage)
+}
+
 function activity(run) {
-  if (run.stage !== 'mission') return stages.get(run.stage)
+  if (run.stage !== 'mission') return stageName(run)
   const task = run.task
   if (!task) return 'Waiting for the mission plan'
   if (task.reviewState === 'checking') return 'Reviewer · Checking the patch'
@@ -306,6 +312,11 @@ function display() {
   const alert = error || (stale ? 'No heartbeat' : '')
   changeMission(run)
   const command = run && !alert ? retryCommand(run) : ''
+  const retryPreparation = command && run.checkStage === 'prepare'
+  text(retryNote, retryPreparation
+    ? 'Ratchet saved the approved Codex patch. Local preparation stopped before verification. ' +
+      'Retry in your terminal. No new Codex calls.'
+    : verificationNote)
   set('retryCommand', command)
   byId('retry').hidden = !command
   document.body.toggleAttribute('data-live', live)
@@ -335,14 +346,15 @@ function display() {
   byId('pendingCheck').hidden = terminal && run.mode === 'full'
   const researching = run.stage === 'mission'
   const check = !alert && checks.get(run.checkStage)
-  const stage = check && run.stage === 'verifying' ? 'Verifying · ' + check
+  const stage = retryPreparation ? 'Stopped · Local patch preparation'
+    : check && run.stage === 'verifying' ? 'Verifying · ' + check
     : check && run.stage === 'stopped' ? 'Stopped · ' + check
     : researching && run.recheckOf ? 'Loading saved reports'
     : researching && task.reviewState === 'checking' ? 'Reviewing the patch'
     : researching && task.reviewState === 'repairing' ? 'Correcting the patch'
     : researching && task.partner ? 'Parallel research'
     : run.stage === 'ready' && run.mode === 'interface' ? 'Unverified draft'
-    : stages.get(run.stage)
+    : stageName(run)
   set('stage', !terminal && alert ? 'Last known progress' : stage)
   set('duration', elapsed(run.started, run.updated) + ' elapsed')
   set('updated', 'Updated ' + stamp.format(run.updated))

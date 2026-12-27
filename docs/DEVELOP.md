@@ -81,17 +81,19 @@ The mission uses the same phase checkpoints as a [chat task](TASKS.md), with a s
 
 ## Repeat verification without Codex
 
-If Docker stopped during the build or the first run checked only interfaces, use the original mission's directory name. Ratchet prints this command once the reviewed edit has matched the selected files.
+If cleanup failed, the original checkout changed, Docker stopped during the build or the first run checked only interfaces, use the original mission's directory name.
 
 ```sh
 ./ratchet develop --recheck draft-example
 ```
 
-Run it at the same committed `HEAD`. The command checks the saved goal, ordered file selection, receipt, provider count and final response. It reconstructs the literal edits from committed sources in a new private checkout and compares the diff byte for byte before running the full Rattle verdict and offline tests. It never uses the old checkout, starts a new model session or applies a change to your project.
+Ratchet prints this command after it saves the reviewed patch. Before closing the model session, the host checks the staged files and edit locations, builds the diff in a temporary copy of the committed revision and saves the checkpoint. Only then does it try to apply the edits in the original checkout. If someone edited that checkout during research, the run stops and leaves their changes alone.
+
+Run the command at the same committed `HEAD`. It checks the saved goal, ordered file selection, receipt, provider count and final response. It reconstructs the literal edits from committed sources in a new private checkout and compares the diff byte for byte before running the full Rattle verdict and offline tests. It never uses the old checkout, starts a new model session or applies a change to your project.
 
 The original run stays intact. A successful recheck gets its own branch and `PR.md`. If verification stops again, repeat the command with the **original** name. Add `--watch` or `--watch-chat` to share this attempt with the local viewer. The calls and review belong to the original mission.
 
-The viewer shows which check is running. If a check stops, open `checks.log` in the new run directory for details. The viewer keeps compiler output private. It offers the retry command if the saved inputs are intact and `HEAD` still matches the mission when verification ends. A retry always starts verification from the beginning.
+The viewer shows when local patch preparation stops before verification. Once the checks start, the viewer shows the current step and keeps compiler output private in `checks.log`. It offers the retry command if the saved inputs are intact and `HEAD` still matches the mission when the run ends. A retry always starts verification from the beginning.
 
 Only approved missions with a complete `recheck.json`, `mission.json`, `response.json` and `change.diff` can be rechecked. Older drafts without the checkpoint, ordinary proposals and interrupted model requests are ineligible. Keep these files private. The checksum detects mixed or damaged files. Anyone who can replace all four files can also replace the checksum.
 
