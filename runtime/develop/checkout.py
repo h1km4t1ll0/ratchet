@@ -220,9 +220,12 @@ class Checkout:
     def _entries(self):
         return _git(self.path, "ls-files", "-v", "--stage", "-z")
 
-    def _check(self):
+    def check_base(self):
         if _head(self._root) != self.base:
             raise ValueError("Source HEAD changed.")
+
+    def _check(self):
+        self.check_base()
         if _manifest(self.path) != self._expected or self._entries() != self._index:
             raise ValueError("Unexpected checkout changes.")
 
@@ -259,8 +262,7 @@ class Checkout:
                 _git(self.path, "update-index", "--cacheinfo", self._modes[name], oid.decode().strip(), name)
         tree = _git(self.path, "write-tree").decode().strip()
         tip = _git(self.path, "commit-tree", tree, "-p", self.base, data=(title + "\n").encode()).decode().strip()
-        if _head(self._root) != self.base:
-            raise ValueError("Source HEAD changed.")
+        self.check_base()
         _git(self.path, "update-ref", "refs/heads/" + self.branch, tip, self.base)
         self._committed = True
         self._expected = _manifest(self.path)

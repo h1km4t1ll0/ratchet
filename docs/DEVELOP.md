@@ -91,6 +91,8 @@ Run it at the same committed `HEAD`. The command checks the saved goal, ordered 
 
 The original run stays intact. A successful recheck gets its own branch and `PR.md`. If verification stops again, repeat the command with the **original** name. Add `--watch` or `--watch-chat` to share this attempt with the local viewer. The calls and review belong to the original mission.
 
+The viewer shows which check is running. If a check stops, open `checks.log` in the new run directory for details. The viewer keeps compiler output private. It offers the retry command if the saved inputs are intact and `HEAD` still matches the mission when verification ends. A retry always starts verification from the beginning.
+
 Only approved missions with a complete `recheck.json`, `mission.json`, `response.json` and `change.diff` can be rechecked. Older drafts without the checkpoint, ordinary proposals and interrupted model requests are ineligible. Keep these files private. The checksum detects mixed or damaged files. Anyone who can replace all four files can also replace the checksum.
 
 ## Review a result

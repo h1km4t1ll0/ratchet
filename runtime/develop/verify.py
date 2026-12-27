@@ -8,6 +8,14 @@ import tempfile
 import time
 
 
+_STEPS = {
+    "setup": "Proof kit setup",
+    "interface": "Interface export",
+    "proof": "Engine proof and verdict",
+    "tests": "Offline engine tests",
+}
+
+
 INTERFACE = """
 core="--interface /proof/core.rti --codegen-interface /proof/core.rtc"
 /rattle interface --crate-name gate --output gate.rti --codegen-output gate.rtc \
@@ -42,12 +50,14 @@ def _cancel(child):
         child.wait(timeout=5)
 
 
-def verify(root: Path, checkout: Path, run: Path, mode: str):
+def verify(root: Path, checkout: Path, run: Path, mode: str, *, on_stage=None):
     if mode not in ("interface", "full"):
         raise ValueError("Choose interface or full verification.")
     env = {k: os.environ[k] for k in ("PATH", "HOME", "USER", "TMPDIR", "LANG") if k in os.environ}
     with (run / "checks.log").open("xb") as log, tempfile.TemporaryDirectory(dir=run) as tmp:
-        def check(argv, timeout):
+        def check(stage, argv, timeout):
+            if on_stage is not None:
+                on_stage(stage)
             try:
                 child = subprocess.Popen(argv, cwd=root, env=env, stdin=subprocess.DEVNULL,
                                          stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
@@ -58,12 +68,13 @@ def verify(root: Path, checkout: Path, run: Path, mode: str):
                     raise
                 if status:
                     raise subprocess.CalledProcessError(status, argv)
-            except (OSError, subprocess.SubprocessError):
-                raise RuntimeError("Verification failed. Inspect checks.log in the run directory.") from None
+            except (OSError, subprocess.SubprocessError) as error:
+                reason = "timed out" if isinstance(error, subprocess.TimeoutExpired) else "failed"
+                raise RuntimeError(f"{_STEPS[stage]} {reason}. Inspect checks.log in the run directory.") from None
 
         # Use the host checkout's pinned toolchain and harness. The candidate
         # only supplies inputs mounted read-only inside the compiler container.
-        check(["scripts/proof-kit"], 900)
+        check("setup", ["scripts/proof-kit"], 900)
         work = Path(tmp)
         command = [
             "docker", "run", "--rm", "--init", "--platform", "linux/amd64", "--network", "none",
@@ -75,12 +86,12 @@ def verify(root: Path, checkout: Path, run: Path, mode: str):
         # Bound the container independently in case the daemon loses the client.
         image = ["ubuntu:24.04", "timeout", "--kill-after=5s"]
         if mode == "interface":
-            check(command + ["--memory=720m", "--tmpfs", "/work:rw,size=80m,mode=1777",
-                             *image, "170s", "sh", "-ec", INTERFACE], 180)
+            check("interface", command + ["--memory=720m", "--tmpfs", "/work:rw,size=80m,mode=1777",
+                                          *image, "170s", "sh", "-ec", INTERFACE], 180)
             return
-        check(command + ["-v", f"{root}/scripts/verify-engine:/verify:ro", "-v", f"{work}:/work",
-                         *image, "2690s", "sh", "/verify"], 2700)
+        check("proof", command + ["-v", f"{root}/scripts/verify-engine:/verify:ro", "-v", f"{work}:/work",
+                                  *image, "2690s", "sh", "/verify"], 2700)
         engine = work / "ratchet"
         if engine.is_symlink() or not engine.is_file() or not os.access(engine, os.X_OK):
-            raise RuntimeError("The verdict did not produce an executable.")
-        check(["sh", "tests/offline-engine.sh", "--engine", str(engine)], 1200)
+            raise RuntimeError("The verdict did not produce an executable. Inspect checks.log in the run directory.")
+        check("tests", ["sh", "tests/offline-engine.sh", "--engine", str(engine)], 1200)

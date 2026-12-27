@@ -150,6 +150,11 @@ class Progress:
         while not self.done.wait(6):
             self.update()
 
+    def checking(self, stage):
+        # Never pass commands, compiler output or exceptions to the viewer.
+        if stage in ("setup", "interface", "proof", "tests"):
+            self.update(checkStage=stage)
+
     def update(self, stage=None, *, task=None, reports=None, **fields):
         with self.lock:
             if stage:

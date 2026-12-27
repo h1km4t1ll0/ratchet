@@ -74,7 +74,7 @@ body[data-ready] .hex { background-position: 97% center }
 #request summary:hover { color: var(--ink) }
 #description { margin-top: 6px; white-space: pre-wrap; unicode-bidi: plaintext }
 .activity { flex-wrap: wrap; gap: 5px 20px; margin-top: 15px }
-#recheck {
+#recheck, #retry {
   margin-bottom: 24px;
   padding: 12px 16px;
   background: var(--panel);
@@ -82,6 +82,18 @@ body[data-ready] .hex { background-position: 97% center }
 }
 #recheckOf { font: 14px/1.5 var(--code); color: #9dc5ff }
 #recheck p { margin-top: 4px; font-size: 14px; color: var(--muted) }
+#retry p { font-size: 14px }
+#retryCommand {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 8px;
+  font: 14px/1.5 var(--code);
+  color: #9dc5ff;
+  cursor: text;
+  -webkit-user-select: all;
+  user-select: all;
+}
 #warning {
   color: #ffd0a1;
   border-left: 3px solid var(--orange);

@@ -10,7 +10,7 @@ import stat
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_develop as fixtures
@@ -158,9 +158,10 @@ class Recheck(unittest.TestCase):
             (self.original / name).rename(self.root / name)
         run = self.fresh()
         self.recheck(run, watch=True)
-        self.verify.assert_called_once_with(self.root, run / "checkout", run, "full")
+        self.verify.assert_called_once_with(self.root, run / "checkout", run, "full", on_stage=ANY)
         view = json.loads((run / "progress.json").read_bytes())
         self.assertEqual((view["stage"], view["mode"], view["recheckOf"]), ("ready", "full", self.original.name))
+        self.assertNotIn("retryDraft", view)
         self.assertEqual(view["revision"], self.git("rev-parse", "HEAD", folder=run / "checkout"))
         self.assertEqual(view["diff"], (self.original / "change.diff").read_text())
         for key in ("chat", "reviewKey", "prompt"):
@@ -172,18 +173,64 @@ class Recheck(unittest.TestCase):
         for failure in (RuntimeError("Proof failed"), KeyboardInterrupt()):
             with self.subTest(failure=failure):
                 run = self.fresh()
-                self.verify.side_effect = failure
+                def stop(*_, on_stage):
+                    on_stage("setup")
+                    on_stage("proof")
+                    raise failure
+
+                self.verify.side_effect = stop
                 with self.assertRaises(type(failure)):
                     self.recheck(run, watch_chat=True)
-                self.verify.assert_called_once_with(self.root, run / "checkout", run, "full")
+                self.verify.assert_called_once_with(self.root, run / "checkout", run, "full", on_stage=ANY)
                 self.verify.reset_mock()
                 self.assertEqual(self.git("rev-parse", "HEAD", folder=run / "checkout"), self.base)
                 self.assertFalse((run / "PR.md").exists())
                 view = json.loads((run / "progress.json").read_bytes())
                 self.assertEqual((view["stage"], view["recheckOf"]), ("stopped", self.original.name))
+                self.assertEqual((view["checkStage"], view["retryDraft"]), ("proof", self.original.name))
+                self.assertNotIn("Proof failed", json.dumps(view))
                 self.assertNotIn("revision", view)
                 reports = json.loads((self.original / "mission.json").read_bytes())["reports"]
                 self.assertEqual(view["chat"], reports[:3])
+
+    def test_only_intact_verified_inputs_offer_the_recheck_command(self):
+        for mode, damaged in (("interface", False), ("full", False), ("full", True)):
+            with self.subTest(mode=mode, damaged=damaged):
+                run = self.fresh()
+                self.session.mission.side_effect = mission_receipt
+                self.session.calls = 7
+
+                def check(*_, on_stage):
+                    on_stage("setup")
+                    on_stage(mode if mode == "interface" else "tests")
+                    if mode == "full":
+                        if damaged:
+                            (run / "change.diff").write_text("stale")
+                        raise RuntimeError("private test log")
+
+                self.verify.side_effect = check
+                with self.assertRaises(RuntimeError) if mode == "full" else nullcontext():
+                    develop.propose(self.root, run, [SOURCE], "Fix the counter", mode, mission=True, watch=True)
+                data = json.loads((run / "progress.json").read_text())
+                self.assertEqual(data.get("retryDraft"), None if damaged else run.name)
+                self.assertNotIn("private test log", json.dumps(data))
+
+    def test_interrupted_check_does_not_suggest_a_retry_on_a_new_head(self):
+        self.prepare()
+        run = self.fresh()
+
+        def stop(*_, on_stage):
+            on_stage("proof")
+            self.git("commit", "--allow-empty", "-qm", "Concurrent commit")
+            raise KeyboardInterrupt()
+
+        self.verify.side_effect = stop
+        with self.assertRaises(KeyboardInterrupt):
+            self.recheck(run, watch=True)
+        view = json.loads((run / "progress.json").read_bytes())
+        self.assertEqual((view["stage"], view["checkStage"]), ("stopped", "proof"))
+        self.assertIsNone(view.get("retryDraft"))
+        self.assertFalse((run / "PR.md").exists())
 
     def test_late_candidate_edit_invalidates_the_verdict(self):
         self.prepare()

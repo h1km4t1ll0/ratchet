@@ -8,6 +8,7 @@ const text = (element, value) => {
 }
 const set = (id, value) => text(byId(id), value)
 const validCount = n => Number.isSafeInteger(n) && n >= 0
+const validDraft = id => typeof id === 'string' && /^draft-[A-Za-z0-9_-]{1,64}$/.test(id)
 const short = sha => typeof sha === 'string' ? sha.slice(0, 12) : ''
 const stages = new Map([
   ['starting', 'Preparing checkout'],
@@ -16,6 +17,12 @@ const stages = new Map([
   ['verifying', 'Checking the patch'],
   ['ready', 'Ready for review'],
   ['stopped', 'Mission stopped'],
+])
+const checks = new Map([
+  ['setup', 'Rattle inputs'],
+  ['interface', 'Interface export'],
+  ['proof', 'Rattle proofs and verdict'],
+  ['tests', 'Offline engine tests'],
 ])
 const phases = ['Plan the change', 'Locate the edit', 'Check edge cases', 'Propose the patch']
 const roles = ['Planner', 'Source researcher', 'Boundary researcher', 'Implementer', 'Reviewer']
@@ -126,11 +133,20 @@ function showBudget(task, recheckOf) {
     : recheckOf ? 'No saved usage reported' : 'No usage reported yet')
 }
 
-function showProof({ stage, mode }, live) {
+function retryCommand({ stage, mode, checkStage, retryDraft, recheckOf, branch }) {
+  if (!validDraft(retryDraft) || (recheckOf ? retryDraft !== recheckOf : branch !== 'hex/' + retryDraft))
+    return ''
+  const interrupted = stage === 'stopped' && checks.has(checkStage)
+  const partial = stage === 'ready' && mode === 'interface' && (checkStage == null || checkStage === 'interface')
+  return interrupted || partial ? './ratchet develop --recheck ' + retryDraft : ''
+}
+
+function showProof({ stage, mode, checkStage }, live) {
   const ready = stage === 'ready'
   const full = mode === 'full'
   const verifying = live && stage === 'verifying'
   const message = stage === 'stopped' ? 'Stopped without a verified draft.'
+    : verifying && checks.has(checkStage) ? checks.get(checkStage) + ' in progress.'
     : !full ? (ready ? 'Interfaces checked. ' : verifying ? 'Checking interfaces. ' : 'Interface only. ') +
       'Engine proof, verdict and offline tests pending.'
     : ready ? 'Engine proof, verdict and offline tests passed.'
@@ -289,6 +305,9 @@ function display() {
   const live = !!run && !terminal && !error && !stale
   const alert = error || (stale ? 'No heartbeat' : '')
   changeMission(run)
+  const command = run && !alert ? retryCommand(run) : ''
+  set('retryCommand', command)
+  byId('retry').hidden = !command
   document.body.toggleAttribute('data-live', live)
   document.body.toggleAttribute('data-ready', run?.stage === 'ready' && run.mode === 'full')
   document.body.toggleAttribute('data-alert', !!alert)
@@ -315,7 +334,10 @@ function display() {
   const task = run.task || {}
   byId('pendingCheck').hidden = terminal && run.mode === 'full'
   const researching = run.stage === 'mission'
-  const stage = researching && run.recheckOf ? 'Loading saved reports'
+  const check = !alert && checks.get(run.checkStage)
+  const stage = check && run.stage === 'verifying' ? 'Verifying · ' + check
+    : check && run.stage === 'stopped' ? 'Stopped · ' + check
+    : researching && run.recheckOf ? 'Loading saved reports'
     : researching && task.reviewState === 'checking' ? 'Reviewing the patch'
     : researching && task.reviewState === 'repairing' ? 'Correcting the patch'
     : researching && task.partner ? 'Parallel research'
@@ -351,7 +373,7 @@ async function refresh() {
       if (run !== null && (!stages.has(run?.stage) || !validCount(run.started) || !validCount(run.updated)
           || !Number.isFinite(new Date(run.updated).getTime()) || !['full', 'interface'].includes(run.mode)
           || !Array.isArray(run.files) || typeof run.branch !== 'string' || typeof run.goal !== 'string'
-          || (run.recheckOf !== undefined && (typeof run.recheckOf !== 'string' || !/^draft-[A-Za-z0-9_-]{1,64}$/.test(run.recheckOf)))
+          || (run.recheckOf !== undefined && !validDraft(run.recheckOf))
           || (run.diff != null && typeof run.diff !== 'string'))) throw Error()
       snapshot = run
       error = ''

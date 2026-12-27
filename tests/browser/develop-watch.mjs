@@ -155,6 +155,84 @@ async function checkRecheck(page, poll, visible, fits) {
   assert.ok(!(await page.textContent('body')).includes('Saved plan'))
 }
 
+async function checkVerification(page, poll, visible, fits) {
+  const retryDraft = 'draft-watch'
+  const current = { ...patch, updated: now + 150000, retryDraft }
+  const stopped = { ...current, stage: 'stopped', checkStage: 'proof' }
+  const command = page.locator('#retryCommand')
+  const hidden = async () => {
+    assert.ok(await page.locator('#retry').isHidden())
+    assert.equal(await command.textContent(), '')
+  }
+  const shown = async id => {
+    await visible('#retry', 'No new Codex calls')
+    assert.equal(await command.textContent(), './ratchet develop --recheck ' + id)
+    assert.ok(await fits())
+  }
+  for (const [checkStage, name] of [
+    ['setup', 'Rattle inputs'], ['interface', 'Interface export'],
+    ['proof', 'Rattle proofs and verdict'], ['tests', 'Offline engine tests'],
+  ]) {
+    await poll({ ...current, checkStage, mode: checkStage === 'interface' ? 'interface' : 'full' })
+    await visible('#stage', 'Verifying · ' + name)
+    await hidden()
+    assert.equal(await page.locator('#proof[data-passed]').count(), 0)
+  }
+  await poll({ ...current, checkStage: 'tests', updated: now - 30000 })
+  await visible('#status', 'No heartbeat')
+  assert.doesNotMatch(await page.innerText('#mission'), /Offline engine tests/)
+  await hidden()
+  await poll(stopped)
+  await visible('#stage', 'Stopped · Rattle proofs and verdict')
+  await visible('#proof', 'Stopped without a verified draft')
+  assert.equal(await page.locator('#proof[data-passed], #retry :is(button,input,form,a)').count(), 0)
+  await shown(retryDraft)
+  await command.click()
+  assert.equal(await page.evaluate(() => getSelection().toString()), await command.textContent())
+  await poll(null, 503)
+  await visible('#status', 'Disconnected')
+  await hidden()
+  await poll({ ...current, stage: 'ready', mode: 'interface', checkStage: null })
+  await visible('#stage', 'Unverified draft')
+  await shown(retryDraft)
+  await poll({ ...current, stage: 'ready', checkStage: 'tests' })
+  await visible('#proof[data-passed]', 'passed')
+  await hidden()
+
+  await page.setViewportSize({ width: 320, height: 640 })
+  const source = 'draft-' + 'Z'.repeat(64)
+  const recheck = { ...stopped, recheckOf: source, retryDraft: source }
+  await poll(recheck)
+  await visible('#recheck', source)
+  await shown(source)
+  // A retry must use the original draft, even when the new branch matches a different ID.
+  await poll({ ...recheck, retryDraft, checkStage: 'tests' })
+  await visible('#stage', 'Stopped · Offline engine tests')
+  await hidden()
+  for (const [index, fields] of [
+    { checkStage: undefined }, { checkStage: injection }, { retryDraft: undefined },
+    { retryDraft: 'draft-other' }, { retryDraft: [retryDraft] },
+    ...[source + 'x', 'draft-a;echo unsafe', 'draft-z\nls', 'draft-../bad', 'draft-' + injection]
+      .map(value => ({ retryDraft: value, branch: 'hex/' + value })),
+  ].entries()) {
+    const goal = 'Invalid retry ' + index
+    await poll({ ...stopped, ...fields, goal })
+    await visible('#goal', goal)
+    await hidden()
+    assert.equal(await page.locator('#mission img, #mission [onerror]').count(), 0)
+  }
+  await poll(stopped)
+  await shown(retryDraft)
+  await poll({ ...run, branch: 'hex/draft-new', updated: current.updated })
+  await visible('#branch', 'hex/draft-new')
+  await hidden()
+  await poll(stopped)
+  await shown(retryDraft)
+  await poll(null, 403)
+  await visible('#status', 'Access denied')
+  await hidden()
+}
+
 // Use a different context from the signed-in chat. Every request stays in the fixture.
 export async function checkDevelopWatch(browser) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
@@ -319,6 +397,7 @@ export async function checkDevelopWatch(browser) {
     assert.equal(await page.locator('#proof[data-passed], #review[data-approved]').count(), 0)
     await checkSavedChat(page, poll, visible, fits)
     await checkRecheck(page, poll, visible, fits)
+    await checkVerification(page, poll, visible, fits)
     assert.ok(requests.every(auth => auth === 'Bearer ' + key))
     assert.ok(!(await page.content()).includes(key))
     assert.deepEqual(errors, [])

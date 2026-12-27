@@ -53,6 +53,20 @@ class Evidence:
                 if read_private(folder, name, len(data)) != data:
                     raise ValueError("Review material changed during verification.")
 
+    def retry_target(self, root, candidate, saved):
+        # A long verification can outlive the original run directory. Never
+        # suggest a command for deleted, damaged or replaced evidence.
+        try:
+            candidate.check_base()
+            if saved is not None:
+                return saved.draft if load(root, saved.draft) == saved else None
+            if "recheck.json" in self._files and DRAFT.fullmatch(self.run.name):
+                self.check()
+                return self.run.name
+        except (ValueError, OSError):
+            pass
+        return None
+
 
 @dataclass(frozen=True)
 class SavedMission:

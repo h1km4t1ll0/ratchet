@@ -165,9 +165,11 @@ class Develop(unittest.TestCase):
     def test_mission_view_is_opt_in_and_cannot_turn_an_interface_check_into_a_verdict(self):
         self.session.mission.side_effect = mission_receipt
         self.session.calls = 7
-        def verify_stage(*_):
+        def verify_stage(*_, on_stage):
+            on_stage("interface")
             data = json.loads((self.run / "progress.json").read_text())
             self.assertEqual(data["stage"], "verifying")
+            self.assertEqual(data["checkStage"], "interface")
             self.assertNotIn("revision", data)
             self.assertNotIn("reviewKey", data["task"])
             self.assertNotIn("prompt", data["task"])

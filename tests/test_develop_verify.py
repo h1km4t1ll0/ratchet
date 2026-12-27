@@ -44,10 +44,10 @@ class Verification(unittest.TestCase):
         self.addCleanup(stub.stop)
         return stub.start()
 
-    def verify(self, mode="full"):
+    def verify(self, mode="full", **options):
         with patch.dict(os.environ, {"RATCHET_KEY": "private", "DOCKER_HOST": "remote",
                                      "CODEX_HOME": "private", "PYTHONPATH": "untrusted"}):
-            verifier.verify(self.root, self.checkout, self.run_dir, mode)
+            verifier.verify(self.root, self.checkout, self.run_dir, mode, **options)
 
     def invoke(self, argv, *, cwd, env, stdin, stdout, stderr, start_new_session):
         self.assertEqual(cwd, self.root)
@@ -105,21 +105,41 @@ class Verification(unittest.TestCase):
         ]
 
     def test_invalid_mode_or_existing_log_stops_before_any_command(self):
+        on_stage = Mock()
         with self.assertRaises(ValueError):
-            self.verify("full; other")
+            self.verify("full; other", on_stage=on_stage)
         self.assertFalse(self.log.exists())
         self.log.write_bytes(b"previous run")
         with self.assertRaises(FileExistsError):
-            self.verify()
+            self.verify(on_stage=on_stage)
         self.assertEqual(self.log.read_bytes(), b"previous run")
         self.assertEqual(self.commands, [])
+        on_stage.assert_not_called()
+
+    def test_stages_are_announced_just_before_each_command(self):
+        for mode, expected in (("interface", ["setup", "interface"]), ("full", ["setup", "proof", "tests"])):
+            with self.subTest(mode=mode):
+                stages = []
+
+                def observe(stage):
+                    self.assertEqual(self.spawn.call_count, len(stages))
+                    stages.append(stage)
+
+                self.verify(mode, on_stage=observe)
+                self.assertEqual(stages, expected)
+                self.assertEqual(self.spawn.call_count, len(stages))
+                self.spawn.reset_mock()
+                self.log.unlink()
+                self.commands.clear()
 
     def test_no_tests_without_a_new_regular_executable(self):
         for variant in ("missing", "symlink", "directory", "nonexecutable"):
             with self.subTest(variant=variant):
                 self.artifact = variant
-                with self.assertRaisesRegex(RuntimeError, "executable"):
-                    self.verify()
+                stages = []
+                with self.assertRaisesRegex(RuntimeError, r"verdict.*executable.*checks\.log"):
+                    self.verify(on_stage=stages.append)
+                self.assertEqual(stages, ["setup", "proof"])
                 self.assertEqual(len(self.commands), 2)
                 self.assertFalse(self.output.parent.exists())
                 self.log.unlink()
@@ -127,16 +147,21 @@ class Verification(unittest.TestCase):
 
     def test_failure_stops_immediately_even_if_a_binary_was_written(self):
         cases = [
-            (1, OSError("setup failed")),
-            (2, subprocess.CalledProcessError(1, ["proof"])),
-            (2, subprocess.TimeoutExpired(["proof"], 2700)),
-            (3, subprocess.CalledProcessError(1, ["tests"])),
+            (["setup"], OSError("private setup detail"), "Proof kit setup failed"),
+            (["setup", "interface"], subprocess.CalledProcessError(1, ["private"]), "Interface export failed"),
+            (["setup", "proof"], subprocess.CalledProcessError(137, ["private"]), "Engine proof and verdict failed"),
+            (["setup", "proof"], subprocess.TimeoutExpired(["private"], 2700), "Engine proof and verdict timed out"),
+            (["setup", "proof", "tests"], subprocess.CalledProcessError(1, ["private"]), "Offline engine tests failed"),
         ]
-        for stage, error in cases:
-            with self.subTest(stage=stage, error=error):
+        for expected, error, message in cases:
+            with self.subTest(stage=expected[-1], error=error):
+                stage = len(expected)
                 self.failure = (stage, error)
-                with self.assertRaisesRegex(RuntimeError, "checks.log"):
-                    self.verify()
+                stages = []
+                with self.assertRaises(RuntimeError) as failure:
+                    self.verify("interface" if "interface" in expected else "full", on_stage=stages.append)
+                self.assertEqual(str(failure.exception), message + ". Inspect checks.log in the run directory.")
+                self.assertEqual(stages, expected)
                 self.assertEqual(self.spawn.call_count, stage)
                 self.spawn.reset_mock()
                 self.assertEqual(self.log.read_text().splitlines()[-1], f"step {stage}")
@@ -149,8 +174,10 @@ class Verification(unittest.TestCase):
         for stage in (1, 2, 3):
             with self.subTest(stage=stage):
                 self.failure = (stage, KeyboardInterrupt())
+                stages = []
                 with self.assertRaises(KeyboardInterrupt):
-                    self.verify()
+                    self.verify(on_stage=stages.append)
+                self.assertEqual(stages, ["setup", "proof", "tests"][:stage])
                 self.assertEqual(len(self.commands), stage)
                 active = self.children[-1]
                 self.assertEqual(self.kill.call_args_list, [

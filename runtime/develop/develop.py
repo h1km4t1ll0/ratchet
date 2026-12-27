@@ -252,7 +252,15 @@ def _finish(root, candidate, sources, task, mode, progress, evidence, saved=None
     if progress:
         progress.update("verifying", title=proposal["title"], summary=proposal["summary"], diff=diff)
     print(f"Checking the proposed change ({mode})...", flush=True)
-    verify(root, candidate.path, run, mode)
+    if progress:
+        try:
+            verify(root, candidate.path, run, mode, on_stage=progress.checking)
+        except (KeyboardInterrupt, RuntimeError, OSError):
+            progress.update("stopped", retryDraft=evidence.retry_target(root, candidate, saved))
+            raise
+        progress.update(checkStage=None)
+    else:
+        verify(root, candidate.path, run, mode)
     if candidate.diff() != diff:
         raise ValueError("Candidate changed during verification.")
     evidence.check()
@@ -260,7 +268,8 @@ def _finish(root, candidate, sources, task, mode, progress, evidence, saved=None
     draft = _draft(candidate, revision, proposal, evidence.calls, mode, receipt, saved.draft if saved else None)
     save_private(run / "PR.md", draft.encode())
     if progress:
-        progress.update("ready", revision=revision)
+        retry = {"retryDraft": evidence.retry_target(root, candidate, saved)} if mode == "interface" else {}
+        progress.update("ready", revision=revision, **retry)
     print(f"Local branch {candidate.branch} at {revision} in {candidate.path}")
     if mode == "interface":
         print("Interface only. Engine proof, verdict and offline tests are pending.")
