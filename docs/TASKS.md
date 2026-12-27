@@ -178,6 +178,8 @@ The recovery contract requires an active attempt, matching run and attempt ident
 
 The [single-worker tests](../tests/task_single_recovery.py) interrupt planning, research and synthesis after the database saves the answer. They check the evidence behind `task_single`, including ambiguous replies, older records, user cancellation, a disconnected Codex host and a pending review.
 
+One test stops the engine 23 times during a single mission. It drops the acknowledgement for each of 12 saved answers and again for each of the 11 intermediate recovery checkpoints. The scripted provider must see exactly 12 requests. All 12 answers must appear once in the original order, with no manual resume.
+
 The `task_joined` contract requires a live attempt, a matching saved partner, no outstanding partner and a confirmed primary reply. The [parallel recovery tests](../tests/task_pair_recovery.py) check both completion orders, missing and duplicate replies, outdated controls, consent, changed connections and a second crash during recovery.
 
 The `task_link` contract checks that each dependency points to an earlier available phase, follows the previous number and stays within the twelve-phase limit. The [engine](../src/tasks/dependencies.rt) checks the saved graph, excerpt count and final coverage at runtime. The [dependency tests](../tests/task_dependencies.py) check which excerpts reach each request across a restart, a delegated lookup and a long conversation. They also check that invalid stored inputs stop the task before another request.

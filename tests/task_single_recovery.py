@@ -73,6 +73,51 @@ class TaskSingleRecovery(fixture.RestartFixture):
         for finding in (ROOT, CODE, DOCS):
             self.assertIn(finding, prompts[3])
 
+    def test_lose_every_report_and_recovery_ack_in_one_twelve_phase_run(self):
+        plan = "\n".join(f"{n}. Inspect part {n}" for n in range(1, 13))
+        reports = [f"Finding from part {n}." for n in range(1, 12)] + [FINAL]
+        reports[0] = plan + "\n\n" + reports[0]
+        run = self.crash_after_append(1, reports)
+        attempts = set()
+        for phase in range(1, 13):
+            active = json.loads(self.rows["task"])
+            attempts.add(active["attempt"])
+            self.assertTrue(active["attempt"])
+            self.assertEqual(len(attempts), phase)
+            self.assertEqual((active["completed"], active["callsUsed"]), (phase - 1, phase))
+            self.assertEqual(len(self.db.requests), phase)
+            transcript = self.rows[CHAT_KEY]
+            if phase == 12:
+                break  # Recovery of the final reply has no further worker to start.
+
+            # Stop the boot scanner after its commit, before it can launch a worker.
+            saved, release = Event(), Event()
+            self.db.pause_checkpoint = dict(completed=phase), saved, release
+            try:
+                self.launch("me")
+                self.assertTrue(saved.wait(8), f"Missing recovery checkpoint {phase}")
+                self.kill()
+            finally:
+                release.set()
+            closed = json.loads(self.rows["task"])
+            self.assertEqual((closed["runId"], closed["resumeOwner"]), (run, active["resumeOwner"]))
+            self.assertNotEqual(closed["revision"], active["revision"])
+            self.assertEqual((closed["active"], closed["attempt"], closed["callsUsed"]), (0, "", phase))
+            self.assertEqual(self.rows[CHAT_KEY], transcript)
+
+            self.answer(reports[phase])
+            saved, release = Event(), Event()
+            self.db.pause_report = reports[phase], saved, release
+            try:
+                self.restart()
+                self.assertTrue(saved.wait(8), f"Missing report {phase + 1}")
+                self.kill()
+            finally:
+                release.set()
+        self.restart()
+        self.assert_finished(run, reports)
+        self.assertEqual(self.rows[CHAT_KEY], transcript)
+
     def test_middle_report_is_reused_and_only_the_remaining_phases_run(self):
         run = self.crash_after_append(2)
         header, reply = [json.loads(row) for row in self.rows[CHAT_KEY].splitlines()[-2:]]
