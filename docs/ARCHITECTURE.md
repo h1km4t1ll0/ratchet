@@ -281,6 +281,10 @@ The startup lock keeps the Stop control available while the engine lists tenants
 
 With paired investigations, a second worker can finish before the first. The [Rattle scheduler](../src/tasks/parallel.rt) saves its report and ordered tool events inside the private task record with `task-write`. They stay there until all preceding phases have published. A crashed worker without a saved result consumes its spent attempts but earns no checkpoint.
 
+Both workers can finish before the thread joining them saves progress. The second report carries the pair's private attempt ID in `held.attempt`. For an opted-in running task, [startup](../src/tasks/restart.rt) locks the tenant and task owner, checks the original revision, settings and chat, and looks for exactly one primary reply matching the run, attempt and completed count. The Rattle rule `task_joined` decides whether those facts permit closing the pair. A conditional `task-write` records the primary checkpoint and clears the active attempt while keeping the second report private.
+
+The resulting idle checkpoint goes through the normal `task_restart` checks. A failed write or lost acknowledgement ends this startup attempt. Status polling cannot finish the pair while the scanner is considering it. Stop can preserve the primary report and cancel continuation. Legacy records without `held.attempt` keep manual recovery.
+
 External adapters supporting paired phases must also implement `task-publish`. The key is the expected task revision. The value contains one compact JSON object per line, each terminated by LF. The first line holds the replacement task. The next lines hold the phase header, zero or more tool events and the assistant reply. Check the revision, run, phase and saved report against the stored task. In a single transaction, append each chat event to that task's session in order and replace the checkpoint. Return `saved` on success. A stale revision must return `stale` without appending anything. This keeps a lost acknowledgement from producing a duplicate tool history.
 
 ### Final answer review

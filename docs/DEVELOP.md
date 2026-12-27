@@ -61,6 +61,8 @@ Choose how much to share before starting the mission.
 
 Reports appear in phase order after the engine saves them. A parallel worker may finish first and wait for the preceding report. The viewer shows the implementer's proposed changes as a diff. It skips missing or invalid reports and limits each report to 16 KiB. Read the full receipt in `mission.json` after approval.
 
+With `--watch-chat`, a confirmed stop or rejection may arrive between viewer updates. Before closing the temporary database, Hex allows up to four seconds to finish the current poll and read missing reports once. It checks the run ID, saved phase count and all previously shown reports. A failed read leaves the existing reports visible and the original stop reason intact. This recovery uses no model calls.
+
 **Keep the link private.** Anyone with it on this computer can read the shared snapshot, including source excerpts that Hex quotes. The viewer reads `progress.json` from the run directory over a read-only loopback connection. It never signs into your regular workspace. You can reopen a saved snapshot after the disposable database shuts down with `./ratchet watch draft-example`, using your own draft directory name.
 
 ### How a missed match gets corrected

@@ -115,6 +115,10 @@ Select **Auto-resume after an engine restart** when starting a task. This choice
 
 For example, the first phase of a two-phase investigation has saved its report. If the engine restarts before asking the model for the second report, Hex can make that request. If the second request might already have reached the provider, Hex leaves the task **Interrupted**. Check the last reply and remaining budget before choosing **Resume**.
 
+For parallel work, suppose one researcher checks the code and another reads the manual. Both reports have reached the database, but the engine stops before updating the progress counter. With auto-resume enabled, Hex can match both reports to the same attempt, publish them in order and move to synthesis without asking either researcher again.
+
+If only one answer reached storage, the other call may still have cost an attempt. Check the saved result and remaining budget before choosing **Resume**. Older records without the matching attempt ID also need manual confirmation. **Stop** stays available during startup. A stale **Start** or **Resume** from another tab cannot interrupt the check.
+
 If the database is still starting, Hex retries loading the tenant list. For each tenant, a temporary HTTP 503 on the first read of the saved task allows one more read. A second failure leaves the task for manual recovery. Once Hex has read the checkpoint, it never restarts discovery to retry a failed claim.
 
 If another operation holds the workspace, Hex waits for it to finish and checks the same saved revision again. You can still select **Stop**. Other tenants can continue. [Startup tests](../tests/task_boot.py) cover both cases.
@@ -166,6 +170,8 @@ The [restart stress test](../tests/task_boot.py) runs one twelve-phase mission w
 
 The recovery contract requires an active attempt, matching run and attempt identities, and the same completed count the worker started from. The engine compares identifiers and checks the stored answer at runtime. The [restart tests](../tests/task_checkpoint.py) interrupt the database write after the answer is visible. They cover stale controls, a concurrent stop, an unrelated tenant and replies that must leave the count unchanged.
 
+The `task_joined` contract requires a live attempt, a matching saved partner, no outstanding partner and a confirmed primary reply. The [parallel recovery tests](../tests/task_pair_recovery.py) check both completion orders, missing and duplicate replies, outdated controls, consent, changed connections and a second crash during recovery.
+
 The `task_link` contract checks that each dependency points to an earlier available phase, follows the previous number and stays within the twelve-phase limit. The [engine](../src/tasks/dependencies.rt) checks the saved graph, excerpt count and final coverage at runtime. The [dependency tests](../tests/task_dependencies.py) check which excerpts reach each request across a restart, a delegated lookup and a long conversation. They also check that invalid stored inputs stop the task before another request.
 
 The `task_pair` contract requires opt-in, provider support and two distinct intermediate phases. It checks that the highest prerequisite of the second worker precedes both phases. The [scheduler](../src/tasks/parallel.rt) supplies these inputs and validates the stored report. The [paired worker tests](../tests/task_parallel.py) hold both requests open before returning either answer. They cover reversed completion, cancellation, corrupt records and crashes before and after the first answer reaches chat.
@@ -199,3 +205,11 @@ sh tests/mission-soak.sh --outage
 ```
 
 The [test gateway](../tests/mission_outage.py) delays startup discovery while an administrator resumes a task. It returns HTTP 503 after PostgreSQL commits the claim. The scanner must leave the task interrupted and the claim untouched. On the next restart the gateway returns 503 before the first read reaches PostgreSQL. This time Hex must retry the read, recover the original timer and finish the mission. The test reads the database directly through PostgREST to verify both outcomes.
+
+Run the [parallel test](../tests/mission_pair.py) without waiting for a timer.
+
+```sh
+sh tests/mission-soak.sh --pair
+```
+
+It kills the engine three times, each time after PostgreSQL commits a change and before the engine receives confirmation. The first crash follows the code report, the second follows recovery of the pair and the third follows publication of the manual reviewer's findings. The test requires exactly five requests to the scripted provider for planning, two investigations, synthesis and independent review. It checks that both findings reach synthesis and review and that each report appears once in chat.

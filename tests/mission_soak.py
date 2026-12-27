@@ -35,6 +35,9 @@ class Fixture(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
+    def answer(self, index, messages):
+        return self.server.answers[index]
+
     def do_POST(self):
         index = len(self.server.arrivals)
         self.server.arrivals.append(now())
@@ -43,7 +46,7 @@ class Fixture(BaseHTTPRequestHandler):
             self.send_error(400)
             return
         self.server.prompts.append(json.dumps(data["messages"]))
-        answer = self.server.answers[index]
+        answer = self.answer(index, data["messages"])
         body = json.dumps(dict(choices=[dict(message=dict(role="assistant", content=answer))],
                                usage=dict(total_tokens=17))).encode()
         self.send_response(200)
@@ -212,12 +215,12 @@ class Soak:
                               requests=len(self.peer.arrivals), review=done["reviewState"])))
 
 
-def main(scenario):
+def main(scenario, handler=Fixture):
     phases, minutes = map(int, sys.argv[1:])
     require(3 <= phases <= 12 and 1 <= minutes <= 1440, "Invalid phase count or observation gap")
     require(re.fullmatch("soak_[a-f0-9]{24}", os.getenv("RATCHET_NAMESPACE", ""))
             and os.getenv("RATCHET_DB_URL") == "http://dbapi:3000/rpc/ratchet", "Use the disposable Compose project")
-    with HTTPServer(("127.0.0.1", 0), Fixture) as server:
+    with HTTPServer(("127.0.0.1", 0), handler) as server:
         Thread(target=server.serve_forever, daemon=True).start()
         test = scenario(phases, minutes, server)
         try:

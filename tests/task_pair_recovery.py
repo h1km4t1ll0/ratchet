@@ -95,7 +95,10 @@ class TaskPairRecovery(restart.RestartFixture):
         self.assertFalse(done.get("staged"))
         self.assertEqual(self.db.requests[3:], remaining)
         rows = self.assert_reports(run, [PLAN, A, B, FINAL])
-        self.assertEqual([row["phase"] for row in rows if row.get("taskRun") == run], [1, 2, 3, 4])
+        # A manual primary retry gets its own header. The lost request
+        # left its first header in chat without a matching report.
+        headers = [1, 2, 2, 3, 4] if remaining == [2, 4] else [1, 2, 3, 4]
+        self.assertEqual([row["phase"] for row in rows if row.get("taskRun") == run], headers)
         prompt = final.request["messages"][-1]["content"]
         for finding in (ROOT, A, B):
             self.assertIn(finding, prompt)
@@ -110,6 +113,32 @@ class TaskPairRecovery(restart.RestartFixture):
         self.assert_finished_once(run, final, [3, 4])
         self.assertNotIn(A, str(retry.request["messages"]))
         self.assertNotIn(LATE, str(retry.request["messages"]))
+
+    def test_inflight_primary_requires_consent_despite_available_budget(self):
+        self.script(1, PLAN, 7)
+        first = self.script(2, LATE, 101, hold=True)
+        partner = self.script(3, B, 13, hold=True)
+        run = self.api("taskStart", id="notes", prompt=restart.GOAL, phases=4,
+                       parallelism=2, callLimit=5, autoResume=1)["runId"]
+        try:
+            self.assertTrue(first.started.wait(6) and partner.started.wait(6))
+            partner.release.set()
+            self.assert_usage(self.progress(staged=3), 1, 3, 2, 20)
+            self.kill()
+        finally:
+            first.release.set()
+        before = self.rows.copy()
+        self.restart()
+        self.assertEqual(self.rows, before)
+        paused = self.wait_for("interrupted")
+        self.assert_usage(paused, 1, 3, 2, 20)
+        self.assertEqual(paused["staged"], 3)
+        self.assert_reports(run, [PLAN])
+        self.assertEqual(len(self.db.requests), 3)
+        self.script(2, A, 11)
+        final = self.script(4, FINAL, 23)
+        self.api("taskResume", runId=run, completed=1)
+        self.assert_finished_once(run, final, [2, 4])
 
     def test_opted_in_restart_publishes_the_staged_partner_and_runs_only_synthesis(self):
         run = self.crash_during_pair(staged=True, automatic=True)
