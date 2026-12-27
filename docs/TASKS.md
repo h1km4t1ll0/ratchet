@@ -3,7 +3,7 @@
 Use a background task when Hex needs several passes over a question. For example, ask it to compare two release checklists, find unresolved items and verify each finding against the original files.
 
 1. Connect a model. As a workspace administrator, open **Background task** from the chat tools or type `/task` followed by your goal.
-2. Choose **2 to 12 phases**. Keep the suggested **Model attempt limit** or lower it, then select **Start task**. The goal can contain up to 8,192 UTF-8 bytes.
+2. Choose **2 to 12 phases** and a **Model attempt limit**. Open **Task options** for timed observations, parallel work on supported models, final review or restart recovery. Select **Start task** when ready. The goal can contain up to 8,192 UTF-8 bytes.
 3. Keep the tab open to watch progress or return to the same chat later. The Rattle engine keeps working after the browser disconnects. The server and model provider must stay available.
 
 Already typed a goal in chat? Open **Background task** and choose **Insert draft**. Review the text before starting. Copying is local. **Start task** sends the goal to the configured model. If you cancel, change the goal or hit an error, the original stays in the composer.
@@ -39,6 +39,10 @@ While waiting, the task card shows the earliest next observation in your local t
 If the next observation is due tomorrow and the engine restarts today, Hex can restore the timer while you use the workspace. Its one-hour limit for waiting on a busy workspace starts only when the worker needs the workspace. An observation that is already due must wait for access before it can restart. Both paths check the saved connection and your restart permission.
 
 ## Set a limit for the whole task
+
+Select **Minimum** for a question Hex can answer from the conversation alone. This allows one attempt per phase, plus one for review and one for a file check if you enable them. With three phases and review, the minimum is four attempts. There is no spare attempt for a tool call or correction.
+
+**Minimum** and **Default limit** track changes to the task. You can also type a cap or use the plus and minus buttons beside it. Hex keeps that number even if you change the plan. If the cap falls outside the displayed range, adjust it before starting.
 
 The suggested limit is the number of phases times the workspace step limit. For three phases with six steps each, Hex suggests 18 attempts. Set it to five and the first phase can use at most three. Hex keeps at least one attempt for each later phase. Each phase still follows the workspace step limit and reserves its final turn for an answer. With only one attempt left for a phase, Hex must answer without tools.
 

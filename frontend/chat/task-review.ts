@@ -4,8 +4,8 @@ import { button, h } from '../controls.js'
 import { required } from '../dom.js'
 import { locale, tr } from '../i18n.js'
 
-const autoResumeTitle = () => tr('Auto-resume after an engine restart')
-const autoResumeHint = () => tr('Only from a saved checkpoint. Hex won’t automatically retry model calls that were in progress.')
+export const autoResumeTitle = () => tr('Auto-resume after an engine restart')
+export const autoResumeHint = () => tr('Only from a saved checkpoint. Hex won’t automatically retry model calls that were in progress.')
 
 export function autoResumeStatus({ status, autoResume }: BackgroundTask) {
   if (status !== 'running' || autoResume !== 1) return ''
@@ -91,144 +91,6 @@ export function taskStartProgress(modal: HTMLDialogElement) {
     if (form) observers.get(form)?.(task)
   }
   return { watch, update }
-}
-
-export function taskOptions(steps: number, provider: string) {
-  const pairing = ['local', 'openai', 'deepseek', 'openrouter', 'codex'].includes(provider)
-    ? `<label class="phase-limit"><span class="grow"><span>${tr('Run independent phases in pairs')}</span>
-        <small>${tr('Phases')} · 4–12</small></span>
-        <input type="checkbox" class="switch" name="parallelism"></label>` : ''
-  return `${intervalOptions()}
-    ${pairing}
-    ${reviewOption(steps)}
-    <label class="phase-limit">
-      <span class="grow"><span id="autoResumeTitle">${autoResumeTitle()}</span><small id="autoResumeHint">${autoResumeHint()}</small></span>
-      <input type="checkbox" class="switch" name="autoResume" autocomplete="off"
-        aria-labelledby="autoResumeTitle" aria-describedby="autoResumeHint">
-    </label>`
-}
-
-function waitDuration(minutes: number, unitDisplay: 'long' | 'short') {
-  const parts: string[] = []
-  for (const [unit, scale] of [['day', 1440], ['hour', 60], ['minute', 1]] as const) {
-    const count = Math.floor(minutes / scale)
-    if (count) parts.push(new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay }).format(count))
-    minutes %= scale
-  }
-  return new Intl.ListFormat(locale, { style: 'narrow', type: 'unit' }).format(parts)
-}
-
-function intervalOptions() {
-  const choices = [1, 5, 15, 30, 60, 180, 360, 720, 1440].map(minutes =>
-    `<option value="${minutes}">${h(waitDuration(minutes, 'long'))}</option>`)
-  return `<label>${tr('Time between observations')}
-    <select name="intervalMinutes" autocomplete="off" aria-describedby="intervalHint">
-      <option value="">${tr('No delay')}</option>${choices.join('')}
-      <option value="custom">${tr('Custom interval')}</option>
-    </select>
-    <small id="intervalHint">${tr('Use at least 3 phases, one at a time. Hex starts now and summarizes right after the last observation.')}</small>
-  </label>
-  <label class="phase-limit" id="customInterval" hidden>
-    <span>${tr('Interval in minutes')}<small>1–1440</small></span>
-    <input type="number" name="customInterval" autocomplete="off" min="1" max="1440" step="1" required disabled>
-  </label>`
-}
-
-// A pair would collect both observations at once. Keep the two opt-ins
-// mutually exclusive, without changing the budget or restart policy.
-export function taskTiming(form: HTMLFormElement, phases: HTMLInputElement) {
-  const pair = form.querySelector<HTMLInputElement>('[name=parallelism]')
-  const interval = required<HTMLSelectElement>('[name=intervalMinutes]', form)
-  const option = required('#customInterval', form)
-  const custom = required<HTMLInputElement>('[name=customInterval]', form)
-  // Keep the total in view beside the submit controls on a narrow screen.
-  required('.hex-bottom', form).insertAdjacentHTML('beforebegin', `
-    <div id="taskWait" class="task-status" aria-live="polite" aria-atomic="true" hidden>
-      <span>${tr('Minimum total wait')}</span><strong></strong>
-    </div>`)
-  const wait = required('#taskWait', form)
-  const total = required('strong', wait)
-  function preview(minutes?: number) {
-    // The first observation and the final synthesis have no preceding gap.
-    const gaps = phases.valueAsNumber - 2
-    const value = !minutes ? '' : gaps === 1 ? waitDuration(minutes, 'short')
-      : `${gaps.toLocaleString(locale)} × ${waitDuration(minutes, 'short')} = ${waitDuration(gaps * minutes, 'short')}`
-    wait.hidden = !value
-    if (total.textContent !== value) total.textContent = value
-  }
-  function update() {
-    if (pair) {
-      pair.disabled = !phases.validity.valid || phases.valueAsNumber < 4 || !!interval.value
-      if (pair.disabled) pair.checked = false
-    }
-    if (phases.validity.valid && phases.valueAsNumber < 3) {
-      interval.value = ''
-      custom.value = ''
-    }
-    interval.disabled = !phases.validity.valid || phases.valueAsNumber < 3 || !!pair?.checked
-    option.hidden = interval.value !== 'custom'
-    custom.disabled = option.hidden || interval.disabled
-    const valid = custom.disabled || custom.validity.valid
-    preview(valid ? request().intervalMinutes : undefined)
-    return valid
-  }
-  function request() {
-    if (pair?.checked && !pair.disabled) return { parallelism: 2 }
-    if (interval.disabled || !interval.value) return {}
-    return { intervalMinutes: interval.value === 'custom' ? custom.valueAsNumber : Number(interval.value) }
-  }
-  return { update, request }
-}
-
-function reviewOption(steps: number) {
-  const hint = steps > 1
-    ? tr('One extra attempt lets the model check the answer before posting. Two more allow one correction and a second check.')
-    : tr('Set the step limit to at least 2 to enable review.')
-  return `<label class="phase-limit">
-    <span class="grow"><span id="reviewTitle">${tr('Review the final answer')}</span><small id="reviewHint">${hint}</small></span>
-    <input type="checkbox" class="switch" name="review" aria-labelledby="reviewTitle" aria-describedby="reviewHint"
-      ${steps > 1 ? '' : 'disabled'}>
-  </label>
-  <label class="phase-limit" id="inspectOption" hidden>
-    <span class="grow"><span id="inspectTitle">${tr('Check against a workspace file')}</span><small id="inspectHint"></small></span>
-    <input type="checkbox" class="switch" name="inspect" autocomplete="off" disabled
-      aria-labelledby="inspectTitle" aria-describedby="inspectHint">
-  </label>`
-}
-
-// Keep the administrator's custom limit intact when either option changes.
-export function taskLimits(form: HTMLFormElement, steps: number, canRead: boolean) {
-  const phases = required<HTMLInputElement>('[name=phases]', form)
-  const limit = required<HTMLInputElement>('[name=callLimit]', form)
-  const range = required('#taskRange', form)
-  const review = required<HTMLInputElement>('[name=review]', form)
-  const option = required('#inspectOption', form)
-  const inspect = required<HTMLInputElement>('[name=inspect]', form)
-  required('#inspectHint', form).textContent = canRead
-    ? tr('If an attempt remains, Hex can send one page of a workspace file to the model for another check.')
-    : tr('File reading is disabled.')
-  const reviewing = () => review.checked && !review.disabled
-  const inspecting = () => reviewing() && canRead && inspect.checked && !inspect.disabled
-  let customLimit = false
-  function update(event?: Event) {
-    option.hidden = !reviewing()
-    inspect.disabled = option.hidden || !canRead
-    if (inspect.disabled) inspect.checked = false
-    if (event?.target === limit) customLimit = limit.valueAsNumber !== Number(limit.max)
-    if (phases.validity.valid && (!event || event.target === phases || event.target === review || event.target === inspect)) {
-      const count = phases.valueAsNumber
-      limit.min = String(count + Number(reviewing()) + Number(inspecting()))
-      limit.max = String(count * steps)
-      if (!customLimit) limit.value = limit.max
-      range.textContent = limit.min === limit.max ? limit.min : `${limit.min}–${limit.max}`
-    }
-    range.classList.toggle('danger', !limit.validity.valid)
-  }
-  function request() {
-    if (!reviewing()) return {}
-    return inspecting() ? { review: 1, inspect: 1 } : { review: 1 }
-  }
-  return { phases, limit, update, request }
 }
 
 // An approved draft can be published even when no attempts remain.

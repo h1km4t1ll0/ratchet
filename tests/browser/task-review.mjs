@@ -71,6 +71,7 @@ export async function checkTaskReview(page) {
     await draft.fill('/task ' + prompt)
     await draft.press('Enter')
     await form.waitFor()
+    await form.locator('.task-options > summary').click()
   }
   const holdEarlierCheck = async () => {
     const previous = await draft.elementHandle()

@@ -8,10 +8,11 @@ import {
 import { button, field, h, submit } from '../controls.js'
 import { errorMessage, find, required } from '../dom.js'
 import { icon } from '../art.js'
+import { taskLimits, taskOptions, taskTiming } from './task-setup.js'
 import { formState } from '../hex/forms.js'
 import {
   autoResumeStatus, copyReview, remainingAttempts, replacementWarning, reviewBehind, reviewPanel, sameReview,
-  legacyFeedback, observationTime, taskLabel, taskLimits, taskOptions, taskStartProgress, taskTiming,
+  legacyFeedback, observationTime, taskLabel, taskStartProgress,
 } from './task-review.js'
 
 export const taskActive = (task: State['task']) => task?.status === 'running' || task?.status === 'stopping'
@@ -364,11 +365,6 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
       ${field(tr('What to assign to Hex?'), 'prompt', '', 'area', 'required autofocus aria-describedby="taskBytes"')}
       <div class="task-input">${insert}<small id="taskBytes"></small></div>
       ${draft ? `<small>${tr('Provider will receive chat context upon sending.')}</small>` : ''}
-      <label class="phase-limit"><span>${tr('Phases')}<small>2–12</small></span>
-        <input type="number" name="phases" value="3" required min="2" max="12" step="1"></label>
-      <label class="phase-limit"><span>${tr('Model attempt limit')}<small id="taskRange"></small></span>
-        <input type="number" name="callLimit" required step="1" aria-describedby="taskLimitHint"></label>
-      <small id="taskLimitHint">${tr('Failed and cancelled calls count toward the limit.')}</small>
       ${taskOptions(steps, app.state.config.provider)}
       </fieldset></div>
       ${warning}

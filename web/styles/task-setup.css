@@ -1,0 +1,174 @@
+/* Opening task options expands downwards from a stable position. */
+dialog[open]:has(#taskStart) {
+  --offset: clamp(12px, (100dvh - 680px) / 2, 160px);
+  width: min(508px, 100vw - 24px);
+  margin-block: var(--offset) auto;
+  max-height: calc(100dvh - var(--offset) - max(12px, env(safe-area-inset-bottom)));
+  background: #202125;
+}
+#taskStart .task-fields {
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #494a50 transparent;
+}
+#taskStart .task-scope {
+  font-size: 13px;
+  font-weight: 550;
+  margin-bottom: 4px;
+}
+#taskStart .task-scope + p {
+  margin: 0 0 16px;
+  color: #bfc1c9;
+  font-size: 13px;
+  line-height: 1.4;
+}
+#taskStart textarea {
+  min-height: 84px;
+  height: clamp(84px, 11dvh, 132px);
+  resize: vertical;
+  padding: 12px 14px;
+}
+.task-budget {
+  border-top: 1px solid #ffffff0f;
+  padding-block: 14px 12px;
+}
+#taskStart .task-control {
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.task-control label {
+  flex: 1 1 110px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.task-control label small { white-space: nowrap }
+#taskStart .stepper {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 0;
+  padding: 2px;
+  background: #17181b;
+  border-color: #ffffff20;
+  border-radius: 12px;
+}
+#taskStart .stepper .icon {
+  padding: 6px;
+  width: 35px;
+  height: 34px;
+  color: var(--dim);
+}
+#taskStart .stepper .icon:enabled:hover { color: var(--ink); background: #ffffff12 }
+#taskStart .stepper input[type="number"] {
+  width: 43px;
+  font-size: 15px;
+  font-weight: 550;
+  border-radius: 7px;
+  color: var(--ink);
+  padding: 0;
+}
+#taskStart .stepper input:invalid { color: #ff998a }
+#taskStart .budget-choices:not([hidden]) {
+  display: flex;
+  gap: 5px;
+  padding-block: 2px;
+}
+#taskStart [data-budget] {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 510;
+  gap: 8px;
+  line-height: 1.25;
+  border: 1px solid #ffffff17;
+  border-radius: 10px;
+  color: #d3d5db;
+  padding: 7px;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+#taskStart [data-budget] b {
+  font-variant-numeric: tabular-nums;
+  background: #ffffff0d;
+  padding: 2px 6px;
+  font-weight: 600;
+  border-radius: 5px;
+  flex: none;
+}
+#taskStart [data-budget][aria-pressed=true] {
+  background: #ff884d10;
+  border-color: #ff884d5c;
+  color: #ffb389;
+}
+#taskStart [data-budget][aria-pressed=true] b { background: #ff884d18 }
+.task-budget > small:not([hidden]) {
+  display: block;
+  line-height: 1.4;
+  color: var(--dim);
+  font-size: 12px;
+  margin-top: 8px;
+}
+.task-budget > #minimumHint:not([hidden]) { color: #ffc39d }
+#taskStart .task-options {
+  color: var(--ink);
+  font-size: 14px;
+  background: #ffffff04;
+  border: 1px solid #ffffff14;
+  border-radius: 12px;
+  margin: 0 0 8px;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+#taskStart .task-options > summary {
+  display: flex;
+  gap: 11px;
+  padding: 12px;
+  border-radius: 11px;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 540;
+  list-style: none;
+}
+#taskStart .task-options > summary::after { content: none }
+.task-options > summary:focus-visible { outline: 2px solid var(--hot); outline-offset: 1px }
+.task-options > summary:hover { background: #ffffff08 }
+.task-options > summary > span { flex: 1; min-width: 0 }
+.task-options > summary small:not([hidden]) {
+  display: block;
+  font-weight: 420;
+  line-height: 1.4;
+  margin-top: 2px;
+  color: var(--dim);
+}
+.task-options:not([open]) summary:has(.option-values:not([hidden])) small:first-child,
+.task-options[open] summary .option-values:not([hidden]) { display: none }
+.task-options > summary .option-values:not([hidden]) { color: #ffb389 }
+.task-options > summary svg { color: var(--dim) }
+.task-options[open] > summary svg:first-child { color: var(--hot) }
+.task-options[open] > summary svg:last-child { transform: rotate(180deg) }
+.task-options .option-fields {
+  margin-inline: 12px;
+  padding-top: 14px;
+  border-top: 1px solid #ffffff12;
+}
+.task-options .option-fields label:has(.switch) {
+  border-top: 1px solid #ffffff0d;
+  padding-top: 12px;
+}
+@media (max-width: 470px) {
+  dialog[open]:has(#taskStart) { padding-inline: 15px }
+  #taskStart .stepper .icon { width: 32px }
+  #taskStart .stepper input[type="number"] { width: 37px }
+  #taskStart .task-input { margin-bottom: 8px }
+  #taskStart .task-scope + p { margin-bottom: 12px }
+  #taskStart .task-options > summary { padding: 10px; gap: 8px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .task-options > summary svg:last-child { transition: transform .18s ease-out }
+  .task-options[open] .option-fields { animation: options-arrive .18s ease-out }
+  @keyframes options-arrive {
+    from { opacity: .4; translate: 0 -3px }
+  }
+}

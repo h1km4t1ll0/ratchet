@@ -71,6 +71,7 @@ export async function checkTaskInterval(page) {
     await page.reload()
     await draft.fill('/task ' + prompt)
     await draft.press('Enter')
+    await form.locator('.task-options > summary').click()
     await picker.waitFor()
     const ru = await page.evaluate(() => document.documentElement.lang === 'ru')
     const expectWait = async (english, russian) => {

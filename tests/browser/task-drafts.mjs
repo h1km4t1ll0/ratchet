@@ -41,6 +41,7 @@ export async function checkTaskDraft(page) {
     assert.equal(await goal.inputValue(), '')
     assert.equal(await copy.isVisible(), eligible, text)
     assert.ok(await start.isDisabled())
+    await form.locator('.task-options > summary').click()
     assert.ok(await autoResume.isEnabled() && !await autoResume.isChecked())
   }
   async function cancel(text) {

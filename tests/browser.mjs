@@ -28,6 +28,7 @@ import { checkTaskDependencies } from './browser/task-dependencies.mjs'
 import { checkTaskDraft } from './browser/task-drafts.mjs'
 import { checkTaskOutage } from './browser/task-outage.mjs'
 import { checkTaskPanel } from './browser/task-panel.mjs'
+import { checkTaskSetup } from './browser/task-setup.mjs'
 import { checkMcp } from './browser/mcp.mjs'
 
 async function check(page, click) {
@@ -50,6 +51,7 @@ async function check(page, click) {
   await checkChatRemoval(page)
   await checkReuseDrafts(page)
   await checkCalendarTools(page)
+  await checkTaskSetup(page)
   await checkTaskDraft(page)
   await checkBackgroundTask(page)
   await checkTaskBudget(page)

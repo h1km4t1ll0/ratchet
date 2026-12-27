@@ -52,6 +52,7 @@ configMapGenerator:
       - web/chat/run.js
       - web/chat/skills.js
       - web/chat/task-review.js
+      - web/chat/task-setup.js
       - web/chat/tasks.js
   - name: ratchet-hex
     files:
@@ -114,6 +115,7 @@ configMapGenerator:
       - web/styles/tool-cases.css
       - web/styles/workspace.css
       - web/styles/task-panel.css
+      - web/styles/task-setup.css
   - name: ratchet-nginx
     files: [deploy/nginx.conf]
   - name: ratchet-schema

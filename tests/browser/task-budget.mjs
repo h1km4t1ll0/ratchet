@@ -83,6 +83,7 @@ export async function checkTaskBudget(page) {
     assert.deepEqual(await bounds(), ['3', '18', '18'])
     await phases.fill('4')
     assert.deepEqual(await bounds(), ['4', '24', '24'])
+    await form.locator('.task-options > summary').click()
     assert.ok(await form.locator('[name=parallelism]').isHidden(), 'MLX is serial')
     assert.ok(await start.isEnabled() && await fits(form))
     for (const invalid of ['', '3', '4.5', '25']) {
@@ -361,6 +362,7 @@ async function checkPairs(page) {
         assert.ok(await form.isHidden())
       } else {
         await phases.waitFor()
+        await form.locator('.task-options > summary').click()
         assert.equal(await pair.isVisible(), provider !== 'relay', provider)
         if (provider !== 'relay') {
           assert.ok(await pair.isDisabled())
