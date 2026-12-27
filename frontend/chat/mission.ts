@@ -1,6 +1,7 @@
 import type { State, BackgroundTask } from '../types.js'
 import { locale, tr } from '../i18n.js'
 import { h } from '../controls.js'
+import { required } from '../dom.js'
 import { editPreview } from './markdown.js'
 
 // The receipt orders these counters by role, independently of the model's outline.
@@ -27,7 +28,59 @@ export function missionSessions(records: State['sessions'], task: State['task'])
   return records.map(row => row.id === task.id && row.title === original ? { ...row, title: shortGoal(goal) } : row)
 }
 
-export function taskUsage(task: BackgroundTask) {
+export function phaseTitles(task: BackgroundTask) {
+  const { outline, completed, phases, status } = task
+  if (!Array.isArray(outline) || outline.length !== phases || phases < 3 || phases > 12 ||
+      !Number.isInteger(completed) || completed < 1 || completed > phases ||
+      (status === 'completed') !== (completed === phases)) return
+  const encoder = new TextEncoder()
+  for (const title of outline) {
+    if (typeof title !== 'string' || title.length > 160 || encoder.encode(title).length > 160 ||
+        !/[^\s\p{Default_Ignorable_Code_Point}\u2800]/u.test(title) ||
+        /[\p{Cc}\p{Cs}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(title)) return
+  }
+  return outline
+}
+
+// A phase can spend attempts before it publishes or even before an earlier
+// phase has finished. Trust only a complete breakdown of the current totals.
+function phaseCounters(task: BackgroundTask) {
+  const { phaseUsage, phases, callLimit } = task
+  if (!Array.isArray(phaseUsage) || phases < 2 || phases > 12 || phaseUsage.length !== phases ||
+      callLimit == null || !Number.isInteger(callLimit) || callLimit > 40 * phases) return
+  let used = 0, metered = 0, tokens = 0
+  for (const [index, row] of phaseUsage.entries()) {
+    if (!row || Object.keys(row).length !== 3 || !Number.isInteger(row.callsUsed) || row.callsUsed < 0 || row.callsUsed > callLimit ||
+        (!row.callsUsed && (index < task.completed || task.staged === index + 1)) ||
+        !Number.isInteger(row.meteredCalls) || row.meteredCalls < 0 || row.meteredCalls > row.callsUsed ||
+        !Number.isSafeInteger(row.reportedTokens) || row.reportedTokens < 0 ||
+        row.reportedTokens > row.meteredCalls * 0xffffffff) return
+    used += row.callsUsed
+    metered += row.meteredCalls
+    tokens += row.reportedTokens
+  }
+  if (!used || used > callLimit || used !== task.callsUsed || metered !== task.meteredCalls ||
+      tokens !== task.reportedTokens) return
+  return phaseUsage
+}
+
+export function copyUsage(task: BackgroundTask, source: BackgroundTask) {
+  const { callLimit, callsUsed, meteredCalls, reportedTokens, workerCalls, phaseUsage } = source
+  Object.assign(task, { callLimit, callsUsed, meteredCalls, reportedTokens, workerCalls, phaseUsage,
+    updated: Math.max(task.updated, source.updated) })
+}
+
+export function sameUsage(a: State['task'], b: State['task']) {
+  if (a?.callsUsed !== b?.callsUsed || a?.callLimit !== b?.callLimit ||
+      a?.meteredCalls !== b?.meteredCalls || a?.reportedTokens !== b?.reportedTokens) return false
+  if (a?.phaseUsage === b?.phaseUsage) return true
+  const left = a && phaseCounters(a), right = b && phaseCounters(b)
+  if (!left || !right) return !left && !right
+  return left.length === right.length && left.every((row, i) => row.callsUsed === right[i].callsUsed &&
+    row.meteredCalls === right[i].meteredCalls && row.reportedTokens === right[i].reportedTokens)
+}
+
+function usageTotals(task: BackgroundTask) {
   const { callLimit, callsUsed, meteredCalls, reportedTokens, workerCalls } = task
   if (callLimit == null || callsUsed == null) return ''
   const attempts = `<span>${tr('Model attempts')} · ${h(callsUsed)} / ${h(callLimit)}</span>`
@@ -38,6 +91,52 @@ export function taskUsage(task: BackgroundTask) {
   const rows = roles().map((name, i) =>
     `<li><span>${h(name)}</span><strong>${workerCalls[i]} / ${limits[i]}</strong></li>`)
   return attempts + usage + `<ol class="mission-roles" aria-label="${h(tr('Model attempts'))}">${rows.join('')}</ol>`
+}
+
+function phaseTable(task: BackgroundTask) {
+  const counters = phaseCounters(task)
+  if (!counters) return ''
+  const titles = phaseTitles(task)
+  const tokens = !!task.meteredCalls
+  const rows = counters.map(({ callsUsed, meteredCalls, reportedTokens }, index) => {
+    if (!callsUsed) return ''
+    const count = meteredCalls ? reportedTokens.toLocaleString(locale) : '—'
+    const coverage = meteredCalls < callsUsed ? ` <span>(${meteredCalls} / ${callsUsed})</span>` : ''
+    const name = titles ? ` · <bdi>${h(titles[index])}</bdi>` : ''
+    return `<tr><th scope="row">${index + 1}${name}</th><td>${callsUsed}</td>${tokens ? `<td>${count}${coverage}</td>` : ''}</tr>`
+  })
+  const partial = counters.some(row => row.meteredCalls < row.callsUsed)
+  const review = task.reviewState && counters.at(-1)?.callsUsed
+  return `<table${titles ? ' class="named-phases"' : ''} aria-label="${h(tr('Usage by phase'))}"><thead><tr>
+    <th scope="col">${tr('Phase')}</th><th scope="col">${tr('Attempts')}</th>
+    ${tokens ? `<th scope="col">${tr('Reported tokens')}</th>` : ''}
+    </tr></thead><tbody>${rows.join('')}</tbody></table>
+    ${tokens && partial ? `<small>${tr('Fractions show how many attempts reported tokens.')}</small>` : ''}
+    ${review ? `<small>${tr('Review and correction attempts count toward the final phase.')}</small>` : ''}`
+}
+
+function phaseDetails(table: string) {
+  return table ? `<details class="phase-usage"><summary>${tr('Usage by phase')}</summary><div>${table}</div></details>` : ''
+}
+
+export function taskUsage(task: BackgroundTask) {
+  const totals = usageTotals(task)
+  return totals ? `<div class="task-usage task-status">${totals}</div>${phaseDetails(phaseTable(task))}` : ''
+}
+
+// Keep the native summary and its keyboard focus while a receipt arrives.
+export function refreshTaskUsage(card: HTMLElement, task: BackgroundTask) {
+  const totals = required('.task-usage', card)
+  const details = card.querySelector('.phase-usage')
+  const focused = card.querySelector('summary:focus, [data-act=taskReport]:focus')
+  const top = focused?.getBoundingClientRect().top
+  totals.innerHTML = usageTotals(task)
+  const table = phaseTable(task)
+  if (!table) details?.remove()
+  else if (details) required('div', details).innerHTML = table
+  else totals.insertAdjacentHTML('afterend', phaseDetails(table))
+  const feed = card.closest('#feed')
+  if (feed && focused?.isConnected && top != null) feed.scrollTop += focused.getBoundingClientRect().top - top
 }
 
 // Only the private CLI supplies worker reservations. A chat name, the

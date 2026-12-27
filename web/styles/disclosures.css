@@ -83,6 +83,61 @@ details pre {
   color: #b4b8c2;
   font-weight: 400;
 }
+.task-card .phase-usage {
+  margin: 4px 0 8px;
+  padding: 0 10px;
+  background: #1e2023;
+  color: #d7d9de;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.task-card .phase-usage > summary {
+  margin-inline: -10px;
+  padding: 9px 36px 9px 10px;
+  font-weight: 530;
+}
+.phase-usage table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: end;
+}
+.phase-usage :is(th, td) {
+  padding: 6px 2px;
+  border-top: 1px solid #35383d;
+  overflow-wrap: anywhere;
+}
+.phase-usage th {
+  font-weight: 530;
+}
+.phase-usage tr > :first-child {
+  width: 24%;
+  text-align: start;
+}
+.phase-usage th:nth-child(2):not(:last-child) {
+  width: 32%;
+}
+.phase-usage .named-phases th:first-child {
+  width: 38%;
+}
+.phase-usage .named-phases th:nth-child(2):not(:last-child) {
+  width: 28%;
+}
+.phase-usage :is(thead, small, td span) {
+  color: var(--dim);
+  font-size: 12px;
+}
+.phase-usage td span {
+  display: inline-block;
+}
+.phase-usage > div {
+  padding-bottom: 5px;
+}
+.phase-usage small {
+  display: block;
+  margin-block: 4px;
+  overflow-wrap: anywhere;
+}
 .task-phase .mission-role {
   font-weight: 600;
   min-width: 0;

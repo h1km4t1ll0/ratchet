@@ -56,7 +56,8 @@ function holdReportLink(feed: HTMLElement) {
 // A poll can insert earlier steps, replace a task card or change a tool's
 // output. Match the request, never just the position or the visible title.
 function disclosureKey(row: HTMLDetailsElement) {
-  if (row.matches('.task-outline')) return 'task:' + row.closest<HTMLElement>('.task-card')?.dataset.run
+  if (row.matches('.task-outline, .phase-usage'))
+    return row.className + ':' + row.closest<HTMLElement>('.task-card')?.dataset.run
   if (row.dataset.trace) return 'trace:' + row.dataset.trace + ':' + row.querySelector('pre')?.textContent
   const plan = row.closest<HTMLElement>('[data-token]')?.dataset.token
   const label = row.querySelector('summary')?.textContent

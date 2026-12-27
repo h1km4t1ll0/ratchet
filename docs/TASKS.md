@@ -42,6 +42,10 @@ The **Model attempts** counter includes delegated calls, operator requests, fail
 
 When the provider supplies token counts, the card shows their sum. For example, **760 (2 / 4)** means two of four attempts reported a combined 760 tokens. Missing usage stays unknown. The attempt limit does not cap tokens or the provider's bill.
 
+Open **Usage by phase** to see where the attempts went. Each row appears as soon as the worker reserves its first call. A parallel worker can spend attempts before its report appears in chat. Retries stay with the original phase. The last row includes drafting, review and any correction.
+
+If some calls report usage, a dash marks a phase with no measurements. A zero means the provider explicitly reported zero. If no calls report usage, the table shows attempts only. Older tasks keep their original totals without an estimated breakdown.
+
 ## Follow the plan
 
 For tasks with at least three phases, Hex asks the model to include a plan in its first report. The card shows the current phase title while working and the next title when paused. Expand the title to see the full list. After completion, open **Phases** to review it. A check mark means Hex saved a report for that phase. Review the report to judge the result.

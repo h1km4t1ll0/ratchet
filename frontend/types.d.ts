@@ -141,6 +141,7 @@ export interface BackgroundTask {
   callLimit?: number
   callsUsed?: number
   workerCalls?: number[]
+  phaseUsage?: { callsUsed: number; meteredCalls: number; reportedTokens: number }[]
   meteredCalls?: number
   reportedTokens?: number
   status: 'running' | 'stopping' | 'stopped' | 'failed' | 'interrupted' | 'completed'

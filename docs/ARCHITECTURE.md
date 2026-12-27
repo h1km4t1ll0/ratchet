@@ -261,6 +261,10 @@ A request such as `{"op":"get","ns":"default","k":"memory","v":""}` returns `{"v
 
 Stop old workers before upgrading the database and engine together. With Compose, stop the engine with `docker compose stop engine` and then run `./ratchet up`. When using `RATCHET_DB_URL`, upgrade the external adapter separately.
 
+New tasks save `phaseUsage` in plan order. A [reservation](../src/tasks/budget.rt) updates both the total and the originating phase before dispatch. A measured reply updates the same two counters. Each update uses one conditional task write. On older records the entire array can be absent, including after a resume.
+
+The [Rattle rule](../gate/src/tasks.rt) `task_usage` bounds attempts, measurements and reported tokens for one row. A saved report needs a reservation and a phase that cannot run yet cannot spend one. The engine checks eligibility against the saved dependencies, reconciles every column with the total and checks development roles. The [accounting tests](../tests/task_usage.py) exercise lost replies, parallel workers, retries, incomplete measurements and corrupted checkpoints.
+
 In `task-write`, the key is the expected revision and the value is the complete replacement task. An empty key allows insertion only into an empty slot. An empty value deletes only the matching revision. Every replacement carries a fresh 32-character lowercase hexadecimal revision. For older records without a revision, the stored run ID serves as the first expected revision. The engine keeps the revision out of chat and public status responses.
 
 The database compares and writes atomically within one tenant. It returns `saved` on success or `stale` on conflict. Generic `put`, `append` and `delete` cannot change the task. Ordinary chat appends, model requests and the initial insert into an empty slot have separate lifetimes. Keep one engine per namespace.

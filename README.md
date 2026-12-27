@@ -128,7 +128,7 @@ In a [booking test](docs/BOOKING.md), Hex read 13 days from a file and returned 
 | Remember a decision | Edit an answer into a shared note. Search locally and restore up to 12 past versions of the knowledge base. |
 | Teach a preference | Click **Improve**, describe the change, compare the response and approve or roll back the rule. |
 | Organize files | Connect a project root, preview every move and approve the plan in chat. |
-| Work through a long question | Start a [background task](docs/TASKS.md) with `/task`. Choose 2–12 read-only phases and a shared budget. [Run two independent checks together](docs/TASKS.md#run-independent-phases-in-pairs), track usage and [continue from a saved checkpoint after a restart](docs/TASKS.md#continue-after-an-engine-restart). |
+| Work through a long question | Start a [background task](docs/TASKS.md) with `/task`. Choose 2–12 read-only phases and a shared budget. [Run two independent checks together](docs/TASKS.md#run-independent-phases-in-pairs), track attempts and reported tokens by phase and [continue from a saved checkpoint after a restart](docs/TASKS.md#continue-after-an-engine-restart). |
 | Check the answer before posting | Turn on [Review the final answer](docs/TASKS.md#review-the-final-answer). A fresh model call checks the draft against the findings. Hex can correct it once and ask for another review within the same budget. |
 | Automate a report | Inspect the Rattle source, test it, schedule it and pause or revise it from the job chat. |
 | Delegate safely | Choose a permission mode per message. Configure tools and roles per tenant. Browser and macOS control are opt-in. |

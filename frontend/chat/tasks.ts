@@ -1,7 +1,7 @@
 import type { BackgroundTask, Message, State } from '../types.js'
 import type { Workspace, Commands } from '../app/workspace.js'
 import { tr } from '../i18n.js'
-import { shortGoal, taskUsage } from './mission.js'
+import { copyUsage, phaseTitles, refreshTaskUsage, sameUsage, shortGoal, taskUsage } from './mission.js'
 import { button, field, h, submit } from '../controls.js'
 import { errorMessage, find, required } from '../dom.js'
 import { icon } from '../art.js'
@@ -22,11 +22,6 @@ const exhausted = (task: BackgroundTask) => paused(task) && task.callLimit != nu
   task.callLimit - task.callsUsed < remainingAttempts(task, savedPhase(task))
 const resumable = (task: BackgroundTask) => !task.workerCalls && paused(task) && task.reviewState !== 'rejected' &&
   !legacyFeedback(task.reviewNote) && !exhausted(task)
-
-function copyUsage(task: BackgroundTask, source: BackgroundTask) {
-  const { callLimit, callsUsed, meteredCalls, reportedTokens, workerCalls } = source
-  Object.assign(task, { callLimit, callsUsed, meteredCalls, reportedTokens, workerCalls, updated: Math.max(task.updated, source.updated) })
-}
 
 // Counters never decrease within one run. A navigation read or a delayed
 // Stop response may predate a poll even when both share a timestamp.
@@ -129,16 +124,9 @@ function taskDependencies(rows: BackgroundTask['dependencies'], phases: number) 
 
 // Phase titles are model output. Only the worker's count marks progress.
 function taskOutline(task: BackgroundTask, reports: ReadonlyMap<number, number>) {
-  const { outline, completed, phases, status } = task
-  if (!Array.isArray(outline) || outline.length !== phases || phases < 3 || phases > 12 ||
-      !Number.isInteger(completed) || completed < 1 || completed > phases ||
-      (status === 'completed') !== (completed === phases)) return ''
-  const encoder = new TextEncoder()
-  for (const title of outline) {
-    if (typeof title !== 'string' || title.length > 160 || encoder.encode(title).length > 160 ||
-        !/[^\s\p{Default_Ignorable_Code_Point}\u2800]/u.test(title) ||
-        /[\p{Cc}\p{Cs}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(title)) return ''
-  }
+  const { completed, phases, status } = task
+  const outline = phaseTitles(task)
+  if (!outline) return ''
   const dependencies = taskDependencies(task.dependencies, phases)
   const available = new Set(reports.values())
   const partner = workingPartner(task), staged = savedPhase(task)
@@ -161,7 +149,6 @@ function taskOutline(task: BackgroundTask, reports: ReadonlyMap<number, number>)
 export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, number>, goal?: string) {
   const { status, prompt, completed, phases, runId } = task
   const staged = savedPhase(task)
-  const usage = taskUsage(task)
   const warning = exhausted(task) ? tr('Too few attempts left to finish. Start a new task.') : ''
   const control = status === 'running' ? button('taskStop', 'stop', tr('Stop'), runId)
     : resumable(task) ? button('taskResume', 'play', tr('Resume'), runId) : ''
@@ -180,7 +167,7 @@ export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, numb
       ${autoResumeStatus(task)}
       ${staged ? `<span>${staged} · ${tr('Report saved, waiting to publish')}</span>` : ''}</div>
     <progress max="${phases}" value="${completed}" aria-label="${h(tr('Phases completed'))}"></progress>
-    ${usage ? `<div class="task-usage task-status">${usage}</div>` : ''}
+    ${taskUsage(task)}
     ${reviewPanel(task)}
     ${taskOutline(task, reports)}
     ${links.length ? `<div class="task-reports">${tr('Reports')}${links.join('')}</div>` : ''}
@@ -266,8 +253,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
     const state = app.state
     const previous = state.task
     keepTaskUsage(task, previous)
-    const usageChanged = task?.callsUsed !== previous?.callsUsed || task?.callLimit !== previous?.callLimit ||
-      task?.meteredCalls !== previous?.meteredCalls || task?.reportedTokens !== previous?.reportedTokens
+    const usageChanged = !sameUsage(task, previous)
     const reviewChanged = !sameReview(task, previous)
     const waitingChanged = task?.waitingForWorkspace !== previous?.waitingForWorkspace ||
       task?.waitingForCodex !== previous?.waitingForCodex || task?.waitingForPhase !== previous?.waitingForPhase ||
@@ -289,7 +275,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
         else refreshTaskLink(task)
       }
       if (reviewChanged) copyReview(previous, task, current)
-      if (usageChanged && current) required('.task-usage', current).innerHTML = taskUsage(task)
+      if (usageChanged && current) refreshTaskUsage(current, task)
       return
     }
     const changed = usageChanged || waitingChanged || !sameCheckpoint(previous, task) || previous?.error !== task?.error

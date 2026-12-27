@@ -153,8 +153,154 @@ export async function checkTaskBudget(page) {
     await page.setViewportSize(size)
   }
   await checkPairs(page)
+  await checkPhaseUsage(page)
   await checkTaskReview(page)
   await checkTaskInterval(page)
+}
+
+// Parallel work can spend attempts before its report is published. There
+// need not be an outline, and a delayed state read can predate a receipt.
+async function checkPhaseUsage(page) {
+  const id = 'phase-usage', runId = 'c'.repeat(32)
+  const usage = (callsUsed, meteredCalls = 0, reportedTokens = 0) => ({ callsUsed, meteredCalls, reportedTokens })
+  const initial = { id, runId, phases: 4, completed: 1, prompt: 'Check the manual', updated: 1, status: 'running',
+    parallelism: 2, partner: 3, error: '', callLimit: 12, reviewState: 'requested', reviewKey: 'b'.repeat(32),
+    ...usage(4, 2, 27), phaseUsage: [usage(2, 1, 12), usage(1), usage(1, 1, 15), usage(0)] }
+  const model = { ...state, busy: true, jobs: [], sessions: [{ id, title: 'Review' }], task: initial }
+  const changes = []
+  const release = Promise.withResolvers()
+  let delayed, reads = 0
+  const handler = async route => {
+    const req = route.request().postDataJSON()
+    const reply = data => route.fulfill({ json: { data } })
+    if (req.op === 'state' && delayed) {
+      const snapshot = delayed
+      delayed = undefined
+      await release.promise
+      return reply(snapshot)
+    }
+    if (req.op === 'state') return reply(model)
+    if (req.op === 'taskStatus') return reply(model.task)
+    if (req.op === 'messages' && req.id === id) {
+      reads++
+      const { completed, runId, prompt } = model.task
+      return reply(Array.from({ length: completed }, (_, n) => [
+        { role: 'user', taskRun: runId, phase: n + 1, phases: 4, content: prompt, time: 1 },
+        { role: 'assistant', content: 'Evidence '.repeat(100), time: 2 },
+      ]).flat())
+    }
+    if (['taskStart', 'taskResume', 'taskStop', 'stop', 'chat'].includes(req.op)) changes.push(req)
+    return route.fallback()
+  }
+  const size = page.viewportSize()
+  const draft = page.locator('#compose textarea')
+  const card = page.locator('#feed .task-card')
+  const totals = card.locator('.task-usage')
+  const details = card.locator('details.phase-usage')
+  const summary = details.locator('summary')
+  const rows = details.locator('tbody tr')
+  const values = () => rows.evaluateAll(items => items.map(row => [...row.cells].map(cell => cell.textContent.trim())))
+  const reopen = page.locator('#rail .recent [data-act=open].active')
+  await page.route(base + '/api', handler)
+  try {
+    await checkpoint(page)
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto(base + '/#/chats/' + id)
+    await page.reload()
+    await draft.fill('Question for later')
+    await summary.waitFor()
+    assert.ok(await details.locator('table').isHidden())
+    assert.match(await totals.innerText(), /27 \(2 \/ 4\)/)
+    assert.equal(await card.locator('.task-outline').count(), 0)
+    const before = reads
+    await summary.press('Enter')
+    assert.deepEqual(await values(), [['1', '2', '12 (1 / 2)'], ['2', '1', '— (0 / 1)'], ['3', '1', '15']])
+    assert.equal(await details.locator('small').count(), 1)
+    assert.ok(await card.locator('details, table, td, th').evaluateAll(nodes =>
+      nodes.every(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth)))
+    // Measure the receipt update after the chat's entrance animation settles.
+    const top = await summary.evaluate(async el => {
+      await Promise.all(el.closest('#feed').getAnimations().map(animation => animation.finished))
+      el.scrollIntoView({ block: 'center' })
+      return el.getBoundingClientRect().top
+    })
+    const latest = { ...initial, ...usage(5, 3, 43),
+      phaseUsage: [usage(2, 1, 12), usage(2, 1, 16), usage(1, 1, 15), usage(0)] }
+    model.task = latest
+    await rows.nth(1).filter({ hasText: '16' }).waitFor()
+    assert.equal(reads, before)
+    assert.ok(await summary.evaluate(el => el === document.activeElement))
+    assert.ok(Math.abs(await summary.evaluate(el => el.getBoundingClientRect().top) - top) <= 1)
+    assert.deepEqual((await values())[1], ['2', '2', '16 (1 / 2)'])
+
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const previous = await draft.elementHandle()
+    delayed = { ...model }
+    await Promise.all([
+      page.waitForRequest(r => r.url() === base + '/api' && r.postDataJSON().op === 'state'),
+      reopen.click(),
+    ])
+    model.task = { ...latest, ...usage(5, 4, 64),
+      phaseUsage: [usage(2, 1, 12), usage(2, 2, 37), usage(1, 1, 15), usage(0)] }
+    await rows.nth(1).filter({ hasText: '37' }).waitFor()
+    release.resolve()
+    await previous.waitForElementState('hidden')
+    await previous.dispose()
+    assert.match(await totals.innerText(), /64 \(4 \/ 5\)/)
+    await summary.click()
+    assert.deepEqual((await values())[1], ['2', '2', '37'])
+
+    model.busy = false
+    model.task = { ...model.task, status: 'interrupted', partner: undefined, staged: 3, updated: 2 }
+    await card.locator('[data-act=taskResume]').waitFor()
+    assert.ok(await details.locator('table').isVisible())
+    assert.ok(await summary.evaluate(el => el === document.activeElement))
+    assert.equal(await draft.inputValue(), 'Question for later')
+    const settled = { ...model.task, completed: 4, status: 'completed', staged: undefined,
+      reviewState: 'approved', repairs: 1, updated: 3, ...usage(9, 8, 193),
+      phaseUsage: [...model.task.phaseUsage.slice(0, 3), usage(4, 4, 129)] }
+    async function show(task) {
+      model.task = task
+      await reopen.click()
+      await card.locator('.task-goal', { hasText: task.prompt }).waitFor()
+    }
+    await show({ ...settled, prompt: 'Final review' })
+    await summary.click()
+    assert.deepEqual((await values())[3], ['4', '4', '129'])
+    assert.equal(await details.locator('small').count(), 2)
+    const outline = ['Collect sources', 'Review the code', '<img data-invalid>', 'Verify and summarize']
+    await show({ ...settled, prompt: 'Check the release', outline })
+    await summary.click()
+    assert.deepEqual((await values())[3], ['4 · Verify and summarize', '4', '129'])
+    assert.equal((await values())[2][0], '3 · <img data-invalid>')
+    assert.equal(await card.locator('[data-invalid]').count(), 0)
+    await page.setViewportSize({ width: 320, height: 640 })
+    assert.ok(await details.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await show({ ...settled, prompt: 'Incomplete plan', outline: outline.slice(1) })
+    await summary.click()
+    assert.equal((await values())[0][0], '1')
+    await show({ ...initial, runId: 'd'.repeat(32), status: 'stopped', prompt: 'No provider data', partner: undefined,
+      ...usage(4), phaseUsage: [usage(2), usage(1), usage(1), usage(0)] })
+    await summary.click()
+    assert.deepEqual(await values(), [['1', '2'], ['2', '1'], ['3', '1']])
+
+    const [first, ...rest] = settled.phaseUsage
+    for (const [i, phaseUsage] of [undefined, 'invalid', rest, [null, ...rest], [{ callsUsed: 2 }, ...rest],
+      [usage(2, 1, 13), ...rest], [usage(2, 0, 12), ...rest], [usage(2, 3, 12), ...rest],
+      [{ ...first, callsUsed: 2.5 }, ...rest], [{ ...first, reportedTokens: '<img data-invalid>' }, ...rest]].entries()) {
+      await show({ ...settled, prompt: 'Invalid usage ' + i, phaseUsage })
+      assert.equal(await details.count(), 0)
+      assert.match(await totals.innerText(), /193 \(8 \/ 9\)/)
+      assert.equal(await card.locator('[data-invalid]').count(), 0)
+    }
+    assert.deepEqual(changes, [])
+    console.log('PASS  per-phase attempts keep reported token coverage, focus and newer receipts across polls')
+  } finally {
+    release.resolve()
+    await page.unroute(base + '/api', handler)
+    await page.setViewportSize(size)
+  }
 }
 
 async function checkPairs(page) {
