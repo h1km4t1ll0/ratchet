@@ -49,7 +49,11 @@ Start `./ratchet watch` in one terminal and open the private link it prints. Lea
 
 The page follows the newest opted-in mission in this checkout. To follow only one run, use its directory name, for example `./ratchet watch draft-example`. The link works on this computer until you stop the viewer with Ctrl+C. Closing the page or stopping the viewer leaves Hex running.
 
-The plan shows saved reports, their dependencies and concurrent research. The viewer and `PR.md` show calls reserved per role when the engine records them. Earlier runs retain their totals. Each attempt counts against the shared limit, even if the provider reports no tokens. The model's review and the Rattle build have separate outcomes. With `--verify interface`, the diff remains unverified even when the interface check succeeds. A stale heartbeat means the viewer cannot confirm progress.
+The plan shows saved reports, their dependencies and concurrent research. The viewer and `PR.md` show calls reserved per role and tokens reported per phase. Implementation, corrections and independent review share the last phase. Their call limits stay separate. Earlier runs show only the figures the engine saved.
+
+Each attempt counts against the shared limit. If two of three calls report usage, the token count covers those two calls. An unreported count means the provider supplied no measurement. A measured zero appears as zero.
+
+The model's review and the Rattle build have separate outcomes. With `--verify interface`, the diff remains unverified even when the interface check succeeds. A stale heartbeat means the viewer cannot confirm progress.
 
 Choose how much to share before starting the mission.
 

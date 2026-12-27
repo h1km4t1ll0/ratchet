@@ -16,7 +16,7 @@ from artifacts import DRAFT, save_private
 from checkout import Checkout
 from failures import record_rejection
 from progress import Progress
-from session import HexSession, MISSION_WORKERS, MissionRejected, MissionStopped, check_stage
+from session import HexSession, MISSION_WORKERS, MissionRejected, MissionStopped, check_stage, valid_worker_calls
 from verify import verify
 
 
@@ -103,11 +103,19 @@ def _match_locations(sources, edits, locations):
 
 
 def _worker_usage(task):
-    if "workerCalls" not in task:
+    if not valid_worker_calls(task):
         return "The engine did not report calls by role for this run."
     rows = (f"| {role} | {used} | {limit} |"
             for (role, limit), used in zip(MISSION_WORKERS, task["workerCalls"]))
-    return "\n".join(("| Role | Calls used | Limit |", "| --- | ---: | ---: |", *rows))
+    lines = ["| Role | Calls used | Limit |", "| --- | ---: | ---: |", *rows]
+    if "phaseUsage" in task:
+        lines.extend(["", "| Phase | Metered calls | Reported tokens |", "| --- | ---: | ---: |"])
+        labels = ("Planning", "Source research", "Boundary research", "Implementation + review", "Total")
+        for label, row in zip(labels, [*task["phaseUsage"], task]):
+            metered = row["meteredCalls"]
+            tokens = f'{row["reportedTokens"]:,}' if metered else "Unreported"
+            lines.append(f'| {label} | {metered} / {row["callsUsed"]} | {tokens} |')
+    return "\n".join(lines)
 
 
 def _draft(candidate, revision, proposal, calls, mode, receipt=None, original=None):

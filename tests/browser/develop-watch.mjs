@@ -282,6 +282,36 @@ async function checkPreparation(page, poll, visible, fits) {
   assert.doesNotMatch(await retry.textContent(), /Local preparation/)
 }
 
+async function checkPhaseUsage(page, poll, visible, fits) {
+  const rows = page.locator('#plan .phase-tokens')
+  const phaseUsage = [[2, 1, 100], [1, 1, 0], [1, 0, 0], [4, 1, 5024]]
+    .map(([callsUsed, meteredCalls, reportedTokens]) => ({ callsUsed, meteredCalls, reportedTokens }))
+  const task = { ...patch.task, phaseUsage }
+  const saved = { ...patch, task, updated: now + 360000, recheckOf: 'draft-example' }
+  await poll(saved)
+  await visible('#plan .phase-tokens', '5,024 tokens')
+  assert.deepEqual(await rows.allTextContents(), ['100 tokens · 1 of 2 calls metered', '0 tokens',
+    'Tokens unreported', 'Implementation + review · 5,024 tokens · 1 of 4 calls metered'])
+  assert.equal(await page.locator('#plan .worker-calls').last().innerText(), '2 / 2 calls')
+  assert.equal(await page.innerText('#reviewCalls'), '2 / 2 calls')
+  assert.ok(await fits())
+  await page.setViewportSize({ width: 1280, height: 800 })
+  assert.ok(await fits())
+  const changed = fields => [{ ...phaseUsage[0], ...fields }, ...phaseUsage.slice(1)]
+  for (const [i, invalid] of [
+    { phaseUsage: undefined }, { phaseUsage: null }, { phaseUsage: phaseUsage.slice(1) },
+    { workerCalls: undefined }, { workerCalls: [1, 2, 1, 2, 2] }, { reportedTokens: 5125 },
+    { phaseUsage: changed({ extra: injection }) }, { phaseUsage: changed({ meteredCalls: true }) },
+    { phaseUsage: changed({ meteredCalls: 3 }), meteredCalls: 5 },
+    { phaseUsage: changed({ reportedTokens: 2 ** 32 }), reportedTokens: 2 ** 32 + 5024 },
+  ].entries()) {
+    const goal = 'Check invalid counters ' + i
+    await poll({ ...saved, goal, task: { ...task, ...invalid } })
+    await visible('#goal', goal)
+    assert.deepEqual(await rows.allTextContents(), ['', '', '', ''])
+  }
+}
+
 // Use a different context from the signed-in chat. Every request stays in the fixture.
 export async function checkDevelopWatch(browser) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
@@ -448,6 +478,7 @@ export async function checkDevelopWatch(browser) {
     await checkRecheck(page, poll, visible, fits)
     await checkVerification(page, poll, visible, fits)
     await checkPreparation(page, poll, visible, fits)
+    await checkPhaseUsage(page, poll, visible, fits)
     assert.ok(requests.every(auth => auth === 'Bearer ' + key))
     assert.ok(!(await page.content()).includes(key))
     assert.deepEqual(errors, [])

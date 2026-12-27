@@ -90,7 +90,7 @@ class Watch(unittest.TestCase):
         self.assertNotIn("chat", snapshot)
         self.assertEqual(snapshot["stage"], "applying")
 
-    def test_partial_phase_usage_preserves_the_public_worker_view(self):
+    def test_phase_usage_detaches_validated_counters_before_the_next_heartbeat(self):
         view = self.progress(False)
         usage = [dict(callsUsed=n, meteredCalls=n, reportedTokens=10 * n) for n in (1, 0, 1, 0)]
         status = task(1, staged=3, workerCalls=[1, 0, 1, 0, 0], phaseUsage=usage,
@@ -98,12 +98,29 @@ class Watch(unittest.TestCase):
         self.assertEqual(self.sample(view, status), ["taskStatus"])
         public = watch.latest(self.folder)["task"]
         self.assertEqual(public["workerCalls"], status["workerCalls"])
-        self.assertNotIn("phaseUsage", public)
+        self.assertEqual(public["phaseUsage"], usage)
         usage[0]["reportedTokens"] = "private"
-        self.sample(view, status)
-        latest = watch.latest(self.folder)
-        self.assertNotIn("workerCalls", latest["task"])
-        self.assertNotIn("private", json.dumps(latest))
+        usage.append("private")
+        view.update()
+        self.assertEqual(watch.latest(self.folder)["task"], public)
+
+    def test_phase_usage_requires_exact_counts_and_worker_identity(self):
+        view = self.progress()
+        usage = [dict(callsUsed=n, meteredCalls=n, reportedTokens=n * 3) for n in (1, 2, 1, 3)]
+        status = task(4, workerCalls=[1, 2, 1, 2, 1], phaseUsage=usage, repairs=1,
+                      callsUsed=7, meteredCalls=7, reportedTokens=21)
+        view.approved(dict(task=status, reports=[*FINDINGS, PROPOSAL]))
+        self.assertEqual(watch.latest(self.folder)["task"]["phaseUsage"], usage)
+        for change in (dict(workerCalls=None), dict(workerCalls=[2, 1, 1, 2, 1]),
+                       dict(reportedTokens=22), dict(phaseUsage=None),
+                       dict(phaseUsage=[dict(usage[0], note="private"), *usage[1:]]),
+                       dict(phaseUsage=[dict(usage[0], callsUsed=True), *usage[1:]])):
+            with self.subTest(change=change):
+                self.sample(view, dict(status, **change))
+                latest = watch.latest(self.folder)
+                self.assertNotIn("phaseUsage", latest["task"])
+                self.assertNotIn("workerCalls", latest["task"])
+                self.assertNotIn("private", json.dumps(latest))
 
     def test_duplicate_phase_fields_cannot_overwrite_a_live_snapshot(self):
         view = self.progress(False)

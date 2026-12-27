@@ -111,6 +111,9 @@ def public_task(task):
         result["outline"] = outline
     if valid_worker_calls(task):
         result["workerCalls"] = task["workerCalls"].copy()
+        if "phaseUsage" in task:
+            fields = ("callsUsed", "meteredCalls", "reportedTokens")
+            result["phaseUsage"] = [{key: row[key] for key in fields} for row in task["phaseUsage"]]
         if _report_inputs(task.get("dependencies")):
             result["dependencies"] = [row.copy() for row in task["dependencies"]]
     return result

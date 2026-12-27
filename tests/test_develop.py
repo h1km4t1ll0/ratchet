@@ -250,6 +250,27 @@ class Develop(unittest.TestCase):
 | Boundary researcher | 3 | 4 |
 | Implementer | 2 | 2 |
 | Reviewer | 2 | 2 |""", draft)
+        self.assertNotIn("Reported tokens", draft)
+
+    def test_draft_separates_missing_and_zero_usage_and_groups_the_review(self):
+        def measured(prompt):
+            receipt = mission_receipt(prompt)
+            rows = [(1, 0, 0), (2, 1, 0), (2, 2, 103), (2, 1, 1100)]
+            receipt["task"].update(workerCalls=[1, 2, 2, 1, 1], meteredCalls=4, phaseUsage=[
+                dict(callsUsed=calls, meteredCalls=metered, reportedTokens=tokens)
+                for calls, metered, tokens in rows])
+            return receipt
+
+        self.run_mission(reply=measured)
+        draft = (self.run / "PR.md").read_text()
+        self.assertIn("""| Phase | Metered calls | Reported tokens |
+| --- | ---: | ---: |
+| Planning | 0 / 1 | Unreported |
+| Source research | 1 / 2 | 0 |
+| Boundary research | 2 / 2 | 103 |
+| Implementation + review | 1 / 2 | 1,100 |
+| Total | 4 / 7 | 1,203 |""", draft)
+        self.assertNotIn("Research note", draft)
 
     def test_source_repair_maps_original_utf8_locations_in_proposal_order(self):
         edits = [dict(path=REFERENCE, old="✓\n// End", input="✓\n// Last line"),

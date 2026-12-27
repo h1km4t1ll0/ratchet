@@ -160,6 +160,7 @@ body[data-ready] .hex { background-position: 97% center }
 }
 .worker-line span, #reviewCalls { white-space: nowrap }
 .worker { color: #cdd7e3; font-weight: 520 }
+.phase-tokens { display: block; margin-top: 3px; text-wrap: pretty }
 #plan li:is([data-state="active"], [data-state="saved"], [data-state="staged"]) { color: var(--ink) }
 #plan li[data-state="saved"] .node {
   background: #1e3932;

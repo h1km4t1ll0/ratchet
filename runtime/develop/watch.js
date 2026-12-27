@@ -45,10 +45,12 @@ const rows = phases.map(() => {
     line.append(item)
     return item
   })
-  content.append(title, line)
+  const tokens = document.createElement('small')
+  tokens.className = 'phase-tokens'
+  content.append(title, line, tokens)
   row.append(node, content, status)
   byId('plan').append(row)
-  return { row, node, title, status, line, worker, calls, inputs }
+  return { row, node, title, status, line, worker, calls, inputs, tokens }
 })
 const stamp = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'medium' })
 
@@ -66,6 +68,28 @@ function workerUsage({ workerCalls, callsUsed }) {
   return workerCalls.map((n, i) => n + ' / ' + limits[i] + ' calls')
 }
 
+function validUsage({ callsUsed, meteredCalls, reportedTokens }) {
+  return validCount(callsUsed) && callsUsed <= 16 && validCount(meteredCalls) && meteredCalls <= callsUsed &&
+    validCount(reportedTokens) && reportedTokens <= meteredCalls * (2 ** 32 - 1)
+}
+
+function phaseTokens(task) {
+  const { phaseUsage, workerCalls } = task
+  if (!Array.isArray(phaseUsage) || phaseUsage.length !== phases.length || !validUsage(task)) return
+  const expected = [...workerCalls.slice(0, 3), workerCalls[3] + workerCalls[4]]
+  const fields = ['callsUsed', 'meteredCalls', 'reportedTokens']
+  if (!phaseUsage.every((row, i) => row && Object.keys(row).length === fields.length && validUsage(row) &&
+      row.callsUsed === expected[i])) return
+  if (!fields.every(key => phaseUsage.reduce((sum, row) => sum + row[key], 0) === task[key])) return
+  return phaseUsage.map(({ callsUsed, meteredCalls, reportedTokens }, index) => {
+    if (!callsUsed) return ''
+    const label = index === 3 ? 'Implementation + review · ' : ''
+    if (!meteredCalls) return label + 'Tokens unreported'
+    const coverage = meteredCalls < callsUsed ? ' · ' + meteredCalls + ' of ' + callsUsed + ' calls metered' : ''
+    return label + reportedTokens.toLocaleString('en') + (reportedTokens === 1 ? ' token' : ' tokens') + coverage
+  })
+}
+
 function reportInputs(graph) {
   if (!Array.isArray(graph) || graph.length !== phases.length) return
   for (const [phase, row] of graph.entries()) {
@@ -78,10 +102,11 @@ function reportInputs(graph) {
 function showPlan(task, live, stopped) {
   const done = task.completed || 0
   const usage = workerUsage(task)
+  const totals = usage && phaseTokens(task)
   const dependencies = usage && reportInputs(task.dependencies)
   const review = task.reviewState
   set('progress', done + ' of 4 saved')
-  rows.forEach(({ row, node, title, status, line, worker, calls, inputs }, index) => {
+  rows.forEach(({ row, node, title, status, line, worker, calls, inputs, tokens }, index) => {
     const number = index + 1
     const saved = number <= done
     const staged = number === task.staged
@@ -101,6 +126,8 @@ function showPlan(task, live, stopped) {
     line.hidden = !usage
     text(worker, usage ? roles[index] : '')
     text(calls, usage?.[index] || '')
+    tokens.hidden = !totals?.[index]
+    text(tokens, totals?.[index] || '')
     const links = dependencies?.[index]
     inputs.hidden = !links?.length
     text(inputs, links?.length ? (links.length === 1 ? 'Uses report ' : 'Uses reports ') + links.join(', ') : '')
@@ -124,7 +151,7 @@ function showBudget(task, recheckOf) {
   const limit = task.callLimit || 16
   const metered = task.meteredCalls
   const known = validCount(calls)
-  const measured = validCount(metered) && metered > 0 && validCount(task.reportedTokens)
+  const measured = validUsage(task) && metered > 0
   set('callsTitle', recheckOf ? 'Saved Codex calls' : 'Codex calls')
   set('calls', (known ? calls : '—') + ' / ' + limit)
   const meter = document.querySelector('meter')
