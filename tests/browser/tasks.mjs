@@ -274,9 +274,13 @@ export async function checkBackgroundTask(page) {
 
     // A result already seen on its own card needs no notification. A run
     // that finishes elsewhere should stay reachable until the card is opened.
-    const other = page.locator('#rail [data-id=other]')
-    await other.click()
-    await page.waitForURL('**/#/chats/other')
+    async function openOther() {
+      await page.locator('#rail [data-id=other]').click()
+      await page.waitForURL('**/#/chats/other')
+    }
+    const phase = n => ({ role: 'user', taskRun: model.task.runId, phase: n, phases: 4,
+      content: 'Phase ' + n + ' of 4', time: Date.now() })
+    await openOther()
     assert.equal(await shortcut.count(), 0)
     for (const [run, status, completed, style, label] of [
       ['e', 'completed', 4, 'task-done', ru ? 'Готово' : 'Done'],
@@ -288,15 +292,13 @@ export async function checkBackgroundTask(page) {
       model.task = { ...model.task, runId: run.repeat(32), status: 'running', completed: 2, updated: Date.now() }
       await page.locator('#rail [data-id=task-chat]').click()
       await card.locator('[data-act=taskStop]').waitFor()
-      await other.click()
-      await page.waitForURL('**/#/chats/other')
+      await openOther()
       assert.equal((await shortcut.innerText()).trim(), '2/4')
       await page.setViewportSize({ width: 320, height: 640 })
       await draft.fill('Keep this draft')
       model.busy = false
       model.task = { ...model.task, status, completed, updated: Date.now() }
-      if (status === 'completed') rows.push(
-        { role: 'user', taskRun: model.task.runId, phase: 4, phases: 4, content: 'Phase 4 of 4', time: Date.now() },
+      if (status === 'completed') rows.push(phase(4),
         { role: 'assistant', content: 'Review finished while away', time: Date.now() })
 
       const result = page.locator('#top .task-link.' + style)
@@ -328,45 +330,49 @@ export async function checkBackgroundTask(page) {
       assert.deepEqual(await reportPhases(), status === 'completed' ? ['4'] : [])
       assert.equal(await shortcut.count(), 0)
       await page.setViewportSize({ width: 1280, height: 800 })
-      await other.click()
-      await page.waitForURL('**/#/chats/other')
+      await openOther()
       assert.equal(await draft.inputValue(), 'Keep this draft')
       assert.equal(await shortcut.count(), 0)
       assert.equal(changes.length, 5)
     }
     console.log('PASS  completed, interrupted, stopped and failed task links keep drafts intact until review')
 
-    // The worker has retried phase four. Its earlier uncheckpointed
-    // answer must not become a shortcut while fresh messages are in flight.
-    model.busy = true
-    model.task = { ...model.task, runId: 'a'.repeat(32), status: 'running', completed: 3, updated: Date.now() }
-    const finalHeader = { role: 'user', taskRun: model.task.runId, phase: 4, phases: 4, content: 'Phase 4 of 4', time: Date.now() }
-    rows.push({ ...finalHeader, phase: 3, content: 'Phase 3 of 4' },
-      { role: 'assistant', content: 'Earlier checkpoint', time: Date.now() }, finalHeader,
-      { role: 'assistant', content: 'Interrupted attempt', time: Date.now() })
-    await page.locator('#rail [data-id=task-chat]').click()
-    await card.locator('[data-act=taskStop]').waitFor()
-    deliverMessages = Promise.withResolvers()
-    rows.push({ ...finalHeader, time: Date.now() }, { role: 'assistant', content: 'Delayed final report', time: Date.now() })
-    snapshots.push({ rows: rows.slice(), until: deliverMessages.promise })
-    const report = page.waitForRequest(r => r.url() === base + '/api' && r.postDataJSON().op === 'messages' &&
-      r.postDataJSON().id === id)
-    model.busy = false
-    model.task = { ...model.task, status: 'completed', completed: 4, updated: Date.now() }
-    await report
-    assert.deepEqual(await reportPhases(), ['3'])
-    await other.click()
-    await page.waitForURL('**/#/chats/other')
-    deliverMessages.resolve()
-    assert.ok(await page.locator('#top .task-link.task-done').isVisible())
-    await shortcut.click()
-    await page.getByText('Delayed final report').waitFor()
-    assert.match(await page.locator('[data-task-report="4"]').innerText(), /Delayed final report/)
-    await other.click()
-    await page.waitForURL('**/#/chats/other')
-    assert.equal(await shortcut.count(), 0)
-    assert.equal(changes.length, 5)
-    console.log('PASS  an interrupted attempt cannot dismiss the link to a delayed final report')
+    // An earlier attempt cannot acknowledge a new report. On interruption
+    // fail the first read and leave the chat while its retry is in flight.
+    for (const [run, status, completed, style] of [
+      ['a', 'completed', 4, 'task-done'], ['4', 'interrupted', 2, 'task-paused'],
+    ]) {
+      model.busy = true
+      model.task = { ...model.task, runId: run.repeat(32), status: 'running', completed: completed - 1, updated: Date.now() }
+      rows.push(phase(completed - 1), { role: 'assistant', content: 'Earlier checkpoint', time: Date.now() },
+        phase(completed), { role: 'assistant', content: 'Interrupted attempt', time: Date.now() })
+      await page.locator('#rail [data-id=task-chat]').click()
+      await card.locator('[data-act=taskStop]').waitFor()
+      deliverMessages = Promise.withResolvers()
+      const answer = status === 'completed' ? 'Delayed final report' : 'Recovered report'
+      rows.push(phase(completed), { role: 'assistant', content: answer, time: Date.now() })
+      snapshots.push({ rows: rows.slice(), until: deliverMessages.promise })
+      failMessages = status === 'interrupted'
+      let reads = failMessages ? 2 : 1
+      const report = page.waitForRequest(r => r.url() === base + '/api' && r.postDataJSON().op === 'messages' &&
+        r.postDataJSON().id === id && --reads === 0)
+      model.busy = false
+      model.task = { ...model.task, status, completed, updated: Date.now() }
+      if (status === 'interrupted') await page.locator('#toast', { hasText: 'Could not load conversation' }).waitFor()
+      await report
+      assert.deepEqual(await reportPhases(), [String(completed - 1)])
+      await openOther()
+      deliverMessages.resolve()
+      assert.ok(await page.locator('#top .task-link.' + style).isVisible())
+      assert.equal((await shortcut.innerText()).trim(), completed + '/4')
+      await shortcut.click()
+      await page.getByText(answer).waitFor()
+      assert.ok((await page.locator(`[data-task-report="${completed}"]`).innerText()).includes(answer))
+      await openOther()
+      assert.equal(await shortcut.count(), 0)
+      assert.equal(changes.length, 5)
+    }
+    console.log('PASS  completed and interrupted task links survive delayed report reads until review')
 
     // State sees completion before the poller. The first message read
     // contains the last phase header but predates the assistant's reply.
@@ -379,7 +385,7 @@ export async function checkBackgroundTask(page) {
     const destination = await observeDestination(page, id, answer)
     const before = taskReads
     pollSnapshot = model.task
-    rows.push({ role: 'user', taskRun: model.task.runId, phase: 4, phases: 4, content: 'Phase 4 of 4', time: Date.now() })
+    rows.push(phase(4))
     snapshots.push({ rows: rows.slice() })
     rows.push({ role: 'assistant', content: answer, time: Date.now() })
     model.busy = false
@@ -391,8 +397,7 @@ export async function checkBackgroundTask(page) {
     await destination.dispose()
     assert.equal(taskReads - before, 2)
     pollSnapshot = undefined
-    await other.click()
-    await page.waitForURL('**/#/chats/other')
+    await openOther()
     assert.equal(await shortcut.count(), 0)
     await page.locator('#rail [data-id=task-chat]').click()
     await page.getByText(answer).waitFor()
@@ -404,11 +409,8 @@ export async function checkBackgroundTask(page) {
     // the worker has finished its next phase.
     model.busy = true
     model.task = { ...model.task, runId: '3'.repeat(32), status: 'running', completed: 2, updated: Date.now() }
-    await other.click()
-    await page.waitForURL('**/#/chats/other')
+    await openOther()
     assert.equal((await shortcut.innerText()).trim(), '2/4')
-    const phase = n => ({ role: 'user', taskRun: model.task.runId, phase: n, phases: 4,
-      content: 'Phase ' + n + ' of 4', time: Date.now() })
     // A restart can leave an earlier attempt with a reply but no checkpoint.
     rows.push(phase(1), { role: 'assistant', content: 'Before interruption', time: Date.now() },
       phase(1), { role: 'action', content: '{"tool":"list"}', time: Date.now() },
@@ -425,8 +427,7 @@ export async function checkBackgroundTask(page) {
     assert.deepEqual(await running.jsonValue(), { completed: 2, report: true })
     await running.dispose()
     assert.equal(taskReads - runningReads, 2)
-    await other.click()
-    await page.waitForURL('**/#/chats/other')
+    await openOther()
     rows.push(phase(3), { role: 'assistant', content: 'Not checkpointed yet', time: Date.now() })
     await shortcut.click()
     await page.getByText(second).waitFor()
@@ -454,8 +455,7 @@ export async function checkBackgroundTask(page) {
 
     // A status poll can overtake even the recovery read. Do not revive
     // the running card after the shortcut already announced completion.
-    await other.click()
-    await page.waitForURL('**/#/chats/other')
+    await openOther()
     deliverMessages = Promise.withResolvers()
     snapshots.push({ rows: rows.slice(0, -2) }, { rows: rows.slice(), until: deliverMessages.promise })
     const recoveryReads = taskReads
@@ -478,8 +478,7 @@ export async function checkBackgroundTask(page) {
     assert.equal(taskReads - recoveryReads, 3)
 
     // A full page of later messages can legitimately omit the entire run.
-    await other.click()
-    await page.waitForURL('**/#/chats/other')
+    await openOther()
     rows.length = 0
     for (let i = 0; i < 256; i++)
       rows.push({ role: i % 2 ? 'assistant' : 'user', content: 'Follow-up ' + i, time: Date.now() + i })

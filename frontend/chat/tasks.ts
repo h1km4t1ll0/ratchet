@@ -87,7 +87,9 @@ export function taskReports(task: BackgroundTask, messages: Message[]) {
 }
 
 export function taskResultLoaded(task: BackgroundTask, messages: Message[]) {
-  return !taskActive(task) && (task.status !== 'completed' || reportIndex(task, messages, task.completed) >= 0)
+  // An interruption can advance the checkpoint before its saved reply arrives.
+  if (taskActive(task) || pendingReports.has(task)) return false
+  return task.status !== 'completed' || reportIndex(task, messages, task.completed) >= 0
 }
 
 export function taskMessagesBehind(task: BackgroundTask, messages: Message[]) {
