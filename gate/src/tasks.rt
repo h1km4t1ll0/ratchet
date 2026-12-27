@@ -102,6 +102,17 @@ pub fn task_boot_source(matches_snapshot: bool, manual: bool) -> bool
     matches_snapshot && !manual
 }
 
+/// Close the interrupted join only when both reports identify this
+/// attempt. The ordinary restart rule still applies to the saved boundary.
+#[total]
+pub fn task_joined(active: bool, paired: bool, pending: bool, primary: bool) -> bool
+    ensures { result ≡ ((active && paired) && (not pending && primary)) }
+    ensures complete { result ≡ true → (paired && primary) ≡ true }
+    ensures settled { result ≡ true → (active && not pending) ≡ true }
+{
+    active && paired && !pending && primary
+}
+
 /// Only a committed phase boundary can restart without a new admin
 /// request. A potentially dispatched call is never automatically retried.
 #[total]

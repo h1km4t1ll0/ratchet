@@ -173,17 +173,18 @@ impl Task {
         self.pacing.advance(time, self.completed, self.phases)
     }
 
-    // The caller owns OWNER and the control lock and has reread the task.
-    // Recover at most one committed reply. Never run the next phase here.
+    // Both recovery paths require the original chat, run, attempt and base.
+    // Automatic recovery also rejects duplicate receipts, even if identical.
     #[unconfined]
-    fn recover(&mut self) -> Res<()> {
+    fn saved_reply(&self, unique: bool) -> Res<Option<(String, u64)>> {
         // Reviewed answers commit with their checkpoint. A chat row alone
         // cannot turn a draft or an interrupted review into an approval.
-        if self.review_turn() { return Ok(()); }
+        if self.review_turn() { return Ok(None); }
         if !self.live() || !self.active || self.attempt.is_empty() || self.completed >= self.phases {
-            return Ok(());
+            return Ok(None);
         }
         let rows = db::optional(&format!("sessions/{}", self.id), 16777216)?;
+        let mut found = None;
         for line in rows.lines().rev() {
             let row = json::parse(line)?;
             if row.field("role")? != "assistant" || row.get("job").is_ok() || row.get("decision").is_ok() {
@@ -196,16 +197,31 @@ impl Task {
                 Err(_) => continue,
             };
             if !gate::tasks::task_recover(self.active, same, attempt, base, self.completed) { continue; }
+            if found.is_some() { return Ok(None); }
             let answer = row.field("content")?;
             crate::context::check_report(answer)?;
             // Legacy immediate tasks do not require a report timestamp.
             let time = row.get("time").and_then(|n| n.number()).unwrap_or(0);
-            self.advance(answer, time)?;
-            return if self.completed == self.phases { self.save("completed", false, "") }
-                else if self.status == "stopping" { self.save("stopped", false, "") }
-                else { self.save("interrupted", false, INTERRUPTED) };
+            found = Some((answer.to_string(), time));
+            if !unique { break; }
         }
-        Ok(())
+        Ok(found)
+    }
+
+    // The caller owns OWNER and the control lock and has reread the task.
+    // Recover at most one committed reply. Never run the next phase here.
+    #[unconfined]
+    fn recover(&mut self) -> Res<()> {
+        // A stale Start or Resume must not write "interrupted" before its
+        // submitted progress has been checked. Stop sets "stopping" first.
+        if self.active && !matches!(self.admission(), restart::Admission::Inactive) {
+            return Err(BUSY.to_string());
+        }
+        let Some((answer, time)) = self.saved_reply(false)? else { return Ok(()); };
+        self.advance(&answer, time)?;
+        if self.completed == self.phases { self.save("completed", false, "") }
+        else if self.status == "stopping" { self.save("stopped", false, "") }
+        else { self.save("interrupted", false, INTERRUPTED) }
     }
 }
 
@@ -252,16 +268,18 @@ pub fn status() -> Res<String> {
             let latest = db::optional("task", RECORD_BYTES)?;
             if latest.is_empty() { return Ok("null".to_string()); }
             task = Task::parse(&latest)?;
-            task.recover()?;
-            if task.live() {
-                match task.admission() {
-                    restart::Admission::Inactive => {
+            // A reconnecting tab must not turn a pair that the scanner
+            // can still reconcile into a permanently interrupted task.
+            match task.admission() {
+                restart::Admission::Inactive => {
+                    task.recover()?;
+                    if task.live() {
                         task.status = "interrupted".to_string();
                         task.error = INTERRUPTED.to_string();
                     }
-                    restart::Admission::Queued => waiting = true,
-                    restart::Admission::Scanning => {}
                 }
+                restart::Admission::Queued => waiting = true,
+                restart::Admission::Scanning => {}
             }
         } else if task.status == "running" && !task.active {
             waiting = matches!(store::try_lock_named(WORKSPACE_WAIT), Ok(None));
@@ -413,7 +431,13 @@ pub fn stop(v: &Value) -> Res<String> {
         if matches!(task.admission(), restart::Admission::Inactive) {
             return Err("Task is no longer running.".to_string());
         }
-        task.save("stopped", false, "")?;
+        // Stop may beat discovery while a committed pair is still active
+        // on disk. Preserve its primary answer before clearing the attempt.
+        if task.active {
+            task.status = "stopping".to_string();
+            task.recover()?;
+        }
+        if task.live() { task.save("stopped", false, "")?; }
         return Ok(task.render(false));
     }
     let active = task.active;

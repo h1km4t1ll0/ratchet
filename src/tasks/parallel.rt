@@ -12,6 +12,7 @@ pub(super) struct Held {
     first: usize,
     phase: usize,
     run: String,
+    attempt: String,
     pub(super) report: String,
     pub(super) trace: Vec<String>,
 }
@@ -62,6 +63,11 @@ impl Parallel {
         self.held.as_ref().map(|item| item.phase).unwrap_or(0)
     }
 
+    pub(super) fn paired_with(&self, first: usize, attempt: &str) -> bool {
+        if attempt.is_empty() { return false; }
+        self.held.as_ref().map(|item| item.first == first && item.attempt == attempt).unwrap_or(false)
+    }
+
     pub(super) fn load(value: &Value, phases: usize) -> Res<Parallel> {
         let mut state = Self::new(value, phases)?;
         if let Ok(n) = value.get("partner") {
@@ -84,7 +90,9 @@ impl Parallel {
             if phase == 0 || phase != item.get("phase")?.number()? as usize { return Err(INVALID.to_string()); }
             state.held = Some(Held {
                 first: item.get("first")?.number()? as usize, phase,
-                run: item.field("run")?.to_string(), report: report.to_string(), trace,
+                run: item.field("run")?.to_string(),
+                attempt: if item.get("attempt").is_ok() { item.field("attempt")?.to_string() } else { String::new() },
+                report: report.to_string(), trace,
             });
         } else if value.get("staged").is_ok() { return Err(INVALID.to_string()); }
         Ok(state)
@@ -97,8 +105,8 @@ impl Parallel {
         if let Some(item) = &self.held {
             data.push_str(&format!(",\"staged\":{}", item.phase));
             if private {
-                data.push_str(&format!(",\"held\":{{\"first\":{},\"phase\":{},\"run\":{},\"report\":{},\"trace\":[{}]}}",
-                    item.first, item.phase, q(&item.run), q(&item.report), item.trace.join(",")));
+                data.push_str(&format!(",\"held\":{{\"first\":{},\"phase\":{},\"run\":{},\"attempt\":{},\"report\":{},\"trace\":[{}]}}",
+                    item.first, item.phase, q(&item.run), q(&item.attempt), q(&item.report), item.trace.join(",")));
             }
         }
         data
@@ -158,7 +166,7 @@ impl Task {
         }
         task.parallel.partner = 0;
         task.parallel.held = Some(Held {
-            first: self.completed + 1, phase, run: self.run.clone(), report, trace,
+            first: self.completed + 1, phase, run: self.run.clone(), attempt: self.attempt.clone(), report, trace,
         });
         task.persist()
     }
