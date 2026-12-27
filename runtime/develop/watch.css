@@ -266,6 +266,13 @@ pre { margin-top: 14px; max-height: 65dvh; overflow: auto; tab-size: 4; backgrou
   tab-size: 4;
 }
 .report-more[open] summary { position: sticky; top: 65px; background: var(--panel); border-radius: 17px; z-index: 1 }
+.source { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; width: fit-content; margin: -5px 16px 13px; padding: 5px 0; cursor: pointer }
+.source input { accent-color: var(--orange); width: 15px; height: 15px }
+.report-text code { font: 13px/1.6 var(--code); color: #ffba97; border-radius: 5px; background: #ff915910; padding: 2px 4px }
+.report-text code.block { display: block; padding: 12px; color: #dae0ed; background: #121316 }
+.source:not(:has(:checked)) + .report-text :is(code, strong) > span { display: none }
+.source:has(:checked) + .report-text { font: 13px/1.65 var(--code); max-width: none }
+.source:has(:checked) + .report-text :is(code, strong) { display: inline; padding: 0; background: none; font: inherit; color: inherit }
 footer { margin-top: 32px; border-top: 1px solid var(--line); padding-block: 20px 30px; flex-wrap: wrap }
 #empty { padding: 14vh 0; text-align: center }
 #empty .hex { margin: 0 auto 20px }

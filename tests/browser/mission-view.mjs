@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 export async function checkMissionView(page, poll, visible, fits, { patch, key }) {
   const saved = { ...patch, stage: 'ready', mode: 'interface', retryDraft: 'draft-watch',
     goal: 'Confirm the proposed change. ' + 'Long request. '.repeat(88),
-    chat: ['Plan the fix.', 'Source evidence.', 'A boundary.\n\n`src/tasks.rt`\n' + 'Long line '.repeat(110)] }
+    chat: ['**Plan**\n```\n<button>Publish</button>\n```', 'Source evidence.', 'A boundary.\n\n`src/tasks.rt`\n' + 'Long line '.repeat(110)] }
   await page.setViewportSize({ width: 390, height: 760 })
   await poll(saved)
   await visible('#stage', 'Unverified draft')
@@ -31,11 +31,23 @@ export async function checkMissionView(page, poll, visible, fits, { patch, key }
   assert.equal(await page.locator('#chat .report-more[open] .report-text').innerText(), saved.chat[1])
   await jump('chat').click()
   assert.ok(await page.locator('#chat:focus').count())
+  const plan = page.locator('#chat .report-more').first()
+  await plan.locator('summary').press('Enter')
+  assert.equal(await plan.locator('.report-text').textContent(), saved.chat[0])
+  assert.equal(await plan.locator('strong').innerText(), 'Plan')
+  assert.match(await plan.locator('code.block').innerText(), /<button>Publish<\/button>/)
+  assert.equal(await plan.locator('button').count(), 0)
   const evidence = page.locator('#chat .report-more').last()
   await evidence.locator('summary').press('Enter')
-  assert.equal(await evidence.locator('.report-text').innerText(), saved.chat[2])
+  const body = evidence.locator('.report-text')
+  assert.equal(await body.textContent(), saved.chat[2])
+  assert.equal(await body.locator('code').innerText(), 'src/tasks.rt')
+  assert.ok(!(await body.innerText()).includes('`'))
+  await evidence.getByLabel('Show source').check()
+  assert.equal(await body.innerText(), saved.chat[2])
   await poll({ ...saved, updated: saved.updated + 1000 })
-  assert.ok(await evidence.locator('.report-text').isVisible())
+  assert.ok(await body.isVisible())
+  assert.equal(await body.innerText(), saved.chat[2])
   assert.equal(new URL(page.url()).hash, '#' + key)
   await jump('overview').click()
   assert.ok(await page.locator('#overview:focus').count())

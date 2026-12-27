@@ -271,6 +271,26 @@ function showEvidence(run) {
   lastDiff = diff
 }
 
+// Render only literal code and emphasis. Keep delimiters in textContent for
+// exact comparisons across polls and a source view without a second copy.
+function reportText(article, message) {
+  const body = article.querySelector('.report-text')
+  let start = 0
+  for (const match of message.matchAll(/(```|~~~)([\s\S]*?)\1|(`)([^`\r\n]+)\3|(\*\*)([^*\r\n]+)\5/gu)) {
+    if (body.childNodes.length >= 1024) break
+    const mark = match[1] || match[3] || match[5]
+    const element = document.createElement(match[5] ? 'strong' : 'code')
+    if (match[1]) element.className = 'block'
+    const delimiter = document.createElement('span')
+    delimiter.textContent = mark
+    element.append(delimiter, match[0].slice(mark.length, -mark.length), delimiter.cloneNode(true))
+    body.append(message.slice(start, match.index), element)
+    start = match.index + match[0].length
+  }
+  article.querySelector('.source').hidden = !start
+  body.append(message.slice(start))
+}
+
 // Only the first three published reports belong in chat. The fourth
 // phase is a patch proposal, displayed separately with host evidence.
 function savedReport(message, index) {
@@ -280,7 +300,7 @@ function savedReport(message, index) {
   const lead = message.split(/```|~~~|\r?\n/u, 1)[0].trim().replace(/[`*]/g, '')
   const sample = Array.from(lead).slice(0, 170).join('')
   text(article.querySelector('.report-preview'), sample + (sample.length < lead.length ? '…' : ''))
-  text(article.querySelector('.report-text'), message)
+  reportText(article, message)
   return article
 }
 
