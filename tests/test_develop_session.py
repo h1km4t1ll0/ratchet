@@ -344,6 +344,19 @@ class SessionTests(unittest.TestCase):
                     self.assertEqual(agent.mission(MISSION), expected)
                     self.assertEqual(agent.calls, self.mission_calls)
 
+    def test_phase_usage_preserves_partial_metering_and_combines_both_final_roles(self):
+        self.mission_calls = 8
+        usage = [dict(callsUsed=calls, meteredCalls=metered, reportedTokens=tokens)
+                 for calls, metered, tokens in ((1, 0, 0), (3, 1, 12), (1, 1, 7), (3, 1, 23))]
+        expected = receipt(repairs=1, callsUsed=8, workerCalls=[1, 3, 1, 2, 1], phaseUsage=usage)
+        expected["sourceCheck"]["repaired"] = True
+        self.receipt = json.dumps(expected).encode()
+        with self.open() as agent:
+            self.assertEqual(agent.mission(MISSION), expected)
+        usage[1], usage[2] = usage[2], usage[1]
+        self.receipt = json.dumps(expected).encode()
+        self.assert_mission_rejected()
+
     def test_worker_counts_must_be_integers_within_each_budget_and_add_up(self):
         for workers in (
             None, "11111", {}, [], [1, 1, 1, 2], [1] * 6,
@@ -451,6 +464,15 @@ class SessionTests(unittest.TestCase):
                 self.assertNotIsInstance(error.exception, session.MissionRejected)
                 self.assertIn("down", self.commands[-1])
         self.assertEqual(len(self.missions), 7)
+
+    def test_ambiguous_phase_usage_cannot_confirm_a_rejection(self):
+        self.fail_at = "exit"
+        usage = [dict(callsUsed=n, meteredCalls=1, reportedTokens=10) for n in (1, 1, 1, 2)]
+        self.final_task = receipt(status="failed", completed=3, reviewState="rejected", repairs=1,
+                                  workerCalls=[1, 1, 1, 2, 0], phaseUsage=usage)["task"]
+        with self.open() as agent, self.assertRaisesRegex(RuntimeError, "command failed"):
+            agent.mission(MISSION)
+        self.assertEqual(len(self.missions), 1)
 
     def test_mission_checks_pairing_before_dispatch_and_requires_usage_afterward(self):
         with self.open() as agent:

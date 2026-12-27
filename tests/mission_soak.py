@@ -138,8 +138,14 @@ class Soak:
             time.sleep(0.2)
 
     def verify_progress(self, record, completed, calls):
+        # A pair may already have spent three calls after one published
+        # phase. Only the final phase also runs an independent review.
+        used = [int(phase <= calls) for phase in range(1, self.phases + 1)]
+        if calls == self.phases + 1:
+            used[-1] += 1
+        usage = [dict(callsUsed=n, meteredCalls=n, reportedTokens=n * 17) for n in used]
         expected = dict(completed=completed, callsUsed=calls, callLimit=self.phases + 1,
-                        meteredCalls=calls, reportedTokens=calls * 17, evidence=self.reports[:completed])
+                        meteredCalls=calls, reportedTokens=calls * 17, phaseUsage=usage, evidence=self.reports[:completed])
         for key, value in expected.items():
             require(record.get(key) == value, f"Unexpected {key} after phase {completed}")
         require(len(self.peer.arrivals) == calls, "Unexpected provider call count")

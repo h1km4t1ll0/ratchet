@@ -9,14 +9,54 @@ const EXHAUSTED: &str = "Too few attempts left to finish. Start a new task.";
 const STALE: &str = "Background task changed.";
 
 #[derive(Drop)]
-pub(super) struct Budget {
-    limit: usize,
-    pub(super) used: usize,
+struct Usage {
+    used: usize,
     metered: usize,
     tokens: u64,
 }
 
+impl Usage {
+    fn empty() -> Usage { Usage { used: 0, metered: 0, tokens: 0 } }
+
+    fn load(value: &Value) -> Res<Usage> {
+        Ok(Usage {
+            used: value.get("callsUsed")?.number()? as usize,
+            metered: value.get("meteredCalls")?.number()? as usize,
+            tokens: value.get("reportedTokens")?.number()?,
+        })
+    }
+
+    fn valid(&self, eligible: bool, saved: bool) -> bool {
+        gate::tasks::task_usage(eligible, saved, self.used as u64, self.metered as u64, self.tokens)
+    }
+
+    fn fields(&self) -> String {
+        format!("\"callsUsed\":{},\"meteredCalls\":{},\"reportedTokens\":{}", self.used, self.metered, self.tokens)
+    }
+
+    fn record(&mut self, tokens: u64) -> Res<()> {
+        if self.metered >= self.used { return Err(STALE.to_string()); }
+        self.tokens += tokens;
+        self.metered += 1;
+        Ok(())
+    }
+}
+
+#[derive(Drop)]
+pub(super) struct Budget {
+    limit: usize,
+    total: Usage,
+    // Older runs have no reliable distribution, even after a manual resume.
+    by_phase: Vec<Usage>,
+}
+
 impl Budget {
+    pub(super) fn used(&self) -> usize { self.total.used }
+
+    pub(super) fn charged(&self, phase: usize) -> bool {
+        self.by_phase.is_empty() || self.by_phase[phase - 1].used > 0
+    }
+
     pub(super) fn require_review(&self, phases: usize, inspect: bool) -> Res<()> {
         let extra = if inspect { 2 } else { 1 };
         if self.limit < phases + extra { return Err(INVALID.to_string()); }
@@ -26,18 +66,18 @@ impl Budget {
     pub(super) fn can_inspect(&self, consent: bool, readable: bool, checking: bool, seen: bool, repairs: usize, preview: bool) -> bool {
         // The prompt precedes the reservation. Dispatch uses the latest
         // persisted count, which already includes the inspection request.
-        let spent = if preview { self.used + 1 } else { self.used };
+        let spent = if preview { self.used() + 1 } else { self.used() };
         gate::tasks::task_inspect(consent, readable, checking, seen, repairs, spent, self.limit)
     }
 
     pub(super) fn can_repair(&self, checking: bool, revise: bool, repairs: usize) -> bool {
-        gate::tasks::task_repair(checking, revise, repairs, self.used, self.limit)
+        gate::tasks::task_repair(checking, revise, repairs, self.used(), self.limit)
     }
 
     // The caller has already checked the phase range. Only a new task
     // accepts a requested limit. Existing tasks keep their original cap.
     #[unconfined]
-    pub(super) fn new(phases: usize, requested: Option<&Value>) -> Res<Budget> {
+    pub(super) fn new(phases: usize, requested: Option<&Value>, detailed: bool) -> Res<Budget> {
         let steps = config::get()?.steps;
         if steps == 0 || steps > 40 || phases == 0 || phases > 12 {
             return Err(INVALID.to_string());
@@ -48,34 +88,48 @@ impl Budget {
             None => max,
         };
         if limit < phases || limit > max { return Err(INVALID.to_string()); }
-        Ok(Budget { limit, used: 0, metered: 0, tokens: 0 })
+        let mut by_phase = Vec::new();
+        if detailed {
+            for _ in 0..phases { by_phase.push(Usage::empty()); }
+        }
+        Ok(Budget { limit, total: Usage::empty(), by_phase })
     }
 
     pub(super) fn load(value: &Value, phases: usize) -> Res<Option<Budget>> {
         // A pre-budget record has none of the four fields. A partial write
         // must never be treated as permission to start with a fresh budget.
-        if value.get("callLimit").is_err() && value.get("callsUsed").is_err()
+        if value.get("phaseUsage").is_err() && value.get("callLimit").is_err() && value.get("callsUsed").is_err()
             && value.get("meteredCalls").is_err() && value.get("reportedTokens").is_err() {
             return Ok(None);
         }
         let limit = value.get("callLimit")?.number()? as usize;
-        let used = value.get("callsUsed")?.number()? as usize;
-        let metered = value.get("meteredCalls")?.number()? as usize;
-        let tokens = value.get("reportedTokens")?.number()?;
-        if phases > 12 || limit == 0 || limit > phases * 40 || used > limit || metered > used
-            || tokens > metered as u64 * u32::MAX as u64 {
+        let total = Usage::load(value)?;
+        if phases > 12 || limit == 0 || limit > phases * 40 || total.used > limit || !total.valid(true, false) {
             return Err(INVALID.to_string());
         }
         let completed = value.get("completed")?.number()?;
         if completed > phases as u64 || limit < phases - (completed as usize) {
             return Err(INVALID.to_string());
         }
-        Ok(Some(Budget { limit, used, metered, tokens }))
+        let mut by_phase = Vec::new();
+        if let Ok(raw) = value.get("phaseUsage") {
+            let Value::Array(rows) = raw else { return Err(INVALID.to_string()); };
+            if rows.len() != phases { return Err(INVALID.to_string()); }
+            for row in rows {
+                if !matches!(row, Value::Object(fields) if fields.len() == 3) { return Err(INVALID.to_string()); }
+                by_phase.push(Usage::load(row)?);
+            }
+        }
+        Ok(Some(Budget { limit, total, by_phase }))
     }
 
     pub(super) fn render(&self) -> String {
-        format!(",\"callLimit\":{},\"callsUsed\":{},\"meteredCalls\":{},\"reportedTokens\":{}",
-            self.limit, self.used, self.metered, self.tokens)
+        let mut fields = format!(",\"callLimit\":{},{}", self.limit, self.total.fields());
+        if !self.by_phase.is_empty() {
+            let rows: Vec<String> = self.by_phase.iter().map(|u| format!("{{{}}}", u.fields())).collect();
+            fields.push_str(&format!(",\"phaseUsage\":[{}]", rows.join(",")));
+        }
+        fields
     }
 }
 
@@ -96,6 +150,31 @@ pub struct Attempt {
 }
 
 impl Task {
+    // Validate before admitting a saved snapshot, including public status
+    // reads. A worker can have spent calls even if its answer was lost.
+    pub(super) fn validate_usage(&self) -> Res<()> {
+        let Some(budget) = &self.budget else { return Ok(()); };
+        if budget.by_phase.is_empty() { return Ok(()); }
+        let mut sum = Usage::empty();
+        let first = self.completed + 1;
+        for (index, row) in budget.by_phase.iter().enumerate() {
+            let phase = index + 1;
+            let eligible = phase <= first || self.ready_pair(first, phase, true);
+            let saved = phase <= self.completed || phase == self.parallel.staged();
+            if !row.valid(eligible, saved) { return Err(INVALID.to_string()); }
+            self.workers.check_phase_usage(phase, row.used)?;
+            // Each validated row has at most 480 bounded measurements.
+            sum.used += row.used;
+            sum.metered += row.metered;
+            sum.tokens += row.tokens;
+        }
+        let total = &budget.total;
+        if sum.used != total.used || sum.metered != total.metered || sum.tokens != total.tokens {
+            return Err(INVALID.to_string());
+        }
+        Ok(())
+    }
+
     // Exclude the second worker from future reservations. Its allowance
     // is bounded independently, and a staged report needs no more calls.
     fn later(&self) -> Res<usize> {
@@ -110,10 +189,10 @@ impl Task {
         let budget = self.budget.as_ref().ok_or_else(|| INVALID.to_string())?;
         if self.completed >= self.phases { return Err(STALE.to_string()); }
         let later = self.later()?;
-        if !gate::tasks::task_call(true, true, budget.used, budget.limit, later) {
+        if !gate::tasks::task_call(true, true, budget.used(), budget.limit, later) {
             return Err(EXHAUSTED.to_string());
         }
-        Ok(budget.limit - budget.used - later)
+        Ok(budget.limit - budget.used() - later)
     }
 
     pub(super) fn billing(&self, phase: usize, contact: &Contact) -> Res<Attempt> {
@@ -161,16 +240,17 @@ impl Attempt {
         let same = self.matches(&task);
         if task.completed >= task.phases || !task.pacing.due() { return Err(STALE.to_string()); }
         let later = task.later()?;
-        // Reserve both counters in one revision before dispatch. A local
+        // Reserve all counters in one revision before dispatch. A local
         // source mismatch never reaches this point and costs no review call.
         let worker = task.workers.role(self.contact.development(), self.phase, task.review.checking())?;
         if worker != self.worker { return Err(STALE.to_string()); }
         task.workers.reserve(worker)?;
         let budget = task.budget.as_mut().ok_or_else(|| INVALID.to_string())?;
-        if !gate::tasks::task_call(active, same, budget.used, budget.limit, later) {
+        if !gate::tasks::task_call(active, same, budget.used(), budget.limit, later) {
             return Err(if active && same { EXHAUSTED } else { STALE }.to_string());
         }
-        budget.used += 1;
+        budget.total.used += 1;
+        if !budget.by_phase.is_empty() { budget.by_phase[self.phase - 1].used += 1; }
         task.persist()
     }
 
@@ -183,9 +263,8 @@ impl Attempt {
         let mut task = current()?;
         if !task.active || !task.live() || !self.matches(&task) { return Err(STALE.to_string()); }
         let budget = task.budget.as_mut().ok_or_else(|| INVALID.to_string())?;
-        if budget.metered >= budget.used { return Err(STALE.to_string()); }
-        budget.tokens += tokens;
-        budget.metered += 1;
+        budget.total.record(tokens)?;
+        if !budget.by_phase.is_empty() { budget.by_phase[self.phase - 1].record(tokens)?; }
         task.persist()
     }
 }

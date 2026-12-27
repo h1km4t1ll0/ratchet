@@ -60,18 +60,40 @@ def _source_check(check):
     return True
 
 
+def _phase_usage(task, workers):
+    """Reconcile the optional four-phase breakdown with the five development roles."""
+    if "phaseUsage" not in task:
+        return True
+    usage = task["phaseUsage"]
+    fields = {"callsUsed", "meteredCalls", "reportedTokens"}
+    if (type(task.get("phases")) is not int or task["phases"] != 4
+            or not isinstance(usage, list) or len(usage) != task["phases"]
+            or any(type(task.get(key)) is not int for key in fields)):
+        return False
+    # Implementation, correction and independent review share the last phase.
+    expected = workers[:3] + [sum(workers[3:])]
+    for row, calls in zip(usage, expected):
+        if (not isinstance(row, dict) or row.keys() != fields
+                or any(type(row[key]) is not int for key in fields)
+                or row["callsUsed"] != calls or not 0 <= row["meteredCalls"] <= calls
+                or not 0 <= row["reportedTokens"] <= row["meteredCalls"] * (2**32 - 1)):
+            return False
+    return all(sum(row[key] for row in usage) == task[key] for key in fields)
+
+
 def valid_worker_calls(task):
     """Reconcile a live worker snapshot, including roles that have not started yet."""
     counts = task.get("workerCalls")
     return (isinstance(counts, list) and len(counts) == len(MISSION_WORKERS)
             and all(type(n) is int and 0 <= n <= limit for n, (_, limit) in zip(counts, MISSION_WORKERS))
-            and type(task.get("callsUsed")) is int and sum(counts) == task["callsUsed"])
+            and type(task.get("callsUsed")) is int and sum(counts) == task["callsUsed"]
+            and _phase_usage(task, counts))
 
 
 def _finished_workers(task, repairs, source_repaired):
     # Earlier checked engines recorded only the total. Never infer a split.
     if "workerCalls" not in task:
-        return True
+        return "phaseUsage" not in task
     if not valid_worker_calls(task):
         return False
     planner, source, boundary, implementer, reviewer = task["workerCalls"]
@@ -84,7 +106,7 @@ def _approved(task, prompt, calls, source_repaired):
     required = dict(id="mission", prompt=prompt, phases=4, completed=4, status="completed",
                     reviewState="approved", parallelism=2, callLimit=16, callsUsed=calls)
     extra = {"runId", "repairs", "reviewNote", "reviewKey", "updated", "error",
-             "meteredCalls", "reportedTokens", "dependencies", "outline", "workerCalls"}
+             "meteredCalls", "reportedTokens", "dependencies", "outline", "workerCalls", "phaseUsage"}
     if not isinstance(task, dict) or set(task) - required.keys() - extra:
         return False
     for key, value in required.items():
@@ -274,7 +296,7 @@ class HexSession:
                             'IFS= read -r request; exec /app/bin/ratchet api "$request"',
                             data=request.encode(), timeout=timeout)
         try:
-            return json.loads(raw)
+            return json.loads(raw, object_pairs_hook=_unique_fields if op == "taskStatus" else None)
         except (ValueError, UnicodeError):
             raise RuntimeError("Invalid response from the disposable Ratchet engine.") from None
 

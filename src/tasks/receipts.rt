@@ -25,6 +25,10 @@ impl Task {
         // A chat row alone can never approve a draft or an interrupted review.
         if self.review_turn() || !self.live() || !self.active || self.attempt.is_empty()
             || self.completed >= self.phases { return Ok(None); }
+        // A reservation in another phase cannot pay for this receipt.
+        if let Some(budget) = &self.budget {
+            if !budget.charged(self.completed + 1) { return Ok(None); }
+        }
         let single = automatic && self.parallel.staged() == 0;
         let rows = db::optional(&format!("sessions/{}", self.id), 16777216)?;
         let mut found = None;
@@ -61,7 +65,7 @@ impl Task {
         }
         if single {
             let Some((_, time)) = &found else { return Ok(None); };
-            let used = self.budget.as_ref().map(|b| b.used).unwrap_or(0);
+            let used = self.budget.as_ref().map(|b| b.used()).unwrap_or(0);
             let start = header.unwrap_or(0);
             let alone = !self.review_turn() && self.parallel.partner == 0 && self.parallel.staged() == 0;
             if !self.pacing.due_at(start) || !gate::tasks::task_single(self.active, alone, header.is_some(),

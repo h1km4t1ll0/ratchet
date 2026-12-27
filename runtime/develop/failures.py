@@ -50,7 +50,7 @@ def _rejected(task, prompt, calls):
     expected = dict(id="mission", prompt=prompt, status="failed", reviewState="rejected", repairs=1,
                     phases=4, completed=3, parallelism=2, callLimit=16, callsUsed=calls)
     extra = {"runId", "workerCalls", "reviewNote", "reviewKey", "updated", "error",
-             "meteredCalls", "reportedTokens", "dependencies", "outline"}
+             "meteredCalls", "reportedTokens", "dependencies", "outline", "phaseUsage"}
     if set(task) - expected.keys() - extra:
         return False
     for key, value in expected.items():

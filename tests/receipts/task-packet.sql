@@ -19,6 +19,8 @@ BEGIN
     replacement := split_part(batch,chr(10),1);
     transcript := substr(batch,length(replacement)+2);
     ASSERT prior::jsonb->>'revision'=expected;
+    ASSERT jsonb_array_length(prior::jsonb->'phaseUsage')=(prior::jsonb->>'phases')::int;
+    ASSERT prior::jsonb->'phaseUsage'=replacement::jsonb->'phaseUsage';
     IF prior::jsonb ? 'held' THEN
       operation := 'task-publish';
       ASSERT prior::jsonb->>'staged'='3' AND jsonb_array_length(prior::jsonb->'held'->'trace')=2;

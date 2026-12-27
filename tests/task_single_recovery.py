@@ -424,7 +424,8 @@ class TaskSingleRecovery(fixture.RestartFixture):
         header, reply = [json.loads(line) for line in saved[CHAT_KEY].splitlines()]
         for label, record, first in (
             ("different goal", active, dict(header, content="Look elsewhere.")),
-            ("missing reservation", dict(active, callsUsed=0, meteredCalls=0, reportedTokens=0), header),
+            ("missing reservation", dict(active, callsUsed=0, meteredCalls=0, reportedTokens=0,
+                                         phaseUsage=[dict(callsUsed=0, meteredCalls=0, reportedTokens=0)] * 4), header),
         ):
             with self.subTest(case=label):
                 self.rows["task"] = json.dumps(record)

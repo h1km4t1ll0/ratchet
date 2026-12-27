@@ -22,6 +22,43 @@ def snapshot(folder):
             for path in folder.rglob("*") if not path.is_symlink() and path.is_file()}
 
 
+class SavedUsage(unittest.TestCase):
+    def test_restore_reconciles_every_phase_before_reusing_an_approval(self):
+        receipt = mission_receipt("goal")
+        usage = [dict(callsUsed=c, meteredCalls=m, reportedTokens=t)
+                 for c, m, t in ((1, 1, 1), (2, 0, 0), (2, 1, 11), (2, 1, 30))]
+        task = receipt["task"]
+        task.update(workerCalls=[1, 2, 2, 1, 1], phaseUsage=usage, meteredCalls=3, reportedTokens=42)
+        response = dict(answer=receipt["reports"][-1], calls=7)
+        saved = develop.recovery.SavedMission("draft-test", "a" * 40, [SOURCE], "goal", task["runId"],
+                                              json.dumps(receipt).encode(), json.dumps(response).encode(), b"")
+        self.assertEqual(saved.restore("goal"), receipt)
+
+        def altered(first):
+            return dict(phaseUsage=[first, *usage[1:]])
+
+        row = usage[0]
+        for change in (
+            dict(phaseUsage=None), dict(phaseUsage={}), dict(phaseUsage=usage[:-1]),
+            dict(phaseUsage=usage + [row]), altered(None), altered([1, 1, 1]), altered(dict(row, extra=0)),
+            altered(dict(callsUsed=1, meteredCalls=1)), altered(dict(row, callsUsed=True)),
+            altered(dict(row, meteredCalls=True)), altered(dict(row, reportedTokens=True)),
+            altered(dict(row, callsUsed=1.0)), dict(meteredCalls=3.0), dict(reportedTokens=42.0),
+            dict(reportedTokens=41), dict(meteredCalls=4), dict(workerCalls=[2, 2, 1, 1, 1]),
+            dict(**altered(dict(row, meteredCalls=2)), meteredCalls=4),
+            dict(**altered(dict(row, meteredCalls=0)), meteredCalls=2),
+            dict(**altered(dict(row, reportedTokens=-1)), reportedTokens=40),
+            dict(**altered(dict(row, reportedTokens=2**32)), reportedTokens=2**32 + 41),
+        ):
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                raw = json.dumps(dict(receipt, task=dict(task, **change))).encode()
+                replace(saved, mission=raw).restore("goal")
+        for missing in ("workerCalls", "meteredCalls", "reportedTokens"):
+            with self.subTest(missing=missing), self.assertRaises(RuntimeError):
+                raw = json.dumps(dict(receipt, task={k: v for k, v in task.items() if k != missing})).encode()
+                replace(saved, mission=raw).restore("goal")
+
+
 class RecheckCLI(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

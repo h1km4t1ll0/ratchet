@@ -43,6 +43,21 @@ pub fn mission_disjoint(a: usize, b: usize, c: usize, d: usize) -> bool
     a < b && c < d && (b <= c || d <= a)
 }
 
+/// An unfinished phase can spend before it publishes. Only a phase
+/// eligible to run can spend, and a saved report requires a reservation.
+/// A provider may omit usage or explicitly report zero tokens.
+#[total]
+pub fn task_usage(eligible: bool, saved: bool, used: u64, metered: u64, tokens: u64) -> bool
+    ensures { result ≡ (((eligible || eqb used 0) && (not saved || ltb 0 used)) && ((not (ltb 480 used) && not (ltb used metered)) && not (ltb (metered * 4294967295) tokens))) }
+    ensures charged { result ≡ true → saved ≡ true → ltb 0 used ≡ true }
+    ensures possible { result ≡ true → ltb 0 used ≡ true → eligible ≡ true }
+    ensures covered { result ≡ true → ltb used metered ≡ false }
+    ensures missing { result ≡ true → metered ≡ 0 → tokens ≡ 0 }
+{
+    (eligible || used == 0) && (!saved || used > 0) &&
+        used <= 480 && metered <= used && tokens <= metered * 4294967295
+}
+
 /// Only an approved, complete mission can leave the task worker. The
 /// caller compares the published edits with the locations seen at review.
 #[total]

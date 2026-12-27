@@ -90,6 +90,30 @@ class Watch(unittest.TestCase):
         self.assertNotIn("chat", snapshot)
         self.assertEqual(snapshot["stage"], "applying")
 
+    def test_partial_phase_usage_preserves_the_public_worker_view(self):
+        view = self.progress(False)
+        usage = [dict(callsUsed=n, meteredCalls=n, reportedTokens=10 * n) for n in (1, 0, 1, 0)]
+        status = task(1, staged=3, workerCalls=[1, 0, 1, 0, 0], phaseUsage=usage,
+                      callsUsed=2, meteredCalls=2, reportedTokens=20)
+        self.assertEqual(self.sample(view, status), ["taskStatus"])
+        public = watch.latest(self.folder)["task"]
+        self.assertEqual(public["workerCalls"], status["workerCalls"])
+        self.assertNotIn("phaseUsage", public)
+        usage[0]["reportedTokens"] = "private"
+        self.sample(view, status)
+        latest = watch.latest(self.folder)
+        self.assertNotIn("workerCalls", latest["task"])
+        self.assertNotIn("private", json.dumps(latest))
+
+    def test_duplicate_phase_fields_cannot_overwrite_a_live_snapshot(self):
+        view = self.progress(False)
+        view.update("mission", task=task(1))
+        session = HexSession(self.folder, self.run, 4)
+        raw = b'{"id":"mission","completed":2,"phaseUsage":[{"callsUsed":0,"callsUsed":1}]}'
+        session._compose = Mock(return_value=raw)
+        view._sample(session, PROMPT, threading.Event())
+        self.assertEqual(watch.latest(self.folder)["task"]["completed"], 1)
+
     def test_live_reports_follow_saved_prefix_then_approved_receipt(self):
         view = self.progress()
         for completed, read in [(0, False), (1, True), (1, False), (3, True), (3, False)]:

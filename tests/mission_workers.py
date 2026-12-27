@@ -19,6 +19,11 @@ class WorkerChecks:
         implemented = 1 + task["repairs"]
         self.assertEqual(counts[3:], [implemented, implemented - int(receipt["sourceCheck"]["repaired"])])
         self.assertEqual(sum(counts), task["callsUsed"])
+        usage = task["phaseUsage"]
+        self.assertEqual(usage, json.loads(self.rows["task"])["phaseUsage"])
+        self.assertEqual([row["callsUsed"] for row in usage], counts[:3] + [sum(counts[3:])])
+        for key in ("callsUsed", "meteredCalls", "reportedTokens"):
+            self.assertEqual(sum(row[key] for row in usage), task[key])
 
     def assert_workers(self, expected):
         requests = self.host.requests
@@ -59,6 +64,9 @@ class WorkerChecks:
             (1, True, [1, 0, 1, 0, 0]),
             (3, True, [1, 1, 1, 1, 0]),
             (3, True, [1, 1, 1, 0, 1]),
+            # A plausible distribution with the right sum still disagrees
+            # with the per-phase reservations before implementation.
+            (3, True, [1, 2, 1, 0, 0]),
         )
         for completed, extra_read, counts in cases:
             with self.subTest(completed=completed, counts=counts):

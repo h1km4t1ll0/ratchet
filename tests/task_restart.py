@@ -323,9 +323,10 @@ class TaskRestart(RestartFixture):
     def test_missing_budget_insufficient_attempts_or_uncertain_checkpoint_cannot_dispatch(self):
         saved = self.checkpoint(phases=3, callLimit=3)
         unbudgeted = saved.copy()
-        for key in ("callLimit", "callsUsed", "meteredCalls", "reportedTokens"):
+        for key in ("callLimit", "callsUsed", "meteredCalls", "reportedTokens", "phaseUsage"):
             del unbudgeted[key]
-        for change in (None, dict(callsUsed=2), dict(active=1), dict(attempt="a" * 32),
+        spent = [dict(saved["phaseUsage"][0], callsUsed=2), *saved["phaseUsage"][1:]]
+        for change in (None, dict(callsUsed=2, phaseUsage=spent), dict(active=1), dict(attempt="a" * 32),
                        dict(status="stopping"), dict(resumeConfig="bad")):
             with self.subTest(change=change):
                 self.rows["task"] = json.dumps(dict(saved, **change) if change else unbudgeted)

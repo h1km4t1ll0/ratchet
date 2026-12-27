@@ -100,6 +100,8 @@ class Peer(BaseHTTPRequestHandler):
                 if any(new[key] != old[key] for key in ("runId", "id", "phases", "callLimit", "callsUsed",
                                                        "meteredCalls", "reportedTokens")):
                     return "stale"
+                if new.get("phaseUsage") != old.get("phaseUsage"):
+                    return "stale"
                 if (header["role"], header["taskRun"], header["phase"], header["phases"]) != (
                         "user", run, phase, old["phases"]):
                     return "stale"

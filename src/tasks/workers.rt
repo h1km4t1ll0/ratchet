@@ -78,6 +78,21 @@ impl Workers {
         Ok(())
     }
 
+    pub(super) fn check_phase_usage(&self, phase: usize, calls: usize) -> Res<()> {
+        if self.calls.is_empty() { return Ok(()); }
+        if self.calls.len() != 5 || phase < 1 || phase > 4 {
+            return Err(CHANGED.to_string());
+        }
+        // Phase four shares all implementer and reviewer reservations, including repairs.
+        let expected = if phase == 4 {
+            self.calls[3] + self.calls[4]
+        } else {
+            self.calls[phase - 1]
+        };
+        if calls != expected { return Err(CHANGED.to_string()); }
+        Ok(())
+    }
+
     pub(super) fn render(&self) -> String {
         if self.calls.is_empty() { return String::new(); }
         let fields: Vec<String> = self.calls.iter().map(|n| n.to_string()).collect();

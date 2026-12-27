@@ -114,7 +114,7 @@ impl Parallel {
 }
 
 impl Task {
-    fn ready_pair(&self, first: usize, other: usize, supported: bool) -> bool {
+    pub(super) fn ready_pair(&self, first: usize, other: usize, supported: bool) -> bool {
         let Some(plan) = &self.plan else { return false; };
         if other == 0 { return false; }
         gate::tasks::task_pair(self.parallel.enabled, supported, first, other, self.phases, plan.last_input(other))

@@ -97,6 +97,7 @@ impl Task {
         }
         task.validate_parallel()?;
         task.validate_review()?;
+        task.validate_usage()?;
         Ok(task)
     }
 
@@ -262,7 +263,7 @@ fn launch(mut task: Task, owner: File, automatic: bool, pairing: String) -> Res<
     // An explicit resume can upgrade a pre-budget task. Account for the
     // remaining phases from here, without estimating earlier token use.
     if task.budget.is_none() {
-        task.budget = Some(budget::Budget::new(task.phases - task.completed, None)?);
+        task.budget = Some(budget::Budget::new(task.phases - task.completed, None, false)?);
     }
     // Admission runs under exclusive ownership. A crashed worker has no
     // remaining reservation. Only a durably staged report saves a call.
@@ -315,7 +316,7 @@ fn begin(v: &Value, development: bool) -> Res<String> {
     // Only the private CLI can request a development mission. Its clean
     // workspace and provider are checked inside the same admission locks.
     let pairing = if development { mission::admit()? } else { String::new() };
-    let budget = budget::Budget::new(phases, v.get("callLimit").ok())?;
+    let budget = budget::Budget::new(phases, v.get("callLimit").ok(), true)?;
     if v.get("workerCalls").is_ok() { return Err(CHANGED.to_string()); }
     let parallel = parallel::Parallel::new(v, phases)?;
     let pacing = pacing::Pacing::new(v, phases, parallel.enabled())?;

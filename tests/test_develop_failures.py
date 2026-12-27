@@ -58,6 +58,15 @@ class Failures(unittest.TestCase):
         self.assert_metadata(run, task, self.record(run, task))
         self.assertEqual(list(run.iterdir()), [run / "failure.json"])
 
+    def test_phase_usage_is_checked_but_never_copied_into_failure_metadata(self):
+        run = self.draft("metered")
+        usage = [dict(callsUsed=n, meteredCalls=n, reportedTokens=n * 6) for n in (1, 1, 1, 4)]
+        task = dict(rejection("a", 2), phaseUsage=usage, reviewNote=FEEDBACK)
+        invalid = dict(task, phaseUsage=[*usage[:3], dict(usage[3], reportedTokens=23)])
+        self.assertIsNone(self.record(run, invalid, save_feedback=True))
+        self.assertEqual(list(run.iterdir()), [])
+        self.assert_metadata(run, task, self.record(run, task))
+
     def test_opt_in_retains_only_the_final_note_and_identity_in_a_private_file(self):
         for i, note in enumerate((FEEDBACK, "é" * 256)):
             with self.subTest(size=len(note.encode())):

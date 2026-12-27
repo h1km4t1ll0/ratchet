@@ -227,7 +227,7 @@ class TaskBudget(fixture.EngineFixture):
             records["task"] = json.dumps(broken)
             self.api("taskResume", reject=True, runId=run, completed=1)
             self.assertEqual(len(self.db.requests), 2)
-        for field in ("callLimit", "callsUsed", "meteredCalls", "reportedTokens"):
+        for field in ("callLimit", "callsUsed", "meteredCalls", "reportedTokens", "phaseUsage"):
             del task[field]
         task.pop("revision", None)
         records["task"] = json.dumps(task)
@@ -249,7 +249,7 @@ class TaskBudget(fixture.EngineFixture):
         self.assert_released(time.monotonic())
         records = self.db.records["test"]
         legacy = json.loads(records["task"])
-        for field in ("callLimit", "callsUsed", "meteredCalls", "reportedTokens",
+        for field in ("callLimit", "callsUsed", "meteredCalls", "reportedTokens", "phaseUsage",
                       "revision", "dependencies", "evidence"):
             del legacy[field]
         records["task"] = json.dumps(legacy)
