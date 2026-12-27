@@ -8,6 +8,8 @@ Use a background task when Hex needs several passes over a question. For example
 
 Already typed a goal in chat? Open **Background task** and choose **Insert draft**. Review the text before starting. Copying is local. **Start task** sends the goal to the configured model. If you cancel, change the goal or hit an error, the original stays in the composer.
 
+If the start reply is slow or lost, Ratchet checks for a new task in the same chat with the submitted goal and settings. Select **Open** to see its saved reports or stop it. A match can come from another tab, so Ratchet keeps your draft and never submits the goal again automatically. If the task differs, close the form and check the current task before trying again.
+
 The shortcut is available for plain messages with no active schedule or device. Hex skips slash commands and possible local tool inputs, including drafts with a colon after the first character. You can always type a goal directly in the form.
 
 If you switch chats, the header shows how many phases have finished. A check mark means the final answer is ready. A pause icon means the task stopped, failed or was interrupted. Select the count to open the chat and review the result. This shortcut stays in the current tab until you view the result, reload the page or replace the task. Opening it never resumes a task.

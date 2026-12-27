@@ -1,6 +1,6 @@
 import type { BackgroundTask, State } from '../types.js'
 import { icon } from '../art.js'
-import { h } from '../controls.js'
+import { button, h } from '../controls.js'
 import { required } from '../dom.js'
 import { locale, tr } from '../i18n.js'
 
@@ -39,6 +39,58 @@ export function taskLabel(task: BackgroundTask, partner = 0) {
     stopping: tr('Stopping…'), stopped: tr('Stopped'), failed: tr('Task failed with an error'),
     interrupted: tr('Interrupted'), completed: tr('Done'),
   }[status]
+}
+
+type StartOptions = Pick<BackgroundTask, 'id' | 'prompt' | 'phases' | 'callLimit' | 'intervalMinutes' | 'parallelism'> &
+  { autoResume?: number; review?: number; inspect?: number }
+
+function matchesStart(task: BackgroundTask, sent: StartOptions, direct = false) {
+  return task.id === sent.id && /^[a-f0-9]{32}$/.test(task.runId) && !task.workerCalls &&
+    task.prompt === sent.prompt && task.phases === sent.phases &&
+    (task.callLimit === sent.callLimit || (direct && task.callLimit == null)) &&
+    task.autoResume === sent.autoResume && (task.parallelism ?? 1) === (sent.parallelism ?? 1) &&
+    task.intervalMinutes === sent.intervalMinutes && !!task.reviewState === !!sent.review && task.inspect === sent.inspect
+}
+
+// Start assigns the run ID on the server. A status read can offer a link
+// to matching work, but only the direct reply can confirm the submission.
+export function taskStartProgress(modal: HTMLDialogElement) {
+  const observers = new WeakMap<HTMLFormElement, (task: State['task']) => void>()
+  function watch(form: HTMLFormElement, previous: State['task'], sent: StartOptions) {
+    let observed: string | undefined
+    const footer = required('.hex-bottom', form)
+    observers.set(form, task => {
+      if (!observed && (!task || task.runId === previous?.runId)) return
+      form.ariaBusy = 'false'
+      // The settings shown here can no longer change this run. Keep them
+      // read-only even when a delayed request releases its own controls.
+      required<HTMLFieldSetElement>('.task-fields fieldset', form).disabled = true
+      form.querySelector('.task-warning')?.remove()
+      required('.hex-error', form).textContent = ''
+      if (!task || (observed && observed !== task.runId) || !matchesStart(task, sent)) {
+        observers.delete(form)
+        footer.innerHTML = '<div class="grow">' + tr('Background task changed.') + '</div>' +
+          button('close', null, tr('Close'), '', 'quiet')
+        return
+      }
+      if (!observed) {
+        observed = task.runId
+        footer.setAttribute('role', 'status')
+        footer.innerHTML = '<div class="grow"></div>' + button('open', 'chat', tr('Open'), task.id, 'primary')
+      }
+      const label = required('.grow', footer)
+      const progress = taskLabel(task) + ' · ' + h(task.completed) + ' / ' + h(task.phases)
+      if (label.innerHTML !== progress) label.innerHTML = progress
+    })
+    // Older servers omit usage from their Start response.
+    return (task: BackgroundTask) => task.runId !== previous?.runId &&
+      (!observed || task.runId === observed) && matchesStart(task, sent, true)
+  }
+  function update(task: State['task']) {
+    const form = modal.open && modal.querySelector<HTMLFormElement>('#taskStart')
+    if (form) observers.get(form)?.(task)
+  }
+  return { watch, update }
 }
 
 export function taskOptions(steps: number, provider: string) {

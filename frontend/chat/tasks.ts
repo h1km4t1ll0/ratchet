@@ -8,7 +8,7 @@ import { icon } from '../art.js'
 import { formState } from '../hex/forms.js'
 import {
   autoResumeStatus, copyReview, remainingAttempts, replacementWarning, reviewBehind, reviewPanel, sameReview,
-  legacyFeedback, observationTime, taskLabel, taskLimits, taskOptions, taskTiming,
+  legacyFeedback, observationTime, taskLabel, taskLimits, taskOptions, taskStartProgress, taskTiming,
 } from './task-review.js'
 
 export const taskActive = (task: State['task']) => task?.status === 'running' || task?.status === 'stopping'
@@ -215,8 +215,10 @@ function sameCheckpoint(a: State['task'], b: State['task']) {
 export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (text: string) => boolean) {
   const { api, modal, notice, dialog } = app
   const { wait } = formState(app)
+  const starts = taskStartProgress(modal)
+  const pollInterval = 1200
   let polling: { state: State; task: State['task'] } | undefined
-  let changing: { task: State['task']; op: TaskCommand } | undefined
+  let changing: { task: State['task']; op: TaskCommand; started: number } | undefined
   let refresh = false
   let missed = false
   const here = (id: string) => app.page === 'chat' && app.chatId === id && app.user.role === 'admin'
@@ -226,14 +228,16 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
   // is still in flight. Only the latest request may update or unlock it.
   function begin(op: TaskCommand) {
     const state = app.state, id = app.chatId
-    const request = { task: state.task, op }
+    const request = { task: state.task, op, started: performance.now() }
     changing = request
     polling = undefined
     return {
       current: () => changing === request && state === app.state && state.task === request.task &&
         here(id) && !app.pending && (op === 'taskStop' || !state.busy),
       reconcile() {
-        if (changing === request) refresh = true
+        if (changing !== request) return
+        if (op === 'taskStart') polling = undefined
+        refresh = true
       },
       finish() {
         if (changing === request) changing = undefined
@@ -309,10 +313,10 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
   async function poll() {
     if (document.hidden || !app.state || app.user.role !== 'admin' || app.pending) return
     const state = app.state, previous = state.task
-    // A worker can report progress before the browser receives Resume or
-    // Stop. Leave the start form's submission and draft with its owner.
-    const command = busy() ? changing?.op : undefined
-    if (command === 'taskStart') return
+    // Give a normal Start reply one poll interval to confirm the draft.
+    // A delayed reply must not keep the worker or Stop hidden indefinitely.
+    const command = busy() ? changing : undefined
+    if (command?.op === 'taskStart' && performance.now() - command.started < pollInterval) return
     if (!command && !refresh && !missed && !taskActive(previous)) return
     if (polling?.state === state && polling.task === previous) return
     const request = { state, task: previous }
@@ -323,6 +327,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
       if (!current()) return
       refresh = false
       show(task)
+      starts.update(state.task)
     } catch (e) {
       if (!current()) return
       if (!refresh) notice(errorMessage(e))
@@ -331,7 +336,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
       if (polling === request) polling = undefined
     }
   }
-  setInterval(poll, 1200)
+  setInterval(poll, pollInterval)
   document.addEventListener('visibilitychange', poll)
 
   function open(command?: string) {
@@ -356,7 +361,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
       ? `<p class="task-warning">${replacementWarning(previous, staged)}
           ${button('open', 'chat', tr('Open'), previous.id, 'quiet')}</p>` : ''
     dialog(tr('Background task'), `<form id="taskStart">
-      <div class="task-fields">
+      <div class="task-fields"><fieldset>
       <div class="task-scope">${icon('shield', 16)}${tr('Read only')}</div>
       <p>${tr('Hex posts a reply after each phase. You can close this tab.')}</p>
       ${field(tr('What to assign to Hex?'), 'prompt', '', 'area', 'required autofocus aria-describedby="taskBytes"')}
@@ -368,7 +373,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
         <input type="number" name="callLimit" required step="1" aria-describedby="taskLimitHint"></label>
       <small id="taskLimitHint">${tr('Failed and cancelled calls count toward the limit.')}</small>
       ${taskOptions(steps, app.state.config.provider)}
-      </div>
+      </fieldset></div>
       ${warning}
       <div class="hex-error" role="alert"></div>
       <div class="hex-bottom">${button('close', null, tr('Cancel'), '', 'quiet')}${submit(tr('Start task'))}</div>
@@ -407,7 +412,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
     form.onsubmit = event => {
       event.preventDefault()
       event.stopPropagation()
-      if (busy() || start.disabled || !current() || app.pending) return
+      if (busy() || !start.isConnected || start.disabled || !current() || app.pending) return
       if (app.state.busy) return notice(tr('Finish the current task first'))
       if (previous !== app.state.task) {
         start.disabled = true
@@ -424,11 +429,13 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
         try {
           const reviewed = previous && paused(previous)
             ? { runId: previous.runId, completed: previous.completed, staged: staged || undefined, reviewKey: previous.reviewKey } : {}
-          const task = await api('taskStart', {
+          const args = {
             id, prompt, phases: phases.valueAsNumber, callLimit: limit.valueAsNumber,
             ...cadence, ...finalReview, ...restart, ...reviewed,
-          })
-          if (!task || task.id !== id) throw Error(tr('Could not confirm the task result'))
+          }
+          const confirms = starts.watch(form, previous, args)
+          const task = await api('taskStart', args)
+          if (!task || !confirms(task)) throw Error(tr('Could not confirm the task result'))
           if (!request.current()) return request.reconcile()
           if (current()) {
             modal.close()
