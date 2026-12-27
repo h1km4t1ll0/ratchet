@@ -1,21 +1,20 @@
 """Private local evidence for completed development attempts rejected after one repair."""
 
-from contextlib import contextmanager
 import hashlib
 import itertools
 import json
 import os
 from pathlib import Path
 import re
-import stat
 
 if __package__:
+    from .artifacts import DRAFT, directory, read_private
     from .session import valid_worker_calls
 else:
+    from artifacts import DRAFT, directory, read_private
     from session import valid_worker_calls
 
 
-_DRAFT = re.compile(r"draft-[a-zA-Z0-9_-]{1,64}")
 _FILE = "failure.json"
 _LIMIT = 1024
 _DIAGNOSIS = {
@@ -83,39 +82,10 @@ def _encode(record):
     return (json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n").encode()
 
 
-@contextmanager
-def _directory(path, parent=None):
-    """Pin each component. A replaced directory cannot redirect a later open."""
-    fd = None
-    try:
-        for name in path.parts:
-            if name == "..":
-                raise ValueError("Invalid draft path.")
-            previous = fd
-            fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-                         dir_fd=parent if previous is None else previous)
-            if previous is not None:
-                os.close(previous)
-        yield fd
-    finally:
-        if fd is not None:
-            os.close(fd)
-
-
 def _read(parent, name):
     try:
-        with _directory(Path(name), parent) as folder:
-            fd = os.open(_FILE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
-        try:
-            info = os.fstat(fd)
-            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > _LIMIT
-                    or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600):
-                return None
-            raw = os.read(fd, _LIMIT + 1)
-        finally:
-            os.close(fd)
-        if len(raw) != info.st_size:
-            return None
+        with directory(Path(name), parent) as folder:
+            raw = read_private(folder, _FILE, _LIMIT)
         data = json.loads(raw)
         if isinstance(data, dict):
             record = _evidence(data, data.get("scope"))
@@ -131,16 +101,16 @@ def _read(parent, name):
 def record_rejection(run: Path, base: str, files: list[str], task: dict, prompt: str, calls: int) -> str | None:
     """Offer one local diagnostic. Never retry a request or overwrite a record."""
     try:
-        if not _DRAFT.fullmatch(run.name) or not _rejected(task, prompt, calls):
+        if not DRAFT.fullmatch(run.name) or not _rejected(task, prompt, calls):
             return None
         record = _evidence(task, _scope(base, files))
         if not record:
             return None
         match = None
-        with _directory(run.absolute().parent) as parent, _directory(Path(run.name), parent) as folder:
+        with directory(run.absolute().parent) as parent, directory(Path(run.name), parent) as folder:
             with os.scandir(parent) as entries:
                 for entry in itertools.islice(entries, 256):
-                    if entry.name == run.name or not _DRAFT.fullmatch(entry.name):
+                    if entry.name == run.name or not DRAFT.fullmatch(entry.name):
                         continue
                     previous = _read(parent, entry.name)
                     if not previous:

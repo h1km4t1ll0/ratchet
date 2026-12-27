@@ -92,6 +92,8 @@ Ratchet applies the proposed edit in a separate local Git repository, runs the R
 
 To watch Hex work, start `./ratchet watch` and open its private link. Add `--mission --watch-chat` to the command above to read the plan and the researchers' reports as Hex saves them. The [local viewer](docs/DEVELOP.md#watch-a-development-mission) shows the proposed diff, Codex usage by role and Rattle checks. Use `--mission --watch` to keep the reports out of the viewer.
 
+If the build stops after review, [repeat the full checks](docs/DEVELOP.md#repeat-verification-without-codex) with `./ratchet develop --recheck draft-ID`. Ratchet rebuilds the same patch in a clean checkout without another model call.
+
 ## Why Rattle?
 
 An agent that edits its own code needs an independent way to check its work. **Rattle makes proof checking part of the build.** We can state a rule once, then let the compiler check every proposed implementation against it.

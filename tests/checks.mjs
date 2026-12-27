@@ -80,7 +80,8 @@ else
   execFileSync('go', ['test', 'runtime/runner/request.go', 'runtime/runner/request_test.go'], { stdio: 'inherit' })
 execFileSync('python3', ['-B', '-m', 'unittest', 'discover', '-s', 'tests/live'], { stdio: 'inherit' })
 execFileSync('python3', ['-I', '-B', 'tests/test_codex_host.py'], { stdio: 'inherit' })
-for (const name of ['develop_checkout', 'develop_session', 'develop_verify', 'develop', 'develop_watch', 'develop_failures'])
+for (const name of ['develop_checkout', 'develop_session', 'develop_verify', 'develop', 'develop_recheck',
+  'develop_watch', 'develop_failures'])
   execFileSync('python3', ['-I', '-B', 'tests/test_' + name + '.py'], { stdio: 'inherit' })
 // Some integration modules load only after several cold proofs. Reject
 // syntax errors before bringing up any containers or waiting for the runner.

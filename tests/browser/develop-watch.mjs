@@ -93,6 +93,68 @@ async function checkSavedChat(page, poll, visible, fits) {
   assert.equal(await page.evaluate(() => window.injected), undefined)
 }
 
+async function checkRecheck(page, poll, visible, fits) {
+  const original = 'draft-A_9-' + 'x'.repeat(60)
+  const retry = { ...patch, recheckOf: original, updated: now + 90000, chat: ['Saved plan'] }
+  const cleared = async () => {
+    assert.ok(await page.locator('#recheck').isHidden())
+    assert.equal(await page.textContent('#recheckOf'), '')
+    assert.equal(await page.textContent('#callsTitle'), 'Codex calls')
+    assert.ok(!(await page.textContent('body')).includes(original))
+  }
+  await cleared()
+  await page.setViewportSize({ width: 320, height: 640 })
+  await poll({ ...retry, stage: 'starting', task: undefined, chat: [] })
+  await visible('#recheck', original)
+  await visible('#recheck', 'No new model calls')
+  await visible('#recheck', 'Verification must still pass')
+  assert.ok(await fits(), 'The longest allowed draft ID must wrap on mobile')
+
+  // A saved task cannot establish fresh provider activity, even during the mission stage.
+  await poll({ ...retry, stage: 'mission', task: workers })
+  await visible('#stage', 'Loading saved reports')
+  assert.equal(await page.locator('#plan [data-state=active], #chatActivity:visible').count(), 0)
+  await poll(retry)
+  await visible('#stage', 'Checking the patch')
+  await visible('#recheck', 'saved reports, review and usage')
+  await visible('#callsTitle', 'Saved Codex calls')
+  await visible('#calls', '8 / 16')
+  await visible('#tokens', '5,124')
+  await visible('#review', 'Approved after correction')
+  await visible('#chatMessages', 'Saved plan')
+  assert.equal(await page.textContent('#chatActivity'), '')
+  assert.equal(await page.locator('#proof[data-passed]').count(), 0)
+  assert.ok(await fits())
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await poll({ ...retry, stage: 'ready' })
+  await visible('#proof[data-passed]', 'passed')
+  await visible('#recheck', original)
+  assert.doesNotMatch(await page.innerText('#recheck'), /must still pass/)
+  assert.ok(await fits())
+
+  // Even with matching checkout metadata, changing the source must reset private evidence.
+  await poll({ ...run, updated: retry.updated, task: workers, chat: [] })
+  await visible('#stage', 'Parallel research')
+  await cleared()
+  await visible('#chatActivity', 'Working in parallel')
+  assert.equal(await page.textContent('#chatMessages'), '')
+  assert.equal(await page.textContent('#note'), '')
+  assert.equal(await page.textContent('#diff'), '')
+  assert.equal(await page.locator('#proof[data-passed], #review[data-approved]').count(), 0)
+  for (const recheckOf of ['draft-', original + 'x', 'draft-../bad', ['draft-A'], null]) {
+    await poll({ ...retry, recheckOf })
+    await visible('#status', 'Disconnected')
+    await cleared()
+  }
+  await poll({ ...retry, stage: 'stopped', recheckOf: 'draft-A' })
+  await visible('#recheck', 'draft-A')
+  await visible('#proof', 'Stopped without a verified draft')
+  await poll(null, 401)
+  await visible('#status', 'Access denied')
+  await cleared()
+  assert.ok(!(await page.textContent('body')).includes('Saved plan'))
+}
+
 // Use a different context from the signed-in chat. Every request stays in the fixture.
 export async function checkDevelopWatch(browser) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
@@ -256,6 +318,7 @@ export async function checkDevelopWatch(browser) {
     assert.equal(await page.locator('#plan .inputs:visible').count(), 0)
     assert.equal(await page.locator('#proof[data-passed], #review[data-approved]').count(), 0)
     await checkSavedChat(page, poll, visible, fits)
+    await checkRecheck(page, poll, visible, fits)
     assert.ok(requests.every(auth => auth === 'Bearer ' + key))
     assert.ok(!(await page.content()).includes(key))
     assert.deepEqual(errors, [])

@@ -77,7 +77,21 @@ If two distinct runs on the same revision and selected files fail the same way, 
 
 The engine binds this run to the original Codex pairing. It checks the provider, read-only tool list, step limit and pairing before each reservation. If the bridge changes after a file read, the next request stops before sending the observation to a different host. Inspect the run directory before starting a new mission.
 
-The mission uses the same phase checkpoints as a [chat task](TASKS.md), with a single-use database that the host removes on exit. Closing the host command cancels the run. There is no automatic replay or cross-run resume. Model approval allows the host to try the proposed edits in the private checkout. The Rattle verdict, offline tests and your review still apply.
+The mission uses the same phase checkpoints as a [chat task](TASKS.md), with a single-use database that the host removes on exit. Closing the host command cancels the run. Ratchet never replays a provider request or resumes unfinished research. Model approval allows the host to try the proposed edits in the private checkout. The Rattle verdict, offline tests and your review still apply.
+
+## Repeat verification without Codex
+
+If Docker stopped during the build or the first run checked only interfaces, use the original mission's directory name. Ratchet prints this command once the reviewed edit has matched the selected files.
+
+```sh
+./ratchet develop --recheck draft-example
+```
+
+Run it at the same committed `HEAD`. The command checks the saved goal, ordered file selection, receipt, provider count and final response. It reconstructs the literal edits from committed sources in a new private checkout and compares the diff byte for byte before running the full Rattle verdict and offline tests. It never uses the old checkout, starts a new model session or applies a change to your project.
+
+The original run stays intact. A successful recheck gets its own branch and `PR.md`. If verification stops again, repeat the command with the **original** name. Add `--watch` or `--watch-chat` to share this attempt with the local viewer. The calls and review belong to the original mission.
+
+Only approved missions with a complete `recheck.json`, `mission.json`, `response.json` and `change.diff` can be rechecked. Older drafts without the checkpoint, ordinary proposals and interrupted model requests are ineligible. Keep these files private. The checksum detects mixed or damaged files. Anyone who can replace all four files can also replace the checksum.
 
 ## Review a result
 

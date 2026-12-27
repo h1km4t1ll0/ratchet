@@ -117,10 +117,12 @@ def public_task(task):
 
 
 class Progress:
-    def __init__(self, run, goal, files, base, mode, *, watch_chat=False):
+    def __init__(self, run, goal, files, base, mode, *, watch_chat=False, recheck_of=None):
         self.run = run
         self.data = dict(started=_now(), goal=goal, files=list(files), base=base, mode=mode,
                          branch="hex/" + run.name, stage="starting")
+        if recheck_of is not None:
+            self.data["recheckOf"] = recheck_of
         self.watch_chat = watch_chat
         self.identity = None
         self.completed = 0

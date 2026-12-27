@@ -104,7 +104,7 @@ def _approved(task, prompt, calls, source_repaired):
             and _text(note, 512) and not re.search(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", note))
 
 
-def _mission_receipt(raw, prompt, calls):
+def mission_receipt(raw, prompt, calls):
     try:
         result = json.loads(raw.decode(), object_pairs_hook=_unique_fields)
         if isinstance(result, dict) and set(result) == {"task", "reports", "sourceCheck"}:
@@ -417,7 +417,7 @@ class HexSession:
                 raise
             calls = self._usage()
             self._check_bridge()
-            receipt = _mission_receipt(raw, prompt, calls)
+            receipt = mission_receipt(raw, prompt, calls)
             self.calls = calls
             return receipt
         except BaseException:

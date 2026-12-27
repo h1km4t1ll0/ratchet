@@ -1,0 +1,99 @@
+"""Reconstruct an approved mission from host records, never from a saved Git repository."""
+
+from dataclasses import dataclass
+import hashlib
+import json
+
+from artifacts import DRAFT, directory, read_private, save_private
+from session import mission_receipt
+
+
+def _encode(data):
+    return json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def _record(metadata, mission, response, diff):
+    # Detect mixed runs and incomplete copies. The local user owns the records.
+    inputs = [hashlib.sha256(data).hexdigest() for data in (mission, response, diff)]
+    digest = hashlib.sha256(_encode([metadata, inputs])).hexdigest()
+    return _encode(dict(metadata, checksum=digest))
+
+
+class Evidence:
+    """Keep the original bytes until the verifier finishes, independent of the checkout."""
+
+    def __init__(self, run, receipt, answer, calls):
+        self.run = run
+        self.receipt = receipt
+        self.answer = answer
+        self.calls = calls
+        self._files = {}
+        if receipt is not None:
+            self._save("mission.json", json.dumps(receipt, ensure_ascii=False).encode())
+        self._save("response.json", json.dumps({"calls": calls, "answer": answer}).encode())
+
+    def _save(self, name, data):
+        save_private(self.run / name, data)
+        self._files[name] = data
+
+    def save_diff(self, candidate, goal, diff, saved):
+        raw = diff.encode()
+        if saved and raw != saved.diff:
+            raise ValueError("The reconstructed diff differs from the original mission.")
+        self._save("change.diff", raw)
+        if self.receipt is not None and saved is None:
+            metadata = dict(version=1, draft=self.run.name, base=candidate.base, files=candidate.files,
+                            goal=goal, runId=self.receipt["task"]["runId"])
+            self._save("recheck.json", _record(metadata, self._files["mission.json"],
+                                               self._files["response.json"], raw))
+
+    def check(self):
+        with directory(self.run.absolute()) as folder:
+            for name, data in self._files.items():
+                if read_private(folder, name, len(data)) != data:
+                    raise ValueError("Review material changed during verification.")
+
+
+@dataclass(frozen=True)
+class SavedMission:
+    draft: str
+    base: str
+    files: list[str]
+    goal: str
+    run_id: str
+    mission: bytes
+    response: bytes
+    diff: bytes
+
+    def restore(self, prompt):
+        response = json.loads(self.response)
+        if (not isinstance(response, dict) or set(response) != {"answer", "calls"}
+                or type(response["calls"]) is not int or not 5 <= response["calls"] <= 16):
+            raise ValueError("Invalid saved provider usage.")
+        receipt = mission_receipt(self.mission, prompt, response["calls"])
+        if receipt["task"]["runId"] != self.run_id or receipt["reports"][-1] != response["answer"]:
+            raise ValueError("The saved response does not match the reviewed mission.")
+        return receipt
+
+
+def load(root, draft):
+    if not isinstance(draft, str) or not DRAFT.fullmatch(draft):
+        raise ValueError("Choose a draft directory name, such as draft-example.")
+    try:
+        with directory(root.absolute() / "build/develop" / draft) as folder:
+            raw = read_private(folder, "recheck.json", 64 * 1024)
+            mission = read_private(folder, "mission.json", 2 * 1024 * 1024)
+            response = read_private(folder, "response.json", 512 * 1024)
+            diff = read_private(folder, "change.diff", 2 * 1024 * 1024)
+        record = json.loads(raw)
+        if (isinstance(record, dict) and set(record) == {
+                "version", "draft", "base", "files", "goal", "runId", "checksum"}
+                and type(record["version"]) is int and record["version"] == 1
+                and record["draft"] == draft and isinstance(record["goal"], str)):
+            del record["checksum"]
+            if raw == _record(record, mission, response, diff):
+                return SavedMission(draft, record["base"], record["files"], record["goal"],
+                                    record["runId"], mission, response, diff)
+    except (OSError, ValueError, RecursionError):
+        pass
+    raise ValueError("Missing or inconsistent recheck records. Use the original approved mission directory.")

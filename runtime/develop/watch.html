@@ -49,6 +49,10 @@
         </div>
         <span class="hex" aria-hidden="true"></span>
       </div>
+      <div id="recheck" role="status" hidden>
+        <strong>Verification retry for <bdi id="recheckOf"></bdi></strong>
+        <p>This run reuses saved reports, review and usage. No new model calls. <span id="pendingCheck">Verification must still pass.</span></p>
+      </div>
       <p id="warning" role="status" hidden></p>
       <div class="columns">
         <section id="chat" aria-labelledby="chatTitle" hidden>
@@ -84,7 +88,7 @@
           <aside aria-label="Run details">
             <section>
               <div class="heading">
-                <h2>Codex calls</h2>
+                <h2 id="callsTitle">Codex calls</h2>
                 <strong id="calls"></strong>
               </div>
               <meter min="0" max="16" value="0" aria-label="Calls used"></meter>

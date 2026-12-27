@@ -11,6 +11,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "runtime/develop"))
+import recovery
+from artifacts import DRAFT, save_private
 from checkout import Checkout
 from failures import record_rejection
 from progress import Progress
@@ -108,11 +110,13 @@ def _worker_usage(task):
     return "\n".join(("| Role | Calls used | Limit |", "| --- | ---: | ---: |", *rows))
 
 
-def _draft(candidate, revision, proposal, calls, mode, receipt=None):
+def _draft(candidate, revision, proposal, calls, mode, receipt=None, original=None):
     evidence = ("Rattle verdict passed. The resulting executable passed the offline engine suite."
                 if mode == "full" else
                 "Rattle interfaces built. Engine proof, verdict and offline tests are pending.")
     count = "1 provider call" if calls == 1 else f"{calls} provider calls"
+    if original:
+        count += f" in the original mission `{original}`. This recheck made no new model calls."
     details = ""
     if receipt is not None:
         result = receipt["task"]
@@ -174,10 +178,10 @@ def propose(root, run, files, task, mode, mission=False, watch=False, watch_chat
     viewer = (Progress(run, task, candidate.files, candidate.base, mode, watch_chat=watch_chat)
               if watch or watch_chat else nullcontext())
     with viewer as progress:
-        _prepare(root, run, candidate, sources, prompt, mode, mission, progress)
+        _prepare(root, run, candidate, sources, task, prompt, mode, mission, progress)
 
 
-def _prepare(root, run, candidate, sources, prompt, mode, mission, progress):
+def _prepare(root, run, candidate, sources, task, prompt, mode, mission, progress):
     workspace = run / "workspace"
     workspace.mkdir()
     for path, text in sources.items():
@@ -206,30 +210,55 @@ def _prepare(root, run, candidate, sources, prompt, mode, mission, progress):
                 raise
             if progress:
                 progress.approved(receipt)
-            (run / "mission.json").write_text(json.dumps(receipt, ensure_ascii=False), encoding="utf-8")
             answer = receipt["reports"][-1]
         else:
             answer = session.ask(prompt, "implement")
-        calls = session.calls
-    # Keep a local receipt even if the answer fails validation. No retries on
-    # timeouts, parse errors or failed checks. All generated text is data.
-    (run / "response.json").write_text(json.dumps({"calls": calls, "answer": answer}), encoding="utf-8")
-    proposal = parse(answer)
+        # Preserve the reviewed response even if the disposable session fails to close.
+        evidence = recovery.Evidence(run, receipt, answer, session.calls)
+    _finish(root, candidate, sources, task, mode, progress, evidence)
+
+
+def recheck(root, run, original, watch=False, watch_chat=False):
+    """Rebuild the exact proposed change from HEAD without opening a session."""
+    saved = recovery.load(root, original)
+    candidate = Checkout(root, run, saved.files)
+    if candidate.base != saved.base:
+        raise ValueError("HEAD changed. Recheck in a checkout of the original revision.")
+    sources = candidate.sources()
+    receipt = saved.restore(request(saved.goal, sources, True))
+    print(f"Rechecking {original} at {candidate.base[:12]} without a model call.", flush=True)
+    viewer = (Progress(run, saved.goal, saved.files, saved.base, "full",
+                       watch_chat=watch_chat, recheck_of=original)
+              if watch or watch_chat else nullcontext())
+    with viewer as progress:
+        if progress:
+            progress.approved(receipt)
+        evidence = recovery.Evidence(run, receipt, receipt["reports"][-1], receipt["task"]["callsUsed"])
+        _finish(root, candidate, sources, saved.goal, "full", progress, evidence, saved)
+
+
+def _finish(root, candidate, sources, task, mode, progress, evidence, saved=None):
+    run, receipt = evidence.run, evidence.receipt
+    proposal = parse(evidence.answer)
     if receipt is not None:
-        check_stage(workspace, sources)
+        if saved is None:
+            check_stage(run / "workspace", sources)
         _match_locations(sources, proposal["edits"], receipt["sourceCheck"]["edits"])
     candidate.apply(proposal["edits"])
     diff = candidate.diff()
-    (run / "change.diff").write_bytes(diff.encode())
+    evidence.save_diff(candidate, task, diff, saved)
+    if receipt is not None and saved is None:
+        print(f"To repeat verification without Codex, run ./ratchet develop --recheck {run.name}", flush=True)
     if progress:
         progress.update("verifying", title=proposal["title"], summary=proposal["summary"], diff=diff)
     print(f"Checking the proposed change ({mode})...", flush=True)
     verify(root, candidate.path, run, mode)
     if candidate.diff() != diff:
         raise ValueError("Candidate changed during verification.")
+    evidence.check()
     revision = candidate.commit(proposal["title"])
-    draft = _draft(candidate, revision, proposal, calls, mode, receipt)
-    (run / "PR.md").write_text(draft, encoding="utf-8")
+    draft = _draft(candidate, revision, proposal, evidence.calls, mode, receipt, saved.draft if saved else None)
+    save_private(run / "PR.md", draft.encode())
     if progress:
         progress.update("ready", revision=revision)
     print(f"Local branch {candidate.branch} at {revision} in {candidate.path}")
@@ -240,8 +269,10 @@ def _prepare(root, run, candidate, sources, prompt, mode, mission, progress):
 
 def main():
     parser = argparse.ArgumentParser(prog="./ratchet develop", description=__doc__)
-    parser.add_argument("--file", action="append", required=True, metavar="src/FILE.rt",
+    parser.add_argument("--file", action="append", metavar="src/FILE.rt",
                         help="Share this committed Rattle source with Codex and allow edits. Repeat for up to eight files.")
+    parser.add_argument("--recheck", metavar="draft-ID",
+                        help="Run the full checks for a saved, reviewed mission at the same HEAD without Codex.")
     parser.add_argument("--verify", choices=("full", "interface"), default="full",
                         help="Full verdict and offline tests (default), or interface only with proof still pending.")
     parser.add_argument("--mission", action="store_true",
@@ -250,11 +281,17 @@ def main():
                         help="Share this mission's goal, progress, review and diff with ./ratchet watch.")
     parser.add_argument("--watch-chat", action="store_true",
                         help="Include the first three saved assistant reports in the private viewer. "
-                             "Reports may contain source excerpts. Requires --mission and implies --watch.")
-    parser.add_argument("task", help="Describe a small change for Hex.")
+                             "Reports may contain source excerpts. Implies --watch.")
+    parser.add_argument("task", nargs="?", help="Describe a small change for Hex.")
     args = parser.parse_args()
-    if args.watch_chat and not args.mission:
-        parser.error("--watch-chat requires --mission")
+    if args.recheck is not None:
+        if (not DRAFT.fullmatch(args.recheck) or args.mission or args.file
+                or args.task is not None or args.verify != "full"):
+            parser.error("Use --recheck draft-ID with full verification and no new task, --mission or --file.")
+    elif not args.file or not args.task:
+        parser.error("Provide --file and a task, or --recheck draft-ID.")
+    elif (args.watch or args.watch_chat) and not args.mission:
+        parser.error("Watching requires --mission or --recheck.")
     os.umask(0o077)
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
@@ -264,6 +301,8 @@ def main():
         parent.mkdir(parents=True, exist_ok=True)
         run = Path(tempfile.mkdtemp(dir=parent, prefix="draft-"))
         print(f"Run directory: {run}", flush=True)
+        if args.recheck:
+            return recheck(ROOT, run, args.recheck, watch=args.watch, watch_chat=args.watch_chat)
         propose(ROOT, run, args.file, args.task, args.verify, mission=args.mission, watch=args.watch,
                 watch_chat=args.watch_chat)
     except KeyboardInterrupt:

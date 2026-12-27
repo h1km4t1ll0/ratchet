@@ -110,18 +110,20 @@ function showPlan(task, live, stopped) {
   byId('review').toggleAttribute('data-approved', review === 'approved')
 }
 
-function showBudget(task) {
+function showBudget(task, recheckOf) {
   const calls = task.callsUsed
   const limit = task.callLimit || 16
   const metered = task.meteredCalls
   const known = validCount(calls)
   const measured = validCount(metered) && metered > 0 && validCount(task.reportedTokens)
+  set('callsTitle', recheckOf ? 'Saved Codex calls' : 'Codex calls')
   set('calls', (known ? calls : '—') + ' / ' + limit)
   const meter = document.querySelector('meter')
   meter.max = limit
   meter.value = known ? calls : 0
   set('tokens', measured ? task.reportedTokens.toLocaleString('en') : '—')
-  set('coverage', measured ? metered + ' of ' + calls + ' calls metered' : 'No usage reported yet')
+  set('coverage', measured ? metered + ' of ' + calls + ' calls metered'
+    : recheckOf ? 'No saved usage reported' : 'No usage reported yet')
 }
 
 function showProof({ stage, mode }, live) {
@@ -259,13 +261,15 @@ function showChat(run, live) {
 
 let identity = ''
 function changeMission(run) {
-  const next = run ? JSON.stringify([run.branch, run.base, run.started]) : ''
+  const next = run ? JSON.stringify([run.branch, run.base, run.started, run.recheckOf]) : ''
   if (identity === next) return
   identity = next
   // Hidden DOM also belongs to the old mission. Remove it on loss of
   // authorization, an empty feed, or a switch to another checkout.
   showChat(null, false)
   showEvidence({})
+  set('recheckOf', run?.recheckOf || '')
+  byId('recheck').hidden = !run?.recheckOf
   byId('request').open = false
   if (run) return
   for (const id of ['branch', 'base', 'goal', 'description', 'warning', 'stage', 'duration', 'updated', 'proof'])
@@ -309,8 +313,10 @@ function display() {
   set('description', long ? run.goal : '')
   byId('request').hidden = !long
   const task = run.task || {}
+  byId('pendingCheck').hidden = terminal && run.mode === 'full'
   const researching = run.stage === 'mission'
-  const stage = researching && task.reviewState === 'checking' ? 'Reviewing the patch'
+  const stage = researching && run.recheckOf ? 'Loading saved reports'
+    : researching && task.reviewState === 'checking' ? 'Reviewing the patch'
     : researching && task.reviewState === 'repairing' ? 'Correcting the patch'
     : researching && task.partner ? 'Parallel research'
     : run.stage === 'ready' && run.mode === 'interface' ? 'Unverified draft'
@@ -319,11 +325,12 @@ function display() {
   set('duration', elapsed(run.started, run.updated) + ' elapsed')
   set('updated', 'Updated ' + stamp.format(run.updated))
   byId('updated').dateTime = new Date(run.updated).toISOString()
-  showPlan(task, live && researching && !!run.task, run.stage === 'stopped')
-  showBudget(task)
+  const modelLive = live && !run.recheckOf
+  showPlan(task, modelLive && researching && !!run.task, run.stage === 'stopped')
+  showBudget(task, run.recheckOf)
   showProof(run, live)
   showEvidence(run)
-  showChat(run, live)
+  showChat(run, modelLive)
 }
 
 let loading = false
@@ -344,6 +351,7 @@ async function refresh() {
       if (run !== null && (!stages.has(run?.stage) || !validCount(run.started) || !validCount(run.updated)
           || !Number.isFinite(new Date(run.updated).getTime()) || !['full', 'interface'].includes(run.mode)
           || !Array.isArray(run.files) || typeof run.branch !== 'string' || typeof run.goal !== 'string'
+          || (run.recheckOf !== undefined && (typeof run.recheckOf !== 'string' || !/^draft-[A-Za-z0-9_-]{1,64}$/.test(run.recheckOf)))
           || (run.diff != null && typeof run.diff !== 'string'))) throw Error()
       snapshot = run
       error = ''
