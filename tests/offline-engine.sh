@@ -40,6 +40,9 @@ run_group() {
         -v "$PWD/tests/codex_bridge.py:/suite/codex_bridge.py:ro" \
         -v "$PWD/tests/develop_mission.py:/suite/develop_mission.py:ro" \
         -v "$PWD/tests/mission_workers.py:/suite/mission_workers.py:ro" \
+        -v "$PWD/runtime/develop/artifacts.py:/suite/develop_host/artifacts.py:ro" \
+        -v "$PWD/runtime/develop/failures.py:/suite/develop_host/failures.py:ro" \
+        -v "$PWD/runtime/develop/session.py:/suite/develop_host/session.py:ro" \
         -v "$PWD/tests/stream_stop.py:/suite/stream_stop.py:ro" \
         -v "$PWD/tests/mcp_client.py:/suite/mcp_client.py:ro" \
         -v "$PWD/tests/mcp_native.py:/suite/mcp_native.py:ro" \

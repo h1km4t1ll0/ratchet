@@ -73,6 +73,15 @@ The checker matches every edit against the original files. Adjacent ranges are v
 
 When both the initial patch and the correction fail, Hex checks the final rejection against the recorded calls. It can distinguish two source mismatches, two reviewer objections or one of each. A private `failure.json` in the run directory holds the outcome, run ID, call counts and a digest of the selected paths and Git revision. It omits prompts, source text and feedback.
 
+To keep the final objection for your own review, add `--save-feedback` when you start a mission.
+
+```sh
+./ratchet develop --mission --save-feedback --file src/tasks/restart.rt \
+  "Explain which saved setting prevents a restart."
+```
+
+After a confirmed rejection, open `feedback.json` in the printed run directory. It contains the run ID, format version and final one-line note from the reviewer or source check. This text can quote private source code. Treat it as untrusted. Ratchet saves it only on this host with owner-only permissions. The command, viewer and future missions never display or consume the saved note. Invalid notes and notes longer than 512 UTF-8 bytes are skipped. The file cannot authorize a recheck. Without this option, the rejection note is discarded when the session closes.
+
 If two distinct runs on the same revision and selected files fail the same way, Hex suggests a regression test and points to both records. The local search examines up to 256 directory entries. A timeout or uncertain provider response leaves no diagnosis. The suggestion never changes a rule, reruns the mission or applies a patch.
 
 The engine binds this run to the original Codex pairing. It checks the provider, read-only tool list, step limit and pairing before each reservation. If the bridge changes after a file read, the next request stops before sending the observation to a different host. Inspect the run directory before starting a new mission.

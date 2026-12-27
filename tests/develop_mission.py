@@ -250,6 +250,8 @@ class DevelopMission(WorkerChecks, EngineFixture):
         self.assertEqual(len(self.host.requests), 8)
 
     def test_second_rejection_publishes_neither_draft_nor_receipt(self):
+        from develop_host.failures import record_rejection
+
         self.script("REVISE\nEvidence is still insufficient.")
         self.invoke(reject=True)
         self.assertEqual(self.assert_reviewed(), [PLAN, CODE, LIMITS])
@@ -258,6 +260,21 @@ class DevelopMission(WorkerChecks, EngineFixture):
         self.assertEqual((task["callsUsed"], task["repairs"]), (8, 1))
         self.assertNotIn("Draft only", self.rows["sessions/mission"])
         self.assertNotIn("Fix the café count", self.rows["sessions/mission"])
+
+        # Cross the actual engine-to-host boundary. The database row also
+        # contains the private draft and is never the host's public input.
+        public = json.loads(subprocess.check_output(
+            ["/engine", "api", '{"op":"taskStatus"}'], cwd=self.root, env=self.env, timeout=5))
+        self.assertNotIn("reviewDraft", public)
+        run = self.root / "draft-reviewed"
+        run.mkdir(mode=0o700)
+        message = record_rejection(run, "a" * 40, ["src/example.rt"], public, PROMPT,
+                                   len(self.host.requests), save_feedback=True)
+        self.assertIn("failure.json", message)
+        saved = json.loads((run / "feedback.json").read_bytes())
+        self.assertEqual(saved, dict(version=1, runId=task["runId"], note="Evidence is still insufficient."))
+        self.assertNotIn(saved["note"], message + (run / "failure.json").read_text())
+        self.assertEqual(len(self.host.requests), 8)
 
     def run_serial(self, *answers, reject=False, extra_read=False):
         # A fresh disposable database for every proposal. Use a linear

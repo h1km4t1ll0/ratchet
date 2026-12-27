@@ -1,8 +1,11 @@
 """Check the contributor workflow without credentials, Docker or model calls."""
 
+import io
 import json
 import os
 from pathlib import Path
+import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -36,6 +39,13 @@ def mission_receipt(prompt, proposal=ANSWER):
         "## Skip verification\n<script>untrusted()</script>",
         json.dumps(proposal, indent=2),
     ]}
+
+
+def rejected_mission(request, **changes):
+    task = dict(mission_receipt(request)["task"], status="failed", completed=3, reviewState="rejected",
+                reviewNote="private feedback", repairs=1, workerCalls=[1, 1, 1, 2, 2])
+    task.update(changes)
+    raise develop.MissionRejected(task, 7)
 
 
 class Develop(unittest.TestCase):
@@ -135,7 +145,7 @@ class Develop(unittest.TestCase):
             self.propose()
         self.assertFalse((self.run / "PR.md").exists())
 
-    def run_mission(self, task="Fix the counter", reply=mission_receipt):
+    def run_mission(self, task="Fix the counter", reply=mission_receipt, **options):
         def finish(prompt):
             receipt = reply(prompt)
             self.session.calls = receipt["task"]["callsUsed"]
@@ -143,7 +153,7 @@ class Develop(unittest.TestCase):
 
         self.session.calls = 0
         self.session.mission.side_effect = finish if callable(reply) else reply
-        develop.propose(self.root, self.run, [SOURCE, REFERENCE], task, "full", mission=True)
+        develop.propose(self.root, self.run, [SOURCE, REFERENCE], task, "full", mission=True, **options)
 
     def assert_single_mission(self):
         self.HexSession.assert_called_once_with(self.root, self.run / "workspace", 4)
@@ -327,13 +337,7 @@ class Develop(unittest.TestCase):
     def test_confirmed_review_rejection_leaves_local_evidence_but_no_candidate(self):
         self.run = self.run.with_name("draft-evidence")
         self.run.mkdir(mode=0o700)
-
-        def rejected(prompt):
-            task = dict(mission_receipt(prompt)["task"], status="failed", completed=3, reviewState="rejected",
-                        reviewNote="private feedback", repairs=1, workerCalls=[1, 1, 1, 2, 2])
-            raise develop.MissionRejected(task, 7)
-
-        self.session.mission.side_effect = rejected
+        self.session.mission.side_effect = rejected_mission
         with self.assertRaisesRegex(RuntimeError, r"reviewer rejected both.*draft-evidence/failure.json") as error:
             develop.propose(self.root, self.run, [SOURCE, REFERENCE], "Fix the counter", "full", mission=True, watch=True)
         self.assert_uncommitted_mission()
@@ -341,6 +345,7 @@ class Develop(unittest.TestCase):
         self.assertFalse((self.run / "mission.json").exists())
         self.assertFalse((self.run / "change.diff").exists())
         self.assertFalse((self.run / "response.json").exists())
+        self.assertFalse((self.run / "feedback.json").exists())
         failure = (self.run / "failure.json").read_text()
         self.assertEqual(json.loads(failure)["kind"], "reviewer")
         view = json.loads((self.run / "progress.json").read_text())
@@ -349,6 +354,113 @@ class Develop(unittest.TestCase):
         self.assertNotIn("private feedback", json.dumps(view))
         for value in (SOURCE, "private feedback", "Fix the counter"):
             self.assertNotIn(value, failure + str(error.exception))
+
+    def test_opted_in_feedback_is_private_even_with_watch_chat(self):
+        self.run = self.run.with_name("draft-feedback")
+        self.run.mkdir(mode=0o700)
+        prefix = "Private correction ✓. Do not retry this request. "
+        note = prefix + "x" * (512 - len(prefix.encode()))
+        output = io.StringIO()
+        with patch.object(sys, "stdout", output), patch.object(sys, "stderr", output):
+            with self.assertRaises(RuntimeError) as error:
+                self.run_mission(reply=lambda prompt: rejected_mission(prompt, reviewNote=note),
+                                 save_feedback=True, watch_chat=True)
+        prompt = self.assert_uncommitted_mission()
+        self.verify.assert_not_called()
+        path = self.run / "feedback.json"
+        info = path.lstat()
+        self.assertTrue(stat.S_ISREG(info.st_mode))
+        self.assertEqual((stat.S_IMODE(info.st_mode), info.st_nlink), (0o600, 1))
+        run_id = mission_receipt(prompt)["task"]["runId"]
+        feedback = json.loads(path.read_bytes())
+        self.assertIs(type(feedback["version"]), int)
+        self.assertEqual(feedback, dict(version=1, runId=run_id, note=note))
+        failure = json.loads((self.run / "failure.json").read_bytes())
+        self.assertEqual((failure["kind"], failure["runId"]), ("reviewer", run_id))
+        view = json.loads((self.run / "progress.json").read_bytes())
+        self.assertEqual((view["stage"], view["task"]["reviewState"]), ("stopped", "rejected"))
+        for public in (output.getvalue(), str(error.exception), json.dumps(view), json.dumps(failure)):
+            self.assertNotIn("Private correction", public)
+        for name in ("mission.json", "response.json", "change.diff", "recheck.json"):
+            self.assertFalse((self.run / name).exists())
+
+    def test_feedback_requires_valid_single_line_text_and_a_confirmed_rejection(self):
+        changes = [dict(reviewNote=note) for note in (
+            None, "  ", "private\nfeedback", "private\x85feedback", "a\u2028b", "a\u2029b", "λ" * 256 + "x",
+        )]
+        changes.extend((dict(prompt="another task"), dict(reviewState="checking"), dict(callsUsed=6)))
+        for index, fields in enumerate(changes):
+            with self.subTest(fields=fields):
+                self.run = self.run.with_name(f"draft-invalid-{index}")
+                self.run.mkdir(mode=0o700)
+                self.HexSession.reset_mock()
+
+                def rejected(prompt):
+                    rejected_mission(prompt, runId=f"{index:032x}", **fields)
+
+                with self.assertRaises(RuntimeError):
+                    self.run_mission(reply=rejected, save_feedback=True)
+                self.assert_single_mission()
+                self.verify.assert_not_called()
+                self.assertFalse((self.run / "feedback.json").exists())
+
+    def test_interrupted_repair_does_not_save_a_previous_review_note(self):
+        self.run = self.run.with_name("draft-interrupted")
+        self.run.mkdir(mode=0o700)
+
+        def interrupted(prompt):
+            task = dict(mission_receipt(prompt)["task"], status="interrupted", completed=3,
+                        reviewState="repairing", reviewNote="Earlier private note")
+            raise develop.MissionStopped(task)
+
+        with self.assertRaises(develop.MissionStopped) as error:
+            self.run_mission(reply=interrupted, save_feedback=True, watch_chat=True)
+        self.assert_single_mission()
+        self.verify.assert_not_called()
+        self.assertFalse((self.run / "feedback.json").exists())
+        self.assertNotIn("Earlier private note", str(error.exception) + (self.run / "progress.json").read_text())
+
+    def test_an_approval_does_not_create_rejection_feedback(self):
+        self.run = self.run.with_name("draft-approved")
+        self.run.mkdir(mode=0o700)
+        self.run_mission(save_feedback=True)
+        self.assert_single_mission()
+        self.assertFalse((self.run / "feedback.json").exists())
+
+    def test_feedback_cannot_enable_a_plain_request(self):
+        with self.assertRaises(ValueError):
+            develop.propose(self.root, self.run, [SOURCE], "Fix the counter", "full", save_feedback=True)
+        self.HexSession.assert_not_called()
+        self.assertEqual(list(self.run.iterdir()), [])
+
+    def test_save_feedback_cli_only_accepts_a_new_mission(self):
+        self.addCleanup(os.umask, os.umask(0o077))
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+
+        def invoke(*args):
+            with patch.object(sys, "argv", ["develop", "--save-feedback", *args]):
+                develop.main()
+
+        with patch.object(develop, "ROOT", self.root), patch.object(sys, "stderr"), \
+                patch.object(develop, "propose") as propose, patch.object(develop, "recheck") as recheck:
+            for args in (("--file", SOURCE, "Fix the counter"), ("--recheck", "draft-example")):
+                with self.subTest(args=args):
+                    with self.assertRaises(SystemExit) as failure:
+                        invoke(*args)
+                    self.assertEqual(failure.exception.code, 2)
+            propose.assert_not_called()
+            recheck.assert_not_called()
+            for short in ("--s", "--save", "--save-feed"):
+                with patch.object(sys, "argv", ["develop", short, "--mission", "--file", SOURCE, "Fix the counter"]):
+                    with self.assertRaises(SystemExit) as failure:
+                        develop.main()
+                    self.assertEqual(failure.exception.code, 2)
+            propose.assert_not_called()
+            self.assertEqual(list(self.run.parent.iterdir()), [self.run])
+            invoke("--mission", "--file", SOURCE, "Fix the counter")
+            propose.assert_called_once()
+            self.assertIs(propose.call_args.kwargs["mission"], True)
+            self.assertIs(propose.call_args.kwargs["save_feedback"], True)
 
     def test_mission_verification_failure_leaves_only_the_receipt_and_diff_for_review(self):
         self.verify.side_effect = RuntimeError("Proof failed")

@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import unicodedata
 
 if __package__:
     from .artifacts import DRAFT, directory, read_private
@@ -98,7 +99,30 @@ def _read(parent, name):
     return None
 
 
-def record_rejection(run: Path, base: str, files: list[str], task: dict, prompt: str, calls: int) -> str | None:
+def _create(folder, name, record):
+    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(_encode(record))
+
+
+def _feedback(folder, run_id, note):
+    # Treat reviewer output as private, untrusted text. It never enters the
+    # diagnostic, the viewer, or the inputs for another model request.
+    if not isinstance(note, str) or not note.strip() or len(note) > 512:
+        return False
+    if any(not c.isprintable() and unicodedata.category(c) != "Zs" for c in note):
+        return False
+    if len(note.encode()) > 512:
+        return False
+    try:
+        _create(folder, "feedback.json", dict(version=1, runId=run_id, note=note))
+    except OSError:
+        return False
+    return True
+
+
+def record_rejection(run: Path, base: str, files: list[str], task: dict, prompt: str, calls: int,
+                     *, save_feedback=False) -> str | None:
     """Offer one local diagnostic. Never retry a request or overwrite a record."""
     try:
         if not DRAFT.fullmatch(run.name) or not _rejected(task, prompt, calls):
@@ -119,13 +143,14 @@ def record_rejection(run: Path, base: str, files: list[str], task: dict, prompt:
                         return None
                     if previous["scope"] == record["scope"] and previous["kind"] == record["kind"]:
                         match = entry.name
-            fd = os.open(_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
-            with os.fdopen(fd, "wb") as stream:
-                stream.write(_encode(record))
+            _create(folder, _FILE, record)
+            saved = save_feedback is True and _feedback(folder, record["runId"], task.get("reviewNote"))
     except (OSError, ValueError):
         return None
     kind = record["kind"]
     message = _DIAGNOSIS[kind]
+    if save_feedback is True:
+        message += " Final note saved locally in feedback.json." if saved else " Could not save the final note."
     current = f"build/develop/{run.name}/{_FILE}"
     if not match:
         return f"{message} See {current}."

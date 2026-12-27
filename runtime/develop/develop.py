@@ -167,21 +167,23 @@ Review the diff, the contracts and the behavior before publishing. Nothing was p
 """
 
 
-def propose(root, run, files, task, mode, mission=False, watch=False, watch_chat=False):
+def propose(root, run, files, task, mode, mission=False, watch=False, watch_chat=False, *, save_feedback=False):
     if mode not in ("full", "interface"):
         raise ValueError("Unknown verification mode.")
     if (watch or watch_chat) and not mission:
         raise ValueError("Use --watch or --watch-chat with --mission.")
+    if save_feedback and not mission:
+        raise ValueError("Use --save-feedback with --mission.")
     candidate = Checkout(root, run, files)
     sources = candidate.sources()
     prompt = request(task, sources, mission)
     viewer = (Progress(run, task, candidate.files, candidate.base, mode, watch_chat=watch_chat)
               if watch or watch_chat else nullcontext())
     with viewer as progress:
-        _prepare(root, run, candidate, sources, task, prompt, mode, mission, progress)
+        _prepare(root, run, candidate, sources, task, prompt, mode, mission, progress, save_feedback=save_feedback)
 
 
-def _review(session, prompt, candidate, run, progress):
+def _review(session, prompt, candidate, run, progress, *, save_feedback=False):
     try:
         with progress.observe(session, prompt) if progress else nullcontext():
             return session.mission(prompt)
@@ -190,7 +192,8 @@ def _review(session, prompt, candidate, run, progress):
             progress.update("stopped", task=failure.task, stopReason=failure.reason)
         raise
     except MissionRejected as rejection:
-        reason = record_rejection(run, candidate.base, candidate.files, rejection.task, prompt, rejection.calls)
+        reason = record_rejection(run, candidate.base, candidate.files, rejection.task, prompt, rejection.calls,
+                                  save_feedback=save_feedback)
         if reason:
             if progress:
                 progress.update("stopped", task=rejection.task, reviewNote=reason)
@@ -198,7 +201,7 @@ def _review(session, prompt, candidate, run, progress):
         raise
 
 
-def _prepare(root, run, candidate, sources, task, prompt, mode, mission, progress):
+def _prepare(root, run, candidate, sources, task, prompt, mode, mission, progress, *, save_feedback=False):
     workspace = run / "workspace"
     workspace.mkdir()
     for path, text in sources.items():
@@ -212,7 +215,7 @@ def _prepare(root, run, candidate, sources, task, prompt, mode, mission, progres
         with HexSession(root, workspace, 4) as session:
             if mission:
                 check_stage(workspace, sources)
-                receipt = _review(session, prompt, candidate, run, progress)
+                receipt = _review(session, prompt, candidate, run, progress, save_feedback=save_feedback)
                 if progress:
                     progress.approved(receipt)
                 evidence = recovery.Evidence(run, receipt, receipt["reports"][-1], session.calls)
@@ -298,7 +301,7 @@ def _finish(root, candidate, proposal, mode, progress, evidence, saved=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="./ratchet develop", description=__doc__)
+    parser = argparse.ArgumentParser(prog="./ratchet develop", description=__doc__, allow_abbrev=False)
     parser.add_argument("--file", action="append", metavar="src/FILE.rt",
                         help="Share this committed Rattle source with Codex and allow edits. Repeat for up to eight files.")
     parser.add_argument("--recheck", metavar="draft-ID",
@@ -307,6 +310,9 @@ def main():
                         help="Full verdict and offline tests (default), or interface only with proof still pending.")
     parser.add_argument("--mission", action="store_true",
                         help="Plan, research and independently review one proposed patch. Up to 16 Codex calls.")
+    parser.add_argument("--save-feedback", action="store_true",
+                        help="With --mission, save the final rejection note privately in feedback.json. "
+                             "It may contain source text.")
     parser.add_argument("--watch", action="store_true",
                         help="Share this mission's goal, progress, review and diff with ./ratchet watch.")
     parser.add_argument("--watch-chat", action="store_true",
@@ -314,6 +320,8 @@ def main():
                              "Reports may contain source excerpts. Implies --watch.")
     parser.add_argument("task", nargs="?", help="Describe a small change for Hex.")
     args = parser.parse_args()
+    if args.save_feedback and (not args.mission or args.recheck is not None):
+        parser.error("Use --save-feedback with a new --mission.")
     if args.recheck is not None:
         if (not DRAFT.fullmatch(args.recheck) or args.mission or args.file
                 or args.task is not None or args.verify != "full"):
@@ -334,7 +342,7 @@ def main():
         if args.recheck:
             return recheck(ROOT, run, args.recheck, watch=args.watch, watch_chat=args.watch_chat)
         propose(ROOT, run, args.file, args.task, args.verify, mission=args.mission, watch=args.watch,
-                watch_chat=args.watch_chat)
+                watch_chat=args.watch_chat, save_feedback=args.save_feedback)
     except KeyboardInterrupt:
         sys.exit("Cancelled. Check the run directory before starting another request.")
     except (ValueError, OSError, RuntimeError) as error:
