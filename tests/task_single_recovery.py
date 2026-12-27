@@ -335,6 +335,9 @@ class TaskSingleRecovery(fixture.RestartFixture):
         no_header_time = {k: v for k, v in header.items() if k != "time"}
         no_reply_time = {k: v for k, v in reply.items() if k != "time"}
         for label, *tail in (
+            ("missing header text", {k: v for k, v in header.items() if k != "content"}, reply),
+            ("contradictory header", dict(header, content="Phase 3 of 4"), reply),
+            ("intervening turn", header, dict(role="user", content="Other request"), reply),
             ("missing header", reply),
             ("missing reply", header),
             ("duplicate header", header, header, reply),
@@ -365,6 +368,23 @@ class TaskSingleRecovery(fixture.RestartFixture):
                 self.rows[CHAT_KEY] = "".join(json.dumps(row) + "\n" for row in (*prefix, *tail))
                 try:
                     # Public inspection has different legacy recovery rules.
+                    self.assert_idle_restart(status=None)
+                finally:
+                    self.kill()
+
+    def test_planner_cannot_adopt_another_goal_or_an_uncharged_reply(self):
+        self.crash_after_append(1)
+        saved = self.rows.copy()
+        active = json.loads(saved["task"])
+        header, reply = [json.loads(line) for line in saved[CHAT_KEY].splitlines()]
+        for label, record, first in (
+            ("different goal", active, dict(header, content="Look elsewhere.")),
+            ("missing reservation", dict(active, callsUsed=0, meteredCalls=0, reportedTokens=0), header),
+        ):
+            with self.subTest(case=label):
+                self.rows["task"] = json.dumps(record)
+                self.rows[CHAT_KEY] = json.dumps(first) + "\n" + json.dumps(reply) + "\n"
+                try:
                     self.assert_idle_restart(status=None)
                 finally:
                     self.kill()

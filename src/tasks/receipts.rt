@@ -4,9 +4,16 @@ use super::Task;
 use crate::{Res, context, db, json, now_ms};
 
 impl Task {
+    // Both the publisher and recovery check use the text shown in chat.
+    // The model's assembled prompt is private to the worker.
+    pub(super) fn phase_label(&self) -> String {
+        if self.completed == 0 { self.prompt.clone() }
+        else { format!("Phase {} of {}", self.completed + 1, self.phases) }
+    }
+
     fn header_matches(&self, row: &json::Value) -> Res<bool> {
         Ok(row.field("role")? == "user" && row.get("job").is_err() && row.get("decision").is_err()
-            && row.field("taskRun")? == self.run
+            && row.field("taskRun")? == self.run && row.field("content")? == self.phase_label()
             && row.get("phase")?.number()? as usize == self.completed + 1
             && row.get("phases")?.number()? as usize == self.phases)
     }

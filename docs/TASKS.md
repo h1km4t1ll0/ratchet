@@ -115,6 +115,8 @@ Select **Auto-resume after an engine restart** when starting a task. This choice
 
 For example, the first phase of a two-phase investigation has saved its report. If the engine restarts before asking the model for the second report, Hex can make that request. If the second request might already have reached the provider, Hex leaves the task **Interrupted**. Check the last reply and remaining budget before choosing **Resume**.
 
+Suppose Hex has saved the first observation at 09:00 and the engine stops before it updates the counter. With automatic restart enabled and an interval of one hour, Hex can recover the observation at 09:45 and still schedule the next check for 10:00. It matches the original request and answer before it saves progress. If either is missing or ambiguous, check the chat before continuing manually.
+
 For parallel work, suppose one researcher checks the code and another reads the manual. Both reports have reached the database, but the engine stops before updating the progress counter. With auto-resume enabled, Hex can match both reports to the same attempt, publish them in order and move to synthesis without asking either researcher again.
 
 If only one answer reached storage, the other call may still have cost an attempt. Check the saved result and remaining budget before choosing **Resume**. Older records without the matching attempt ID also need manual confirmation. **Stop** stays available during startup. A stale **Start** or **Resume** from another tab cannot interrupt the check.
@@ -150,7 +152,7 @@ The provider may continue computing after the connection closes. Connecting, sen
 
 After an engine restart, opening a chat or checking status never restarts a phase. **Resume** requires the original run ID and the completed count you saw. If progress changed, refresh and check the new result. The next attempt starts at the first phase without a saved checkpoint.
 
-If the engine stopped after saving the answer but before updating progress, Hex looks for a report from that exact attempt. It can recover one phase without another model call. A recovered final answer marks the task **Done**. A pending stop becomes **Stopped**. Other unfinished tasks stay **Interrupted** until you choose **Resume**.
+If the engine stopped after saving the answer but before updating progress, Hex looks for a report from that exact attempt. It can recover one phase without another model call. A recovered final answer marks the task **Done**. A pending stop becomes **Stopped**. If automatic recovery did not run, opening the chat can still recover the last report. Choose **Resume** to continue an **Interrupted** task after checking it.
 
 Every successful checkpoint, stop or budget change replaces the task's private revision. A late update from an earlier process cannot undo a later save. If two writes race, the database accepts one. A rejected call reservation stops before contacting the provider. Refresh the task before deciding whether to resume.
 
@@ -169,6 +171,8 @@ The Rattle rule `task_boot_source` requires the original snapshot and excludes a
 The [restart stress test](../tests/task_boot.py) runs one twelve-phase mission with a scripted provider. It kills the engine after each of eleven saved reports and after each of four review steps. Fifteen requests cover the reports, a draft, a rejection, a correction and a second review. Each new process has to read the existing budget and evidence. Only the corrected answer may appear after the eleven reports. This tests crash recovery at known checkpoints. It does not measure continuous uptime or model quality.
 
 The recovery contract requires an active attempt, matching run and attempt identities, and the same completed count the worker started from. The engine compares identifiers and checks the stored answer at runtime. The [restart tests](../tests/task_checkpoint.py) interrupt the database write after the answer is visible. They cover stale controls, a concurrent stop, an unrelated tenant and replies that must leave the count unchanged.
+
+The [single-worker tests](../tests/task_single_recovery.py) interrupt planning, research and synthesis after the database saves the answer. They check the evidence behind `task_single`, including ambiguous replies, older records, user cancellation, a disconnected Codex host and a pending review.
 
 The `task_joined` contract requires a live attempt, a matching saved partner, no outstanding partner and a confirmed primary reply. The [parallel recovery tests](../tests/task_pair_recovery.py) check both completion orders, missing and duplicate replies, outdated controls, consent, changed connections and a second crash during recovery.
 
@@ -205,6 +209,14 @@ sh tests/mission-soak.sh --outage
 ```
 
 The [test gateway](../tests/mission_outage.py) delays startup discovery while an administrator resumes a task. It returns HTTP 503 after PostgreSQL commits the claim. The scanner must leave the task interrupted and the claim untouched. On the next restart the gateway returns 503 before the first read reaches PostgreSQL. This time Hex must retry the read, recover the original timer and finish the mission. The test reads the database directly through PostgREST to verify both outcomes.
+
+Run the [single-worker test](../tests/mission_single.py) to lose two acknowledgements in the same one-minute observation gap.
+
+```sh
+sh tests/mission-soak.sh --single
+```
+
+The test kills the engine after PostgreSQL saves the first observation, then again after it saves the recovered checkpoint. The third process must use the original deadline and wait for the workspace. The scripted provider receives exactly four requests for two observations, synthesis and review.
 
 Run the [parallel test](../tests/mission_pair.py) without waiting for a timer.
 
