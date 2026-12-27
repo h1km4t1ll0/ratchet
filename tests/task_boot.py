@@ -40,6 +40,27 @@ class DuplicateTenant(ClaimUnavailable):
 
 
 class TaskBoot(fixture.RestartFixture):
+    def test_restart_metadata_requires_auto_resume(self):
+        saved = self.checkpoint()
+        del saved["autoResume"]
+        self.rows["task"] = json.dumps(saved)
+        self.assert_idle_restart(status=None)
+        metadata = {key: saved.pop(key) for key in ("resumeOwner", "resumeConfig")}
+        for extra in (metadata, dict(resumeOwner=metadata["resumeOwner"]), dict(resumeOwner=""),
+                      dict(resumeConfig=metadata["resumeConfig"]), dict(resumeConfig="")):
+            with self.subTest(fields=tuple(extra), empty="" in extra.values()):
+                self.rows["task"] = json.dumps(dict(saved, **extra))
+                before = self.rows.copy()
+                self.api("taskStatus", reject=True)
+                self.api("taskResume", runId=saved["runId"], completed=1, reject=True)
+                self.assertEqual(self.rows, before)
+                self.assertEqual(len(self.db.requests), 1)
+
+        self.rows["task"] = json.dumps(saved)
+        task = self.api("taskStatus")
+        self.assertEqual((task["runId"], task["status"], task["completed"]), (saved["runId"], "interrupted", 1))
+        self.assertNotIn("autoResume", task)
+
     def test_bad_pairing_wait_cannot_start_a_new_worker(self):
         saved = self.checkpoint()
         self.rows["task"] = json.dumps(dict(saved, waitingForCodex=0))

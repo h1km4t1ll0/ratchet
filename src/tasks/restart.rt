@@ -41,7 +41,10 @@ impl Restart {
     pub(super) fn load(value: &Value) -> Res<Restart> {
         let waiting_flag = value.get("waitingForCodex");
         let Ok(option) = value.get("autoResume") else {
-            if waiting_flag.is_ok() { return Err(INVALID.to_string()); }
+            if waiting_flag.is_ok() || value.get("resumeConfig").is_ok()
+                || value.get("resumeOwner").is_ok() {
+                return Err(INVALID.to_string());
+            }
             return Ok(Self::off());
         };
         let owner = value.field("resumeOwner")?;
