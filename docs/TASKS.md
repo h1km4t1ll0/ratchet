@@ -12,6 +12,10 @@ If the start reply is slow or lost, Ratchet checks for a new task in the same ch
 
 The shortcut is available for plain messages with no active schedule or device. Hex skips slash commands and possible local tool inputs, including drafts with a colon after the first character. You can always type a goal directly in the form.
 
+Open **Task details** in the chat header to see the plan, remaining phases, model attempts and reported tokens. Two phases marked **Working** are running in parallel. Select a saved phase to jump to its report in this chat. A report that is still waiting for publication has no link yet. For a Hex development mission, select a file under **Draft** to inspect the proposed edit.
+
+On wide screens the panel stays beside the conversation. On smaller screens it closes when you follow a link. Select **Background task** to return to the full task card. Opening the panel keeps your draft and uses the existing status updates without calling the model.
+
 If you switch chats, the header shows how many phases have finished. A check mark means the final answer is ready. A pause icon means the task stopped, failed or was interrupted. Select the count to open the chat and review the result. This shortcut stays in the current tab until you view the result, reload the page or replace the task. Opening it never resumes a task.
 
 If a status update fails, the chat keeps the last confirmed progress and shows **Task updates unavailable. Retrying…**. In another chat the shortcut shows **Retrying…**. You can still request **Stop**. The browser retries status checks while the tab is visible and clears the warning when it receives a valid update. It never repeats a command on your behalf.

@@ -35,6 +35,7 @@ configMapGenerator:
       - web/app/navigation.js
       - web/app/polling.js
       - web/app/settings.js
+      - web/app/task-panel.js
       - web/app/tool-removal.js
       - web/app/view.js
   - name: ratchet-chat
@@ -112,6 +113,7 @@ configMapGenerator:
       - web/styles/skills.css
       - web/styles/tool-cases.css
       - web/styles/workspace.css
+      - web/styles/task-panel.css
   - name: ratchet-nginx
     files: [deploy/nginx.conf]
   - name: ratchet-schema

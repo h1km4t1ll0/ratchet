@@ -89,7 +89,7 @@ export function taskDependencies(rows: BackgroundTask['dependencies'], phases: n
 
 // A phase can spend attempts before it publishes or even before an earlier
 // phase has finished. Trust only a complete breakdown of the current totals.
-function phaseCounters(task: BackgroundTask) {
+export function phaseCounters(task: BackgroundTask) {
   const { phaseUsage, phases, callLimit } = task
   if (!Array.isArray(phaseUsage) || phases < 2 || phases > 12 || phaseUsage.length !== phases ||
       callLimit == null || !Number.isInteger(callLimit) || callLimit > 40 * phases) return
@@ -125,13 +125,15 @@ export function sameUsage(a: State['task'], b: State['task']) {
     row.meteredCalls === right[i].meteredCalls && row.reportedTokens === right[i].reportedTokens)
 }
 
-function usageTotals(task: BackgroundTask) {
+export function usageTotals(task: BackgroundTask, compact = false) {
   const { callLimit, callsUsed, meteredCalls, reportedTokens, workerCalls } = task
   if (callLimit == null || callsUsed == null) return ''
-  const attempts = `<span>${tr('Model attempts')} · ${h(callsUsed)} / ${h(callLimit)}</span>`
+  const metric = (label: string, value: string) => compact
+    ? `<span>${label}<b>${h(value)}</b></span>` : `<span>${label} · ${h(value)}</span>`
+  const attempts = metric(tr('Model attempts'), callsUsed + ' / ' + callLimit)
   const coverage = meteredCalls && meteredCalls < callsUsed ? ` (${meteredCalls} / ${callsUsed})` : ''
   const usage = meteredCalls && reportedTokens != null
-    ? `<span>${tr('Tokens by provider data')} · ${h(reportedTokens.toLocaleString(locale) + coverage)}</span>` : ''
+    ? metric(compact ? tr('Reported tokens') : tr('Tokens by provider data'), reportedTokens.toLocaleString(locale) + coverage) : ''
   if (!workerCalls || !missionGoal(task)) return attempts + usage
   const rows = roles().map((name, i) =>
     `<li><span>${h(name)}</span><strong>${workerCalls[i]} / ${limits[i]}</strong></li>`)

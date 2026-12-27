@@ -22,6 +22,7 @@ interface ChatOptions {
   updateMessages: (messages: Message[]) => void
   setDraft: (value: string) => void
   thread: (force?: boolean) => void
+  syncPanel: () => void
   redraw: () => void
 }
 

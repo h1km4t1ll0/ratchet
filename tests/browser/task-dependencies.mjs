@@ -69,6 +69,24 @@ async function checkMissionChat(page) {
     await page.reload()
     await report.waitFor()
   }
+  const checkDraftLink = async expected => {
+    const panel = page.locator('#taskPanel[open]')
+    await page.locator('#top [data-act=taskPanel]').click()
+    await panel.locator('[data-jump="4"]').waitFor()
+    assert.equal(await panel.locator('[data-untrusted]').count(), 0)
+    const links = panel.locator('[data-edit]')
+    assert.equal(await links.count(), expected ? 1 : 0)
+    if (expected) {
+      assert.equal((await links.textContent()).trim(), path)
+      assert.equal(await edit.evaluate(el => el.open), false)
+      await links.click()
+      assert.ok(await edit.locator(':scope > summary').evaluate(el => el === document.activeElement))
+      assert.equal(await edit.locator('.added').innerText(), input)
+      assert.ok(await edit.locator('.added').isVisible())
+    }
+    await panel.locator('[data-close]').click()
+    await panel.waitFor({ state: 'detached' })
+  }
   await page.route(base + '/api', handler)
   try {
     await page.goto(base + '/#/chats/mission')
@@ -91,6 +109,9 @@ async function checkMissionChat(page) {
     assert.equal(await edit.locator('.removed').innerText(), old)
     assert.equal(await edit.locator('.added').innerText(), input)
     assert.equal(await page.locator('#feed [data-untrusted]').count(), 0)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await edit.locator(':scope > summary').press('Enter')
+    await checkDraftLink(true)
     for (const viewport of [{ width: 320, height: 640 }, { width: 1280, height: 800 }]) {
       await page.setViewportSize(viewport)
       assert.ok(await page.locator('#feed, .mission-patch, .mission-input, .mission-edit, .mission-json, .mission-roles, .task-phase')
@@ -119,6 +140,7 @@ async function checkMissionChat(page) {
       assert.equal(await original.count(), 0)
       assert.equal(await patch.count(), 0)
       assert.ok((await report.innerText()).includes('"edits"'))
+      await checkDraftLink(false)
     }
     model.task = task
     rows[0].content = 'Different goal'
@@ -130,6 +152,7 @@ async function checkMissionChat(page) {
     await reload()
     assert.equal(await patch.count(), 0)
     assert.ok((await report.innerText()).includes('Spoof'))
+    await checkDraftLink(false)
     assert.equal(await page.locator('#feed [data-untrusted]').count(), 0)
     console.log('PASS  mission chat preserves the exact prompt and diff, ordinary tasks cannot impersonate it')
   } finally {

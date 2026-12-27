@@ -17,9 +17,9 @@ import {
 export const taskActive = (task: State['task']) => task?.status === 'running' || task?.status === 'stopping'
 const paused = (task: BackgroundTask) => task.completed < task.phases &&
   ['stopped', 'interrupted', 'failed'].includes(task.status)
-const savedPhase = ({ parallelism, completed, phases, staged = 0 }: BackgroundTask) =>
+export const savedPhase = ({ parallelism, completed, phases, staged = 0 }: BackgroundTask) =>
   parallelism === 2 && Number.isInteger(staged) && staged > completed && staged < phases ? staged : 0
-const workingPartner = ({ parallelism, completed, phases, partner = 0, status }: BackgroundTask) =>
+export const workingPartner = ({ parallelism, completed, phases, partner = 0, status }: BackgroundTask) =>
   parallelism === 2 && status === 'running' && Number.isInteger(partner) && partner > completed + 1 && partner < phases ? partner : 0
 const exhausted = (task: BackgroundTask) => paused(task) && task.callLimit != null && task.callsUsed != null &&
   task.callLimit - task.callsUsed < remainingAttempts(task, savedPhase(task))
@@ -182,6 +182,7 @@ export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, numb
 
 interface TaskView {
   thread(force?: boolean): void
+  syncPanel(): void
   redraw(): void
   updateMessages(rows: Message[]): void
   setDraft(text: string): void
@@ -327,7 +328,9 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
       if (!refresh && (!taskActive(previous) || modal.open || e instanceof Refusal)) notice(errorMessage(e))
       refresh = true
     } finally {
+      const refreshPanel = current()
       if (polling === request) polling = undefined
+      if (refreshPanel) view.syncPanel()
     }
   }
   setInterval(poll, pollInterval)

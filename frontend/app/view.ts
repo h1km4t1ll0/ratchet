@@ -11,6 +11,7 @@ import { refreshEditLabels } from '../hex/schedule-edit.js'
 import type { Workspace } from './workspace.js'
 import * as ui from '../ui.js'
 import { find as $ } from '../dom.js'
+import { taskPanel } from './task-panel.js'
 
 interface View {
   drafts: ReadonlyMap<string, string>
@@ -94,6 +95,7 @@ function keepDisclosures(current: Element, next: Element, feed: HTMLElement) {
 }
 
 export function workspaceView(app: Workspace, { drafts, isChecking, bind, repaint }: View) {
+  const { togglePanel, syncPanel } = taskPanel(app)
   // Only announce a run observed in this tab under this login. Keep no chat content.
   let watched: { user: Workspace['user']; id: string; runId: string } | undefined
   let rendered: { user: Workspace['user']; id: string } | undefined
@@ -138,6 +140,7 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
       $('#top .online')?.insertAdjacentHTML('beforebegin', taskLink(task))
     if ((pending || (s.busy && !taskActive(s.task))) && page !== 'chat' && me.role !== 'viewer')
       required('#top').insertAdjacentHTML('beforeend', button('stop', 'stop', tr('Stop task')))
+    syncPanel()
   }
   function thread(force = false) {
     const { state: s, user: me, chatId: id, pending, messages } = app
@@ -170,6 +173,7 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
       }
       if (editor) placeEditor(current, editor)
     } else feed.replaceChildren(fragment.content)
+    syncPanel()
     // A click can fail to load the chat. Only dismiss a result we rendered.
     const task = s.task
     if (watched && task && watched.user === me && watched.id === id && task.runId === watched.runId &&
@@ -204,7 +208,7 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
       document.querySelectorAll('[data-act="run"],[data-act="new"]').forEach((x) => x.remove())
     }
   }
-  return { thread, chrome, restrict, holdEditor }
+  return { thread, chrome, restrict, holdEditor, togglePanel, syncPanel }
 }
 
 export function enterPage() {
