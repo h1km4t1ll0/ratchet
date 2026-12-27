@@ -35,6 +35,13 @@ class WorkerChecks:
             system = messages[0]["content"]
             self.assertEqual(system.count("Mission role:"), 1)
             self.assertIn(f"Mission role: {ROLES[role]}.", system)
+            if role == 1:
+                # The implementer receives only the saved evidence prefix.
+                self.assertIn("within the first 1024 characters", system)
+            if role == 3:
+                self.assertIn("1 to 32 non-overlapping edits", system)
+                self.assertIn("only path, old and input as strings", system)
+                self.assertIn("Never guess omitted text", system)
         task = json.loads(self.rows["task"])
         self.assertEqual(task["workerCalls"], [expected.count(i) for i in range(len(ROLES))])
         self.assertEqual(task["callsUsed"], len(requests))

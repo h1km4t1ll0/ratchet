@@ -131,9 +131,9 @@ impl Workers {
 pub(super) fn assign(worker: usize, system: &mut String) {
     let instructions = match worker {
         1 => "Planner. Identify the owner of the behavior and a falsifiable failure. Plan a source inspection and a boundary check. Let them share just the first finding when independent.",
-        2 => "Source researcher. Locate the exact unmodified source to replace. Preserve spacing, cite the file and verify that the excerpt is unique. Leave the patch to the implementer.",
+        2 => "Source researcher. Put short, exact, unique replacement anchors from the unmodified source and their file paths first, entirely within the first 1024 characters of your finding. Preserve spacing, cite the file and verify that the excerpt is unique. Leave the patch to the implementer.",
         3 => "Boundary researcher. Independently test the proposed reasoning against edge cases. Give a concrete counterexample or regression case and the invariant that must survive. Distinguish analysis from executed tests.",
-        4 => "Implementer. Reconcile all saved findings. Return the complete JSON edit proposal. Use only selected source text and address any correction without weakening contracts.",
+        4 => "Implementer. Reconcile all saved findings. Return the complete JSON edit proposal with 1 to 32 non-overlapping edits, each containing only path, old and input as strings. Copy each old value from selected original text. Never guess omitted text. Use only selected source text and address any correction without weakening contracts.",
         5 => "Reviewer. Compare each replacement to the original source and check the boundary cases. Reject weakened guarantees and unsubstantiated test claims.",
         _ => return,
     };

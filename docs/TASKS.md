@@ -131,6 +131,10 @@ If only one answer reached storage, the other call may still have cost an attemp
 
 If the database is still starting, Hex retries loading the tenant list. For each tenant, a temporary HTTP 503 on the first read of the saved task allows one more read. A second failure leaves the task for manual recovery. Once Hex has read the checkpoint, it never restarts discovery to retry a failed claim.
 
+With automatic recovery enabled, a running worker can also ride out a short database outage between phases. If reading the idle task returns HTTP 503, Hex waits 250 ms, 500 ms, 1 s, 2 s and 4 s before up to five more reads. The workspace stays available during each delay. The worker continues only from the exact revision it last saved. A stop request takes priority. A longer outage leaves the checkpoint available for manual recovery.
+
+These retries apply only to the idle task read. They never resend a model request, repeat a write or change an observation deadline. The [idle recovery tests](../tests/task_idle.py) cover review steps, parallel reports, cancellation and lost write acknowledgements.
+
 If another operation holds the workspace, Hex waits for it to finish and checks the same saved revision again. You can still select **Stop**. Other tenants can continue. [Startup tests](../tests/task_boot.py) cover both cases.
 
 If you start or resume a task during discovery, your action takes priority for that tenant. If the database saves the launch but its reply never arrives, the task appears as **Interrupted**. Check the last reply before using **Resume**. The current startup scan cannot launch it a second time. A later engine restart can still recover an eligible checkpoint with automatic restart enabled.

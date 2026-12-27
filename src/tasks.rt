@@ -3,6 +3,7 @@
 pub mod budget;
 mod contact;
 mod dependencies;
+mod idle;
 mod inspection;
 pub mod mission;
 mod outline;
@@ -281,10 +282,11 @@ fn launch(mut task: Task, owner: File, automatic: bool, pairing: String) -> Res<
     task.save("running", false, "")?;
     let result = task.render(false);
     let tenant = scope::tenant();
-    let run = task.run;
+    let mut cursor = idle::Cursor { run: task.run, claim, revision: task.revision };
     std::thread::spawn_detached(move || {
         let _owner = owner;
-        if let Err(e) = scope::enter(&tenant, "task").and_then(|_| worker::run(&run, &claim, timed, waiting, contact)) {
+        let run = cursor.run.clone();
+        if let Err(e) = scope::enter(&tenant, "task").and_then(|_| worker::run(&mut cursor, timed, waiting, contact)) {
             // If persistence fails, releasing the owner makes the last
             // durable running record interrupted. Never replay it here.
             eprintln!("background task {run}: {e}");

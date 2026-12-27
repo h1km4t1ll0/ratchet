@@ -1,0 +1,78 @@
+// A worker carries forward only a revision it successfully saved. No
+// attempt, publication or write happens inside the read retry loop.
+use super::{Task, CHANGED, RECORD_BYTES, WORKSPACE_WAIT, control};
+use crate::{Res, db, store};
+use std::fs::File;
+
+#[derive(Drop)]
+pub(super) struct Cursor {
+    pub(super) run: String,
+    pub(super) claim: String,
+    pub(super) revision: String,
+}
+
+impl Cursor {
+    #[unconfined]
+    fn ready(&self, task: &mut Task) -> Res<bool> {
+        let same = task.run == self.run;
+        let owner = task.restart.owner == self.claim;
+        let pending = !task.attempt.is_empty() || task.parallel.partner != 0;
+        // A concurrent Stop legitimately replaced our idle revision.
+        // It can terminate this owner but cannot authorize more work.
+        if same && owner && !task.active && !pending && task.status == "stopping" {
+            task.save("stopped", false, "")?;
+            return Ok(false);
+        }
+        let pinned = gate::tasks::task_idle(same, owner, task.revision == self.revision, task.active, pending);
+        if !gate::tasks::task_phase(pinned, task.status == "running", task.completed, task.phases) {
+            return Err(CHANGED.to_string());
+        }
+        Ok(true)
+    }
+
+    // Return the control lock with the checked snapshot. Phase admission
+    // also needs the workspace through publication. Never sleep with either
+    // lock held, even when the workspace was free before a failed read.
+    #[unconfined]
+    pub(super) fn read(&self, execution: bool) -> Res<Option<(Task, File, Option<File>)>> {
+        let started = std::time::Instant::now();
+        let mut marker = None;
+        let automatic = !self.claim.is_empty();
+        let mut retries = 0;
+        let mut delay = 250;
+        loop {
+            let sleep = {
+                let workspace = if execution { store::try_lock_named(store::WORKSPACE_LOCK)? } else { None };
+                let guard = control()?;
+                match db::load("task", RECORD_BYTES) {
+                    Err(error) => {
+                        let unavailable = error.starts_with("Database unavailable (HTTP 503 from ");
+                        if !gate::tasks::task_reread(automatic, unavailable, retries) {
+                            return Err(error);
+                        }
+                        retries += 1;
+                        let wait = delay;
+                        delay *= 2;
+                        wait
+                    }
+                    Ok(source) => {
+                        let mut task = Task::parse(&source)?;
+                        if !self.ready(&mut task)? { return Ok(None); }
+                        if !execution || workspace.is_some() {
+                            return Ok(Some((task, guard, workspace)));
+                        }
+                        if marker.is_none() { marker = Some(store::lock_named(WORKSPACE_WAIT)?); }
+                        if !gate::tasks::task_wait(automatic, started.elapsed().as_secs() as usize) {
+                            task.save("failed", false, "Workspace busy. Resume to continue.")?;
+                            return Ok(None);
+                        }
+                        retries = 0;
+                        delay = 250;
+                        1000
+                    }
+                }
+            };
+            std::thread::sleep(std::time::Duration::from_millis(sleep));
+        }
+    }
+}

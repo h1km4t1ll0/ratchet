@@ -1,4 +1,5 @@
 use super::contact::Contact;
+use super::idle::Cursor;
 use crate::{Res, agent, db, now_ms, relay, scope, store};
 use crate::json::quote as q;
 use super::{Task, control, current};
@@ -117,63 +118,48 @@ impl Task {
         let (report, trace) = self.investigate(self.parallel.partner, contact)?;
         self.stage(report, trace)
     }
-
-    #[unconfined]
-    fn ready(&mut self, run: &str, claim: &str) -> Res<bool> {
-        if self.restart.owner != claim || self.active || !self.attempt.is_empty() || self.parallel.partner != 0 {
-            return Err(super::CHANGED.to_string());
-        }
-        if self.run == run && self.status == "stopping" {
-            self.save("stopped", false, "")?;
-            return Ok(false);
-        }
-        if !gate::tasks::task_phase(self.run == run, self.status == "running", self.completed, self.phases) {
-            return Err("Background task changed.".to_string());
-        }
-        Ok(true)
-    }
 }
 
 // Keep the workspace lock from the admission check through the checkpoint.
 // The control lock is only needed around state changes. A stop request can
 // still signal a provider call in progress, just as in an interactive chat.
 #[unconfined]
-fn phase(run: &str, claim: &str, contact: &Contact) -> Res<bool> {
+fn phase(cursor: &Cursor, contact: &Contact) -> Res<Option<String>> {
+    let Some((saved, guard, _workspace)) = cursor.read(true)? else { return Ok(None); };
     let task = {
-        let _control = control()?;
-        let mut task = current()?;
-        if !task.ready(run, claim)? { return Ok(false); }
+        let _control = guard;
+        let mut task = saved;
         // Staged and approved reports can publish without a new reservation.
         task.workers.check_profile(contact.development())?;
         // A clock adjustment during the workspace wait can make a phase
         // early again. Release the workspace and return to the same gap.
-        if !task.pacing.due() { return Ok(true); }
+        if !task.pacing.due() { return Ok(Some(task.revision)); }
         if !task.restart.unchanged()? {
             task.save("failed", false, "Settings changed. Review the current connection before resuming.")?;
-            return Ok(false);
+            return Ok(None);
         }
         if db::optional(&format!("titles/{}", task.id), 1024)?.is_empty() {
             task.save("failed", false, "Task chat no longer exists.")?;
-            return Ok(false);
+            return Ok(None);
         }
         let publishing = task.review.approved() || task.parallel.staged() == task.completed + 1;
         if let Err(error) = contact.check_phase(publishing) {
             task.save("failed", false, &error)?;
-            return Ok(false);
+            return Ok(None);
         }
         if task.review.approved() {
             task.publish_approved()?;
-            return Ok(false);
+            return Ok(None);
         }
         if task.parallel.staged() == task.completed + 1 {
             task.publish_staged()?;
-            return Ok(true);
+            return Ok(Some(task.revision));
         }
         task.parallel.partner = match task.partner() {
             Ok(phase) => phase,
             Err(error) => {
                 task.save("failed", false, &error)?;
-                return Ok(false);
+                return Ok(None);
             }
         };
         let _ = std::fs::remove_file(&scope::temp("stop"));
@@ -193,7 +179,7 @@ fn phase(run: &str, claim: &str, contact: &Contact) -> Res<bool> {
     let result = primary?;
     let _control = control()?;
     let mut latest = current()?;
-    if latest.run != run || latest.attempt != task.attempt || latest.completed != task.completed || !latest.active || !latest.live() {
+    if latest.run != cursor.run || latest.attempt != task.attempt || latest.completed != task.completed || !latest.active || !latest.live() {
         return Err("Background task changed.".to_string());
     }
     let stopped = latest.status == "stopping" || relay::cancelled().is_err();
@@ -209,31 +195,25 @@ fn phase(run: &str, claim: &str, contact: &Contact) -> Res<bool> {
                 latest.save("failed", false, &error)?;
             } else {
                 latest.save("running", false, "")?;
-                return Ok(true);
+                return Ok(Some(latest.revision));
             }
         }
         Err(_) if stopped => latest.save("stopped", false, "")?,
         Err(error) => latest.save("failed", false, &error)?,
     }
-    Ok(false)
+    Ok(None)
 }
 
 // Never retain control or the workspace while waiting for the clock.
 // The task owner remains live so a replacement cannot take its place.
 #[unconfined]
-fn await_observation(run: &str, claim: &str, contact: &mut Contact) -> Res<bool> {
-    let mut revision = String::new();
+fn await_observation(cursor: &Cursor, contact: &mut Contact) -> Res<bool> {
     loop {
         let task = {
-            let _control = control()?;
-            let mut task = current()?;
-            if !task.ready(run, claim)? { return Ok(false); }
-            if !task.pacing.enabled() || (!revision.is_empty() && revision != task.revision) {
-                return Err(super::CHANGED.to_string());
-            }
+            let Some((task, _control, _workspace)) = cursor.read(false)? else { return Ok(false); };
+            if !task.pacing.enabled() { return Err(super::CHANGED.to_string()); }
             if task.pacing.due() { return Ok(true); }
             task.pacing.reset_wake()?;
-            revision = task.revision.clone();
             task
         };
         // A boot worker can start unpaired. Pin the first observed host now,
@@ -249,12 +229,11 @@ fn await_observation(run: &str, claim: &str, contact: &mut Contact) -> Res<bool>
 // A paired host can reconnect after the engine starts. Waiting consumes
 // neither a model reservation nor the workspace lock. Stop still wins.
 #[unconfined]
-fn await_pairing(run: &str, claim: &str, contact: &mut Contact) -> Res<bool> {
+fn await_pairing(cursor: &Cursor, contact: &mut Contact) -> Res<bool> {
     loop {
         {
-            let _control = control()?;
-            let mut task = current()?;
-            if !task.ready(run, claim)? { return Ok(false); }
+            let Some((saved, _control, _workspace)) = cursor.read(false)? else { return Ok(false); };
+            let mut task = saved;
             if !task.restart.unchanged()? {
                 task.save("failed", false, "Settings changed. Review the current connection before resuming.")?;
                 return Ok(false);
@@ -267,42 +246,15 @@ fn await_pairing(run: &str, claim: &str, contact: &mut Contact) -> Res<bool> {
     }
 }
 
-// Contention is observable without writing a checkpoint or making a
-// reservation. A process exit releases the marker even after a hard kill.
+// A committed answer, a staged publication and a review step each have
+// their own revision. Never advance the cursor after an ambiguous write.
 #[unconfined]
-fn workspace(run: &str, claim: &str) -> Res<Option<std::fs::File>> {
-    if let Some(lock) = store::try_lock_named(store::WORKSPACE_LOCK)? { return Ok(Some(lock)); }
-    let started = std::time::Instant::now();
-    let _marker = {
-        let _control = control()?;
-        store::lock_named(super::WORKSPACE_WAIT)?
-    };
+pub(super) fn run(cursor: &mut Cursor, timed: bool, waiting: bool, mut contact: Contact) -> Res<()> {
     loop {
-        {
-            let _control = control()?;
-            let mut task = current()?;
-            if !task.ready(run, claim)? { return Ok(None); }
-            if !gate::tasks::task_wait(!claim.is_empty(), started.elapsed().as_secs() as usize) {
-                task.save("failed", false, "Workspace busy. Resume to continue.")?;
-                return Ok(None);
-            }
-        }
-        std::thread::sleep(std::time::Duration::from_secs(1));
-        if let Some(lock) = store::try_lock_named(store::WORKSPACE_LOCK)? { return Ok(Some(lock)); }
-    }
-}
-
-#[unconfined]
-pub(super) fn run(run: &str, claim: &str, timed: bool, waiting: bool, mut contact: Contact) -> Res<()> {
-    // Let other work use the tenant between phases. Do not retry a model
-    // call on failure. Only waiting to acquire the workspace is retried.
-    loop {
-        if timed && !await_observation(run, claim, &mut contact)? { return Ok(()); }
-        if waiting && !await_pairing(run, claim, &mut contact)? { return Ok(()); }
-        {
-            let Some(_workspace) = workspace(run, claim)? else { return Ok(()); };
-            if !phase(run, claim, &contact)? { return Ok(()); }
-        }
+        if timed && !await_observation(cursor, &mut contact)? { return Ok(()); }
+        if waiting && !await_pairing(cursor, &mut contact)? { return Ok(()); }
+        let Some(next) = phase(cursor, &contact)? else { return Ok(()); };
+        cursor.revision = next;
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
 }

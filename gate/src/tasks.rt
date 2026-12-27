@@ -154,6 +154,29 @@ pub fn task_restart(consent: bool, running: bool, active: bool, pending: bool, s
     consent && running && !active && !pending && same && configured && completed > 0
 }
 
+/// Only an unavailable idle read may be repeated. The budget counts
+/// extra reads after the original request, never model calls.
+#[total]
+pub fn task_reread(automatic: bool, unavailable: bool, retries: usize) -> bool
+    ensures { result ≡ ((automatic && unavailable) && ltb retries 5) }
+    ensures authorized { result ≡ true → automatic ≡ true }
+    ensures transient { result ≡ true → unavailable ≡ true }
+    ensures bounded { result ≡ true → ltb retries 5 ≡ true }
+{
+    automatic && unavailable && retries < 5
+}
+
+/// A live worker may only continue from the revision it acknowledged.
+/// Stop has a new revision and is handled separately before admission.
+#[total]
+pub fn task_idle(same: bool, owner: bool, revision: bool, active: bool, pending: bool) -> bool
+    ensures { result ≡ (((same && owner) && revision) && (not active && not pending)) }
+    ensures pinned { result ≡ true → ((same && owner) && revision) ≡ true }
+    ensures settled { result ≡ true → (active || pending) ≡ false }
+{
+    same && owner && revision && !active && !pending
+}
+
 /// Waiting never grants a model attempt. Only an opted-in worker can
 /// keep waiting beyond the ordinary minute of workspace contention.
 #[total]

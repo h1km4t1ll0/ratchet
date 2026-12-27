@@ -301,7 +301,7 @@ impl Task {
     }
 
     #[unconfined]
-    pub(super) fn review_step(&self, contact: &Contact) -> Res<bool> {
+    pub(super) fn review_step(&self, contact: &Contact) -> Res<Option<String>> {
         let reply = self.review_request(contact);
         let _control = control()?;
         let mut task = current()?;
@@ -311,19 +311,19 @@ impl Task {
         }
         if task.status == "stopping" || relay::cancelled().is_err() {
             task.save("stopped", false, "")?;
-            return Ok(false);
+            return Ok(None);
         }
         let budget = task.budget.as_ref().ok_or_else(|| INVALID.to_string())?;
         if let Err(error) = reply.and_then(|answer| task.review.accept(answer, budget)) {
             task.save("failed", false, &error)?;
-            return Ok(false);
+            return Ok(None);
         }
         task.review.rotate()?;
         if task.review.rejected() {
             task.save("failed", false, REJECTED)?;
-            return Ok(false);
+            return Ok(None);
         }
         task.save("running", false, "")?;
-        Ok(true)
+        Ok(Some(task.revision))
     }
 }
