@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
+import { checkMissionView } from './mission-view.mjs'
 
 const origin = 'http://127.0.0.1:51387'
 const assets = new Map([
@@ -479,6 +480,7 @@ export async function checkDevelopWatch(browser) {
     await checkVerification(page, poll, visible, fits)
     await checkPreparation(page, poll, visible, fits)
     await checkPhaseUsage(page, poll, visible, fits)
+    await checkMissionView(page, poll, visible, fits, { patch, key })
     assert.ok(requests.every(auth => auth === 'Bearer ' + key))
     assert.ok(!(await page.content()).includes(key))
     assert.deepEqual(errors, [])

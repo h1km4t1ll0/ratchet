@@ -29,13 +29,52 @@ const verificationNote = retryNote.textContent
 const phases = ['Plan the change', 'Locate the edit', 'Check edge cases', 'Propose the patch']
 const roles = ['Planner', 'Source researcher', 'Boundary researcher', 'Implementer', 'Reviewer']
 const limits = [4, 4, 4, 2, 2]
-const rows = phases.map(() => {
+// A hash link here would replace the viewer credential. Keep navigation local.
+const nav = document.querySelector('nav')
+const sections = Array.from(nav.children, button => [button, byId(button.getAttribute('aria-controls'))])
+function highlight() {
+  if (nav.hidden) return
+  const top = nav.parentElement.getBoundingClientRect().bottom + 36
+  const bottom = scrollY + innerHeight >= document.documentElement.scrollHeight - 1
+  const current = sections.findLast(([, target]) =>
+    !target.hidden && (target.getBoundingClientRect().top <= top || bottom)) || sections[0]
+  for (const [button] of sections) {
+    if (button === current[0]) button.setAttribute('aria-current', 'location')
+    else button.removeAttribute('aria-current')
+  }
+}
+addEventListener('scroll', highlight, { passive: true })
+addEventListener('resize', highlight)
+for (const button of [...nav.children, byId('openPatch')]) {
+  button.onclick = () => {
+    const section = byId(button.getAttribute('aria-controls'))
+    section.focus({ preventScroll: true })
+    section.scrollIntoView({ block: 'start' })
+  }
+}
+const wrap = byId('wrap')
+wrap.onclick = () => wrap.setAttribute('aria-pressed', String(wrap.getAttribute('aria-pressed') !== 'true'))
+const rows = phases.map((_, index) => {
   const row = document.createElement('li')
   const node = document.createElement('span')
   node.className = 'node'
   node.setAttribute('aria-hidden', 'true')
   const title = document.createElement('bdi')
   const status = document.createElement('small')
+  const action = document.createElement('div')
+  action.className = 'phase-actions'
+  const report = document.createElement('button')
+  report.hidden = true
+  report.textContent = 'Report'
+  report.setAttribute('aria-label', 'Read ' + roles[index] + ' report')
+  report.onclick = () => {
+    const details = byId('chatMessages').children[index]?.querySelector('details')
+    if (!details) return
+    details.open = true
+    details.querySelector('summary').focus({ preventScroll: true })
+    details.scrollIntoView({ block: 'start' })
+  }
+  action.append(status, report)
   const content = document.createElement('div')
   const line = document.createElement('div')
   line.className = 'worker-line'
@@ -48,9 +87,9 @@ const rows = phases.map(() => {
   const tokens = document.createElement('small')
   tokens.className = 'phase-tokens'
   content.append(title, line, tokens)
-  row.append(node, content, status)
+  row.append(node, content, action)
   byId('plan').append(row)
-  return { row, node, title, status, line, worker, calls, inputs, tokens }
+  return { row, node, title, status, line, worker, calls, inputs, tokens, report }
 })
 const stamp = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'medium' })
 
@@ -203,28 +242,31 @@ function showEvidence(run) {
   set('title', run.title || '')
   set('summary', run.summary || '')
   set('revision', short(run.revision))
-  byId('proposal').hidden = !(run.title || run.summary || run.diff || run.revision)
+  byId('proposal').hidden = byId('openPatch').hidden = !run.diff
   const diff = run.diff || ''
   if (lastDiff === diff) return
   // Leave the selected text and the patch's own scroll position intact on polls.
   const lines = document.createDocumentFragment()
   let hunk = false
+  let added = 0, removed = 0
   for (const match of diff.matchAll(/[^\n]*\n|[^\n]+$/g)) {
-    // Keep dense patches selectable without allocating a node for every blank line.
-    if (lines.childNodes.length >= 10000) {
-      lines.append(document.createTextNode(diff.slice(match.index)))
-      break
-    }
     const line = match[0]
-    const span = document.createElement('span')
     if (line.startsWith('diff --git ')) hunk = false
     if (line.startsWith('@@')) hunk = true
+    if (hunk && line.startsWith('+')) added++
+    if (hunk && line.startsWith('-')) removed++
+    // Keep counting after the highlighting limit without building a huge DOM.
+    if (lines.childNodes.length === 10000) lines.append(document.createTextNode(diff.slice(match.index)))
+    if (lines.childNodes.length > 10000) continue
+    const span = document.createElement('span')
     span.className = !hunk ? 'file' : line.startsWith('@@') ? 'hunk'
       : line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : ''
     span.textContent = line
     lines.append(span)
   }
   byId('diff').replaceChildren(lines)
+  set('added', diff ? '+' + added : '')
+  set('removed', diff ? '−' + removed : '')
   byId('diff').parentElement.hidden = !diff
   lastDiff = diff
 }
@@ -235,32 +277,10 @@ function savedReport(message, index) {
   const article = byId('savedReport').content.firstElementChild.cloneNode(true)
   text(article.querySelector('.report-role'), roles[index])
   text(article.querySelector('small'), 'Phase ' + (index + 1))
-  const content = document.createElement('div')
-  content.className = 'report-text'
-  text(content, message)
-  const code = /```|~~~/u.test(message)
-  if (!code && message.length <= 600 && message.split(/\r\n?|\n/).length <= 10) {
-    article.append(content)
-    return article
-  }
-  const details = document.createElement('details')
-  details.className = 'report-more'
-  const summary = document.createElement('summary')
-  summary.textContent = 'Full report'
-  content.tabIndex = 0
-  content.setAttribute('role', 'region')
-  content.setAttribute('aria-label', roles[index] + ' report')
-  details.append(summary, content)
-  article.append(details)
-  // Keep the summary anchored as the preview gives way to selectable text.
-  const lead = message.split(/```|~~~|\r?\n\s*\r?\n/u, 1)[0].trim()
-  if (lead) {
-    const preview = document.createElement('p')
-    preview.className = 'report-preview'
-    const sample = Array.from(lead.split(/\r\n?|\n/u, 3).join('\n')).slice(0, 230).join('').trimEnd()
-    preview.textContent = sample + (sample.length < lead.length ? '…' : '')
-    article.append(preview)
-  }
+  const lead = message.split(/```|~~~|\r?\n/u, 1)[0].trim().replace(/[`*]/g, '')
+  const sample = Array.from(lead).slice(0, 170).join('')
+  text(article.querySelector('.report-preview'), sample + (sample.length < lead.length ? '…' : ''))
+  text(article.querySelector('.report-text'), message)
   return article
 }
 
@@ -290,9 +310,8 @@ function showChat(run, live) {
   document.body.toggleAttribute('data-chat', visible)
   byId('chat').hidden = !visible
   set('chatGoal', visible ? run.goal : '')
-  const goal = byId('chatGoal')
-  goal.tabIndex = visible && goal.scrollHeight > goal.clientHeight ? 0 : -1
   if (!visible) {
+    byId('chatGoal').parentElement.open = false
     if (list.childElementCount) list.replaceChildren()
   } else {
     // Append new reports without disturbing earlier disclosures, focus,
@@ -304,6 +323,7 @@ function showChat(run, live) {
     for (let i = keep; i < reports.length; i++) list.append(savedReport(reports[i], i))
   }
   const status = visible && live ? activity(run) : ''
+  rows.forEach(({ report }, i) => { report.hidden = !visible || i >= list.childElementCount })
   set('chatActivity', status)
   byId('chatActivity').hidden = !status
 }
@@ -320,6 +340,8 @@ function changeMission(run) {
   set('recheckOf', run?.recheckOf || '')
   byId('recheck').hidden = !run?.recheckOf
   byId('request').open = false
+  if (run) window.scrollTo(0, 0)
+  wrap.setAttribute('aria-pressed', 'false')
   if (run) return
   for (const id of ['branch', 'base', 'goal', 'description', 'warning', 'stage', 'duration', 'updated', 'proof'])
     set(id, '')
@@ -352,6 +374,7 @@ function display() {
   set('status', alert || (live ? 'Live' : terminal ? 'Finished' : 'Standing by'))
   byId('empty').hidden = !!run
   byId('mission').hidden = !run
+  nav.hidden = !run
   if (!run) {
     set('emptyTitle', error || 'Waiting for a mission')
     set('emptyHelp', error === 'Disconnected' ? 'The local viewer is unavailable. Retrying automatically.'
@@ -364,9 +387,16 @@ function display() {
   byId('warning').hidden = !alert && !reason
   set('branch', run.branch)
   set('base', short(run.base))
-  const long = run.goal.length > 146
+  const long = run.goal.length > 146 || run.goal.includes('\n')
   const headline = run.goal.match(/^.{1,145}?[.!?](?=\s)/u)?.[0]
-  set('goal', long ? headline || Array.from(run.goal).slice(0, 110).join('') + '…' : run.goal)
+  set('goal', long ? run.title ? '' : headline || Array.from(run.goal).slice(0, 110).join('') + '…' : run.goal)
+  if (run.title) {
+    byId('goal').removeAttribute('role')
+    byId('goal').removeAttribute('aria-level')
+  } else {
+    byId('goal').setAttribute('role', 'heading')
+    byId('goal').setAttribute('aria-level', '1')
+  }
   set('description', long ? run.goal : '')
   byId('request').hidden = !long
   const task = run.task || {}
@@ -392,6 +422,8 @@ function display() {
   showProof(run, live)
   showEvidence(run)
   showChat(run, modelLive)
+  for (const [button, section] of sections) button.hidden = section.hidden
+  highlight()
 }
 
 let loading = false

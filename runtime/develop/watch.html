@@ -13,9 +13,26 @@
 <body>
   <header>
     <div class="wrap top">
-      <img src="/mark.svg" width="27" height="27" alt="">
-      <strong>Ratchet</strong>
+      <div class="brand"><img src="/mark.svg" width="25" height="25" alt="">Ratchet</div>
       <span class="crumb">Hex missions</span>
+      <nav aria-label="Mission sections" hidden>
+        <button aria-controls="overview" aria-current="location">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          Overview
+        </button>
+        <button aria-controls="agents">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="3"/><rect x="2" y="16" width="6" height="5" rx="1.5"/><rect x="16" y="16" width="6" height="5" rx="1.5"/><path d="M12 8v4m-7 4v-4h14v4"/></svg>
+          Agents
+        </button>
+        <button aria-controls="proposal" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5m8-10 5 5-5 5m-2-14-4 18"/></svg>
+          Changes
+        </button>
+        <button aria-controls="chat" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Zm0 0v6h6M8 13h8m-8 4h5"/></svg>
+          Reports
+        </button>
+      </nav>
       <span id="status" role="status">Connecting</span>
     </div>
   </header>
@@ -26,113 +43,121 @@
       <p id="emptyHelp">Looking for a local development mission.</p>
     </div>
     <div id="mission" hidden>
-      <div class="intro">
-        <div>
-          <div class="refs">
-            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-              <circle cx="4" cy="3" r="2"/><circle cx="4" cy="13" r="2"/><circle cx="12" cy="3" r="2"/>
-              <path d="M4 5v6M12 5c0 5-6 2-8 6"/>
-            </svg>
-            <bdi id="branch"></bdi>
-            <span>from <bdi id="base"></bdi></span>
-          </div>
-          <h1 id="goal"></h1>
-          <details id="request" hidden>
-            <summary>Full request</summary>
-            <p id="description"></p>
-          </details>
+      <section id="overview" tabindex="-1" aria-label="Overview">
+        <div class="intro">
           <div class="activity">
             <strong id="stage" aria-live="polite"></strong>
             <span id="duration"></span>
-            <time id="updated"></time>
+          </div>
+          <h1 id="title"></h1>
+          <p id="summary"></p>
+          <p id="goal"></p>
+          <details id="request" hidden>
+            <summary>Original request</summary>
+            <p id="description"></p>
+          </details>
+          <div class="art" aria-hidden="true"><span class="hex"></span></div>
+          <div class="actions">
+            <button id="openPatch" aria-controls="proposal" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5m8-10 5 5-5 5m-2-14-4 18"/></svg>
+              View changes
+            </button>
+            <span class="delta" aria-label="Patch lines"><b id="added"></b><b id="removed"></b></span>
+            <div class="refs">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="6" cy="5" r="3"/><circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/>
+                <path d="M6 8v8M18 8c0 8-7 5-10 9"/>
+              </svg>
+              <bdi id="branch"></bdi>
+              <span>from <bdi id="base"></bdi></span>
+            </div>
           </div>
         </div>
-        <span class="hex" aria-hidden="true"></span>
-      </div>
-      <div id="recheck" role="status" hidden>
-        <strong>Verification retry for <bdi id="recheckOf"></bdi></strong>
-        <p>This run reuses saved reports, review and usage. No new model calls. <span id="pendingCheck">Verification must still pass.</span></p>
-      </div>
-      <p id="warning" role="status" hidden></p>
-      <div id="retry" role="status" hidden>
-        <p>Run full verification in your terminal. No new Codex calls.</p>
-        <code id="retryCommand" dir="ltr"></code>
-      </div>
+        <div id="recheck" role="status" hidden>
+          <strong>Verification retry for <bdi id="recheckOf"></bdi></strong>
+          <p>This run reuses saved reports, review and usage. No new model calls. <span id="pendingCheck">Verification must still pass.</span></p>
+        </div>
+        <p id="warning" role="status" hidden></p>
+      </section>
       <div class="columns">
-        <section id="chat" aria-labelledby="chatTitle" hidden>
-          <div class="heading">
-            <h1 id="chatTitle">Mission chat</h1>
-            <small>Read only</small>
-          </div>
-          <div class="requester">
-            <small>Your request</small>
-            <p id="chatGoal"></p>
-          </div>
-          <div id="chatMessages"></div>
-          <p id="chatActivity" role="status" hidden></p>
-        </section>
-        <div class="run-details">
-          <section class="plan" aria-labelledby="planTitle">
-            <div class="heading">
-              <h2 id="planTitle">Mission plan</h2>
-              <span id="progress"></span>
-            </div>
-            <ol id="plan"></ol>
-            <div class="review">
-              <div class="heading">
-                <div>
-                  <h3 id="reviewTitle">Model review</h3>
-                  <small id="reviewCalls" hidden></small>
-                </div>
-                <span id="review"></span>
-              </div>
-              <p id="note" hidden></p>
+        <aside aria-label="Run details">
+          <section class="checks">
+            <h2>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l9 4v5c0 5-5 9-9 11-4-2-9-6-9-11V6Z"/><path d="m8 12 3 3 5-6"/></svg>
+              Rattle verification
+            </h2>
+            <p id="proof"></p>
+            <div id="retry" role="status" hidden>
+              <p>Run full verification in your terminal. No new Codex calls.</p>
+              <code id="retryCommand" dir="ltr"></code>
             </div>
           </section>
-          <aside aria-label="Run details">
-            <section>
-              <div class="heading">
-                <h2 id="callsTitle">Codex calls</h2>
-                <strong id="calls"></strong>
+          <section class="usage">
+            <h2>Usage</h2>
+            <div class="heading"><span id="callsTitle">Codex calls</span><strong id="calls"></strong></div>
+            <meter min="0" max="16" value="0" aria-label="Calls used"></meter>
+            <div class="heading">Reported tokens <strong id="tokens"></strong></div>
+            <small id="coverage"></small>
+          </section>
+          <section class="scope">
+            <h2>Selected files</h2>
+            <ul id="files"></ul>
+          </section>
+        </aside>
+        <section id="agents" class="plan" tabindex="-1" aria-labelledby="planTitle">
+          <div class="heading">
+            <h2 id="planTitle">Agent activity</h2>
+            <span id="progress"></span>
+          </div>
+          <ol id="plan"></ol>
+          <div class="review">
+            <div class="heading">
+              <div>
+                <h3 id="reviewTitle">Model review</h3>
+                <small id="reviewCalls" hidden></small>
               </div>
-              <meter min="0" max="16" value="0" aria-label="Calls used"></meter>
-              <div class="usage">Reported tokens <strong id="tokens"></strong></div>
-              <small id="coverage"></small>
-            </section>
-            <section>
-              <h2>Rattle verification</h2>
-              <p id="proof"></p>
-            </section>
-            <section>
-              <h2>Selected files</h2>
-              <ul id="files"></ul>
-            </section>
-          </aside>
-        </div>
+              <span id="review"></span>
+            </div>
+            <p id="note" hidden></p>
+          </div>
+        </section>
       </div>
-      <section id="proposal" aria-label="Proposed changes" hidden>
+      <section id="proposal" aria-label="Proposed changes" tabindex="-1" hidden>
         <div class="heading">
           <h2>Proposed changes</h2>
           <bdi id="revision"></bdi>
+          <button id="wrap" aria-pressed="false" aria-controls="diff">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 11h14a4 4 0 0 1 0 8h-4m3-3-3 3 3 3M3 18h5"/></svg>
+            Wrap lines
+          </button>
         </div>
-        <h3 id="title"></h3>
-        <p id="summary"></p>
         <pre tabindex="0" aria-label="Proposed patch" hidden><code id="diff"></code></pre>
+      </section>
+      <section id="chat" aria-labelledby="chatTitle" tabindex="-1" hidden>
+        <div class="heading">
+          <h2 id="chatTitle">Agent reports</h2>
+          <small>Read only</small>
+        </div>
+        <details class="requester">
+          <summary>Your request</summary>
+          <p id="chatGoal"></p>
+        </details>
+        <p id="chatActivity" role="status" hidden></p>
+        <div id="chatMessages"></div>
       </section>
     </div>
   </main>
+  <footer class="wrap"><span>Read only · Hex works in a private checkout</span><time id="updated"></time></footer>
   <template id="savedReport">
     <article class="report">
-      <div class="report-header">
-        <svg width="20" height="20" viewBox="0 0 32 32" aria-hidden="true">
-          <path fill="currentColor" fill-rule="evenodd"
-            d="M13 1h6l1 4 3 1 4-1 3 5-3 3v5l3 3-3 5-4-1-3 2-1 4h-6l-1-4-3-2-4 1-3-5 3-3v-5l-3-3 3-5 4 1 3-1zM16 9l-6 3.5v7L16 23l6-3.5v-7z"/>
-        </svg>
-        <h2 class="report-role"></h2>
-        <small></small>
-      </div>
+      <details class="report-more">
+        <summary>
+          <span class="report-header"><small></small><span class="report-role"></span></span>
+          <span class="report-preview"></span>
+        </summary>
+        <div class="report-text"></div>
+      </details>
     </article>
   </template>
-  <footer class="wrap">Local, read-only view. Changes stay in a private checkout until you publish them.</footer>
 </body>
 </html>

@@ -49,7 +49,9 @@ Start `./ratchet watch` in one terminal and open the private link it prints. Lea
 
 The page follows the newest opted-in mission in this checkout. To follow only one run, use its directory name, for example `./ratchet watch draft-example`. The link works on this computer until you stop the viewer with Ctrl+C. Closing the page or stopping the viewer leaves Hex running.
 
-The plan shows saved reports, their dependencies and concurrent research. The viewer and `PR.md` show calls reserved per role and tokens reported per phase. Implementation, corrections and independent review share the last phase. Their call limits stay separate. Earlier runs show only the figures the engine saved.
+**Overview** shows the current step or the proposed change. Select **View changes** to inspect the patch. Use **Wrap lines** to read long edits on a phone. Under **Agents**, select **Report** beside a phase to open its saved evidence. The **Reports** section appears only when the mission shares its reports.
+
+The plan shows dependencies and concurrent research. The viewer and `PR.md` show calls reserved per role and tokens reported per phase. Implementation, corrections and independent review share the last phase. Their call limits stay separate. Earlier runs show only the figures the engine saved.
 
 Each attempt counts against the shared limit. If two of three calls report usage, the token count covers those two calls. An unreported count means the provider supplied no measurement. A measured zero appears as zero.
 
