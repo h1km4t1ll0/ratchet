@@ -26,6 +26,7 @@ import { checkBackgroundTask } from './browser/tasks.mjs'
 import { checkTaskBudget } from './browser/task-budget.mjs'
 import { checkTaskDependencies } from './browser/task-dependencies.mjs'
 import { checkTaskDraft } from './browser/task-drafts.mjs'
+import { checkTaskOutage } from './browser/task-outage.mjs'
 import { checkMcp } from './browser/mcp.mjs'
 
 async function check(page, click) {
@@ -52,6 +53,7 @@ async function check(page, click) {
   await checkBackgroundTask(page)
   await checkTaskBudget(page)
   await checkTaskDependencies(page)
+  await checkTaskOutage(page)
   await checkMcp(page)
   report([...coverage, ...await page.coverage.stopJSCoverage()])
 }

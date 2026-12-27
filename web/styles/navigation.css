@@ -193,6 +193,23 @@
 #top .task-link.task-done {
   background: #70c9a011;
 }
+/* Keep the live regions mounted between polls without reserving space. */
+.task-offline:empty {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+.task-card .task-offline:not(:empty) {
+  color: #ffae80;
+  font-size: 13px;
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+#top .task-link .task-offline {
+  font-size: 12px;
+  line-height: 1.25;
+}
 @media (min-width: 1050px) {
   #top .online {
     margin-inline: 9px;
@@ -233,6 +250,17 @@
   }
   #top .icon {
     padding-inline: 7px;
+  }
+  #top .task-link:has(.task-offline:not(:empty)) {
+    display: grid;
+    grid-template-columns: auto auto;
+    row-gap: 0;
+    padding-block: 4px;
+  }
+  #top .task-link .task-offline {
+    grid-column: 1 / -1;
+    text-align: center;
+    font-size: 11px;
   }
 }
 @media (max-width: 420px) {

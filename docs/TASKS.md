@@ -14,6 +14,8 @@ The shortcut is available for plain messages with no active schedule or device. 
 
 If you switch chats, the header shows how many phases have finished. A check mark means the final answer is ready. A pause icon means the task stopped, failed or was interrupted. Select the count to open the chat and review the result. This shortcut stays in the current tab until you view the result, reload the page or replace the task. Opening it never resumes a task.
 
+If a status update fails, the chat keeps the last confirmed progress and shows **Task updates unavailable. Retrying…**. In another chat the shortcut shows **Retrying…**. You can still request **Stop**. The browser retries status checks while the tab is visible and clears the warning when it receives a valid update. It never repeats a command on your behalf.
+
 If a phase finishes while you open the chat, Hex checks that the saved reply accompanies the phase count. It can fetch the messages again without calling the model. If progress keeps changing during recovery, Hex keeps your original chat open. Select the updated count to try again. The chat view includes the latest 256 records, so older reports can fall outside this window.
 
 The first phase gathers evidence. Intermediate phases investigate open questions. The last phase summarizes the findings and unresolved issues.

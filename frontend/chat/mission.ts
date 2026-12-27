@@ -19,6 +19,20 @@ export function shortGoal(goal: string) {
   return points.length > 64 ? points.slice(0, 63).join('').trimEnd() + '…' : title
 }
 
+// A partial status must not replace the last confirmed checkpoint or its Stop control.
+export function validTaskStatus(task: BackgroundTask | null) {
+  if (task === null) return true
+  if (!task || typeof task !== 'object') return false
+  const { id, runId, status, phases, completed, updated } = task
+  const identifier = /^[a-zA-Z0-9_-]{1,64}$/
+  return typeof id === 'string' && identifier.test(id) && typeof runId === 'string' && identifier.test(runId) &&
+    typeof task.prompt === 'string' && !!task.prompt.trim() && typeof task.error === 'string' &&
+    Number.isSafeInteger(updated) && updated >= 0 && Number.isInteger(phases) && phases >= 2 && phases <= 12 &&
+    Number.isInteger(completed) && completed >= 0 && completed <= phases &&
+    ['running', 'stopping', 'stopped', 'interrupted', 'failed', 'completed'].includes(status) &&
+    (status === 'completed') === (completed === phases)
+}
+
 // Keep a name edited by a human. Only replace the default title saved by
 // Task::begin, which is the first 64 characters of the host's envelope.
 export function missionSessions(records: State['sessions'], task: State['task']) {
@@ -40,6 +54,20 @@ export function phaseTitles(task: BackgroundTask) {
         /[\p{Cc}\p{Cs}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(title)) return
   }
   return outline
+}
+
+// Never display a partial graph. The last phase must use every preceding report.
+export function taskDependencies(rows: BackgroundTask['dependencies'], phases: number) {
+  if (!Array.isArray(rows) || rows.length !== phases) return
+  for (const [index, row] of rows.entries()) {
+    if (!Array.isArray(row) || row.length > index || (index > 0 && !row.length)) return
+    let last = 0
+    for (const phase of row) {
+      if (!Number.isInteger(phase) || phase <= last || phase > index) return
+      last = phase
+    }
+  }
+  return rows[phases - 1].length === phases - 1 ? rows : undefined
 }
 
 // A phase can spend attempts before it publishes or even before an earlier

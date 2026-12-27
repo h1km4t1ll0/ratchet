@@ -657,6 +657,8 @@
   "The event must span a whole number of tool input units.": "Händelsens längd måste vara en heltalsmultipel av verktygets indataenhet.",
   "Copy the selected result manually.": "Kopiera det markerade resultatet manuellt.",
   "Background task": "Bakgrundsuppgift",
+  "Task updates unavailable. Retrying…": "Det gick inte att uppdatera uppgiftens status. Försöker igen…",
+  "Retrying…": "Försöker igen…",
   "Phases": "Faser",
   "Phases completed": "Slutförda faser",
   "Run independent phases in pairs": "Kör oberoende faser parvis",

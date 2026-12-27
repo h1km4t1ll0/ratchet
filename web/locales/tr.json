@@ -657,6 +657,8 @@
   "The event must span a whole number of tool input units.": "Etkinlik süresi, aracın giriş biriminin tam katı olmalıdır.",
   "Copy the selected result manually.": "Seçili sonucu elle kopyalayın.",
   "Background task": "Arka plan görevi",
+  "Task updates unavailable. Retrying…": "Görev durumu güncellenemedi. Yeniden deneniyor…",
+  "Retrying…": "Deneniyor…",
   "Phases": "Aşamalar",
   "Phases completed": "Tamamlanan aşamalar",
   "Run independent phases in pairs": "Bağımsız aşamaları ikişer ikişer çalıştır",

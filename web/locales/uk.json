@@ -657,6 +657,8 @@
   "The event must span a whole number of tool input units.": "Тривалість події має бути кратною одиниці часу на вході інструмента.",
   "Copy the selected result manually.": "Скопіюйте виділений результат вручну.",
   "Background task": "Фонове завдання",
+  "Task updates unavailable. Retrying…": "Не вдалося оновити стан завдання. Повторюємо спробу…",
+  "Retrying…": "Повторюємо…",
   "Phases": "Етапи",
   "Phases completed": "Завершено етапів",
   "Run independent phases in pairs": "Виконувати незалежні етапи парами",

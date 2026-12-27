@@ -27,14 +27,18 @@ export function client(hooks: ClientHooks): Api {
           hooks.onProgress(args.id)
         })
       : await res.json().catch(() => { throw Error(tr('Ratchet server unavailable')) })
-    if (result.error === 'AUTH' && hooks.authenticated()) {
+    if (result?.error === 'AUTH' && hooks.authenticated()) {
       location.reload()
       throw Error(tr('Session expired'))
     }
-    if (result.error) {
+    if (typeof result?.error === 'string' && result.error) {
       hooks.onRefusal(op, args, result.error)
       throw new Refusal(result.error)
     }
+    // A proxy can return JSON even when the request never reached Ratchet.
+    // Missing data and an explicit, successful null have different meanings.
+    if (!res.ok || !result || result.error || !Object.hasOwn(result, 'data'))
+      throw Error(tr('Ratchet server unavailable'))
     return result.data
   }
 }

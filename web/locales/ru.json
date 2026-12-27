@@ -657,6 +657,8 @@
   "The event must span a whole number of tool input units.": "Длительность события должна быть кратна единице времени на входе инструмента.",
   "Copy the selected result manually.": "Скопируйте выделенный результат вручную.",
   "Background task": "Фоновая задача",
+  "Task updates unavailable. Retrying…": "Не удалось обновить статус задачи. Повторяем попытку…",
+  "Retrying…": "Повторяем…",
   "Phases": "Этапы",
   "Phases completed": "Завершено этапов",
   "Run independent phases in pairs": "Выполнять независимые этапы парами",

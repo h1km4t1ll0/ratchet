@@ -657,6 +657,8 @@
   "The event must span a whole number of tool input units.": "予定の長さはツールの入力単位の整数倍である必要があります。",
   "Copy the selected result manually.": "選択した結果を手動でコピーしてください。",
   "Background task": "バックグラウンドタスク",
+  "Task updates unavailable. Retrying…": "タスクの状態を更新できませんでした。再試行中…",
+  "Retrying…": "再試行中…",
   "Phases": "フェーズ数",
   "Phases completed": "完了したフェーズ",
   "Run independent phases in pairs": "独立したフェーズを2つずつ並行実行する",

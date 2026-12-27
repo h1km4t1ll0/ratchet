@@ -657,6 +657,8 @@
   "The event must span a whole number of tool input units.": "इवेंट की अवधि टूल की इनपुट इकाई का पूर्ण गुणज होनी चाहिए।",
   "Copy the selected result manually.": "चुने गए नतीजे को मैन्युअल रूप से कॉपी करें।",
   "Background task": "बैकग्राउंड टास्क",
+  "Task updates unavailable. Retrying…": "टास्क की स्थिति अपडेट नहीं हो सकी। फिर से कोशिश कर रहे हैं…",
+  "Retrying…": "फिर से कोशिश…",
   "Phases": "चरण",
   "Phases completed": "पूरे हुए चरण",
   "Run independent phases in pairs": "स्वतंत्र चरणों को दो-दो करके चलाएँ",

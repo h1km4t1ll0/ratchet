@@ -657,6 +657,8 @@
   "The event must span a whole number of tool input units.": "De duur moet een geheel veelvoud zijn van de invoereenheid van het hulpmiddel.",
   "Copy the selected result manually.": "Kopieer het geselecteerde resultaat handmatig.",
   "Background task": "Achtergrondtaak",
+  "Task updates unavailable. Retrying…": "De taakstatus kon niet worden bijgewerkt. Nieuwe poging…",
+  "Retrying…": "Nieuwe poging…",
   "Phases": "Fasen",
   "Phases completed": "Voltooide fasen",
   "Run independent phases in pairs": "Onafhankelijke fasen in paren uitvoeren",

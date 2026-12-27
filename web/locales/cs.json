@@ -657,6 +657,8 @@
   "The event must span a whole number of tool input units.": "Délka události musí odpovídat celému počtu vstupních jednotek nástroje.",
   "Copy the selected result manually.": "Zkopírujte vybraný výsledek ručně.",
   "Background task": "Úloha na pozadí",
+  "Task updates unavailable. Retrying…": "Stav úlohy se nepodařilo aktualizovat. Zkoušíme to znovu…",
+  "Retrying…": "Další pokus…",
   "Phases": "Fáze",
   "Phases completed": "Dokončené fáze",
   "Run independent phases in pairs": "Spouštět nezávislé fáze po dvou",

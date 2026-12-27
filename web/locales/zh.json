@@ -657,6 +657,8 @@
   "The event must span a whole number of tool input units.": "日程时长必须为工具输入单位的整数倍。",
   "Copy the selected result manually.": "请手动复制选中的结果。",
   "Background task": "后台任务",
+  "Task updates unavailable. Retrying…": "无法更新任务状态。正在重试…",
+  "Retrying…": "正在重试…",
   "Phases": "阶段",
   "Phases completed": "已完成阶段",
   "Run independent phases in pairs": "并行执行独立阶段，每次两个",

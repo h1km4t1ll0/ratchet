@@ -657,6 +657,8 @@
   "The event must span a whole number of tool input units.": "Die Ereignisdauer muss ein ganzzahliges Vielfaches der Eingabeeinheit des Werkzeugs sein.",
   "Copy the selected result manually.": "Kopiere das markierte Ergebnis manuell.",
   "Background task": "Hintergrundaufgabe",
+  "Task updates unavailable. Retrying…": "Aufgabenstatus konnte nicht aktualisiert werden. Neuer Versuch…",
+  "Retrying…": "Neuer Versuch…",
   "Phases": "Phasen",
   "Phases completed": "Abgeschlossene Phasen",
   "Run independent phases in pairs": "Unabhängige Phasen paarweise ausführen",

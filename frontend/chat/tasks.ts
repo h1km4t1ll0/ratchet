@@ -1,7 +1,10 @@
 import type { BackgroundTask, Message, State } from '../types.js'
 import type { Workspace, Commands } from '../app/workspace.js'
+import { Refusal } from '../app/client.js'
 import { tr } from '../i18n.js'
-import { copyUsage, phaseTitles, refreshTaskUsage, sameUsage, shortGoal, taskUsage } from './mission.js'
+import {
+  copyUsage, phaseTitles, refreshTaskUsage, sameUsage, shortGoal, taskDependencies, taskUsage, validTaskStatus,
+} from './mission.js'
 import { button, field, h, submit } from '../controls.js'
 import { errorMessage, find, required } from '../dom.js'
 import { icon } from '../art.js'
@@ -36,19 +39,28 @@ export function keepTaskUsage(task: State['task'], latest: State['task']) {
       (task.reportedTokens ?? 0) < (latest.reportedTokens ?? 0)) copyUsage(task, latest)
 }
 
+// A transient read failure belongs to this snapshot, never to a run ID
+// that could reappear on a fresh page or in another workspace.
+const offline = new WeakSet<BackgroundTask>()
+const updateWarning = (task: BackgroundTask) => offline.has(task) ? tr('Task updates unavailable. Retrying…') : ''
+const retryLabel = (task: BackgroundTask) => offline.has(task) ? tr('Retrying…') : ''
+
 function taskProgress(task: BackgroundTask) {
   const count = `${task.completed}/${task.phases}`
   const label = taskActive(task) ? tr('Phases completed') : taskLabel(task)
   const due = observationTime(task)
   const next = due ? ` · ${due.title} · ${due.label}` : ''
-  return { count, title: `${tr('Background task')} · ${label} · ${count}${next}` }
+  const title = `${tr('Background task')} · ${label} · ${count}${next}`
+  return { count, title: offline.has(task) ? title + ' · ' + updateWarning(task) : title }
 }
 
 export function taskLink(task: BackgroundTask) {
   const { count, title } = taskProgress(task)
   const [glyph, style] = taskActive(task) ? ['route', '']
     : task.status === 'completed' ? ['check', ' task-done'] : ['pause', ' task-paused']
-  return button('open', glyph, count, task.id, 'icon task-link' + style, title)
+  return `<button type="button" class="icon task-link${style}" data-act="open" data-id="${h(task.id)}"
+    aria-label="${h(title)}" title="${h(title)}">${icon(glyph)}<span class="clip">${h(count)}</span>
+    <span class="task-offline" role="status">${retryLabel(task)}</span></button>`
 }
 
 // During a status refresh the old thread may still contain an interrupted
@@ -99,27 +111,23 @@ function refreshTaskLink(task: BackgroundTask) {
   if (!link || link.dataset.id !== task.id) return
   const { count, title } = taskProgress(task)
   required('.clip', link).textContent = count
+  required('.task-offline', link).textContent = retryLabel(task)
   link.ariaLabel = title
   link.title = title
+}
+
+function markOffline(task: State['task'], failed: boolean) {
+  if (!task || !taskActive(task) || offline.has(task) === failed) return
+  if (failed) offline.add(task)
+  else offline.delete(task)
+  const card = find('#feed .task-card')
+  if (card?.dataset.run === task.runId) required('.task-offline', card).textContent = updateWarning(task)
+  else refreshTaskLink(task)
 }
 
 function reportButton(phase: number, phases: number, title?: string) {
   const label = `${tr('Reports')} · ${phase} / ${phases}`
   return button('taskReport', null, String(phase), phase, 'secondary', title ? label + ' · ' + title : label)
-}
-
-// Never display a partial graph. The last phase must use every preceding report.
-function taskDependencies(rows: BackgroundTask['dependencies'], phases: number) {
-  if (!Array.isArray(rows) || rows.length !== phases) return
-  for (const [index, row] of rows.entries()) {
-    if (!Array.isArray(row) || row.length > index || (index > 0 && !row.length)) return
-    let last = 0
-    for (const phase of row) {
-      if (!Number.isInteger(phase) || phase <= last || phase > index) return
-      last = phase
-    }
-  }
-  return rows[phases - 1].length === phases - 1 ? rows : undefined
 }
 
 // Phase titles are model output. Only the worker's count marks progress.
@@ -162,10 +170,12 @@ export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, numb
     </div>
     <div class="task-goal pre">${h(goal ? shortGoal(goal) : prompt)}</div>
     ${goal ? `<details class="mission-input"><summary>${tr('Request context')}</summary><pre dir="ltr">${h(prompt)}</pre></details>` : ''}
-    <div role="status" class="task-status"><b>${taskLabel(task, workingPartner(task))}</b>
-      <span>${tr('Phases completed')} · ${completed} / ${phases}</span>
-      ${autoResumeStatus(task)}
-      ${staged ? `<span>${staged} · ${tr('Report saved, waiting to publish')}</span>` : ''}</div>
+    <div role="status">
+      <div class="task-status"><b>${taskLabel(task, workingPartner(task))}</b>
+        <span>${tr('Phases completed')} · ${completed} / ${phases}</span>
+        ${autoResumeStatus(task)}
+        ${staged ? `<span>${staged} · ${tr('Report saved, waiting to publish')}</span>` : ''}</div>
+      <div class="task-offline">${updateWarning(task)}</div></div>
     <progress max="${phases}" value="${completed}" aria-label="${h(tr('Phases completed'))}"></progress>
     ${taskUsage(task)}
     ${reviewPanel(task)}
@@ -252,6 +262,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
   function show(task: BackgroundTask | null, start = false) {
     const state = app.state
     const previous = state.task
+    markOffline(previous, false)
     keepTaskUsage(task, previous)
     const usageChanged = !sameUsage(task, previous)
     const reviewChanged = !sameReview(task, previous)
@@ -298,7 +309,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
 
   async function poll() {
     if (document.hidden || !app.state || app.user.role !== 'admin' || app.pending) return
-    const state = app.state, previous = state.task
+    const state = app.state, previous = state.task, user = app.user
     // Give a normal Start reply one poll interval to confirm the draft.
     // A delayed reply must not keep the worker or Stop hidden indefinitely.
     const command = busy() ? changing : undefined
@@ -307,16 +318,19 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
     if (polling?.state === state && polling.task === previous) return
     const request = { state, task: previous }
     polling = request
-    const current = () => polling === request && app.state === state && state.task === previous && !app.pending
+    const current = () => polling === request && app.state === state && state.task === previous &&
+      app.user === user && user.role === 'admin' && !app.pending
     try {
       const task = await api('taskStatus')
       if (!current()) return
+      if (!validTaskStatus(task)) throw Error(tr('Ratchet server unavailable'))
       refresh = false
       show(task)
       starts.update(state.task)
     } catch (e) {
       if (!current()) return
-      if (!refresh) notice(errorMessage(e))
+      markOffline(previous, true)
+      if (!refresh && (!taskActive(previous) || modal.open || e instanceof Refusal)) notice(errorMessage(e))
       refresh = true
     } finally {
       if (polling === request) polling = undefined
