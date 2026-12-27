@@ -190,4 +190,12 @@ sh tests/mission-soak.sh 4 1
 
 The [driver](../tests/mission_soak.py) kills the engine during each scheduled gap. It restarts with a busy workspace and checks that PostgreSQL still holds the same deadline and reports. It frees the workspace to catch early requests, then locks it again just before the deadline. The worker must spend no calls while waiting. After release it must take one more sample. The test checks request times, final review, exact call count, token accounting and chat order.
 
-The waits use real time. The [Rattle proofs workflow](../.github/workflows/proofs.yml) runs the shortest case, `3 1`. For a one-hour test use `8 10`. For a day use `6 360`. Allow extra time for startup and verification. Keep Docker and the computer awake. A successful run prints the engine digest, elapsed seconds, restart count and request count. The temporary database survives engine restarts and is removed when the command exits.
+The waits use real time. For a one-hour test use `8 10`. For a day use `6 360`. Allow extra time for startup and verification. Keep Docker and the computer awake. A successful run prints the engine digest, elapsed seconds, restart count and request count. The temporary database survives engine restarts and is removed when the command exits.
+
+The [Rattle proofs workflow](../.github/workflows/proofs.yml) runs the shortest case, `3 1`, and a second run with two simulated database failures.
+
+```sh
+sh tests/mission-soak.sh --outage
+```
+
+The [test gateway](../tests/mission_outage.py) delays startup discovery while an administrator resumes a task. It returns HTTP 503 after PostgreSQL commits the claim. The scanner must leave the task interrupted and the claim untouched. On the next restart the gateway returns 503 before the first read reaches PostgreSQL. This time Hex must retry the read, recover the original timer and finish the mission. The test reads the database directly through PostgREST to verify both outcomes.

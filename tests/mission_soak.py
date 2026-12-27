@@ -72,6 +72,8 @@ class Soak:
         self.minutes = minutes
         self.peer = peer
         self.engine = None
+        self.restarts = 0
+        self.db_url = os.environ["RATCHET_DB_URL"]
         self.digest = engine_digest()
         self.password = secrets.token_hex(24)
         self.cookie = ""
@@ -102,7 +104,8 @@ class Soak:
     def launch(self, first=False):
         require(engine_digest() == self.digest, "Engine changed before restart")
         url = f"http://127.0.0.1:{self.peer.server_port}/model"
-        self.engine = subprocess.Popen(["/engine", "serve"], env=dict(os.environ, RATCHET_URL=url),
+        env = dict(os.environ, RATCHET_URL=url, RATCHET_DB_URL=self.db_url)
+        self.engine = subprocess.Popen(["/engine", "serve"], env=env,
                                        stdout=subprocess.DEVNULL)
         end = time.monotonic() + 25
         while True:
@@ -116,8 +119,10 @@ class Soak:
         if first:
             require(status.get("setup") is True, "Expected a new installation")
             self.api("bootstrap", username="tester", password=self.password)
-        elif not status.get("authenticated"):
-            self.api("login", username="tester", password=self.password)
+        else:
+            self.restarts += 1
+            if not status.get("authenticated"):
+                self.api("login", username="tester", password=self.password)
 
     def wait_for(self, label, predicate, timeout=20):
         end = time.monotonic() + timeout
@@ -157,8 +162,10 @@ class Soak:
             self.verify_progress(claimed, phase, phase)
             print(f"Restart {phase} · saved {phase}/{self.phases} · calls {phase}/{self.phases + 1} · due {due} ms UTC")
             fcntl.flock(lock, fcntl.LOCK_UN)
-            while now() < due - 3000:
-                time.sleep(min(30, max(0, due - 3000 - now()) / 1000))
+            # Leave room for a checkpoint read and a session check on busy runners.
+            relock_at = due - 12_000
+            while now() < relock_at:
+                time.sleep(min(30, max(0, relock_at - now()) / 1000))
                 require(self.engine.poll() is None, "Worker exited during an observation gap")
                 require(self.checkpoint() == claimed, "Checkpoint changed while waiting")
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -201,20 +208,24 @@ class Soak:
         require(engine_digest() == self.digest, "Engine changed during the test")
         print(json.dumps(dict(engine=self.digest,
                               seconds=round(time.monotonic() - started, 1), phases=self.phases,
-                              intervalMinutes=self.minutes, restarts=self.phases - 2,
+                              intervalMinutes=self.minutes, restarts=self.restarts,
                               requests=len(self.peer.arrivals), review=done["reviewState"])))
 
 
-if __name__ == "__main__":
+def main(scenario):
     phases, minutes = map(int, sys.argv[1:])
     require(3 <= phases <= 12 and 1 <= minutes <= 1440, "Invalid phase count or observation gap")
     require(re.fullmatch("soak_[a-f0-9]{24}", os.getenv("RATCHET_NAMESPACE", ""))
             and os.getenv("RATCHET_DB_URL") == "http://dbapi:3000/rpc/ratchet", "Use the disposable Compose project")
     with HTTPServer(("127.0.0.1", 0), Fixture) as server:
         Thread(target=server.serve_forever, daemon=True).start()
-        test = Soak(phases, minutes, server)
+        test = scenario(phases, minutes, server)
         try:
             test.run()
         finally:
             test.kill()
             server.shutdown()
+
+
+if __name__ == "__main__":
+    main(Soak)

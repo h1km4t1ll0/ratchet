@@ -3,12 +3,18 @@
 set -eu
 usage() {
     echo "Usage: sh tests/mission-soak.sh PHASES (3-12) GAP_MINUTES (1-1440)" >&2
+    echo "       sh tests/mission-soak.sh --outage" >&2
     exit 2
 }
-[ "$#" -eq 2 ] || usage
-case "$1" in [3-9]|1[0-2]) ;; *) usage ;; esac
-case "$2" in ''|0*|*[!0-9]*|?????*) usage ;; esac
-[ "$2" -le 1440 ] || usage
+if [ "$#" -eq 1 ] && [ "$1" = --outage ]; then
+    set -- mission_outage.py 3 1
+else
+    [ "$#" -eq 2 ] || usage
+    case "$1" in [3-9]|1[0-2]) ;; *) usage ;; esac
+    case "$2" in ''|0*|*[!0-9]*|?????*) usage ;; esac
+    [ "$2" -le 1440 ] || usage
+    set -- mission_soak.py "$@"
+fi
 
 cd "$(dirname "$0")/.."
 engine=build/runtime/ratchet
@@ -16,10 +22,9 @@ engine=build/runtime/ratchet
     echo "Run scripts/compile first." >&2
     exit 1
 }
-[ -f tests/mission_soak.py ] && [ ! -L tests/mission_soak.py ] || {
-    echo "Expected the local mission soak driver." >&2
-    exit 1
-}
+for file in tests/mission_soak.py tests/mission_outage.py; do
+    [ -f "$file" ] && [ ! -L "$file" ] || { echo "Expected the local mission drivers." >&2; exit 1; }
+done
 
 # Give Docker an empty stdin. Older macOS shells can reread script fragments
 # after wait when the shell and its children share a here-document on stdin.
@@ -90,8 +95,9 @@ docker create --init --pull never --platform linux/amd64 --network "$network" \
     --cap-drop=ALL --security-opt=no-new-privileges --user "$HEX_UID:$HEX_GID" \
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777 -w /tmp \
     -v "$repo/build/runtime/ratchet:/engine:ro" -v "$repo/tests/mission_soak.py:/suite/mission_soak.py:ro" \
+    -v "$repo/tests/mission_outage.py:/suite/mission_outage.py:ro" \
     -e RATCHET_KEY -e RATCHET_DB_URL -e RATCHET_NAMESPACE \
-    python:3.12-slim python -B -u /suite/mission_soak.py "$1" "$2" </dev/null >/dev/null
+    python:3.12-slim python -B -u "/suite/$1" "$2" "$3" </dev/null >/dev/null
 runner=$(cat "$work/runner.cid")
 docker start --attach "$runner" </dev/null &
 wait "$!"

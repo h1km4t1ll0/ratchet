@@ -30,10 +30,11 @@ jobs:
       - name: Test runner replies, repair limits and saved schedules offline
         run: sh tests/offline-engine.sh
       - name: Recover a timed mission against PostgreSQL with the workspace locked
-        timeout-minutes: 5
+        timeout-minutes: 7
         run: |
           docker pull postgrest/postgrest:v13.0.7
           sh tests/mission-soak.sh 3 1
+          sh tests/mission-soak.sh --outage
       - name: Reject stale proofs, missing consent, failed verdicts and one-off gains
         if: ${{ !inputs.full_gate }}
         run: tests/gate.sh --smoke
