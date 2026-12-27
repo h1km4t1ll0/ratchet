@@ -666,6 +666,7 @@
   "No delay": "Ingen väntetid",
   "Custom interval": "Eget intervall",
   "Use at least 3 phases, one at a time. Hex starts now and summarizes right after the last observation.": "Välj minst 3 faser som körs en i taget. Hex börjar nu och sammanfattar resultaten direkt efter den sista observationen.",
+  "Minimum total wait": "Minsta sammanlagda väntetid",
   "Next observation": "Nästa observation",
   "Choose 3 or more sequential phases and an interval of 1 to 1440 minutes.": "Välj minst 3 faser i följd och ett intervall på 1 till 1440 minuter.",
   "Invalid task timing.": "Ogiltiga tidsinställningar för uppgiften.",

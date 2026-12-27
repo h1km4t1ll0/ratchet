@@ -24,6 +24,8 @@ For example, type `/task Compare the error counts in logs/worker.log over the ne
 
 The default is **No delay**. For a timed task, choose 3 to 12 phases, one at a time, and an interval from 1 to 1,440 minutes. A 12-phase task can take 11 observations over 10 days. Hex only sees evidence available at each check. It cannot observe events that leave no trace between checks.
 
+**Minimum total wait** shows the sum of the scheduled gaps before you submit the goal. Four phases at 17 minutes have two gaps, so the minimum wait is 34 minutes. Model calls, tools and waiting for the workspace add time.
+
 While waiting, the task card shows the earliest next observation in your local time. The workspace is free for other work. The wait spends no model attempts, but the task still occupies the tenant's background task slot. Each report sets the next deadline, so missed checks do not trigger a burst of calls.
 
 **Stop** and **Resume** preserve the original deadline. Enable **Auto-resume after an engine restart** separately if you want Hex to return to a saved wait without your intervention. An interrupted provider call still needs review before you resume.

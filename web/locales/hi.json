@@ -666,6 +666,7 @@
   "No delay": "बिना देरी",
   "Custom interval": "अपना अंतराल चुनें",
   "Use at least 3 phases, one at a time. Hex starts now and summarizes right after the last observation.": "कम से कम 3 चरण चुनें जो एक-एक करके चलें। Hex अभी शुरू करेगा और अंतिम अवलोकन के तुरंत बाद सारांश देगा।",
+  "Minimum total wait": "कुल न्यूनतम प्रतीक्षा समय",
   "Next observation": "अगला अवलोकन",
   "Choose 3 or more sequential phases and an interval of 1 to 1440 minutes.": "कम से कम 3 क्रमिक चरण और 1 से 1440 मिनट का अंतराल चुनें।",
   "Invalid task timing.": "कार्य की समय सेटिंग अमान्य है।",

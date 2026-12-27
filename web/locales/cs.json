@@ -666,6 +666,7 @@
   "No delay": "Bez prodlevy",
   "Custom interval": "Vlastní interval",
   "Use at least 3 phases, one at a time. Hex starts now and summarizes right after the last observation.": "Zvolte alespoň 3 fáze, které poběží postupně. Hex začne hned a po posledním pozorování rovnou připraví shrnutí.",
+  "Minimum total wait": "Minimální celková doba čekání",
   "Next observation": "Další pozorování",
   "Choose 3 or more sequential phases and an interval of 1 to 1440 minutes.": "Zvolte alespoň 3 po sobě jdoucí fáze a interval od 1 do 1440 minut.",
   "Invalid task timing.": "Neplatné časování úlohy.",

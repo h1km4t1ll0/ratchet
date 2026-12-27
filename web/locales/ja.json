@@ -666,6 +666,7 @@
   "No delay": "待ち時間なし",
   "Custom interval": "間隔を指定",
   "Use at least 3 phases, one at a time. Hex starts now and summarizes right after the last observation.": "フェーズを3つ以上選び、1つずつ実行します。Hex は今すぐ開始し、最後の観察が終わり次第、結果をまとめます。",
+  "Minimum total wait": "最短の合計待ち時間",
   "Next observation": "次の観察",
   "Choose 3 or more sequential phases and an interval of 1 to 1440 minutes.": "順番に実行するフェーズを3つ以上選び、間隔を1～1440分に設定してください。",
   "Invalid task timing.": "タスクの時間設定が無効です。",

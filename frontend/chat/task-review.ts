@@ -108,13 +108,19 @@ export function taskOptions(steps: number, provider: string) {
     </label>`
 }
 
+function waitDuration(minutes: number, unitDisplay: 'long' | 'short') {
+  const parts: string[] = []
+  for (const [unit, scale] of [['day', 1440], ['hour', 60], ['minute', 1]] as const) {
+    const count = Math.floor(minutes / scale)
+    if (count) parts.push(new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay }).format(count))
+    minutes %= scale
+  }
+  return new Intl.ListFormat(locale, { style: 'narrow', type: 'unit' }).format(parts)
+}
+
 function intervalOptions() {
-  const choices = [1, 5, 15, 30, 60, 180, 360, 720, 1440].map(minutes => {
-    const unit = minutes === 1440 ? 'day' : minutes >= 60 ? 'hour' : 'minute'
-    const amount = unit === 'day' ? 1 : unit === 'hour' ? minutes / 60 : minutes
-    const label = new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(amount)
-    return `<option value="${minutes}">${h(label)}</option>`
-  })
+  const choices = [1, 5, 15, 30, 60, 180, 360, 720, 1440].map(minutes =>
+    `<option value="${minutes}">${h(waitDuration(minutes, 'long'))}</option>`)
   return `<label>${tr('Time between observations')}
     <select name="intervalMinutes" autocomplete="off" aria-describedby="intervalHint">
       <option value="">${tr('No delay')}</option>${choices.join('')}
@@ -135,6 +141,21 @@ export function taskTiming(form: HTMLFormElement, phases: HTMLInputElement) {
   const interval = required<HTMLSelectElement>('[name=intervalMinutes]', form)
   const option = required('#customInterval', form)
   const custom = required<HTMLInputElement>('[name=customInterval]', form)
+  // Keep the total in view beside the submit controls on a narrow screen.
+  required('.hex-bottom', form).insertAdjacentHTML('beforebegin', `
+    <div id="taskWait" class="task-status" aria-live="polite" aria-atomic="true" hidden>
+      <span>${tr('Minimum total wait')}</span><strong></strong>
+    </div>`)
+  const wait = required('#taskWait', form)
+  const total = required('strong', wait)
+  function preview(minutes?: number) {
+    // The first observation and the final synthesis have no preceding gap.
+    const gaps = phases.valueAsNumber - 2
+    const value = !minutes ? '' : gaps === 1 ? waitDuration(minutes, 'short')
+      : `${gaps.toLocaleString(locale)} × ${waitDuration(minutes, 'short')} = ${waitDuration(gaps * minutes, 'short')}`
+    wait.hidden = !value
+    if (total.textContent !== value) total.textContent = value
+  }
   function update() {
     if (pair) {
       pair.disabled = !phases.validity.valid || phases.valueAsNumber < 4 || !!interval.value
@@ -147,7 +168,9 @@ export function taskTiming(form: HTMLFormElement, phases: HTMLInputElement) {
     interval.disabled = !phases.validity.valid || phases.valueAsNumber < 3 || !!pair?.checked
     option.hidden = interval.value !== 'custom'
     custom.disabled = option.hidden || interval.disabled
-    return custom.disabled || custom.validity.valid
+    const valid = custom.disabled || custom.validity.valid
+    preview(valid ? request().intervalMinutes : undefined)
+    return valid
   }
   function request() {
     if (pair?.checked && !pair.disabled) return { parallelism: 2 }

@@ -666,6 +666,7 @@
   "No delay": "无需等待",
   "Custom interval": "自定义间隔",
   "Use at least 3 phases, one at a time. Hex starts now and summarizes right after the last observation.": "请至少选择 3 个阶段，依次执行。Hex 将立即开始，并在最后一次观察结束后马上汇总结果。",
+  "Minimum total wait": "最短总等待时间",
   "Next observation": "下次观察",
   "Choose 3 or more sequential phases and an interval of 1 to 1440 minutes.": "请选择至少 3 个依次执行的阶段，并将间隔设为 1 至 1440 分钟。",
   "Invalid task timing.": "任务时间设置无效。",

@@ -666,6 +666,7 @@
   "No delay": "Sin espera",
   "Custom interval": "Intervalo personalizado",
   "Use at least 3 phases, one at a time. Hex starts now and summarizes right after the last observation.": "Elige al menos 3 fases consecutivas. Hex empieza ahora y prepara el resumen justo después de la última observación.",
+  "Minimum total wait": "Espera total mínima",
   "Next observation": "Próxima observación",
   "Choose 3 or more sequential phases and an interval of 1 to 1440 minutes.": "Elige 3 fases consecutivas o más y un intervalo de 1 a 1440 minutos.",
   "Invalid task timing.": "La configuración de tiempo de la tarea no es válida.",

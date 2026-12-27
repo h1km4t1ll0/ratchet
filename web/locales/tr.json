@@ -666,6 +666,7 @@
   "No delay": "Bekleme yok",
   "Custom interval": "Özel aralık",
   "Use at least 3 phases, one at a time. Hex starts now and summarizes right after the last observation.": "Sırayla çalışacak en az 3 aşama seçin. Hex şimdi başlar ve son gözlemden hemen sonra sonuçları özetler.",
+  "Minimum total wait": "En kısa toplam bekleme süresi",
   "Next observation": "Sonraki gözlem",
   "Choose 3 or more sequential phases and an interval of 1 to 1440 minutes.": "Art arda yürütülecek en az 3 aşama ve 1 ile 1440 dakika arasında bir süre seçin.",
   "Invalid task timing.": "Görevin zaman ayarları geçersiz.",

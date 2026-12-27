@@ -666,6 +666,7 @@
   "No delay": "Geen wachttijd",
   "Custom interval": "Aangepast interval",
   "Use at least 3 phases, one at a time. Hex starts now and summarizes right after the last observation.": "Kies minstens 3 fasen die na elkaar worden uitgevoerd. Hex begint nu en vat de resultaten meteen na de laatste waarneming samen.",
+  "Minimum total wait": "Minimale totale wachttijd",
   "Next observation": "Volgende waarneming",
   "Choose 3 or more sequential phases and an interval of 1 to 1440 minutes.": "Kies minstens 3 opeenvolgende fasen en een interval van 1 tot 1440 minuten.",
   "Invalid task timing.": "Ongeldige tijdsinstellingen voor de taak.",

@@ -666,6 +666,7 @@
   "No delay": "Без паузы",
   "Custom interval": "Свой интервал",
   "Use at least 3 phases, one at a time. Hex starts now and summarizes right after the last observation.": "Выберите минимум 3 этапа без параллельного запуска. Хекс начнёт сейчас и подведёт итоги сразу после последнего наблюдения.",
+  "Minimum total wait": "Минимальное время ожидания",
   "Next observation": "Следующее наблюдение",
   "Choose 3 or more sequential phases and an interval of 1 to 1440 minutes.": "Выберите не менее 3 последовательных этапов и интервал от 1 до 1440 минут.",
   "Invalid task timing.": "Неверные настройки времени задачи.",
