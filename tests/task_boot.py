@@ -146,6 +146,62 @@ class TaskBoot(fixture.RestartFixture):
             self.assertEqual(json.loads(self.rows["task"]), saved)
         self.assert_finished_once(saved, entered)
 
+    def test_future_observation_restarts_and_stops_while_the_workspace_is_busy(self):
+        saved = self.checkpoint(phases=3, callLimit=3, intervalMinutes=1440)
+        history = self.rows["sessions/notes"]
+        with self.busy_workspace():
+            waiting = self.api("taskStatus")
+            self.assert_public(waiting)
+            self.assertEqual((waiting["status"], waiting.get("waitingForPhase")), ("running", 1))
+            self.assert_wait_cleared(waiting)
+            self.assertEqual(self.api("state")["task"], waiting)
+            claimed = json.loads(self.rows["task"])
+            self.assertNotEqual(claimed["resumeOwner"], saved["resumeOwner"])
+            self.assertNotEqual(claimed["revision"], saved["revision"])
+            self.assertNotIn("waitingForPhase", claimed)
+            self.api("taskStop", runId=saved["runId"])
+            stopped = self.wait_for("stopped", timeout=3)
+            self.assert_wait_cleared(stopped)
+            self.assertNotIn("waitingForPhase", stopped)
+        self.assertEqual(self.api("taskStatus"), stopped)
+        persisted = json.loads(self.rows["task"])
+        for record in (waiting, claimed, stopped, persisted):
+            for key in ("runId", "completed", "callLimit", "callsUsed", "meteredCalls", "reportedTokens",
+                        "intervalMinutes", "nextPhaseAt"):
+                self.assertEqual(record[key], saved[key], key)
+        for record in (claimed, persisted):
+            self.assertEqual(record["lastReportAt"], saved["lastReportAt"])
+            self.assertEqual(record["evidence"], saved["evidence"])
+        self.assertEqual(self.rows["sessions/notes"], history)
+        self.assertEqual(len(self.db.requests), 1)
+
+    def test_future_observation_cannot_claim_a_changed_connection(self):
+        self.checkpoint(phases=3, callLimit=3, intervalMinutes=1440)
+        self.db.settings = dict(self.db.settings, model="another-fixture")
+        before = self.rows.copy()
+        with self.busy_workspace():
+            self.assertEqual(self.rows, before)
+        self.wait_for("interrupted")
+        self.assertEqual(self.rows, before)
+        self.assertEqual(len(self.db.requests), 1)
+
+    def test_overdue_observation_still_needs_the_workspace_before_claiming(self):
+        saved = self.checkpoint(phases=3, callLimit=3, intervalMinutes=1)
+        # Age the checkpoint and its chat history together while the engine is down.
+        for key in ("updated", "lastReportAt", "nextPhaseAt"):
+            saved[key] -= 120_000
+        self.rows["task"] = json.dumps(saved)
+        events = [json.loads(row) for row in self.rows["sessions/notes"].splitlines()]
+        for row in events:
+            row["time"] -= 120_000
+        self.rows["sessions/notes"] = "".join(json.dumps(row) + "\n" for row in events)
+        with self.busy_workspace():
+            self.assertNotIn("waitingForPhase", self.waiting_for_workspace())
+            self.assertEqual(json.loads(self.rows["task"]), saved)
+            self.api("taskStop", runId=saved["runId"])
+            self.wait_for("stopped")
+        self.assertEqual(len(self.db.requests), 1)
+
     def test_stop_wins_before_the_workspace_is_released(self):
         saved = self.checkpoint()
         with self.busy_workspace():

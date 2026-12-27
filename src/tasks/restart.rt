@@ -146,7 +146,12 @@ fn admit(snapshot: &Pending) -> Res<bool> {
         || !gate::tasks::task_phase(same, task.status == "running", task.completed, task.phases) {
         return Ok(true);
     }
-    let Some(_workspace) = store::try_lock_named(store::WORKSPACE_LOCK)? else { return Ok(false); };
+    let _workspace = if task.pacing.due() {
+        let Some(workspace) = store::try_lock_named(store::WORKSPACE_LOCK)? else { return Ok(false); };
+        Some(workspace)
+    } else {
+        None
+    };
     if !gate::tasks::task_restart(!task.restart.owner.is_empty(), task.status == "running",
             task.active, pending, same, task.restart.unchanged()?, task.completed) {
         return Ok(true);

@@ -24,7 +24,9 @@ The default is **No delay**. For a timed task, choose 3 to 12 phases, one at a t
 
 While waiting, the task card shows the earliest next observation in your local time. The workspace is free for other work. The wait spends no model attempts, but the task still occupies the tenant's background task slot. Each report sets the next deadline, so missed checks do not trigger a burst of calls.
 
-**Stop** and **Resume** preserve the original deadline. Enable **Auto-resume after an engine restart** separately if you want Hex to return to a saved wait without your intervention. The usual connection, workspace and recovery limits still apply. An interrupted provider call still needs review before you resume.
+**Stop** and **Resume** preserve the original deadline. Enable **Auto-resume after an engine restart** separately if you want Hex to return to a saved wait without your intervention. An interrupted provider call still needs review before you resume.
+
+If the next observation is due tomorrow and the engine restarts today, Hex can restore the timer while you use the workspace. Its one-hour limit for waiting on a busy workspace starts only when the worker needs the workspace. An observation that is already due must wait for access before it can restart. Both paths check the saved connection and your restart permission.
 
 ## Set a limit for the whole task
 
