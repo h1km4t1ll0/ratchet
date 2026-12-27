@@ -115,7 +115,12 @@ fn marker_key(task: &Task) -> String {
 
 #[unconfined]
 fn inspect() -> Res<Option<Pending>> {
-    let source = db::optional("task", RECORD_BYTES)?;
+    let source = match db::optional("task", RECORD_BYTES) {
+        Err(e) if e.starts_with("Database unavailable (HTTP 503 from ") => {
+            db::optional("task", RECORD_BYTES)
+        },
+        result => result,
+    }?;
     if source.is_empty() { return Ok(None); }
     let snapshot = Task::parse(&source)?;
     if snapshot.restart.owner.is_empty() || snapshot.status != "running" || snapshot.completed == 0
@@ -172,7 +177,8 @@ fn dispatch(item: Pending, deferred: &mut Vec<Pending>) {
     }
 }
 
-// Only discovery can retry database errors. No tenant has been admitted yet.
+// Only discovery and the initial checkpoint read may retry database errors.
+// Discovery uses backoff; the read retries once per tenant on HTTP 503.
 #[unconfined]
 fn tenants() -> Res<String> {
     for delay in [250, 500, 1000, 2000, 4000] {
