@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runtime/develop"))
 import develop
 from progress import Progress
+from session import HexSession, MissionStopped, _MissionExit
 import watch
 
 
@@ -161,6 +162,97 @@ class Watch(unittest.TestCase):
         result = watch.latest(self.folder)
         self.assertEqual(result["chat"], FINDINGS[:2])
         self.assertNotIn("private failure", json.dumps(result))
+
+    def stop_mission(self, view, status, rows=None, failure=MissionStopped):
+        # Exercise the actual mission exit and teardown order without starting Compose.
+        session = HexSession(self.folder, self.run, 4)
+        session._ready = True
+        session._bridge = Mock()
+        session._bridge.poll.return_value = None
+        session._compose = Mock(side_effect=_MissionExit("Mission exited."))
+        events = []
+
+        def read(op, **fields):
+            events.append(op)
+            if op == "taskStatus":
+                return status
+            if op == "stats":
+                return dict(usage=dict(count=status["callsUsed"], failed=0))
+            if isinstance(rows, Exception):
+                raise rows
+            return rows
+
+        session._api = Mock(side_effect=read)
+        session.close = lambda: events.append("close")
+        with view, self.assertRaises(failure) as error:
+            develop._review(session, PROMPT, Mock(base="a" * 40, files=["src/main.rt"]), self.run, view)
+        self.assertIsNone(session.on_mission_stop)
+        session._compose.assert_called_once()
+        self.assertEqual(events.pop(), "close")
+        if "messages" in events:
+            fields = session._api.call_args.kwargs
+            self.assertEqual(fields["id"], "mission")
+            self.assertTrue(0 < fields["timeout"] <= 4)
+        snapshot = watch.latest(self.folder)
+        self.assertEqual(snapshot["stage"], "stopped")
+        for secret in (RUN, PROMPT, "private", PROPOSAL, "attempt"):
+            self.assertNotIn(secret, json.dumps(snapshot) + str(error.exception))
+        return events, snapshot
+
+    def test_interruption_reads_the_confirmed_prefix_once_before_teardown(self):
+        view = self.progress()
+        self.sample(view, task(1), transcript())
+        stopped = task(2, status="interrupted", callsUsed=3, workerCalls=[1, 1, 1, 0, 0],
+                       error="private error", reviewNote="private note")
+        events, snapshot = self.stop_mission(view, stopped, transcript())
+        self.assertEqual(events, ["taskStatus", "messages"])
+        self.assertEqual(snapshot["chat"], FINDINGS[:2])
+        self.assertIn("interrupted", snapshot["stopReason"])
+
+    def test_confirmed_rejection_fills_a_missed_read_without_the_private_review(self):
+        view = self.progress()
+        self.sample(view, task(3), OSError())
+        rejected = task(3, status="failed", reviewState="rejected", repairs=1,
+                        callsUsed=7, workerCalls=[1, 1, 1, 2, 2], reviewNote="private feedback")
+        events, snapshot = self.stop_mission(view, rejected, transcript(), RuntimeError)
+        self.assertEqual(events, ["taskStatus", "stats", "messages"])
+        self.assertEqual(snapshot["chat"], FINDINGS)
+        self.assertIn("failure.json", snapshot["reviewNote"])
+
+    def test_terminal_read_requires_opt_in_confirmation_and_missing_reports(self):
+        stopped = task(2, status="stopped", callsUsed=3, workerCalls=[1, 1, 1, 0, 0])
+        view = self.progress(False)
+        events, snapshot = self.stop_mission(view, stopped)
+        self.assertEqual(events, ["taskStatus"])
+        self.assertNotIn("chat", snapshot)
+        for change in (dict(completed=1), dict(runId="b" * 32), dict(updated=0),
+                       dict(status="running"), dict(prompt="other")):
+            with self.subTest(change=change):
+                view = self.progress()
+                self.sample(view, task(1), transcript())
+                failure = _MissionExit if "prompt" in change or "status" in change else MissionStopped
+                events, snapshot = self.stop_mission(view, dict(stopped, **change), failure=failure)
+                self.assertEqual(events, ["taskStatus"])
+                self.assertEqual(snapshot["chat"], [] if "runId" in change else FINDINGS[:1])
+
+    def test_terminal_read_cannot_replace_the_prefix_or_mask_a_stop(self):
+        changed = transcript()
+        changed[3]["attempt"] = "b" * 32
+        stopped = task(2, status="failed", callsUsed=3, workerCalls=[1, 1, 1, 0, 0])
+        for rows in (changed, OSError("private failure"), TypeError("private bug")):
+            with self.subTest(rows=type(rows)):
+                view = self.progress()
+                self.sample(view, task(1), transcript())
+                events, snapshot = self.stop_mission(view, stopped, rows)
+                self.assertEqual(events, ["taskStatus", "messages"])
+                self.assertEqual(snapshot["chat"], FINDINGS[:1])
+
+    def test_terminal_read_skips_an_exhausted_poll_budget(self):
+        stopped = task(1, status="interrupted", callsUsed=1, workerCalls=[1, 0, 0, 0, 0])
+        with patch("progress.time.monotonic", side_effect=[100, 104]):
+            events, snapshot = self.stop_mission(self.progress(), stopped, transcript())
+        self.assertEqual(events, ["taskStatus"])
+        self.assertEqual(snapshot["chat"], [])
 
     def test_byte_limit_never_slices_a_report_or_shifts_a_later_phase_into_its_place(self):
         view = self.progress()

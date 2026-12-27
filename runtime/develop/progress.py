@@ -199,7 +199,7 @@ class Progress:
 
     def _sample(self, session, prompt, stop):
         # Both reads share the original four-second poll budget. A failed
-        # messages read waits for new evidence or the final receipt.
+        # messages read waits for new evidence or the terminal result.
         deadline = time.monotonic() + 4
         try:
             task = session._api("taskStatus", timeout=4)
@@ -210,15 +210,23 @@ class Progress:
         if not self.watch_chat:
             self.update(task=task)
             return
+        self._chat(session, prompt, task, deadline, stop)
+
+    def _chat(self, session, prompt, task, deadline, stop=None):
+        terminal = stop is None
         if (not _mission(task, prompt) or self.identity not in (None, task["runId"])
                 or type(task.get("updated")) is not int or not self.updated <= task["updated"] < 2**64
                 or task["completed"] < self.completed):
             return
-        advanced = task["completed"] > self.completed
+        if terminal and task["status"] not in ("stopped", "failed", "interrupted"):
+            return
+        # At teardown a confirmed checkpoint can outpace the last poll,
+        # or a live messages read may have failed at this very count.
+        previous = len(self.reports) if terminal else self.completed
         self.identity = task["runId"]
         self.completed, self.updated = task["completed"], task["updated"]
         remaining = deadline - time.monotonic()
-        if advanced and self.completed <= 3 and remaining > 0 and not stop.is_set():
+        if previous < self.completed <= 3 and remaining > 0 and (terminal or not stop.is_set()):
             try:
                 rows = session._api("messages", id="mission", timeout=remaining)
                 result = _reports(rows, task, self.completed)
@@ -227,8 +235,8 @@ class Progress:
                     self.reports = result
             except _READ_ERRORS:
                 pass
-        if not stop.is_set():
-            self.update(task=task, reports=[text for _, text in self.reports])
+        if terminal or not stop.is_set():
+            self.update("stopped" if terminal else None, task=task, reports=[text for _, text in self.reports])
 
     @contextmanager
     def observe(self, session, prompt=None):
@@ -238,11 +246,24 @@ class Progress:
             while not stop.wait(2):
                 self._sample(session, prompt, stop)
 
+        def stopped(task):
+            # Only one reader owns the validated prefix. Give an in-flight
+            # poll and the final messages read one shared timeout.
+            deadline = time.monotonic() + 4
+            stop.set()
+            thread.join(timeout=4)
+            if not thread.is_alive():
+                self._chat(session, prompt, task, deadline)
+
         self.update("mission")
         thread = Thread(target=sample, daemon=True)
         thread.start()
         try:
+            if self.watch_chat:
+                session.on_mission_stop = stopped
             yield
         finally:
+            if self.watch_chat:
+                session.on_mission_stop = None
             stop.set()
             thread.join()

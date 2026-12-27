@@ -204,6 +204,7 @@ class HexSession:
             raise ValueError("Use a separate workspace of authorized copies.")
         self.steps = steps
         self.calls = 0
+        self.on_mission_stop = None
         self._bridge = None
         self._temporary = None
         self._started = False
@@ -413,6 +414,13 @@ class HexSession:
             except _MissionExit:
                 failure = self._terminal_error(prompt)
                 if failure is not None:
+                    # The disposable database disappears on close. A viewer
+                    # failure must never replace a confirmed mission failure.
+                    if self.on_mission_stop is not None:
+                        try:
+                            self.on_mission_stop(failure.task)
+                        except Exception:
+                            pass
                     raise failure from None
                 raise
             calls = self._usage()
