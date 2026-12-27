@@ -1,8 +1,11 @@
 """Exercise manual task controls while startup is still discovering tenants."""
 
+import fcntl
 import json
+import time
 import unittest
 from contextlib import contextmanager
+from threading import Event
 
 import task_restart as fixture
 
@@ -20,6 +23,29 @@ class LostResumeAck(fixture.RestartPeer):
 
     def respond(self, obj, code=200, pause=None):
         if getattr(self, "lost", False):
+            return super().respond({}, 503)
+        return super().respond(obj, code, pause)
+
+
+class BusyDuringScan(fixture.RestartPeer):
+    """Keep the first tenant queued until its manual launch fails before commit."""
+
+    def read_record(self, rows, data):
+        if data["ns"] == "test:other" and data["k"] == "task":
+            self.server.scanned.set()
+            if not self.server.release_scan.wait(12):
+                self.server.unexpected.append("Timed out waiting for manual launch")
+        return super().read_record(rows, data)
+
+    def task_write(self, rows, data):
+        self.server.default_writes.append(data["k"])
+        if len(self.server.default_writes) == 1:
+            self.refused = True
+            return ""
+        return super().task_write(rows, data)
+
+    def respond(self, obj, code=200, pause=None):
+        if getattr(self, "refused", False):
             return super().respond({}, 503)
         return super().respond(obj, code, pause)
 
@@ -75,6 +101,37 @@ class TaskBootOverlap(fixture.RestartFixture):
         self.assertEqual((done["runId"], done["completed"], done["callsUsed"]), (saved["runId"], 2, 2))
         self.assertEqual(self.replies(), [fixture.FIRST, fixture.FINAL])
         self.assertEqual(len(self.db.requests), 2)
+
+    def test_queued_admission_stands_down_even_if_manual_write_did_not_commit(self):
+        saved = self.checkpoint()
+        self.db.RequestHandlerClass = BusyDuringScan
+        self.db.default_writes = []
+        self.db.release_scan = Event()
+        try:
+            with (self.root / ".ratchet/default-lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self.restart()
+                self.assertEqual(self.api("taskStatus").get("waitingForWorkspace"), 1)
+            self.api("taskResume", runId=saved["runId"], completed=1, reject=True)
+            self.assertEqual(json.loads(self.rows["task"]), saved)
+        finally:
+            self.db.release_scan.set()
+        # Wait for the pending queue entry to be retired. A status read alone
+        # could see the manual launch before the queued scanner runs.
+        end = time.monotonic() + 6
+        with (self.root / ".ratchet/default-task_pending").open("r") as marker:
+            while True:
+                try:
+                    fcntl.flock(marker, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    self.assertLess(time.monotonic(), end, "Queued admission did not retire")
+                    time.sleep(0.05)
+        self.assertEqual(self.db.default_writes, [saved["revision"]])
+        self.assertEqual(json.loads(self.rows["task"]), saved)
+        self.assertEqual(len(self.db.requests), 1)
+        self.assertEqual(self.wait_for("interrupted")["runId"], saved["runId"])
+        self.manual_finish(saved)
 
     def test_a_lost_manual_ack_does_not_block_another_tenant(self):
         saved = self.checkpoint()
