@@ -8,6 +8,7 @@
   <title>Hex missions · Ratchet</title>
   <link rel="icon" href="/mark.svg">
   <link rel="stylesheet" href="/watch.css">
+  <script defer src="/share.js"></script>
   <script defer src="/watch.js"></script>
 </head>
 <body>
@@ -62,8 +63,12 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5m8-10 5 5-5 5m-2-14-4 18"/></svg>
               View changes
             </button>
-            <span class="delta" aria-label="Patch lines"><b id="added"></b><b id="removed"></b></span>
+            <button type="button" id="shareStatus" aria-describedby="shareNote" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6m0-6-9 9m-1-8H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4"/></svg>
+              <span>Show in Ratchet</span>
+            </button>
             <div class="refs">
+              <span class="delta" aria-label="Patch lines"><b id="added"></b><b id="removed"></b></span>
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="6" cy="5" r="3"/><circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/>
                 <path d="M6 8v8M18 8c0 8-7 5-10 9"/>
@@ -72,6 +77,7 @@
               <span>from <bdi id="base"></bdi></span>
             </div>
           </div>
+          <small id="shareNote" role="status" hidden></small>
         </div>
         <div id="recheck" role="status" hidden>
           <strong>Verification retry for <bdi id="recheckOf"></bdi></strong>

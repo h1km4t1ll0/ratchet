@@ -31,6 +31,7 @@ configMapGenerator:
       - web/app/account.js
       - web/app/client.js
       - web/app/events.js
+      - web/app/hex-viewer.js
       - web/app/memory.js
       - web/app/navigation.js
       - web/app/polling.js
@@ -101,6 +102,7 @@ configMapGenerator:
       - web/styles/conversation.css
       - web/styles/disclosures.css
       - web/styles/forms.css
+      - web/styles/hex-viewer.css
       - web/styles/inside.css
       - web/styles/locale.css
       - web/styles/memory.css

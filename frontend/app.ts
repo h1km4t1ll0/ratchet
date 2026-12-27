@@ -23,6 +23,7 @@ import { memoryActions } from './app/memory.js'
 import { workspaceView, enterPage } from './app/view.js'
 import { listen } from './app/events.js'
 import { navigation } from './app/navigation.js'
+import { bindHexViewer } from './app/hex-viewer.js'
 import { watch } from './app/polling.js'
 import * as access from './access.js'
 import * as ui from './ui.js'
@@ -433,12 +434,13 @@ async function init() {
     return
   }
   me = session
-  if (me.role === 'admin') await api('autoLocal').catch(() => {})
+  if (me.role === 'admin' && !viewerTab) await api('autoLocal').catch(() => {})
   await routes.follow()
   document.body.classList.remove('locked')
 }
 
 const routes = navigation(workspace, action, hex.editJob)
+const viewerTab = bindHexViewer(workspace)
 listen(workspace, { action, form, commandAllowed, mcpMatches: run.mcpMatches })
 const decide = watch(workspace, redraw)
 setupLanguages(redrawLanguage, notice)

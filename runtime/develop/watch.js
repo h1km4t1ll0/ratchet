@@ -379,6 +379,7 @@ function display() {
   const stale = run && !terminal && Date.now() - run.updated > 20000
   const live = !!run && !terminal && !error && !stale
   const alert = error || (stale ? 'No heartbeat' : '')
+  window.shareHexProgress?.(run, !!alert)
   changeMission(run)
   const command = run && !alert ? retryCommand(run) : ''
   const retryPreparation = command && run.checkStage === 'prepare'

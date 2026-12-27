@@ -12,6 +12,7 @@ import { checkCalendarTools } from './browser/calendar-tools.mjs'
 import { checkLocalDraft, checkReuseDrafts } from './browser/local-drafts.mjs'
 import { checkCommands } from './browser/commands.mjs'
 import { checkDevelopWatch } from './browser/develop-watch.mjs'
+import { checkHexViewer } from './browser/hex-viewer.mjs'
 import { checkInlineRetention } from './browser/draft-retention.mjs'
 import { checkCalendar } from './browser/calendar.mjs'
 import { checkRecovery } from './browser/schedule-edit.mjs'
@@ -33,6 +34,7 @@ import { checkMcp } from './browser/mcp.mjs'
 
 async function check(page, click) {
   await checkDevelopWatch(page.context().browser())
+  await checkHexViewer(page.context().browser())
   await checkCommands(page, click)
   await checkTools(page, click)
   await checkExportApproval(page, click)

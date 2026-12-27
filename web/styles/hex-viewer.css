@@ -1,0 +1,247 @@
+/* A local development mission belongs to this tab, outside the chat history. */
+#hexViewer {
+  --signal: #ff9a65;
+  --gutter: 19px;
+  min-width: 0;
+  flex: none;
+  background: #16171a;
+  border-bottom: 1px solid #ffffff12;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+#hexViewer[hidden], #hexDetails[hidden] { display: none }
+#hexViewer[data-tone=ok] { --signal: var(--green) }
+#hexViewer[data-tone=idle] { --signal: var(--dim) }
+#hexViewer:not([data-view=status]):not([hidden]) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 16px var(--gutter);
+  max-height: 45dvh;
+  overflow-y: auto;
+  background: linear-gradient(110deg, #30241f, #212226 46%);
+}
+#hexViewer .hex { height: 45px }
+#hexViewer strong {
+  font-size: 15px;
+  font-weight: 610;
+  letter-spacing: -.025em;
+}
+#hexViewer p {
+  margin: 5px 0 0;
+  font-size: 13px;
+  color: #d3d4d8;
+  max-width: 62ch;
+}
+.hex-origin {
+  display: inline-block;
+  margin-left: 9px;
+  color: var(--dim);
+  font-size: 12px;
+}
+.hex-options { display: flex; gap: 5px; flex-wrap: wrap }
+#hexViewer button { font-size: 13px; min-height: 36px }
+#hexViewer button[aria-expanded] {
+  width: 100%;
+  border-radius: 0;
+  padding: 10px var(--gutter);
+  gap: 12px;
+  outline-offset: -3px;
+  text-align: start;
+}
+#hexViewer button[aria-expanded] .hex { height: 34px }
+#hexViewer button[aria-expanded] > span:nth-child(2) { flex: 1; min-width: 0 }
+#hexViewer [aria-expanded] b {
+  font-size: 12px;
+  font-weight: 550;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: #ffffff09;
+  color: #e5e5e7;
+  white-space: nowrap;
+}
+#hexViewer [aria-expanded] b:empty { display: none }
+#hexViewer [aria-expanded] > svg { color: var(--dim) }
+#hexViewer [aria-expanded=true] > svg { transform: rotate(180deg) }
+#hexViewer [role=status] {
+  display: block;
+  line-height: 1.4;
+  color: var(--signal);
+  margin-top: 2px;
+  font-size: 12px;
+}
+#hexDetails {
+  max-height: 37dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #494a50 transparent;
+  scrollbar-width: thin;
+  padding: 4px var(--gutter) 16px;
+  font-size: 13px;
+}
+.hex-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px 14px;
+  background: #ffffff05;
+  border: 1px solid #ffffff12;
+  border-radius: 14px;
+  color: var(--dim);
+  font-size: 12px;
+}
+.hex-metrics > span + span {
+  padding-left: 12px;
+  border-left: 1px solid #ffffff12;
+}
+.hex-metrics b {
+  display: block;
+  font-size: 19px;
+  letter-spacing: -.03em;
+  font-weight: 550;
+  color: var(--ink);
+}
+.hex-budget {
+  display: flex;
+  gap: 3px;
+  height: 5px;
+  margin: 10px 0;
+}
+.hex-budget i { flex: 1; background: var(--hot); border-radius: 2px }
+.hex-budget i.spare { background: #37393f }
+#hexDetails small { display: block; font-size: 12px; color: var(--dim) }
+.hex-legend {
+  display: flex;
+  justify-content: space-between;
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 500;
+  margin: 20px 0 7px;
+}
+#hexDetails ol { padding: 0; margin: 0 0 12px }
+#hexDetails li {
+  position: relative;
+  list-style: none;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  font-size: 14px;
+  font-weight: 510;
+}
+#hexDetails li:not(:nth-last-child(-n+2))::after {
+  content: '';
+  position: absolute;
+  width: 1px;
+  top: calc(50% + 15px);
+  bottom: calc(-50% + 15px);
+  left: 15px;
+  background: #ffffff22;
+}
+#hexDetails li:last-child { margin-top: 6px; padding-top: 14px; border-top: 1px solid #ffffff12 }
+#hexDetails li b { font-size: 12px; color: #ced0d5; font-weight: 520 }
+#hexDetails li small { font-weight: 400 }
+.hex-node {
+  display: grid;
+  place-items: center;
+  height: 30px;
+  width: 30px;
+  border: 1px solid #ffffff16;
+  border-radius: 50%;
+  color: var(--dim);
+  background: #222328;
+}
+#hexDetails [data-state=saved] .hex-node {
+  color: var(--green);
+  border-color: #70c9a038;
+  background: #192924;
+}
+#hexDetails [data-state=working] .hex-node {
+  background: #36261d;
+  border-color: #ff884d70;
+  color: var(--hot);
+}
+#hexDetails [data-state=working] small { color: #ffa877 }
+#hexDetails [data-state=queued] { color: var(--dim) }
+.hex-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-block: 1px solid #ffffff12;
+  padding-block: 13px;
+  color: #d1d2d7;
+}
+.hex-check svg { color: var(--signal) }
+.hex-foot {
+  display: grid;
+  gap: 12px;
+  padding-top: 16px;
+  font-size: 12px;
+  color: #a7abb5;
+}
+.hex-foot .hex-origin { display: block; margin: 0; color: #d1d2d7 }
+.hex-foot > div { display: flex; flex-wrap: wrap; gap: 8px }
+.hex-foot > div button { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere }
+.hex-foot button { background: #ffffff08; border: 1px solid #ffffff12 }
+.hex-foot button:hover { background: #ffffff14 }
+@media (min-width: 1140px) {
+  /* Dock alongside the thread. When a chat task is open it owns that space. */
+  main:has(> #hexViewer:not([hidden]) [aria-expanded=true]):not(:has(#taskPanel[open])) {
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) clamp(324px, 26vw, 380px);
+  }
+  main:has(> #hexViewer:not([hidden]) [aria-expanded=true]):not(:has(#taskPanel[open])) > #top {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+  main:not(:has(#taskPanel[open])) > #hexViewer:not([hidden]):has([aria-expanded=true]) {
+    grid-area: 2 / 2;
+    display: flex;
+    flex-direction: column;
+    border-left: 1px solid #ffffff12;
+    border-bottom: 0;
+    min-height: 0;
+    background: radial-gradient(ellipse at 30% 0%, #ff884d0b, transparent 53%), #141518;
+  }
+  main:not(:has(#taskPanel[open])) > #hexViewer:not([hidden]):has([aria-expanded=true]) + #view {
+    grid-area: 2 / 1;
+  }
+  main:not(:has(#taskPanel[open])) #hexViewer button[aria-expanded=true] { padding-block: 19px; flex: none }
+  main:not(:has(#taskPanel[open])) #hexDetails { max-height: none }
+}
+@media (max-width: 800px) {
+  #hexViewer { --gutter: 14px }
+  #hexViewer:not([data-view=status]):not([hidden]) {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 10px;
+  }
+  #hexViewer .hex-options { grid-column: 1 / -1; justify-content: flex-end }
+  .hex-origin { display: block; margin: 0 }
+}
+@media (max-width: 1139px) {
+  #hexDetails { max-height: min(45dvh, 378px); padding-top: 0 }
+  .hex-legend { margin: 10px 0 0 }
+  .hex-metrics { padding: 8px 12px }
+  .hex-metrics b { font-size: 16px }
+  .hex-budget { margin: 7px 0 }
+  #hexDetails li {
+    font-size: 13px;
+    grid-template-columns: 30px minmax(0, 1fr) auto;
+    padding-block: 4px;
+    gap: 8px;
+  }
+  #hexDetails li > span:nth-child(2) { display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px }
+  #hexDetails li:last-child { padding-top: 8px; margin-top: 4px }
+  #hexDetails ol { margin-bottom: 5px }
+  .hex-check { padding-block: 9px }
+  .hex-foot { padding-top: 9px; gap: 8px }
+}
+@media (max-height: 550px) {
+  #hexDetails { max-height: 26dvh }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #hexDetails:not([hidden]) { animation: panel-arrive .18s ease-out }
+  #hexDetails [data-state=working] .hex-node { animation: phase-glow 2.8s ease-in-out infinite }
+  #hexViewer [aria-expanded] > svg { transition: transform .18s ease-out }
+}

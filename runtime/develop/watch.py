@@ -15,6 +15,7 @@ ASSETS = {
     "/": (HERE / "watch.html", "text/html; charset=utf-8"),
     "/watch.css": (HERE / "watch.css", "text/css"),
     "/watch.js": (HERE / "watch.js", "text/javascript"),
+    "/share.js": (HERE / "share.js", "text/javascript"),
     "/mark.svg": (ROOT / "web/mark.svg", "image/svg+xml"),
     "/hex.webp": (ROOT / "web/hex.webp", "image/webp"),
 }

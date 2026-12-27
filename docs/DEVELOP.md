@@ -71,6 +71,14 @@ With `--watch-chat`, a confirmed stop or rejection may arrive between viewer upd
 
 **Keep the link private.** Anyone with it on this computer can read the shared snapshot, including source excerpts that Hex quotes. The viewer reads `progress.json` from the run directory over a read-only loopback connection. It never signs into your regular workspace. You can reopen a saved snapshot after the disposable database shuts down with `./ratchet watch draft-example`, using your own draft directory name.
 
+### Follow progress beside a chat
+
+Choose **Show in Ratchet** in the private viewer. It opens a new tab at `http://127.0.0.1:7341/`. Sign in as an administrator if needed. Check that the port shown in the invitation matches your viewer, then choose **Show progress** within two minutes. Keep both tabs open.
+
+The panel shows the four saved phases, individual agent budgets, reported token usage, model review and Rattle checks. **Interface check only** means the Rattle proof is still pending. The panel displays what the viewer reports. Use the original build evidence to review a change.
+
+Only counters and predefined status values cross tabs. The goal, code, diffs, reports and private link stay in the viewer. Nothing from the panel enters chat history or the model context. Choose **Local viewer** to return to the original tab for details. **Disconnect** in either tab ends sharing. Changing missions or reloading a tab also ends the connection. Starting another mission requires a new invitation.
+
 ### How a missed match gets corrected
 
 Suppose Hex wants to replace `return false;` in a file where it occurs twice. The [Rattle source check](../src/tasks/patch.rt) tells Hex which edit needs a unique excerpt. Hex gets one chance to include enough surrounding text to identify the right occurrence. This uses the same correction that a reviewer can request. The engine checks the replacement again and asks a fresh reviewer to judge it in context. A second failure ends the mission.

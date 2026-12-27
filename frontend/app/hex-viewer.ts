@@ -1,0 +1,260 @@
+import type { Workspace } from './workspace.js'
+import { required } from '../dom.js'
+import { h } from '../controls.js'
+import { icon } from '../art.js'
+import { locale, tr } from '../i18n.js'
+
+const limits = [4, 4, 4, 2, 2]
+const stages = ['starting', 'mission', 'applying', 'verifying', 'ready', 'stopped']
+const reviews = ['', 'requested', 'checking', 'repairing', 'approved', 'rejected']
+const checks = ['', 'prepare', 'setup', 'interface', 'proof', 'tests']
+const fields = ['stage', 'mode', 'completed', 'partner', 'staged', 'review', 'calls', 'metered', 'tokens', 'workers', 'check']
+interface Progress {
+  stage: string
+  mode: string
+  completed: number
+  partner: number
+  staged: number
+  review: string
+  calls: number
+  metered: number
+  tokens: number
+  workers: number[] | null
+  check: string
+}
+
+// Loopback is not proof of identity. Accept display data only, never commands,
+// links, filenames, reports, an API credential or a verification receipt.
+function progress(value: unknown): value is Progress {
+  if (!value || typeof value !== 'object' || Object.keys(value).length !== fields.length ||
+      !fields.every(key => Object.hasOwn(value, key))) return false
+  const p = value as Progress
+  const count = (n: number, max: number) => Number.isSafeInteger(n) && n >= 0 && n <= max
+  if (!stages.includes(p.stage) || !['interface', 'full'].includes(p.mode) || !reviews.includes(p.review) ||
+      !checks.includes(p.check) || !count(p.completed, 4) || ![0, 3].includes(p.partner) || ![0, 3].includes(p.staged) ||
+      !count(p.calls, 16) || !count(p.metered, p.calls) || !count(p.tokens, p.metered * (2 ** 32 - 1))) return false
+  if (p.stage === 'ready' && (p.completed !== 4 || p.review !== 'approved')) return false
+  const w = p.workers
+  return w === null || (Array.isArray(w) && w.length === limits.length && Object.keys(w).length === limits.length &&
+    limits.every((limit, index) => count(w[index], limit)) && w.reduce((a, b) => a + b, 0) === p.calls)
+}
+
+function headline(p: Progress, roles: string[]) {
+  if (p.stage === 'stopped') return tr('Stopped')
+  if (p.stage === 'ready') return p.mode === 'full' ? tr('Rattle checks passed') : tr('Interface check only')
+  if (p.stage === 'starting') return tr('Preparing the mission')
+  if (p.stage === 'applying') return tr('Preparing the patch')
+  if (p.stage === 'verifying') return tr('Checking the change')
+  if (p.review === 'checking') return tr('Reviewing the change')
+  if (p.review === 'repairing') return tr('Model review · Correction')
+  if (p.review === 'approved' || p.completed === 4) return tr('Preparing the patch')
+  if (p.partner === 3 && p.completed === 1) return roles[1] + ' + ' + roles[2]
+  return roles[p.completed]
+}
+
+function checkLabel(p: Progress) {
+  if (p.stage === 'ready') return p.mode === 'full' ? tr('Rattle checks passed') : tr('Proof pending')
+  if (p.check === 'proof') return tr('Rattle proof and verdict')
+  if (p.check === 'tests') return tr('Offline engine tests')
+  if (p.check === 'interface') return tr('Exporting Rattle interfaces')
+  if (p.check === 'setup') return tr('Preparing Rattle inputs')
+  if (p.check === 'prepare') return tr('Preparing the patch')
+  return p.stage === 'stopped' ? tr('Stopped') : tr('Checks pending')
+}
+
+function roleStatus(p: Progress, i: number) {
+  const phase = i + 1
+  if (i === 4 && p.review === 'approved') return ['saved', tr('Approved')]
+  if (i === 4 && p.review === 'rejected') return ['stopped', tr('Rejected')]
+  if (phase <= p.completed) return ['saved', tr('Saved')]
+  if (p.stage === 'stopped') return ['stopped', tr('Stopped')]
+  if (phase === p.staged) return ['staged', tr('Report saved, waiting to publish')]
+  if (p.stage === 'mission') {
+    const active = p.review === 'checking' ? i === 4 : phase === p.partner || phase === p.completed + 1
+    if (active && p.review !== 'approved') return ['working', tr('Working')]
+  }
+  return ['queued', tr('Queued')]
+}
+
+function details(p: Progress, roles: string[]) {
+  const rows = roles.map((name, i) => {
+    const [state, label] = roleStatus(p, i)
+    const calls = p.workers ? `<b>${p.workers[i]} / ${limits[i]}</b>` : ''
+    return `<li data-state="${state}">
+      <span class="hex-node">${state === 'saved' ? icon('check', 14) : icon(['route', 'search', 'shield', 'edit', 'eye'][i], 15)}</span>
+      <span>${h(name)}<small>${h(label)}</small></span>${calls}</li>`
+  }).join('')
+  const partial = p.metered > 0 && p.metered < p.calls
+  return `<div class="hex-metrics">
+      <span>${tr('Model attempts')}<b>${p.calls} / 16</b></span>
+      <span>${tr('Reported tokens')}<b>${p.metered ? p.tokens.toLocaleString(locale) : '—'}</b>
+      ${partial ? `<small>${p.metered} / ${p.calls} · ${tr('Attempts')}</small>` : ''}</span>
+    </div>
+    <div class="hex-budget" aria-hidden="true">${'<i></i>'.repeat(p.calls)}${'<i class="spare"></i>'.repeat(16 - p.calls)}</div>
+    <div class="hex-legend">${tr('Agent')}${p.workers ? `<span>${tr('Attempts')}</span>` : ''}</div>
+    <ol>${rows}</ol>
+    <div class="hex-check">${icon('shield', 17)}${h(checkLabel(p))}</div>`
+}
+
+function monitor(host: string) {
+  const root = document.createElement('section')
+  root.id = 'hexViewer'
+  required('#top').after(root)
+  function display(state: 'offer' | 'status' | 'lost', p?: Progress) {
+    const roles = [tr('Planner'), tr('Source researcher'), tr('Boundary researcher'), tr('Implementer'), tr('Reviewer')]
+    const badge = `<span class="hex" aria-hidden="true" data-pose="${p?.stage === 'ready' ? 'found' : 'ready'}"></span>`
+    const source = `<span class="hex-origin">${tr('Local viewer')} · ${h(host)}</span>`
+    root.ariaLabel = tr('Hex development')
+    root.dataset.view = state
+    root.dataset.tone = p?.stage === 'ready' && p.mode === 'full' ? 'ok' : !p || p.stage === 'stopped' ? 'idle' : 'live'
+    if (state !== 'status') {
+      const offer = state === 'offer'
+      const copy = offer ? tr('Show the phase, checks and usage from the local Hex viewer in this tab? Files and reports stay in the viewer.')
+        : tr('Viewer disconnected')
+      const html = `${badge}<div><strong>${tr('Hex development')}</strong>${source}<p>${h(copy)}</p></div>
+        <div class="hex-options"><button type="button" data-end>${offer ? tr('Cancel') : tr('Close')}</button>
+        ${offer ? `<button class="primary" type="button" data-show>${tr('Show progress')}</button>` : ''}</div>`
+      if (root.innerHTML !== html) root.innerHTML = html
+      return
+    }
+    // Hold on to both controls and the scroller while counters refresh.
+    if (!root.querySelector('[aria-expanded]')) {
+      root.innerHTML = `
+      <button type="button" aria-controls="hexDetails" aria-expanded="true">
+        <span class="hex-avatar"></span>
+        <span><strong></strong><span role="status"></span></span>
+        <b></b>${icon('down', 16)}
+      </button>
+      <div id="hexDetails"><div class="hex-body"></div><div class="hex-foot">
+        <span></span><div><button type="button" data-viewer></button>
+        <button type="button" data-end></button></div></div></div>`
+      if (matchMedia('(max-width: 800px), (max-height: 550px)').matches) toggle()
+    }
+    const update = (selector: string, html: string) => {
+      const part = required(selector, root)
+      if (part.innerHTML !== html) part.innerHTML = html
+    }
+    update('.hex-avatar', badge)
+    update('strong', h(tr('Hex development')))
+    update('[role=status]', h(p ? headline(p, roles) : tr('Waiting for an update')))
+    update('[aria-expanded] b', p ? p.completed + ' / 4' : '')
+    required('[aria-expanded] b', root).title = tr('Phases completed')
+    update('.hex-body', p ? details(p, roles) : '')
+    update('.hex-foot > span', source + h(tr('Open the viewer for details.')))
+    update('[data-viewer]', icon('monitor', 16) + h(tr('Local viewer')))
+    update('[data-end]', h(tr('Disconnect')))
+  }
+  function toggle() {
+    const expanded = required('#hexDetails', root).hidden
+    required('[aria-expanded]', root).setAttribute('aria-expanded', String(expanded))
+    required('#hexDetails', root).hidden = !expanded
+  }
+  return { root, display, toggle }
+}
+
+export function bindHexViewer(app: Workspace) {
+  if (window !== window.top || location.origin !== 'http://127.0.0.1:7341' || !window.opener ||
+      location.pathname !== '/' || location.search || location.hash) return false
+  const opener: Window = window.opener
+  window.opener = null
+  let panel: ReturnType<typeof monitor> | undefined
+  let owner: Workspace['user'] | undefined
+  let port: MessagePort | undefined
+  let observer: MutationObserver | undefined
+  let value: Progress | undefined
+  let origin = '', id = '', lost = false
+  let expiry = window.setTimeout(end, 120000)
+  const admin = () => app.user?.authenticated && app.user.role === 'admin' && !document.body.classList.contains('locked')
+
+  function end() {
+    clearTimeout(expiry)
+    window.removeEventListener('message', offer)
+    window.removeEventListener('pagehide', end)
+    observer?.disconnect()
+    port?.postMessage('disconnect')
+    port?.close()
+    panel?.root.remove()
+    panel = owner = port = value = undefined
+  }
+
+  function sync() {
+    if (!panel) return
+    if (app.user !== owner || !admin()) return end()
+    panel.root.hidden = app.page !== 'chat'
+    if (!panel.root.hidden) panel.display(lost ? 'lost' : port ? 'status' : 'offer', value)
+  }
+
+  function disconnected() {
+    clearTimeout(expiry)
+    port?.postMessage('disconnect')
+    port?.close()
+    lost = true
+    value = undefined
+    sync()
+  }
+
+  // Browsers can throttle background tabs to one poll per minute. Clear
+  // stale evidence and wait for the same channel, never pair another run.
+  function quiet() {
+    if (opener.closed) return disconnected()
+    value = undefined
+    sync()
+    if (panel) expiry = window.setTimeout(quiet, 25000)
+  }
+
+  function accept() {
+    if (port || !panel || lost || !admin() || owner !== app.user || app.page !== 'chat' || opener.closed) return end()
+    window.removeEventListener('message', offer)
+    const channel = new MessageChannel()
+    port = channel.port1
+    port.onmessage = event => {
+      if (!panel || lost || port !== channel.port1) return
+      if (event.data === 'disconnect') return disconnected()
+      if (event.data !== 'offline' && !progress(event.data)) return disconnected()
+      clearTimeout(expiry)
+      expiry = window.setTimeout(quiet, 25000)
+      value = event.data === 'offline' ? undefined : event.data
+      sync()
+    }
+    port.onmessageerror = disconnected
+    clearTimeout(expiry)
+    expiry = window.setTimeout(disconnected, 8000)
+    opener.postMessage({ type: 'ratchet-hex-accept/1', id }, origin, [channel.port2])
+    sync()
+    required('[aria-expanded]', panel.root).focus({ preventScroll: true })
+  }
+
+  function offer(event: MessageEvent) {
+    if (panel && event.source === opener && event.origin === origin &&
+        event.data?.type === 'ratchet-hex-withdraw/1' && event.data.id === id) return end()
+    if (panel || event.source !== opener || event.origin === location.origin ||
+        !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(event.origin) ||
+        event.data?.type !== 'ratchet-hex-offer/1' || typeof event.data.id !== 'string' ||
+        !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(event.data.id) ||
+        !admin() || app.page !== 'chat') return
+    owner = app.user
+    id = event.data.id
+    origin = event.origin
+    panel = monitor(new URL(origin).host)
+    observer = new MutationObserver(sync)
+    observer.observe(document.body, { attributeFilter: ['class'] })
+    observer.observe(required('#top'), { childList: true })
+    panel.root.onclick = event => {
+      const button = event.target instanceof Element && event.target.closest('button')
+      if (!button || !panel || panel.root.closest('[inert]') || app.modal.open || app.page !== 'chat') return
+      if (button.hasAttribute('data-show')) accept()
+      else if (button.hasAttribute('aria-expanded')) panel.toggle()
+      else if (button.hasAttribute('data-viewer') && port && !lost) {
+        if (opener.closed) return disconnected()
+        opener.focus()
+      } else if (button.hasAttribute('data-end')) {
+        if (!port) opener.postMessage({ type: 'ratchet-hex-decline/1', id }, origin)
+        end()
+      }
+    }
+    sync()
+  }
+  window.addEventListener('message', offer)
+  window.addEventListener('pagehide', end)
+  return true
+}

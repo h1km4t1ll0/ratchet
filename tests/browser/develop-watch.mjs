@@ -6,6 +6,7 @@ const origin = 'http://127.0.0.1:51387'
 const assets = new Map([
   ['/', 'runtime/develop/watch.html'],
   ['/watch.js', 'runtime/develop/watch.js'],
+  ['/share.js', 'runtime/develop/share.js'],
   ['/watch.css', 'runtime/develop/watch.css'],
   ['/mark.svg', 'web/mark.svg'],
   ['/hex.webp', 'web/hex.webp'],
@@ -366,6 +367,7 @@ export async function checkDevelopWatch(browser) {
 
     await page.goto(origin)
     await visible('#status', 'Private link required')
+    assert.ok(await page.locator('#shareStatus').isHidden())
     assert.deepEqual(requests, [])
     await page.goto(origin + '/#' + key)
     await page.reload()
@@ -373,8 +375,11 @@ export async function checkDevelopWatch(browser) {
     assert.ok(await page.locator('#mission').isHidden())
     await poll(null)
     await visible('#emptyTitle', 'Waiting for a mission')
+    assert.ok(await page.locator('#shareStatus').isHidden())
     await poll(run)
     await visible('#stage', 'Parallel research')
+    await visible('#shareStatus:enabled', 'Show in Ratchet')
+    assert.equal(context.pages().length, 1, 'Only the user can open a Ratchet tab')
     assert.equal(await page.innerText('#status'), 'Live')
     assert.equal(await page.innerText('#goal'), run.goal)
     assert.equal(await page.innerText('#progress'), '1 of 4 saved')
@@ -418,11 +423,13 @@ export async function checkDevelopWatch(browser) {
     assert.equal(await breakdown.count(), 0, 'An inconsistent total must not be attributed to workers')
     await poll(null, 503)
     await visible('#status', 'Disconnected')
+    assert.ok(await page.locator('#shareStatus').isDisabled())
     await inert()
     assert.ok(await page.locator('#warning').isVisible())
     assert.equal(await page.innerText('#branch'), run.branch)
     await poll({ ...run, updated: now - 30000 })
     await visible('#status', 'No heartbeat')
+    assert.ok(await page.locator('#shareStatus').isDisabled())
     await inert()
 
     await poll({ ...run, updated: now + 20000, task: { ...workers, completed: 3, partner: undefined,

@@ -123,16 +123,21 @@ summary::before {
 }
 details[open] > summary::before { transform: rotate(45deg) translateY(-2px) }
 .actions { margin-top: 18px; gap: 14px; flex-wrap: wrap }
-#openPatch {
+#openPatch, #shareStatus {
   border-radius: 10px;
-  background: var(--orange);
-  color: #2a1208;
-  box-shadow: inset 0 1px #ffffff38;
   font-size: 14px;
   font-weight: 620;
   min-height: 41px;
   padding: 0 16px;
 }
+#openPatch { background: var(--orange); color: #2a1208; box-shadow: inset 0 1px #ffffff38 }
+#shareStatus { background: #232429; box-shadow: inset 0 0 0 1px #404249; font-weight: 520; min-width: 173px; justify-content: center }
+#shareStatus svg { color: var(--orange) }
+#shareStatus:disabled { opacity: .55; cursor: default }
+#shareStatus[data-sharing] svg { display: none }
+#shareStatus[data-sharing]::before { content: ''; width: 8px; height: 8px; background: var(--orange); border-radius: 50% }
+#shareStatus[data-sharing=connected]::before { background: var(--green) }
+#shareNote { display: block; margin-top: 8px }
 .delta { font: 13px var(--code); gap: 8px }
 .delta:has(#added:empty) { display: none }
 #added { color: var(--green) }
@@ -281,6 +286,7 @@ footer { margin-top: 32px; border-top: 1px solid var(--line); padding-block: 20p
   nav button:hover, #wrap:hover { background: #242529; color: var(--text) }
   summary:hover, .report summary:hover .report-role { color: var(--orange) }
   #openPatch:hover { background: #ffa577 }
+  #shareStatus:enabled:hover { background: #33353b }
 }
 @media (prefers-reduced-motion: no-preference) {
   button, summary::before, .report-role { transition: transform .18s ease, color .18s, background-color .18s }
@@ -324,6 +330,8 @@ footer { margin-top: 32px; border-top: 1px solid var(--line); padding-block: 20p
   .activity { margin-bottom: 10px; gap: 5px 12px; padding-right: 66px }
   h1, #title:empty ~ #goal { font-size: 23px; margin-right: 64px; text-wrap: pretty }
   .actions { margin-top: 14px; gap: 12px }
+  #openPatch, #shareStatus { padding-inline: 9px; gap: 6px; font-size: 13px }
+  #shareStatus { min-width: 143px }
   #overview { margin-bottom: 18px }
   .refs { width: 100%; font-size: 12px }
   aside { grid-template-columns: minmax(0, 1fr) }
