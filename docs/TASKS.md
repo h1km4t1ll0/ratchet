@@ -171,3 +171,17 @@ The database enforces [conditional writes](ARCHITECTURE.md#task-revisions). The 
 The [offline HTTP tests](../tests/background_tasks.py) exercise the compiled server with a disposable database peer and scripted provider. They cover cancellation, rejected writes, independent tenants and a provider failure. One test kills the server during phase two after a report too long for ordinary chat history. On resume, it checks that the model gets the first 1,024 characters and that the full report appears once in chat. The tests do not grade the factual accuracy of a model's answer.
 
 Run `./ratchet prove` for the contracts. After [building the engine](DEVELOPMENT.md#build-and-test), run `sh tests/offline-engine.sh` for the HTTP tests.
+
+### Test a long wait against PostgreSQL
+
+The [restart test](../tests/mission-soak.sh) uses the engine at `build/runtime/ratchet`, a separate PostgreSQL database and PostgREST on a private Docker network. It requires local images for `postgres:16-alpine`, `postgrest/postgrest:v13.0.7` and the Linux amd64 build of `python:3.12-slim`. A scripted HTTP server supplies the answers and counts every request. You need Docker Compose and OpenSSL. No model or credentials are required.
+
+Pass the phase count (3–12) and minutes between observations (1–1,440). This example runs three observations and a final summary, with two one-minute waits.
+
+```sh
+sh tests/mission-soak.sh 4 1
+```
+
+The [driver](../tests/mission_soak.py) kills the engine during each scheduled gap. It restarts with a busy workspace and checks that PostgreSQL still holds the same deadline and reports. It frees the workspace to catch early requests, then locks it again just before the deadline. The worker must spend no calls while waiting. After release it must take one more sample. The test checks request times, final review, exact call count, token accounting and chat order.
+
+The waits use real time. The [Rattle proofs workflow](../.github/workflows/proofs.yml) runs the shortest case, `3 1`. For a one-hour test use `8 10`. For a day use `6 360`. Allow extra time for startup and verification. Keep Docker and the computer awake. A successful run prints the engine digest, elapsed seconds, restart count and request count. The temporary database survives engine restarts and is removed when the command exits.
