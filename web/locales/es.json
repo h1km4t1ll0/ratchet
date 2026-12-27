@@ -294,6 +294,7 @@
   "Error": "Error",
   "Last report": "Último informe",
   "Run": "Ejecutar",
+  "View result": "Ver resultado",
   "Reports": "Informes",
   "Task": "Tarea",
   "Describe what to do and when. Hex will prepare the script and show upcoming runs. Reports will arrive in a separate chat.": "Escribe qué hacer y cuándo. Hex preparará el script y mostrará las próximas ejecuciones. Los informes llegarán a un chat separado.",

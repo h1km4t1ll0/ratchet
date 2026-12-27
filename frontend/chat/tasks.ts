@@ -3,7 +3,7 @@ import type { Workspace, Commands } from '../app/workspace.js'
 import { Refusal } from '../app/client.js'
 import { tr } from '../i18n.js'
 import {
-  copyUsage, phaseTitles, refreshTaskUsage, sameUsage, shortGoal, taskDependencies, taskUsage, validTaskStatus,
+  copyUsage, phaseTitles, refreshTaskUsage, reportButton, reportLinks, sameUsage, shortGoal, taskDependencies, taskUsage, validTaskStatus,
 } from './mission.js'
 import { button, field, h, submit } from '../controls.js'
 import { errorMessage, find, required } from '../dom.js'
@@ -125,11 +125,6 @@ function markOffline(task: State['task'], failed: boolean) {
   else refreshTaskLink(task)
 }
 
-function reportButton(phase: number, phases: number, title?: string) {
-  const label = `${tr('Reports')} · ${phase} / ${phases}`
-  return button('taskReport', null, String(phase), phase, 'secondary', title ? label + ' · ' + title : label)
-}
-
 // Phase titles are model output. Only the worker's count marks progress.
 function taskOutline(task: BackgroundTask, reports: ReadonlyMap<number, number>) {
   const { completed, phases, status } = task
@@ -160,7 +155,6 @@ export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, numb
   const warning = exhausted(task) ? tr('Too few attempts left to finish. Start a new task.') : ''
   const control = status === 'running' ? button('taskStop', 'stop', tr('Stop'), runId)
     : resumable(task) ? button('taskResume', 'play', tr('Resume'), runId) : ''
-  const links = [...reports.values()].map(phase => reportButton(phase, phases))
   return `<section class="task-card" data-run="${h(runId)}" data-status="${h(status)}" tabindex="-1" aria-label="${h(tr('Background task'))}">
     <div class="task-heading">
       <span class="hex" aria-hidden="true" data-pose="${taskActive(task) ? 'dive' : status === 'completed' ? 'found' : 'ready'}"></span>
@@ -177,10 +171,10 @@ export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, numb
         ${staged ? `<span>${staged} · ${tr('Report saved, waiting to publish')}</span>` : ''}</div>
       <div class="task-offline">${updateWarning(task)}</div></div>
     <progress max="${phases}" value="${completed}" aria-label="${h(tr('Phases completed'))}"></progress>
+    ${reportLinks(task, reports)}
     ${taskUsage(task)}
     ${reviewPanel(task)}
     ${taskOutline(task, reports)}
-    ${links.length ? `<div class="task-reports">${tr('Reports')}${links.join('')}</div>` : ''}
     ${task.error && tr(task.error) !== warning ? `<p class="danger">${h(tr(task.error))}</p>` : ''}
     ${warning ? `<p class="danger task-budget-warning">${h(warning)}</p>` : ''}
   </section>`

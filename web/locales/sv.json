@@ -294,6 +294,7 @@
   "Error": "Fel",
   "Last report": "Senaste rapport",
   "Run": "Starta",
+  "View result": "Visa resultat",
   "Reports": "Rapporter",
   "Task": "Uppgift",
   "Describe what to do and when. Hex will prepare the script and show upcoming runs. Reports will arrive in a separate chat.": "Skriv vad som ska göras och när. Hex förbereder ett skript och visar kommande körningar. Rapporter kommer i en separat chatt.",

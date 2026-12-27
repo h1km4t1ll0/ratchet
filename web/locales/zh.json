@@ -294,6 +294,7 @@
   "Error": "错误",
   "Last report": "最近报告",
   "Run": "运行",
+  "View result": "查看结果",
   "Reports": "报告",
   "Task": "任务",
   "Describe what to do and when. Hex will prepare the script and show upcoming runs. Reports will arrive in a separate chat.": "请描述要执行的操作和时间。Hex 将准备脚本并显示最近的运行计划。报告将发送到单独的聊天中。",

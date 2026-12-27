@@ -83,18 +83,81 @@ details pre {
   color: #b4b8c2;
   font-weight: 400;
 }
+.task-outline[open] bdi {
+  display: none;
+}
+.task-outline ol {
+  --reports-margin: 2px 0 8px;
+  overflow-wrap: anywhere;
+  margin: 8px 0 0;
+  padding-inline-start: 2em;
+  line-height: 1.6;
+}
+.task-outline .task-done > span::after {
+  content: ' ✓';
+  color: var(--green);
+}
+.task-outline [aria-current='step'] {
+  color: #ffae80;
+  font-weight: 600;
+}
+:is(.task-reports, .task-dependencies) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: var(--reports-margin, 12px 0 0);
+  color: var(--dim);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+:is(.task-reports, .task-dependencies) button.secondary {
+  width: 36px;
+  min-height: 36px;
+  padding: 4px;
+}
+:is(.task-reports, .task-dependencies) button:hover {
+  border-color: var(--phase-color);
+}
+.task-card .task-result {
+  margin-inline-start: auto;
+  min-height: 40px;
+  max-width: 100%;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #281304;
+  background: var(--hot);
+}
+.task-card .task-result:hover { background: #ffa16e }
+.task-result .clip { white-space: normal; overflow-wrap: anywhere }
+.task-reports { padding-bottom: 12px; border-bottom: 1px solid #ffffff0f }
+.task-card .task-usage { gap: 5px 16px; margin-block: 12px }
+.task-card .task-review {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #ffffff06;
+}
+.task-review[data-review-state=approved] strong { color: var(--green) }
 .task-card .phase-usage {
   margin: 4px 0 8px;
-  padding: 0 10px;
+  padding: 0 14px;
   background: #1e2023;
   color: #d7d9de;
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
 }
 .task-card .phase-usage > summary {
-  margin-inline: -10px;
-  padding: 9px 36px 9px 10px;
+  margin-inline: -14px;
+  padding: 12px 42px 12px 14px;
   font-weight: 530;
+}
+.task-card .phase-usage > summary::after { inset-inline-end: 17px }
+@media (max-width: 520px) {
+  .task-card .task-result { flex: 1 0 100%; margin-top: 5px }
+  .task-reports .task-result:only-child { margin-top: 0 }
+  .task-card .task-usage { column-gap: 10px }
 }
 .phase-usage table {
   width: 100%;

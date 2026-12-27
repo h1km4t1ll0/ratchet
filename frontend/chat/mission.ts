@@ -1,6 +1,6 @@
 import type { State, BackgroundTask } from '../types.js'
 import { locale, tr } from '../i18n.js'
-import { h } from '../controls.js'
+import { button, h } from '../controls.js'
 import { required } from '../dom.js'
 import { editPreview } from './markdown.js'
 
@@ -10,6 +10,23 @@ const roles = () => [tr('Planner'), tr('Source researcher'), tr('Boundary resear
 
 export function phaseRole(phase: number) {
   return `<strong class="mission-role">${h(roles()[phase - 1])}</strong>`
+}
+
+export function reportButton(phase: number, phases: number, title?: string) {
+  const label = `${tr('Reports')} · ${phase} / ${phases}`
+  return button('taskReport', null, String(phase), phase, 'secondary', title ? label + ' · ' + title : label)
+}
+
+// Only link a published result whose own reply is loaded in this thread.
+export function reportLinks(task: BackgroundTask, reports: ReadonlyMap<number, number>) {
+  if (!reports.size) return ''
+  const phases = [...reports.values()]
+  const result = task.status === 'completed' ? task.phases : 0
+  const links = phases.map(phase => phase === result
+    ? button('taskReport', 'arrow', tr('View result'), phase, 'task-result')
+    : reportButton(phase, task.phases))
+  const label = phases.length === 1 && phases[0] === result ? '' : tr('Reports')
+  return `<div class="task-reports">${label}${links.join('')}</div>`
 }
 
 export function shortGoal(goal: string) {

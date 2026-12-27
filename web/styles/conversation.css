@@ -287,7 +287,7 @@ details {
 
 .task-card {
   --phase-color: var(--hot);
-  background: var(--panel);
+  background: #1e2024;
   border: 1px solid #393b3e;
   border-radius: 16px;
   padding: 14px 18px 17px;
@@ -323,7 +323,9 @@ details {
   gap: 10px;
 }
 .task-heading {
-  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #ffffff0f;
+  margin-bottom: 13px;
 }
 .task-heading .hex {
   height: 46px;
@@ -362,6 +364,7 @@ details {
   color: var(--green);
 }
 .task-goal {
+  font-size: 15px;
   max-height: 6em;
   overflow: auto;
   scrollbar-width: thin;
@@ -392,12 +395,18 @@ details {
 .task-card progress {
   display: block;
   width: 100%;
-  height: 6px;
+  height: 7px;
   border: 0;
   border-radius: 6px;
   background: #414449;
   overflow: hidden;
   accent-color: var(--phase-color);
+}
+@supports (opacity: attr(max type(<number>), 1)) {
+  .task-card progress {
+    --step: calc(100% / attr(max type(<number>)));
+    mask: repeating-linear-gradient(90deg, #000 0 calc(var(--step) - 3px), transparent calc(var(--step) - 3px) var(--step));
+  }
 }
 .task-card progress::-webkit-progress-bar {
   background: #414449;
@@ -407,42 +416,6 @@ details {
 }
 .task-card p {
   margin: 10px 0 0;
-}
-.task-outline[open] bdi {
-  display: none;
-}
-.task-outline ol {
-  --reports-margin: 2px 0 8px;
-  overflow-wrap: anywhere;
-  margin: 8px 0 0;
-  padding-inline-start: 2em;
-  line-height: 1.6;
-}
-.task-outline .task-done > span::after {
-  content: ' ✓';
-  color: var(--green);
-}
-.task-outline [aria-current='step'] {
-  color: #ffae80;
-  font-weight: 600;
-}
-:is(.task-reports, .task-dependencies) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin: var(--reports-margin, 12px 0 0);
-  color: var(--dim);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-:is(.task-reports, .task-dependencies) button {
-  width: 36px;
-  min-height: 36px;
-  padding: 4px;
-}
-:is(.task-reports, .task-dependencies) button:hover {
-  border-color: var(--phase-color);
 }
 .task-return {
   margin-top: 6px;

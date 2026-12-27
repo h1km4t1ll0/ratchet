@@ -294,6 +294,7 @@
   "Error": "エラー",
   "Last report": "最終レポート",
   "Run": "実行",
+  "View result": "結果を表示",
   "Reports": "レポート",
   "Task": "タスク",
   "Describe what to do and when. Hex will prepare the script and show upcoming runs. Reports will arrive in a separate chat.": "実行内容とタイミングを記述してください。Hexがスクリプトを準備し、次回の実行予定を表示します。レポートは別のチャットに送信されます。",
