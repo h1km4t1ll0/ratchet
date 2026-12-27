@@ -291,6 +291,8 @@ fn launch(mut task: Task, owner: File, automatic: bool, pairing: String) -> Res<
     let contact = contact::Contact::new(&crate::config::get()?, pairing, waiting, task.review.approved())?;
     let timed = task.pacing.enabled();
     task.review.rotate()?;
+    // A lost write acknowledgement must not hand a manual launch to the scanner.
+    if !automatic { restart::note_manual_launch(); }
     task.save("running", false, "")?;
     let result = task.render(false);
     let tenant = scope::tenant();

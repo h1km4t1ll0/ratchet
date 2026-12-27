@@ -115,7 +115,11 @@ Select **Auto-resume after an engine restart** when starting a task. This choice
 
 For example, the first phase of a two-phase investigation has saved its report. If the engine restarts before asking the model for the second report, Hex can make that request. If the second request might already have reached the provider, Hex leaves the task **Interrupted**. Check the last reply and remaining budget before choosing **Resume**.
 
-If the database is still starting, Hex retries loading the tenant list. If another operation holds the workspace, Hex waits for it to finish and checks the same saved revision again. You can still select **Stop**. Other tenants can continue. [Startup tests](../tests/task_boot.py) cover both cases.
+If the database is still starting, Hex retries loading the tenant list. For each tenant, a temporary HTTP 503 on the first read of the saved task allows one more read. A second failure leaves the task for manual recovery. Once Hex has read the checkpoint, it never restarts discovery to retry a failed claim.
+
+If another operation holds the workspace, Hex waits for it to finish and checks the same saved revision again. You can still select **Stop**. Other tenants can continue. [Startup tests](../tests/task_boot.py) cover both cases.
+
+If you start or resume a task during discovery, your action takes priority for that tenant. If the database saves the launch but its reply never arrives, the task appears as **Interrupted**. Check the last reply before using **Resume**. The current startup scan cannot launch it a second time. A later engine restart can still recover an eligible checkpoint with automatic restart enabled.
 
 After about an hour of contention, check the task and choose **Resume** if needed. A missing or changed checkpoint, an unfinished call, a stop request, a failed database write or a change to the saved connection or permissions prevents automatic continuation. After a settings change, manually resuming uses the current settings and clears the previous opt-in.
 
@@ -155,6 +159,8 @@ The [replacement rule](../gate/src/tasks.rt) checks the run, published count and
 ## Verification
 
 The [Rattle contracts](../gate/src/tasks.rt) check phase admission against run identity, running state and budget. A manual resume requires an administrator, matching identity, resumable state and matching progress. The separate `task_restart` rule requires opt-in, a running task, a completed phase, no active or pending attempt, matching identity and unchanged settings. The [startup scan](../src/tasks/restart.rt) supplies those facts. The [restart suite](../tests/task_restart.py) kills the engine around real checkpoints and uses a scripted Codex host. Use one engine per database namespace.
+
+The Rattle rule `task_boot_source` requires the original snapshot and excludes a manual launch. The engine tracks this decision per tenant in memory while it scans and drains the startup queue. [Overlapping launch tests](../tests/task_boot_overlap.py) delay tenant discovery and drop the database acknowledgement. [Discovery tests](../tests/task_discovery.py) inject failures before and after the first successful read and check the number of writes and provider requests.
 
 The [restart stress test](../tests/task_boot.py) runs one twelve-phase mission with a scripted provider. It kills the engine after each of eleven saved reports and after each of four review steps. Fifteen requests cover the reports, a draft, a rejection, a correction and a second review. Each new process has to read the existing budget and evidence. Only the corrected answer may appear after the eleven reports. This tests crash recovery at known checkpoints. It does not measure continuous uptime or model quality.
 

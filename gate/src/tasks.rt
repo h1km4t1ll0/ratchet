@@ -91,6 +91,17 @@ pub fn task_pair(enabled: bool, supported: bool, first: usize, other: usize, pha
     enabled && supported && last > 0 && last < first && first < other && other < phases && phases <= 12
 }
 
+/// The scanner can only own its original checkpoint. A manual launch in
+/// this tenant takes priority even when the database lost its reply.
+#[total]
+pub fn task_boot_source(matches_snapshot: bool, manual: bool) -> bool
+    ensures { result ≡ (matches_snapshot && not manual) }
+    ensures pinned { result ≡ true → matches_snapshot ≡ true }
+    ensures priority { result ≡ true → manual ≡ false }
+{
+    matches_snapshot && !manual
+}
+
 /// Only a committed phase boundary can restart without a new admin
 /// request. A potentially dispatched call is never automatically retried.
 #[total]

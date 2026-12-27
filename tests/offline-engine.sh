@@ -15,6 +15,7 @@ run_group() {
     memory=256m
     case "$arch:$suite" in
         arm64:background_tasks.py|arm64:task_checkpoint.py|arm64:task_dependencies.py|arm64:task_parallel.py|arm64:task_review.py|arm64:task_inspection.py|arm64:task_restart.py|arm64:task_boot.py|arm64:task_pacing.py|arm64:codex_bridge.py|arm64:develop_mission.py|arm64:mcp_client.py) memory=512m ;;
+        arm64:task_boot_overlap.py|arm64:task_discovery.py) memory=512m ;;
     esac
     docker run --rm --init --platform linux/amd64 --network none --read-only --pids-limit 64 --memory="$memory" \
         --cap-drop=ALL --security-opt=no-new-privileges --user "$(id -u):$(id -g)" "$@" \
@@ -33,6 +34,8 @@ run_group() {
         -v "$PWD/tests/task_restart.py:/suite/task_restart.py:ro" \
         -v "$PWD/tests/task_pacing.py:/suite/task_pacing.py:ro" \
         -v "$PWD/tests/task_boot.py:/suite/task_boot.py:ro" \
+        -v "$PWD/tests/task_boot_overlap.py:/suite/task_boot_overlap.py:ro" \
+        -v "$PWD/tests/task_discovery.py:/suite/task_discovery.py:ro" \
         -v "$PWD/tests/task_budget.py:/suite/task_budget.py:ro" \
         -v "$PWD/tests/codex_bridge.py:/suite/codex_bridge.py:ro" \
         -v "$PWD/tests/develop_mission.py:/suite/develop_mission.py:ro" \
@@ -43,7 +46,7 @@ run_group() {
         -v "$PWD/tests/receipts:/suite/receipts:ro" \
         python:3.12-slim python -B "/suite/$suite"
 }
-for suite in runner_frames.py output_limits.py saved_programs.py background_tasks.py read_pages.py task_checkpoint.py task_dependencies.py task_parallel.py task_review.py task_inspection.py task_restart.py task_boot.py task_pacing.py task_budget.py codex_bridge.py develop_mission.py stream_stop.py mcp_client.py mcp_native.py; do
+for suite in runner_frames.py output_limits.py saved_programs.py background_tasks.py read_pages.py task_checkpoint.py task_dependencies.py task_parallel.py task_review.py task_inspection.py task_restart.py task_boot.py task_boot_overlap.py task_discovery.py task_pacing.py task_budget.py codex_bridge.py develop_mission.py stream_stop.py mcp_client.py mcp_native.py; do
     echo "Testing $suite"
     if [ "$suite" = task_parallel.py ]; then
         sample=$(run_group -e RATCHET_TEST_CAPTURE=1)

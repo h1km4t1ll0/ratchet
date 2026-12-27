@@ -76,6 +76,8 @@ expect_rejection task_repair 's/limit - used >= 2/limit - used >= 1/' 'a correct
 expect_rejection task_release 's/^    approved && noted/    noted/' 'publishing before approval'
 expect_rejection task_release 's/^    approved && noted/    approved/' 'publishing without the review reason'
 expect_rejection task_release 's/final_phase && repairs <= 1/repairs <= 1/' 'publishing a draft before the final phase'
+expect_rejection task_boot_source 's/^    matches_snapshot && !manual$/    matches_snapshot/' 'adopting a manual launch during startup'
+expect_rejection task_boot_source 's/^    matches_snapshot && !manual$/    !manual/' 'adopting a replacement during startup'
 expect_rejection task_restart 's/^    consent && running/    running/' 'restarting without administrator consent'
 expect_rejection task_restart 's/^    consent && running/    consent/' 'restarting a stopped task'
 expect_rejection task_restart 's/ && !active && !pending/ \&\& !pending/' 'replaying an active call on restart'
