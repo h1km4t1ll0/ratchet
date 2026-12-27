@@ -79,7 +79,9 @@ def _snapshot(root, base, files):
 
 def _populate(path, base, branch, pack):
     algorithm = "sha256" if len(base) == 64 else "sha1"
-    _git(path, "init", "--template=", "-b", branch, "--object-format=" + algorithm)
+    # Keep index refreshes private even when a reviewer runs git status from
+    # a shell with a less restrictive umask than the development command.
+    _git(path, "init", "--template=", "--shared=0600", "-b", branch, "--object-format=" + algorithm)
     _git(path, "config", "core.hooksPath", os.devnull)
     git_dir = path / ".git"
     (git_dir / "shallow").write_text(base + "\n")

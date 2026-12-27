@@ -198,6 +198,22 @@ class ProtectedCheckout(unittest.TestCase):
         with self.assertRaises(ValueError):
             candidate.commit("With\nextra lines")
 
+    def test_status_under_a_different_umask_does_not_interrupt_review(self):
+        previous = os.umask(0o077)
+        try:
+            candidate = Checkout(self.root, self.run, [MAIN])
+            os.umask(0o022)
+            self.assertEqual(git(candidate.path, "status", "--short"), "")
+            self.assertEqual((candidate.path / ".git/index").stat().st_mode & 0o777, 0o600)
+            candidate.apply([edit()])
+            self.assertEqual(git(candidate.path, "status", "--porcelain"), "M " + MAIN)
+            self.assertIn("+updated", candidate.diff())
+            candidate.commit("Update the phase")
+            self.assertEqual(git(candidate.path, "status", "--short"), "")
+            self.assertEqual((candidate.path / ".git/index").stat().st_mode & 0o777, 0o600)
+        finally:
+            os.umask(previous)
+
     def test_staged_changes_block_commit_even_when_worktree_matches(self):
         candidate = Checkout(self.root, self.run, [MAIN])
         candidate.apply([edit()])
