@@ -1,0 +1,67 @@
+// The task owner and control lock protect reconciliation. Read the bounded
+// transcript once. A missing row is never evidence that a call was free.
+use super::Task;
+use crate::{Res, context, db, json, now_ms};
+
+impl Task {
+    fn header_matches(&self, row: &json::Value) -> Res<bool> {
+        Ok(row.field("role")? == "user" && row.get("job").is_err() && row.get("decision").is_err()
+            && row.field("taskRun")? == self.run
+            && row.get("phase")?.number()? as usize == self.completed + 1
+            && row.get("phases")?.number()? as usize == self.phases)
+    }
+
+    // Inspection accepts legacy receipts. At boot require a unique reply
+    // and either the original single-worker header or a bound companion.
+    #[unconfined]
+    pub(super) fn saved_reply(&self, automatic: bool) -> Res<Option<(String, u64)>> {
+        // A chat row alone can never approve a draft or an interrupted review.
+        if self.review_turn() || !self.live() || !self.active || self.attempt.is_empty()
+            || self.completed >= self.phases { return Ok(None); }
+        let single = automatic && self.parallel.staged() == 0;
+        let rows = db::optional(&format!("sessions/{}", self.id), 16777216)?;
+        let mut found = None;
+        let mut header = None;
+        for line in rows.lines().rev() {
+            let row = json::parse(line)?;
+            let role = row.field("role")?;
+            if single && row.field("taskAttempt").unwrap_or("") == self.attempt {
+                // In reverse order the reply must already have been found.
+                if found.is_none() || header.is_some() || !self.header_matches(&row)? { return Ok(None); }
+                header = Some(row.get("time")?.number()?);
+                continue;
+            }
+            // Tool events may intervene. Never cross a different conversation
+            // turn to bind an older user message to the current answer.
+            if single && found.is_some() && header.is_none() && matches!(role, "user" | "assistant") {
+                return Ok(None);
+            }
+            if role != "assistant" || row.get("job").is_ok() || row.get("decision").is_ok() { continue; }
+            let same = row.field("taskReport").unwrap_or("") == self.run;
+            let attempt = row.field("attempt").unwrap_or("") == self.attempt;
+            let base = match row.get("base").and_then(|n| n.number()) {
+                Ok(n) => n as usize,
+                Err(_) => continue,
+            };
+            if !gate::tasks::task_recover(self.active, same, attempt, base, self.completed) { continue; }
+            if found.is_some() { return Ok(None); }
+            let answer = row.field("content")?;
+            context::check_report(answer)?;
+            // Legacy immediate tasks do not require a report timestamp.
+            let time = row.get("time").and_then(|n| n.number()).unwrap_or(0);
+            found = Some((answer.to_string(), time));
+            if !automatic { break; }
+        }
+        if single {
+            let Some((_, time)) = &found else { return Ok(None); };
+            let used = self.budget.as_ref().map(|b| b.used).unwrap_or(0);
+            let start = header.unwrap_or(0);
+            let alone = !self.review_turn() && self.parallel.partner == 0 && self.parallel.staged() == 0;
+            if !self.pacing.due_at(start) || !gate::tasks::task_single(self.active, alone, header.is_some(),
+                    self.completed, used, start, *time, now_ms()) {
+                return Ok(None);
+            }
+        }
+        Ok(found)
+    }
+}

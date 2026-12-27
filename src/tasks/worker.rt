@@ -47,7 +47,11 @@ impl Task {
         // Never log the prompt assembled for the model as the user's words.
         let label = if phase == 1 { self.prompt.clone() }
             else { format!("Phase {phase} of {}", self.phases) };
-        format!("{{\"role\":\"user\",\"time\":{},\"content\":{},\"taskRun\":{},\"phase\":{phase},\"phases\":{}}}",
+        let attempt = if self.active && !self.attempt.is_empty() && !self.restart.owner.is_empty()
+            && self.parallel.partner == 0 && self.parallel.staged() == 0 && !self.review_turn() {
+            format!(",\"taskAttempt\":{}", q(&self.attempt))
+        } else { String::new() };
+        format!("{{\"role\":\"user\",\"time\":{},\"content\":{},\"taskRun\":{},\"phase\":{phase},\"phases\":{}{attempt}}}",
             now_ms(), q(&label), q(&self.run), self.phases)
     }
 

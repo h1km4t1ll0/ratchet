@@ -93,7 +93,11 @@ impl Pacing {
 
     #[unconfined]
     pub(super) fn due(&self) -> bool {
-        self.deadline == 0 || gate::tasks::task_due(now_ms(), self.deadline)
+        self.due_at(now_ms())
+    }
+
+    pub(super) fn due_at(&self, time: u64) -> bool {
+        gate::tasks::task_due(time, self.deadline)
     }
 
     // An idle Stop must never cancel an unrelated interactive turn. The

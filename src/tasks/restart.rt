@@ -146,30 +146,38 @@ impl Task {
     }
 
     fn scan_candidate(&self) -> bool {
-        !self.restart.owner.is_empty() && self.status == "running" && self.completed > 0
-            && self.parallel.partner == 0 && self.error.is_empty()
-            && if self.active { self.paired() } else { self.attempt.is_empty() }
+        if self.restart.owner.is_empty() || self.status != "running" || !self.error.is_empty()
+            || self.parallel.partner != 0 { return false; }
+        if !self.active { return self.completed > 0 && self.attempt.is_empty(); }
+        // Even the first assignment may have a committed reply. A missing
+        // checkpoint alone cannot establish that its request finished.
+        key(&self.attempt) && !self.review_turn() && (self.parallel.staged() == 0 || self.paired())
     }
 
-    // Called with tenant control held. Reconcile only the two durable
-    // results. Do not spend a call, append a chat event or start a worker.
+    // Called with tenant control held. Only reconcile durable replies.
+    // Do not spend a call, append a chat event or start a worker.
     #[unconfined]
-    fn close_pair(&mut self) -> Res<bool> {
+    fn close_attempt(&mut self) -> Res<bool> {
         let _owner = store::lock_named(OWNER)?;
         let latest = super::current()?;
         if !gate::tasks::task_boot_source(marker_key(self) == marker_key(&latest), manually_launched())
-            || self.budget.is_none() || self.plan.is_none() || !self.restart.unchanged()?
+            || self.budget.is_none() || (self.completed > 0 && self.plan.is_none()) || !self.restart.unchanged()?
             || db::optional(&format!("titles/{}", self.id), 1024)?.is_empty() {
             return Ok(false);
         }
         let reply = self.saved_reply(true)?;
-        if !gate::tasks::task_joined(self.active, self.paired(), self.parallel.partner != 0, reply.is_some()) {
+        if self.parallel.staged() != 0
+            && !gate::tasks::task_joined(self.active, self.paired(), self.parallel.partner != 0, reply.is_some()) {
             return Ok(false);
         }
-        let (report, time) = reply.ok_or_else(|| CHANGED.to_string())?;
+        let Some((report, time)) = reply else { return Ok(false); };
         self.advance(&report, time)?;
-        // A single conditional write closes the attempt. The held report
-        // remains private until its normal ordered task-publish transaction.
+        // No worker claim or connection is needed for a saved final answer.
+        if self.completed == self.phases {
+            self.save("completed", false, "")?;
+            return Ok(false);
+        }
+        // A held companion remains private until ordered task-publish.
         self.save("running", false, "")?;
         Ok(true)
     }
@@ -189,7 +197,7 @@ fn inspect() -> Res<Option<Pending>> {
     // Serialize marker creation with status probes, which also try the lock.
     let _control = control()?;
     if manually_launched() { return Ok(None); }
-    if snapshot.active && !snapshot.close_pair()? { return Ok(None); }
+    if snapshot.active && !snapshot.close_attempt()? { return Ok(None); }
     let identity = marker_key(&snapshot);
     let mut marker = store::lock_named("task_pending")?;
     marker.write_all(format!("{identity}\n").as_bytes()).map_err(crate::ioerr)?;

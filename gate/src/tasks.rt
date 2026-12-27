@@ -113,6 +113,19 @@ pub fn task_joined(active: bool, paired: bool, pending: bool, primary: bool) -> 
     active && paired && !pending && primary
 }
 
+/// An ordinary worker may close its charged attempt from one matched
+/// header and reply. A missing timestamp is zero. No review or companion
+/// can be pending, even when the final answer needs no further calls.
+#[total]
+pub fn task_single(active: bool, alone: bool, bound: bool, completed: usize, used: usize, start: u64, report: u64, now: u64) -> bool
+    ensures { result ≡ (((active && alone) && (bound && ltb completed used)) && ((ltb 0 start && not (ltb report start)) && not (ltb now report))) }
+    ensures receipt { result ≡ true → ((active && alone) && bound) ≡ true }
+    ensures charged { result ≡ true → ltb completed used ≡ true }
+    ensures ordered { result ≡ true → ((ltb 0 start && not (ltb report start)) && not (ltb now report)) ≡ true }
+{
+    active && alone && bound && completed < used && start > 0 && start <= report && report <= now
+}
+
 /// Only a committed phase boundary can restart without a new admin
 /// request. A potentially dispatched call is never automatically retried.
 #[total]

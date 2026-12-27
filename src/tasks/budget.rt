@@ -11,7 +11,7 @@ const STALE: &str = "Background task changed.";
 #[derive(Drop)]
 pub(super) struct Budget {
     limit: usize,
-    used: usize,
+    pub(super) used: usize,
     metered: usize,
     tokens: u64,
 }

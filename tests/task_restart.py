@@ -368,7 +368,7 @@ class TaskRestart(RestartFixture):
         self.assertEqual(self.replies(), [FIRST])
         self.manual_finish(task, used=3)
 
-    def test_unacknowledged_append_recovers_only_on_inspection(self):
+    def test_legacy_unacknowledged_append_recovers_only_on_inspection(self):
         self.answer(FIRST)
         entered, release = Event(), Event()
         self.db.pause_report = FIRST, entered, release
@@ -378,6 +378,10 @@ class TaskRestart(RestartFixture):
             self.kill()
         finally:
             release.set()
+        # Older workers saved the identifier only on the reply.
+        header, reply = [json.loads(line) for line in self.rows["sessions/notes"].splitlines()]
+        header.pop("taskAttempt", None)
+        self.rows["sessions/notes"] = json.dumps(header) + "\n" + json.dumps(reply) + "\n"
         before = self.rows.copy()
         self.restart()
         self.assertEqual(self.rows, before)

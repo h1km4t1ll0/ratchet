@@ -196,7 +196,7 @@ class TaskPacing(fixture.RestartFixture):
         self.assertEqual(self.replies(), [fixture.FIRST])
         self.assertEqual(len(self.db.requests), 1)
 
-    def test_lost_append_ack_recovers_the_deadline_from_the_saved_report(self):
+    def crash_before_observation_checkpoint(self):
         entered, release = Event(), Event()
         self.db.pause_report = fixture.FIRST, entered, release
         self.answer(fixture.FIRST)
@@ -207,6 +207,25 @@ class TaskPacing(fixture.RestartFixture):
         finally:
             release.set()
         self.assertEqual(json.loads(self.rows["task"])["completed"], 0)
+        return task
+
+    def test_lost_append_ack_recovers_the_deadline_from_the_saved_report(self):
+        task = self.crash_before_observation_checkpoint()
+        due = self.report_time(0) + MINUTE
+        with (self.root / ".ratchet/default-lock").open("a") as workspace:
+            fcntl.flock(workspace, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.restart()
+            self.assert_deadline(self.api("taskStatus"), 1, 1, waiting=True)
+        waiting = self.wait_for_gap(1)
+        self.assertEqual((waiting["runId"], waiting["nextPhaseAt"]), (task["runId"], due))
+        self.assertEqual(self.replies(), [fixture.FIRST])
+        self.assertEqual(len(self.db.requests), 1)
+
+    def test_legacy_header_needs_manual_resume_and_keeps_the_original_deadline(self):
+        task = self.crash_before_observation_checkpoint()
+        header, reply = [json.loads(line) for line in self.rows["sessions/notes"].splitlines()]
+        header.pop("taskAttempt", None)
+        self.rows["sessions/notes"] = json.dumps(header) + "\n" + json.dumps(reply) + "\n"
         self.restart()
         interrupted = self.wait_for("interrupted")
         due = self.assert_deadline(interrupted, 1, 1, waiting=False)

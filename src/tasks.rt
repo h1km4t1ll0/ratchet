@@ -9,6 +9,7 @@ mod outline;
 mod pacing;
 mod parallel;
 mod patch;
+mod receipts;
 mod restart;
 mod review;
 mod worker;
@@ -173,41 +174,6 @@ impl Task {
         self.pacing.advance(time, self.completed, self.phases)
     }
 
-    // Both recovery paths require the original chat, run, attempt and base.
-    // Automatic recovery also rejects duplicate receipts, even if identical.
-    #[unconfined]
-    fn saved_reply(&self, unique: bool) -> Res<Option<(String, u64)>> {
-        // Reviewed answers commit with their checkpoint. A chat row alone
-        // cannot turn a draft or an interrupted review into an approval.
-        if self.review_turn() { return Ok(None); }
-        if !self.live() || !self.active || self.attempt.is_empty() || self.completed >= self.phases {
-            return Ok(None);
-        }
-        let rows = db::optional(&format!("sessions/{}", self.id), 16777216)?;
-        let mut found = None;
-        for line in rows.lines().rev() {
-            let row = json::parse(line)?;
-            if row.field("role")? != "assistant" || row.get("job").is_ok() || row.get("decision").is_ok() {
-                continue;
-            }
-            let same = row.field("taskReport").unwrap_or("") == self.run;
-            let attempt = row.field("attempt").unwrap_or("") == self.attempt;
-            let base = match row.get("base").and_then(|n| n.number()) {
-                Ok(n) => n as usize,
-                Err(_) => continue,
-            };
-            if !gate::tasks::task_recover(self.active, same, attempt, base, self.completed) { continue; }
-            if found.is_some() { return Ok(None); }
-            let answer = row.field("content")?;
-            crate::context::check_report(answer)?;
-            // Legacy immediate tasks do not require a report timestamp.
-            let time = row.get("time").and_then(|n| n.number()).unwrap_or(0);
-            found = Some((answer.to_string(), time));
-            if !unique { break; }
-        }
-        Ok(found)
-    }
-
     // The caller owns OWNER and the control lock and has reread the task.
     // Recover at most one committed reply. Never run the next phase here.
     #[unconfined]
@@ -268,7 +234,7 @@ pub fn status() -> Res<String> {
             let latest = db::optional("task", RECORD_BYTES)?;
             if latest.is_empty() { return Ok("null".to_string()); }
             task = Task::parse(&latest)?;
-            // A reconnecting tab must not turn a pair that the scanner
+            // A reconnecting tab must not turn a reply that the scanner
             // can still reconcile into a permanently interrupted task.
             match task.admission() {
                 restart::Admission::Inactive => {
@@ -431,7 +397,7 @@ pub fn stop(v: &Value) -> Res<String> {
         if matches!(task.admission(), restart::Admission::Inactive) {
             return Err("Task is no longer running.".to_string());
         }
-        // Stop may beat discovery while a committed pair is still active
+        // Stop may beat discovery while a saved answer is still active
         // on disk. Preserve its primary answer before clearing the attempt.
         if task.active {
             task.status = "stopping".to_string();
