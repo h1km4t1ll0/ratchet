@@ -121,6 +121,19 @@ dialog:has(#develop) > .row:first-child {
   gap: 14px;
 }
 .develop-head .hex { height: 48px }
+.develop-stop {
+  margin-bottom: 12px;
+  line-height: 1.45;
+}
+.develop-stop strong { font-weight: 560 }
+.develop-stop code {
+  display: block;
+  margin-top: 7px;
+  padding: 8px 10px;
+  background: #17181b;
+  border-radius: 8px;
+  user-select: all;
+}
 .develop-head h3 { margin-bottom: 3px }
 .develop-head div > span {
   display: inline-block;

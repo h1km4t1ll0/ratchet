@@ -171,10 +171,12 @@ export async function checkDevelop(page) {
     await stop.click()
     await dialog.getByText('Stopping…').first().waitFor()
     assert.deepEqual(changes.splice(0), [{ op: 'developStop', id, run: info.token }])
-    status = info.current = { ...info.current, stage: 'stopped' }
+    status = info.current = { ...info.current, stage: 'stopped', reason: 'cancelled', log: 'draft-cancelled' }
     late()
     await (await pending.response()).finished()
     await dialog.getByText(/No verified draft/).waitFor()
+    assert.ok(await dialog.getByText('Mission cancelled.', { exact: true }).isVisible())
+    assert.doesNotMatch(await dialog.innerText(), /checks\.log|draft-cancelled/)
     assert.equal(await dialog.locator('pre').count(), 0)
     info.token = 'd'.repeat(32)
     await button('New mission').click()
@@ -199,9 +201,10 @@ export async function checkDevelop(page) {
     await open()
     await stop.waitFor()
     assert.ok((await dialog.innerText()).includes(goal))
-    info.current = { ...result, stage: 'verifying', checkStage: 'proof' }
+    info.current = { ...result, stage: 'verifying', checkStage: 'proof', reason: 'proof', log: 'draft-ignored' }
     await dialog.getByText('Rattle proof and verdict').first().waitFor()
     assert.ok(!(await dialog.innerText()).includes(revision))
+    assert.doesNotMatch(await dialog.innerText(), /verification failed|draft-ignored|checks\.log/)
     // Reconcile four phase totals with the saved five-role receipt. Repainting
     // must not close a section the user is reading while the proof runs.
     const usage = [8381, 8144, 8222, 7486].map(reportedTokens => ({ callsUsed: 2, meteredCalls: 2, reportedTokens }))
@@ -238,8 +241,9 @@ export async function checkDevelop(page) {
       await open()
       await stop.waitFor()
     }
-    status = info.current = result
+    status = info.current = { ...result, reason: 'proof', log: 'draft-ignored' }
     await dialog.getByText('Rattle checks passed').first().waitFor()
+    assert.doesNotMatch(await dialog.innerText(), /verification failed|draft-ignored|checks\.log/)
     assert.ok((await dialog.innerText()).includes(revision))
     assert.ok((await dialog.innerText()).includes(result.branch))
     await dialog.getByText('View diff').click()
@@ -333,6 +337,40 @@ export async function checkDevelop(page) {
     await dialog.getByText('Stopping…').first().waitFor()
     assert.deepEqual(changes, [{ op: 'developStop', id, run: info.token }])
     await close()
+    const proof = 'Rattle verification failed. Check the host log before starting another mission.'
+    const fallback = 'No verified draft was produced. Your checkout is unchanged.'
+    const log = 'draft-Job_27'
+    const failure = async (reason, directory, explanation, path = '') => {
+      info.current = { ...result, stage: 'stopped', reason, log: directory, tenant: 'wrong-tenant' }
+      await open()
+      await dialog.getByText(fallback, { exact: true }).waitFor()
+      if (explanation) await dialog.getByText(explanation, { exact: true }).waitFor()
+      else assert.equal(await dialog.locator('.develop-stop').count(), 0)
+      const body = await dialog.innerText()
+      if (path) assert.ok(body.includes(path))
+      else assert.doesNotMatch(body, /checks\.log|draft-Job|wrong-tenant/)
+      assert.doesNotMatch(body, /host-output|__proto__|Rattle checks passed/)
+      assert.equal(await dialog.locator('a,[data-fake],.develop-diff,.develop-pr').count(), 0)
+      await fits()
+      await close()
+    }
+    await page.setViewportSize({ width: 320, height: 550 })
+    await failure('proof', log, proof, 'build/chat-develop/default/' + log + '/checks.log')
+    for (const [reason, explanation] of [
+      ['setup', 'Mission setup failed.'], ['tests', 'The offline engine tests failed.'],
+      ['review', 'The proposal did not pass review.'], ['interrupted', 'The mission was interrupted.'],
+    ]) await failure(reason, log, explanation)
+    for (const reason of [undefined, '__proto__', ['proof'], '<a data-fake>host-output</a>'])
+      await failure(reason, log)
+    for (const invalid of [undefined, 'draft-../host-output', 'draft-' + 'd'.repeat(65), [log], 'draft-Job\n', 'unknown'])
+      await failure('proof', invalid, proof)
+    user.tenant = 'team_A-2'
+    await reload()
+    await failure('proof', log, proof, 'build/chat-develop/team_A-2/' + log + '/checks.log')
+    user.tenant = '../wrong-tenant'
+    await reload()
+    await failure('proof', log, proof)
+    assert.deepEqual(changes, [{ op: 'developStop', id, run: info.token }])
     console.log('PASS  scoped Hex missions require explicit consent, preserve chat, recover starts and reject stale results')
   } finally {
     await page.unroute(base + '/api', handler)

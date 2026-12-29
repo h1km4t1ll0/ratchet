@@ -203,6 +203,8 @@ export interface Mission {
   files: string[]
   goal: string
   stage: 'starting' | 'mission' | 'applying' | 'verifying' | 'stopping' | 'stopped' | 'ready'
+  reason?: 'cancelled' | 'setup' | 'proof' | 'tests' | 'review' | 'interrupted'
+  log?: string
   task?: Pick<BackgroundTask, 'completed' | 'reviewState' | 'partner' | 'callsUsed' | 'callLimit' |
     'meteredCalls' | 'reportedTokens' | 'workerCalls' | 'staged' | 'phaseUsage'>
   checkStage?: 'prepare' | 'setup' | 'interface' | 'proof' | 'tests'

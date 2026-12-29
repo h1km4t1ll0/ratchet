@@ -66,7 +66,29 @@ function tokens({ meteredCalls: measured, reportedTokens: count, callsUsed: call
   return `<span>${tr('Reported tokens')} · ${h(count.toLocaleString(locale))}${partial}</span>`
 }
 
-function progress(m: Mission) {
+function stopReason(reason: Mission['reason']) {
+  switch (reason) {
+    case 'cancelled': return tr('Mission cancelled.')
+    case 'setup': return tr('Mission setup failed.')
+    case 'proof': return tr('Rattle verification failed. Check the host log before starting another mission.')
+    case 'tests': return tr('The offline engine tests failed.')
+    case 'review': return tr('The proposal did not pass review.')
+    case 'interrupted': return tr('The mission was interrupted.')
+    default: return ''
+  }
+}
+
+function stopped({ reason, log }: Mission, tenant: string) {
+  const label = stopReason(reason)
+  if (!label) return ''
+  // Accept a single draft identifier. The workspace belongs to this login.
+  const path = reason === 'proof' && typeof tenant === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(tenant) &&
+    typeof log === 'string' && /^draft-[a-zA-Z0-9_-]{1,64}$/.test(log)
+    ? `<code dir="ltr">build/chat-develop/${h(tenant)}/${h(log)}/checks.log</code>` : ''
+  return `<div class="develop-stop"><strong>${h(label)}</strong>${path}</div>`
+}
+
+function progress(m: Mission, tenant: string) {
   const count = m.task?.completed ?? 0
   const calls = m.task?.callsUsed
   return `<div class="develop-head">
@@ -75,7 +97,8 @@ function progress(m: Mission) {
       <span>${tr('Phases completed')} · ${count} / 4</span>
       ${calls == null ? '' : `<span>${tr('Model attempts')} · ${calls} / 16</span>`}
       ${m.task ? tokens(m.task) : ''}</div>
-    </div><progress aria-label="${h(tr('Phases completed'))}" max="4" value="${count}"></progress>`
+    </div><progress aria-label="${h(tr('Phases completed'))}" max="4" value="${count}"></progress>${
+      m.stage === 'stopped' ? stopped(m, tenant) : ''}`
 }
 
 function previewText(text: unknown, limit: number): text is string {
@@ -292,7 +315,7 @@ export function development(app: Workspace, readOnly: () => boolean) {
       function show(m: Mission) {
         sample = m
         showMissionProgress(phases, m)
-        const html = progress(m)
+        const html = progress(m, user.tenant)
         if (status.innerHTML !== html) status.innerHTML = html
         warning.textContent = ''
         if (terminal(m)) {

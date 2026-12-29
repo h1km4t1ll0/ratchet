@@ -246,6 +246,43 @@ class Host(unittest.TestCase):
         self.assertEqual(self.status()["stage"], "stopped")
         self.assertNotIn("diff", self.status())
 
+    def test_only_the_failed_stage_and_safe_log_identifier_reach_chat(self):
+        for step in ("setup", "proof", "tests", "prepare", "private failure"):
+            with self.subTest(step=step):
+                self.begin()
+                self.progress("stopped", checkStage=step, stopReason="private detail")
+                save_private(self.run / "checks.log", b"private host log contents")
+                self.proc.poll.return_value = 1
+                result = self.status()
+                expected = step if step in ("setup", "proof", "tests") else "interrupted"
+                self.assertEqual((result["stage"], result["reason"]), ("stopped", expected))
+                self.assertEqual(result.get("log"), self.run.name if step == "proof" else None)
+                self.assertFalse({"diff", "pr", "branch", "revision", "stopReason"} & result.keys())
+                self.assertNotIn("private", json.dumps(result))
+                self.assertIsNone(self.info("another-chat")["current"])
+
+    def test_a_missing_or_linked_log_never_gets_a_path_in_chat(self):
+        for linked in (False, True):
+            self.begin()
+            self.progress("stopped", checkStage="proof")
+            if linked:
+                (self.run / "checks.log").symlink_to(self.run / "progress.json")
+            self.proc.poll.return_value = 1
+            self.assertEqual(self.status()["reason"], "proof")
+            self.assertNotIn("log", self.status())
+
+    def test_cancelled_and_rejected_missions_have_distinct_terminal_reasons(self):
+        self.begin()
+        self.progress("stopped", checkStage=None, task=dict(reviewState="rejected"))
+        self.proc.poll.return_value = 1
+        self.assertEqual(self.status()["reason"], "review")
+        self.begin()
+        self.progress("verifying")
+        self.assertNotIn("reason", self.status(stop=True))
+        self.proc.poll.return_value = 1
+        self.assertEqual(self.status()["reason"], "cancelled")
+        self.assertNotIn("log", self.status())
+
     def test_disconnect_waits_for_child_cleanup(self):
         self.begin()
         self.host.close()

@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import secrets
 import signal
+import stat
 from subprocess import DEVNULL, Popen
 import sys
 import tempfile
@@ -163,6 +164,25 @@ def _checked_draft(folder, run, snapshot, diff, checked):
         return draft.decode()
 
 
+def _failure(folder, run, task, check):
+    """Send a fixed stage, never stderr, review text or a host-supplied path."""
+    if task.get("reviewState") == "rejected":
+        return dict(reason="review")
+    if task.get("reviewState") != "approved" or task.get("completed") != 4 or check not in ("setup", "proof", "tests"):
+        return dict(reason="interrupted")
+    # Keep path lookup local and bound to this run. No file contents cross
+    # the channel, including when a compiler message quotes the input.
+    if check == "proof" and DRAFT.fullmatch(run.name):
+        try:
+            meta = os.stat("checks.log", dir_fd=folder, follow_symlinks=False)
+        except OSError:
+            pass
+        else:
+            if stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1 and meta.st_uid == os.getuid() and not meta.st_mode & 0o077:
+                return dict(reason=check, log=run.name)
+    return dict(reason=check)
+
+
 class Job:
     def __init__(self, root, tenant, chat, token, base, files, goal):
         self.chat = chat
@@ -217,6 +237,8 @@ class Job:
         if (self.stopping or exit_code != 0 or stage != "ready" or not _matches(_REVISION, revision)
                 or revision == self.request["base"] or checked.get("completed") != 4
                 or checked.get("reviewState") != "approved"):
+            if exit_code and stage == "stopped" and not self.stopping:
+                details.update(_failure(folder, self.run, checked, check))
             return dict(details, stage="stopped")
         diff = read_private(folder, "change.diff", 2 * 1024 * 1024)
         if not diff or snapshot.get("diff") != diff.decode():
@@ -239,6 +261,8 @@ class Job:
         except (ValueError, OSError, RuntimeError):
             stage = "stopping" if self.stopping else "starting"
             progress = dict(stage="stopped" if exit_code is not None else stage)
+        if progress["stage"] == "stopped":
+            progress.setdefault("reason", "cancelled" if self.stopping else "interrupted")
         status = {**self.request, **progress}
         if exit_code is not None:
             self.result = status
