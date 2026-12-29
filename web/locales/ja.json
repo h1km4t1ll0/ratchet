@@ -688,6 +688,7 @@
   "Mission cancelled.": "ミッションをキャンセルしました。",
   "Mission setup failed.": "ミッションの準備に失敗しました。",
   "Rattle verification failed. Check the host log before starting another mission.": "Rattle の検証に失敗しました。次のミッションを開始する前に、ホストのログを確認してください。",
+  "Docker ran out of memory during the Rattle proof. Increase Docker memory before retrying verification.": "Rattle の証明中に Docker のメモリが不足しました。Docker に割り当てるメモリを増やしてから、検証を再試行してください。",
   "The offline engine tests failed.": "エンジンのオフラインテストに失敗しました。",
   "The proposal did not pass review.": "提案はレビューで承認されませんでした。",
   "The mission was interrupted.": "ミッションが中断されました。",

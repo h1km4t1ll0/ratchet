@@ -249,6 +249,8 @@ class Job:
                 or checked.get("reviewState") != "approved"):
             if exit_code and stage == "stopped" and not self.stopping:
                 details.update(chat_retry.failure(folder, self.run, checked, check))
+                if exit_code == 1 and details["reason"] == "proof" and snapshot.get("proofMemory") is True:
+                    details["proofMemory"] = True
             return dict(details, stage="stopped")
         diff = read_private(folder, "change.diff", 2 * 1024 * 1024)
         if not diff or snapshot.get("diff") != diff.decode():

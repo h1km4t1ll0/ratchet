@@ -170,6 +170,34 @@ class Retry(unittest.TestCase):
     def worker(self):
         chat_host.worker(self.root, self.run, io.BytesIO(self.payload))
 
+    def test_confirmed_proof_memory_failure_keeps_the_review_and_never_resubmits(self):
+        self.fail_original()
+        self.assertNotIn("proofMemory", self.status())
+        self.retry()
+
+        def exhausted(*args, on_stage):
+            on_stage("proof")
+            raise develop.ProofMemoryError("private diagnostic")
+
+        self.verify.side_effect = exhausted
+        with self.assertRaises(RuntimeError):
+            self.worker()
+        self.assertNotIn("proofMemory", self.status())
+        self.proc.poll.return_value = 1
+        failed = self.status()
+        self.assertEqual((failed["reason"], failed["canRecheck"], failed["proofMemory"]), ("proof", True, True))
+        self.assertNotIn("private", json.dumps(failed))
+        self.assertFalse({"diff", "pr", "revision", "branch"} & failed.keys())
+        self.assertEqual(self.launch.call_count, 2)
+        self.retry()
+        self.assertNotIn("proofMemory", self.current)
+        self.verify.side_effect = self.check
+        self.worker()
+        self.proc.poll.return_value = 0
+        done = self.status()
+        self.assertEqual(done["stage"], "ready")
+        self.assertNotIn("proofMemory", done)
+
     def test_explicit_recheck_preserves_original_across_failures_and_verified_release(self):
         self.fail_original("setup")
         original = {p.name: p.read_bytes() for p in self.original.iterdir() if p.is_file()}

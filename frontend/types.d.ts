@@ -207,6 +207,7 @@ export interface Mission {
   log?: string
   canRecheck?: boolean
   verificationInterrupted?: true
+  proofMemory?: true
   focused?: true
   recheck?: boolean
   restored?: true

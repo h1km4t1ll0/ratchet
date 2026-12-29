@@ -688,6 +688,7 @@
   "Mission cancelled.": "Mise byla zrušena.",
   "Mission setup failed.": "Misi se nepodařilo připravit.",
   "Rattle verification failed. Check the host log before starting another mission.": "Ověření v Rattle selhalo. Před spuštěním další mise zkontrolujte protokol na hostiteli.",
+  "Docker ran out of memory during the Rattle proof. Increase Docker memory before retrying verification.": "Během důkazu v Rattle došla Dockeru paměť. Než ověření zopakujete, přidělte Dockeru více paměti.",
   "The offline engine tests failed.": "Testy enginu bez připojení k síti selhaly.",
   "The proposal did not pass review.": "Návrh neprošel revizí.",
   "The mission was interrupted.": "Mise byla přerušena.",

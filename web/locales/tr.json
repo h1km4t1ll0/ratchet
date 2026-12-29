@@ -688,6 +688,7 @@
   "Mission cancelled.": "Görev iptal edildi.",
   "Mission setup failed.": "Görev hazırlığı başarısız oldu.",
   "Rattle verification failed. Check the host log before starting another mission.": "Rattle doğrulaması başarısız oldu. Başka bir görev başlatmadan önce ana makinedeki günlüğü kontrol edin.",
+  "Docker ran out of memory during the Rattle proof. Increase Docker memory before retrying verification.": "Rattle kanıtı sırasında Docker’ın belleği tükendi. Doğrulamayı yeniden denemeden önce Docker’a ayrılan belleği artırın.",
   "The offline engine tests failed.": "Çevrimdışı motor testleri başarısız oldu.",
   "The proposal did not pass review.": "Öneri incelemeden geçemedi.",
   "The mission was interrupted.": "Görev kesintiye uğradı.",

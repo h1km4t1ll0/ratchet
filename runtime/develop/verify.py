@@ -2,12 +2,14 @@
 
 import os
 from pathlib import Path
+import secrets
 import signal
 import subprocess
 import tempfile
 import time
 
 
+_PROOF_LABEL = "org.ratchet.proof"
 _STEPS = {
     "setup": "Proof kit setup",
     "interface": "Interface export",
@@ -26,6 +28,28 @@ core="--interface /proof/core.rti --codegen-interface /proof/core.rtc"
     --interface gate.rti --codegen-interface gate.rtc /src/main.rt
 test -s ratchet.rti && test -s ratchet.rtc
 """
+
+
+class ProofMemoryError(RuntimeError):
+    """Docker confirmed an out-of-memory event for this failed engine proof."""
+
+
+def _proof_oom(root, env, since, nonce):
+    # --rm can remove the container before the client exits. Query only the
+    # bounded event history for this proof, without copying events into the log.
+    # A relative zero-second end can truncate the current second and miss
+    # a kill immediately before exit. Supply an absolute fractional time.
+    command = [
+        "docker", "events", "--since", str(since), "--until", f"{time.time():.6f}",
+        "--filter", "type=container", "--filter", "event=oom", "--filter", f"label={_PROOF_LABEL}={nonce}",
+        "--format", '{{ index .Actor.Attributes "' + _PROOF_LABEL + '" }}',
+    ]
+    try:
+        events = subprocess.run(command, cwd=root, env=env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return events.returncode == 0 and events.stdout == (nonce + "\n").encode()
 
 
 def _cancel(child):
@@ -55,10 +79,11 @@ def verify(root: Path, checkout: Path, run: Path, mode: str, *, on_stage=None):
         raise ValueError("Choose interface or full verification.")
     env = {k: os.environ[k] for k in ("PATH", "HOME", "USER", "TMPDIR", "LANG") if k in os.environ}
     with (run / "checks.log").open("xb") as log, tempfile.TemporaryDirectory(dir=run) as tmp:
-        def check(stage, argv, timeout):
+        def check(stage, argv, timeout, *, proof_id=None):
             if on_stage is not None:
                 on_stage(stage)
             try:
+                since = int(time.time()) if proof_id else None
                 child = subprocess.Popen(argv, cwd=root, env=env, stdin=subprocess.DEVNULL,
                                          stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
                 try:
@@ -67,6 +92,9 @@ def verify(root: Path, checkout: Path, run: Path, mode: str, *, on_stage=None):
                     _cancel(child)
                     raise
                 if status:
+                    if proof_id and _proof_oom(root, env, since, proof_id):
+                        raise ProofMemoryError("Docker ran out of memory during the engine proof. "
+                                               "Increase Docker memory before retrying verification.")
                     raise subprocess.CalledProcessError(status, argv)
             except (OSError, subprocess.SubprocessError) as error:
                 reason = "timed out" if isinstance(error, subprocess.TimeoutExpired) else "failed"
@@ -89,8 +117,10 @@ def verify(root: Path, checkout: Path, run: Path, mode: str, *, on_stage=None):
             check("interface", command + ["--memory=720m", "--tmpfs", "/work:rw,size=80m,mode=1777",
                                           *image, "170s", "sh", "-ec", INTERFACE], 180)
             return
-        check("proof", command + ["-v", f"{root}/scripts/verify-engine:/verify:ro", "-v", f"{work}:/work",
-                                  *image, "2690s", "sh", "/verify"], 2700)
+        proof_id = secrets.token_hex(16)
+        check("proof", command + ["--label", f"{_PROOF_LABEL}={proof_id}",
+                                  "-v", f"{root}/scripts/verify-engine:/verify:ro", "-v", f"{work}:/work",
+                                  *image, "2690s", "sh", "/verify"], 2700, proof_id=proof_id)
         engine = work / "ratchet"
         if engine.is_symlink() or not engine.is_file() or not os.access(engine, os.X_OK):
             raise RuntimeError("The verdict did not produce an executable. Inspect checks.log in the run directory.")

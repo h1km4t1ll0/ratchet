@@ -688,6 +688,7 @@
   "Mission cancelled.": "Місію скасовано.",
   "Mission setup failed.": "Не вдалося підготувати місію.",
   "Rattle verification failed. Check the host log before starting another mission.": "Перевірку Rattle не пройдено. Перш ніж запускати іншу місію, перегляньте журнал на хості.",
+  "Docker ran out of memory during the Rattle proof. Increase Docker memory before retrying verification.": "Під час доведення Rattle для Docker забракло пам’яті. Перед повторною перевіркою виділіть Docker більше пам’яті.",
   "The offline engine tests failed.": "Тести рушія без доступу до мережі не пройдено.",
   "The proposal did not pass review.": "Пропозицію не схвалено під час огляду.",
   "The mission was interrupted.": "Місію перервано.",

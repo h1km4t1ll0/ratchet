@@ -688,6 +688,7 @@
   "Mission cancelled.": "Uppdraget har avbrutits på begäran.",
   "Mission setup failed.": "Det gick inte att förbereda uppdraget.",
   "Rattle verification failed. Check the host log before starting another mission.": "Rattle-kontrollen misslyckades. Kontrollera loggen på värddatorn innan du startar ett nytt uppdrag.",
+  "Docker ran out of memory during the Rattle proof. Increase Docker memory before retrying verification.": "Minnet för Docker tog slut under Rattle-beviset. Tilldela Docker mer minne innan du kör kontrollen igen.",
   "The offline engine tests failed.": "Motortesterna utan nätverksåtkomst misslyckades.",
   "The proposal did not pass review.": "Förslaget godkändes inte vid granskningen.",
   "The mission was interrupted.": "Uppdraget avbröts.",

@@ -688,6 +688,7 @@
   "Mission cancelled.": "Misja anulowana.",
   "Mission setup failed.": "Nie udało się przygotować misji.",
   "Rattle verification failed. Check the host log before starting another mission.": "Weryfikacja Rattle nie powiodła się. Przed rozpoczęciem kolejnej misji sprawdź dziennik na hoście.",
+  "Docker ran out of memory during the Rattle proof. Increase Docker memory before retrying verification.": "Podczas przeprowadzania dowodu w Rattle zabrakło pamięci dla Dockera. Przed ponowną weryfikacją przydziel Dockerowi więcej pamięci.",
   "The offline engine tests failed.": "Testy silnika bez dostępu do sieci nie powiodły się.",
   "The proposal did not pass review.": "Propozycja nie została zaakceptowana podczas przeglądu.",
   "The mission was interrupted.": "Misja została przerwana.",

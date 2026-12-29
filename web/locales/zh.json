@@ -688,6 +688,7 @@
   "Mission cancelled.": "任务已取消。",
   "Mission setup failed.": "任务准备失败。",
   "Rattle verification failed. Check the host log before starting another mission.": "Rattle 验证失败。请先查看主机日志，再启动其他任务。",
+  "Docker ran out of memory during the Rattle proof. Increase Docker memory before retrying verification.": "执行 Rattle 证明时，Docker 的内存已耗尽。请增加分配给 Docker 的内存后再重新验证。",
   "The offline engine tests failed.": "引擎离线测试未通过。",
   "The proposal did not pass review.": "提案未通过审查。",
   "The mission was interrupted.": "任务已中断。",

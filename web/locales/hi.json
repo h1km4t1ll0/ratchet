@@ -688,6 +688,7 @@
   "Mission cancelled.": "मिशन रद्द कर दिया गया।",
   "Mission setup failed.": "मिशन की तैयारी नहीं हो सकी।",
   "Rattle verification failed. Check the host log before starting another mission.": "Rattle की जाँच विफल रही। दूसरा मिशन शुरू करने से पहले होस्ट का लॉग देखें।",
+  "Docker ran out of memory during the Rattle proof. Increase Docker memory before retrying verification.": "Rattle के प्रमाण के दौरान Docker की मेमोरी खत्म हो गई। दोबारा जाँच करने से पहले Docker की मेमोरी बढ़ाएँ।",
   "The offline engine tests failed.": "इंजन के ऑफ़लाइन टेस्ट विफल रहे।",
   "The proposal did not pass review.": "समीक्षा में प्रस्ताव को मंज़ूरी नहीं मिली।",
   "The mission was interrupted.": "मिशन बीच में रुक गया।",

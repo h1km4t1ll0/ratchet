@@ -17,7 +17,7 @@ from checkout import Checkout, _head
 from failures import record_rejection
 from progress import Progress
 from session import HexSession, MISSION_WORKERS, MissionRejected, MissionStopped, check_stage, valid_worker_calls
-from verify import verify
+from verify import ProofMemoryError, verify
 
 
 def _unique(items):
@@ -334,8 +334,9 @@ def _finish(root, candidate, proposal, mode, progress, evidence, saved=None):
     if progress:
         try:
             verify(root, candidate.path, run, mode, on_stage=progress.checking)
-        except (KeyboardInterrupt, RuntimeError, OSError):
-            progress.update("stopped", retryDraft=evidence.retry_target(root, candidate, saved))
+        except (KeyboardInterrupt, RuntimeError, OSError) as error:
+            diagnostic = {"proofMemory": True} if isinstance(error, ProofMemoryError) else {}
+            progress.update("stopped", retryDraft=evidence.retry_target(root, candidate, saved), **diagnostic)
             raise
         progress.update(checkStage=None)
     else:

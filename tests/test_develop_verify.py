@@ -3,6 +3,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import secrets
 import signal
 import subprocess
 import tempfile
@@ -15,6 +16,10 @@ MODULE = Path(__file__).resolve().parents[1] / "runtime/develop/verify.py"
 spec = importlib.util.spec_from_file_location("develop_verify", MODULE)
 verifier = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(verifier)
+
+NONCE = "e9" * 16
+LABEL = "org.ratchet.proof=" + NONCE
+EVENT = (NONCE + "\n").encode()
 
 
 class Verification(unittest.TestCase):
@@ -36,6 +41,8 @@ class Verification(unittest.TestCase):
         self.failure = None
         self.children = []
         self.spawn = self.mock(verifier.subprocess, "Popen", side_effect=self.invoke)
+        self.events = self.mock(verifier.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b""))
+        self.random_label = self.mock(secrets, "token_hex", return_value=NONCE)
         self.kill = self.mock(verifier.os, "killpg")
         self.pause = self.mock(time, "sleep")
 
@@ -128,6 +135,7 @@ class Verification(unittest.TestCase):
                 self.verify(mode, on_stage=observe)
                 self.assertEqual(stages, expected)
                 self.assertEqual(self.spawn.call_count, len(stages))
+                self.events.assert_not_called()
                 self.spawn.reset_mock()
                 self.log.unlink()
                 self.commands.clear()
@@ -142,6 +150,7 @@ class Verification(unittest.TestCase):
                 self.assertEqual(stages, ["setup", "proof"])
                 self.assertEqual(len(self.commands), 2)
                 self.assertFalse(self.output.parent.exists())
+                self.events.assert_not_called()
                 self.log.unlink()
                 self.commands.clear()
 
@@ -161,12 +170,85 @@ class Verification(unittest.TestCase):
                 with self.assertRaises(RuntimeError) as failure:
                     self.verify("interface" if "interface" in expected else "full", on_stage=stages.append)
                 self.assertEqual(str(failure.exception), message + ". Inspect checks.log in the run directory.")
+                self.assertIs(type(failure.exception), RuntimeError)
+                self.assertEqual(self.events.call_count, int(expected[-1] == "proof" and
+                                                            isinstance(error, subprocess.CalledProcessError)))
+                self.events.reset_mock()
                 self.assertEqual(stages, expected)
                 self.assertEqual(self.spawn.call_count, stage)
                 self.spawn.reset_mock()
                 self.assertEqual(self.log.read_text().splitlines()[-1], f"step {stage}")
                 if self.output:
                     self.assertFalse(self.output.parent.exists())
+                self.log.unlink()
+                self.commands.clear()
+
+    def test_only_a_matching_docker_event_confirms_a_proof_memory_failure(self):
+        self.failure = (2, subprocess.CalledProcessError(1, ["proof"]))
+        self.events.return_value = subprocess.CompletedProcess([], 0, EVENT)
+        stages = []
+        with patch.object(time, "time", return_value=1729201112.98), self.assertRaises(RuntimeError) as error:
+            self.verify(on_stage=stages.append)
+        self.assertIs(type(error.exception), verifier.ProofMemoryError)
+        self.assertIn("Docker", str(error.exception))
+        self.assertIn("memory", str(error.exception))
+        self.assertNotIn(NONCE, str(error.exception))
+        self.assertEqual(stages, ["setup", "proof"])
+        self.assertEqual(self.spawn.call_count, 2)
+        self.random_label.assert_called_once_with(16)
+        self.assertIn(LABEL, self.commands[-1][0])
+        self.events.assert_called_once()
+        argv, = self.events.call_args.args
+        self.assertEqual(argv, [
+            "docker", "events", "--since", "1729201112", "--until", "1729201112.980000",
+            "--filter", "type=container", "--filter", "event=oom", "--filter", "label=" + LABEL,
+            "--format", '{{ index .Actor.Attributes "org.ratchet.proof" }}',
+        ])
+        options = self.events.call_args.kwargs
+        self.assertEqual(options["cwd"], self.root)
+        self.assertEqual(options["env"], self.spawn.call_args.kwargs["env"])
+        self.assertEqual(options["stdin"], subprocess.DEVNULL)
+        self.assertEqual(options["stdout"], subprocess.PIPE)
+        self.assertEqual(options["stderr"], subprocess.DEVNULL)
+        self.assertTrue(0 < options["timeout"] <= 5)
+        self.assertFalse(options.get("shell"))
+        self.assertEqual(self.log.read_bytes(), b"step 1\nstep 2\n")
+        self.assertFalse(self.output.parent.exists())
+        self.kill.assert_not_called()
+
+    def test_another_proof_cannot_reuse_a_previous_memory_event(self):
+        self.random_label.side_effect = [NONCE, "c1" * 16]
+        self.failure = (2, subprocess.CalledProcessError(137, ["proof"]))
+        self.events.return_value = subprocess.CompletedProcess([], 0, EVENT)
+        for expected in (verifier.ProofMemoryError, RuntimeError):
+            with self.assertRaises(RuntimeError) as error:
+                self.verify()
+            self.assertIs(type(error.exception), expected)
+            self.assertFalse(self.output.parent.exists())
+            self.log.unlink()
+            self.commands.clear()
+        self.assertEqual(self.events.call_count, 2)
+        self.assertIn("label=" + LABEL, self.events.call_args_list[0].args[0])
+        self.assertIn("label=org.ratchet.proof=" + "c1" * 16, self.events.call_args_list[1].args[0])
+
+    def test_exit_137_with_missing_or_ambiguous_evidence_stays_a_generic_proof_failure(self):
+        self.failure = (2, subprocess.CalledProcessError(137, ["private"]))
+        for result in (b"", b"oom\n", b"killed, out of memory\n", EVENT.strip(), EVENT + b"\n",
+                       EVENT + b"private\n", b"private " + EVENT, b"\xff\n",
+                       subprocess.CompletedProcess([], 1, EVENT), OSError("private error"),
+                       subprocess.TimeoutExpired(["private"], 5, output=EVENT)):
+            with self.subTest(result=result):
+                self.events.side_effect = result if isinstance(result, BaseException) else None
+                self.events.return_value = subprocess.CompletedProcess([], 0, result) if isinstance(result, bytes) else result
+                with self.assertRaises(RuntimeError) as error:
+                    self.verify()
+                self.assertIs(type(error.exception), RuntimeError)
+                self.assertEqual(str(error.exception), "Engine proof and verdict failed. Inspect checks.log in the run directory.")
+                self.assertEqual(self.log.read_bytes(), b"step 1\nstep 2\n")
+                self.assertFalse(self.output.parent.exists())
+                self.assertEqual(len(self.commands), 2)
+                self.events.assert_called_once()
+                self.events.reset_mock()
                 self.log.unlink()
                 self.commands.clear()
 
@@ -179,6 +261,7 @@ class Verification(unittest.TestCase):
                     self.verify(on_stage=stages.append)
                 self.assertEqual(stages, ["setup", "proof", "tests"][:stage])
                 self.assertEqual(len(self.commands), stage)
+                self.events.assert_not_called()
                 active = self.children[-1]
                 self.assertEqual(self.kill.call_args_list, [
                     call(active.pid, signal.SIGTERM), call(active.pid, signal.SIGKILL),
@@ -243,6 +326,8 @@ class Verification(unittest.TestCase):
 
     def test_interface_only_exports_both_interfaces_in_memory(self):
         self.verify("interface")
+        self.random_label.assert_not_called()
+        self.events.assert_not_called()
         self.assertEqual(self.commands, [
             (["scripts/proof-kit"], 900),
             (self.docker() + ["--memory=720m", "--tmpfs", "/work:rw,size=80m,mode=1777",
@@ -262,7 +347,7 @@ class Verification(unittest.TestCase):
         self.verify()
         self.assertEqual(self.commands, [
             (["scripts/proof-kit"], 900),
-            (self.docker() + ["-v", f"{self.root}/scripts/verify-engine:/verify:ro",
+            (self.docker() + ["--label", LABEL, "-v", f"{self.root}/scripts/verify-engine:/verify:ro",
                               "-v", f"{self.output.parent}:/work", "ubuntu:24.04",
                               "timeout", "--kill-after=5s", "2690s", "sh", "/verify"], 2700),
             (["sh", "tests/offline-engine.sh", "--engine", str(self.output)], 1200),

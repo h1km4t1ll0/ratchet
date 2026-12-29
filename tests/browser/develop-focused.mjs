@@ -213,7 +213,7 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
       { [file]: 4097 }, { 'src/unlisted.rt': 5 }]) await rejected()
     limits = focusBytes
     for (const invalid of [
-      { focused: 'true' }, { focused: undefined }, { files: info.files }, { task: undefined },
+      { focused: 'true' }, { focused: undefined }, { files: info.files }, { task: undefined }, { proofMemory: true },
       ...[{ phases: 4 }, { completed: 0 }, { callLimit: 16 }, { callsUsed: 5 }, { reviewState: 'checking' },
         { partner: 3 }, { workerCalls: [1, 0, 0, 0, 1] }, { workerCalls: [0, 0, 0, 2, 0] },
         { phaseUsage: [{ ...usage, reportedTokens: 42 }] }].map(change => ({ task: { ...task, ...change } })),
@@ -222,11 +222,19 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
       await rejected()
     }
 
-    current = { ...failed, restored: true, restoredFrom: '5'.repeat(32) }
+    for (const invalid of [{ proofMemory: 1 }, { reason: 'setup' }, { checkStage: 'tests' }]) {
+      current = { ...failed, proofMemory: true, ...invalid }
+      await rejected()
+    }
+    current = { ...failed, proofMemory: true, restored: true, restoredFrom: '5'.repeat(32) }
     const request = { op: 'developRecheck', id, run: current.run, confirmed: true }
     const retryRun = '6'.repeat(32)
     answer = { ...ordinary, run: retryRun, recheck: true }
     await open()
+    await dialog.getByText(/Docker ran out of memory during the Rattle proof/).waitFor()
+    assert.doesNotMatch(await dialog.innerText(), /Rattle verification failed/)
+    assert.deepEqual(writes, [])
+    await milestones(dialog, ['Saved', 'Approved', 'Error', 'Not confirmed'], pair)
     await retry.click()
     await dialog.getByText(/Retry unconfirmed/).waitFor()
     assert.deepEqual(writes.splice(0), [request])

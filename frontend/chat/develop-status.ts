@@ -102,6 +102,8 @@ export function matches(m: Mission, scope: Scope, fromInfo = false) {
   // Only an explicit lookup can recover reviewed work. A restored ID
   // never authorizes a live status, stop or retry response.
   if (m.verificationInterrupted !== undefined && !savedInterruption(m)) return false
+  if (m.proofMemory !== undefined && (m.proofMemory !== true || m.stage !== 'stopped' ||
+      m.reason !== 'proof' || m.checkStage !== 'proof' || !reviewed(m))) return false
   if (m.restored !== undefined || m.restoredFrom !== undefined) {
     if (!fromInfo || m.restored !== true || !m.restoredFrom || !runId(m.restoredFrom) || m.restoredFrom === m.run ||
         !reviewed(m)) return false

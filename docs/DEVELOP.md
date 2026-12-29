@@ -41,6 +41,8 @@ The development bridge reads Docker's total memory once when it starts. With les
 
 The warning leaves your settings and approval rules unchanged. To change Docker memory, do so before starting a mission and reconnect the bridge afterward. Restarting Docker during a mission interrupts the worker.
 
+If Docker reports an out-of-memory event for this proof container, the chat identifies the memory failure. An exit code alone is inconclusive. A missing event leaves the general verification error in place. If **Retry verification** is available, increase Docker memory first, reconnect the bridge and use the saved change. The retry spends no model calls.
+
 ### Retry verification without spending more calls
 
 After fixing a setup, proof environment or test infrastructure issue, choose **Retry verification** in the original chat. Hex reconstructs the reviewed change in a fresh checkout, checks the exact diff, then runs the full Rattle theorem, executable verdict and offline tests again. The displayed model usage belongs to the original mission. A retry uses local resources and makes no new Codex calls.

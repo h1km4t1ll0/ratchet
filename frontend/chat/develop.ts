@@ -46,7 +46,8 @@ function tokens({ meteredCalls: measured, reportedTokens: count, callsUsed: call
   return `<span>${tr('Reported tokens')} · ${h(count.toLocaleString(locale))}${partial}</span>`
 }
 
-function stopReason(reason: Mission['reason']) {
+function stopReason(reason: Mission['reason'], proofMemory?: true) {
+  if (proofMemory) return tr('Docker ran out of memory during the Rattle proof. Increase Docker memory before retrying verification.')
   switch (reason) {
     case 'cancelled': return tr('Mission cancelled.')
     case 'setup': return tr('Mission setup failed.')
@@ -58,10 +59,10 @@ function stopReason(reason: Mission['reason']) {
   }
 }
 
-function stopped({ reason, log, verificationInterrupted }: Mission, tenant: string) {
+function stopped({ reason, log, verificationInterrupted, proofMemory }: Mission, tenant: string) {
   const label = verificationInterrupted
     ? tr('The bridge disconnected during verification. The reviewed change is saved.')
-    : stopReason(reason)
+    : stopReason(reason, proofMemory)
   if (!label) return ''
   // Accept a single draft identifier. The workspace belongs to this login.
   const path = reason === 'proof' && typeof tenant === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(tenant) &&
