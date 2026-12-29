@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "runtime/develop"))
 import recovery
 from artifacts import DRAFT, save_private
-from checkout import Checkout, _head
+from checkout import Checkout, _head, line_counts
 from failures import record_rejection
 from progress import Progress
 from session import HexSession, MISSION_WORKERS, MissionRejected, MissionStopped, check_stage, valid_worker_calls
@@ -337,7 +337,9 @@ def _finish(root, candidate, proposal, mode, progress, evidence, saved=None):
             progress.update("stopped", retryDraft=evidence.retry_target(root, candidate, saved))
         raise
     if progress:
-        progress.update("verifying", checkStage=None, title=proposal["title"], summary=proposal["summary"], diff=diff)
+        stats = line_counts(candidate.path, candidate.base, candidate.files, diff)
+        progress.update("verifying", checkStage=None, title=proposal["title"], summary=proposal["summary"],
+                        diff=diff, patchStats=stats)
     print(f"Checking the proposed change ({mode})...", flush=True)
     if progress:
         try:

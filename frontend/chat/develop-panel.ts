@@ -3,6 +3,19 @@ import { icon } from '../art.js'
 import { h } from '../controls.js'
 import { find, required } from '../dom.js'
 import { tr } from '../i18n.js'
+import { changedFiles } from './develop-status.js'
+
+export function patchSummary(m: Mission) {
+  const rows = changedFiles(m)
+  if (!rows.length) return ''
+  const counts = (add: number, remove: number) => `<b class="good">+${add}</b><b class="danger">−${remove}</b>`
+  const added = rows.reduce((sum, row) => sum + row.added, 0)
+  const removed = rows.reduce((sum, row) => sum + row.removed, 0)
+  const summary = `<span>${icon('edit', 15)}${h(tr('Changed files'))} · ${rows.length}</span>${counts(added, removed)}`
+  if (m.files.length === 1) return `<div class="develop-stats">${summary}</div>`
+  return `<details class="develop-stats"><summary>${summary}</summary>
+    ${rows.map(row => `<div><code>${h(row.path)}</code>${counts(row.added, row.removed)}</div>`).join('')}</details>`
+}
 
 export function headline({ stage, task, checkStage, recheck, focused }: Mission) {
   if (stage === 'ready') return tr('Rattle checks passed')

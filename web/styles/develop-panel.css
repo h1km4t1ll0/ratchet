@@ -301,6 +301,28 @@
 #developPanel #develop dd { margin: 0 }
 #developPanel #develop dd + dt { margin-top: 8px }
 #developPanel #develop .develop-diff summary { gap: 5px 8px }
+#developPanel #develop .develop-stats {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid #ffffff20;
+  border-radius: 10px;
+  background: #1c1e22;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#developPanel #develop :is(div.develop-stats, .develop-stats > div, .develop-stats summary) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#developPanel #develop .develop-stats :is(span,code) {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+#developPanel .develop-stats span { display: flex; align-items: center; gap: 7px }
+#developPanel .develop-stats svg { color: var(--hot); flex: none }
+#developPanel .develop-stats > div { margin-top: 9px }
 #developPanel .develop-diff summary small { margin-right: auto }
 #developPanel #develop code {
   font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

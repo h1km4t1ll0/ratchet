@@ -37,6 +37,26 @@ def _git(directory, *args, data=b""):
         raise ValueError(f"Local Git operation failed ({args[0]}).") from error
 
 
+def line_counts(path, base, files, reviewed):
+    """Return only line counts in scope order for the exact reviewed patch."""
+    try:
+        raw = _git(path, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames",
+                   "--numstat", "-z", "--patch", base, "--", *files)
+        stats, separator, patch = raw.partition(b"\0\0")
+        if not separator or patch != reviewed.encode():
+            return None
+        rows = {}
+        for record in stats.decode().split("\0"):
+            added, removed, name = record.split("\t")
+            if name in rows or name not in files or not added.isdecimal() or not removed.isdecimal():
+                return None
+            rows[name] = [int(added), int(removed)]
+        return [rows.get(name, [0, 0]) for name in files]
+    except ValueError:
+        # A missing optional preview never changes the verification result.
+        return None
+
+
 def _head(root):
     if Path(os.fsdecode(_git(root, "rev-parse", "--show-toplevel").rstrip(b"\n"))) != root:
         raise ValueError("Expected the repository root.")

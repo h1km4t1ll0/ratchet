@@ -215,6 +215,7 @@ export interface Mission {
   proofMemory?: true
   elapsedSeconds?: number
   workerDelayed?: true
+  patchStats?: [number, number][]
   focused?: true
   recheck?: boolean
   restored?: true

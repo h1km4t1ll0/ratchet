@@ -54,6 +54,20 @@ class ProtectedCheckout(unittest.TestCase):
         self.run = self.root / "build" / "develop" / "test-001"
         self.run.mkdir(parents=True)
 
+    def test_patch_counts_use_the_reviewed_bytes_and_requested_order(self):
+        candidate = Checkout(self.root, self.run, [OTHER, MAIN])
+        candidate.apply([edit(replacement="+++ looks like a header\n--- also code")])
+        approved = candidate.diff()
+        def measure():
+            return checkout.line_counts(candidate.path, candidate.base, candidate.files, approved)
+        self.assertEqual(measure(), [[0, 0], [2, 1]])
+        self.assertEqual(candidate.diff(), approved)
+        candidate.apply([edit("ababa", "changed", OTHER)])
+        self.assertIsNone(measure())
+        approved = candidate.diff()
+        self.assertEqual(measure(), [[1, 1], [2, 1]])
+        self.assertIsNone(checkout.line_counts(candidate.path, candidate.base, [MAIN], approved))
+
     def test_exact_head_and_fetchable_branch_leave_the_dirty_source_untouched(self):
         git(self.root, "remote", "add", "origin", "https://dummy:private@host.invalid/repo")
         (self.root / MAIN).write_text("uncommitted source\n")

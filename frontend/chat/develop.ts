@@ -8,7 +8,7 @@ import { h } from '../controls.js'
 import { required, find, errorMessage } from '../dom.js'
 import { selectQuantity } from '../hex/event-result.js'
 import { bridgeSetup, missionForm, pinned } from './develop-form.js'
-import { developmentPanel, headline } from './develop-panel.js'
+import { developmentPanel, headline, patchSummary } from './develop-panel.js'
 import { missionBookmark } from './develop-bookmark.js'
 import { advances, callLimit, canRecheck, evidence, focusedSteps, follows, matches, phases, reconnect, terminal,
   validInfo, type Scope } from './develop-status.js'
@@ -355,13 +355,15 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
       root.scrollTop = 0
       bookmark.remember(id, first.restoredFrom ?? first.run)
       root.innerHTML = `<div role="status"></div><div class="develop-warning" role="alert"></div>
-        <div class="hex-progress"></div>
+        <div data-patch></div><div class="hex-progress"></div>
         <div class="develop-result"></div>
         <div class="develop-goal">${h(first.goal)}</div>
         <div class="develop-files">${first.files.map(path => `<code>${h(path)}</code>`).join('')}</div>
         ${pinned(first.base)}
         <div class="develop-actions"><button type="button" class="secondary">${icon('stop', 16)}${tr('Stop')}</button></div>`
       const status = required('[role=status]', root)
+      const patch = required('[data-patch]', root)
+      let patchMarkup = ''
       const phases = required('.hex-progress', root)
       const warning = required('[role=alert]', root)
       const stop = required<HTMLButtonElement>('button', root)
@@ -388,6 +390,11 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
         if (paused) stop.innerHTML = stopLabel
         paused = false
         showMissionProgress(phases, m)
+        const summary = patchSummary(m)
+        if (summary !== patchMarkup) {
+          patch.innerHTML = summary
+          patchMarkup = summary
+        }
         panel.elapsed(m.elapsedSeconds)
         const late = m.workerDelayed === true && !terminal(m) && m.stage !== 'stopping'
         updateStatus(late)

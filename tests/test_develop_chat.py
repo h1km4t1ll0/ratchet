@@ -322,6 +322,7 @@ class Host(unittest.TestCase):
             self.assertEqual((checkout / FILES[0]).read_text(), "replacement\n")
             on_stage("proof")
             self.assertEqual(self.status()["checkStage"], "proof")
+            self.assertEqual(self.status()["patchStats"], [[1, 1]])
             self.assertNotIn("diff", self.status())
             self.assertNotIn("pr", self.status())
 

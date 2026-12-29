@@ -100,6 +100,27 @@ class Shutdown(unittest.TestCase):
         fx.ask(fx.request(confirmed=False), fail=True)
         fx.verify.assert_not_called()
 
+    def test_only_numeric_patch_counts_can_cross_during_verification(self):
+        self.running()
+        path = self.fx.run / "progress.json"
+        original = json.loads(path.read_bytes())
+        def publish(**changes):
+            save_private(path, json.dumps(dict(original, **changes)).encode())
+        for value in ([[2, 1]], [[True, 1]], [], [[0, 0]], [[0, -1]], [[65537, 0]], [[1, 1, "private"]],
+                      [[1, 2], [3, 4]], ["private"], [{"removed": 1}], None):
+            with self.subTest(value=value):
+                publish(patchStats=value)
+                state = self.fx.status()
+                self.assertEqual(state.get("patchStats"), [[2, 1]] if value == [[2, 1]] else None)
+                self.assertEqual(state["stage"], "verifying")
+                self.assertFalse({"diff", "pr", "title", "summary"} & state.keys())
+                self.assertNotIn("private", json.dumps(state))
+        for stage in ("starting", "mission", "applying", "stopping", "ready", "stopped"):
+            publish(stage=stage, patchStats=[[2, 1]])
+            self.assertNotIn("patchStats", self.fx.status())
+        publish(patchStats=[[2, 1]], task=dict(original["task"], completed=3, reviewState="checking"))
+        self.assertNotIn("patchStats", self.fx.status())
+
     def test_interrupted_proof_requires_explicit_retry_then_releases_only_verified_draft(self):
         self.running()
         self.restore("proof")

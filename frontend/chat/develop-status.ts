@@ -10,6 +10,17 @@ export const phases = (m: Mission) => m.focused ? 1 : 4
 export const callLimit = (m: Mission) => m.focused ? 4 : 16
 const reviewed = (m: Mission) => m.task?.completed === phases(m) && m.task.reviewState === 'approved'
 
+// Only numeric pairs cross the bridge during checks. Each position
+// refers to a file already authorized for this exact mission.
+export function changedFiles(m: Mission) {
+  const rows = m.patchStats
+  if (m.stage !== 'verifying' || !reviewed(m) || !Array.isArray(rows) || rows.length !== m.files.length ||
+      rows.some(row => !Array.isArray(row) || row.length !== 2 ||
+        row.some(n => !Number.isInteger(n) || n < 0 || n > 65536))) return []
+  return rows.map(([added, removed], index) => ({ path: m.files[index], added, removed }))
+    .filter(row => row.added || row.removed)
+}
+
 // The last agent phase can finish long before the host verifies its
 // patch. Only a validated ready receipt confirms the full set of checks.
 export function evidence(m: Mission, paused: boolean) {

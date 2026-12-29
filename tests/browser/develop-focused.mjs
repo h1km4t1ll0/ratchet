@@ -35,6 +35,13 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
   const costs = split(row(1, 1, 1000), row(1, 1, 234))
   const measured = { ...task, workerUsage: costs }
   const checking = { ...scope, focused: true, stage: 'verifying', checkStage: 'proof', task }
+  const patchStats = [[3, 2]]
+  const stats = dialog.locator('.develop-stats')
+  const label = '<img data-fake>Untrusted patch label'
+  const noPreview = async () => {
+    assert.equal(await dialog.locator('.develop-pr,.develop-diff,[data-fake]').count(), 0)
+    assert.doesNotMatch(await dialog.textContent(), /Untrusted patch label|Unreleased source|Unreleased PR/)
+  }
   const ready = { ...scope, focused: true, task, stage: 'ready', branch: 'hex/draft-focused',
     revision: 'f'.repeat(40), pr: 'Verified change' }
   const failed = { ...checking, stage: 'stopped', reason: 'proof', canRecheck: true }
@@ -148,7 +155,7 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
     await dialog.getByText(/Start unconfirmed/).waitFor()
     assert.deepEqual(writes.splice(0), [{ ...start, focused: true }])
     await close()
-    answer = status = { ...checking, stage: 'mission', elapsedSeconds: 58,
+    answer = status = { ...checking, stage: 'mission', elapsedSeconds: 58, patchStats,
       task: { ...task, completed: 0, reviewState: 'checking' } }
     await choose()
     await submit.click()
@@ -160,6 +167,7 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
     const pair = ['1 / 2', '1 / 2']
     const passed = ['Saved', 'Approved', 'Passed', 'Passed']
     await milestones(dialog, ['Saved', 'Working', 'Pending', 'Pending'], pair)
+    assert.ok(await stats.isHidden())
     const activeStep = await dialog.locator('[aria-current=step]').elementHandle()
     const elapsed = dialog.locator('time')
     assert.equal(await elapsed.innerText(), '00:58')
@@ -189,26 +197,86 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
     assert.ok(await stop.isEnabled())
     assert.ok(await spend.evaluate(el => el.open))
     await fits()
-    status = { ...checking, elapsedSeconds: 3669 }
+    // Display validated counts during verification. Even a parseable diff
+    // and PR in the same response are private until the ready receipt.
+    const preview = { ...checking, patchStats, label, pr: 'Unreleased PR',
+      diff: 'diff --git a/' + file + ' b/' + file + '\n--- a/' + file + '\n+++ b/' + file +
+        '\n@@ -1,2 +1,3 @@\n-a\n-b\n+Unreleased source\n+b\n+c\n' }
+    status = { ...preview, elapsedSeconds: 3669 }
     await dialog.locator('[data-check=proof][aria-current=step]').waitFor()
     assert.equal(await elapsed.innerText(), '1:01:09')
     assert.equal(await dialog.locator('[role=alert]').innerText(), '')
     await milestones(dialog, ['Saved', 'Approved', 'Working', 'Pending'], pair)
+    assert.ok(await stats.isVisible())
+    assert.match(await stats.innerText(), /Changed files · 1.*\+3.*−2/s)
+    await noPreview()
+    await fits()
+    const counts = await stats.elementHandle()
+    status = { ...preview, elapsedSeconds: 3670 }
+    await dialog.getByText('1:01:10', { exact: true }).waitFor()
+    assert.ok(await counts.evaluate(node => node.isConnected), 'An elapsed-time poll replaced unchanged patch counts')
     assert.ok(await spend.evaluate(el => el.open))
-    status = { ...checking, checkStage: 'tests', elapsedSeconds: '<img data-fake>' }
+    status = { ...preview, checkStage: 'tests', elapsedSeconds: '<img data-fake>' }
     await dialog.locator('[data-check=tests][aria-current=step]').waitFor()
     assert.ok(await elapsed.isHidden())
     assert.equal(await dialog.locator('[data-fake]').count(), 0)
     await milestones(dialog, ['Saved', 'Approved', 'Not confirmed', 'Working'], pair)
-    status = { ...ready, elapsedSeconds: 90000 }
+    assert.match(await stats.innerText(), /Changed files · 1.*\+3.*−2/s)
+    await noPreview()
+    status = { ...ready, elapsedSeconds: 90000, patchStats }
     await dialog.getByText('Rattle checks passed', { exact: true }).first().waitFor()
     assert.equal(await elapsed.innerText(), '25:00:00')
     await milestones(dialog, passed, pair)
+    assert.ok(await stats.isHidden())
     assert.match(await header.innerText(), /2 \/ 4/)
     assert.equal(await dialog.locator('.develop-pr [role=region]').textContent(), ready.pr)
     await close()
 
     await page.setViewportSize({ width: 1280, height: 800 })
+    current = status = preview
+    await open()
+    await stats.waitFor()
+    await noPreview()
+    status = { ...failed, patchStats }
+    await retry.waitFor()
+    assert.ok(await stats.isHidden())
+    assert.doesNotMatch(await dialog.innerText(), /Changed files/)
+    await noPreview()
+    await close()
+
+    // Stats are display-only. Invalid rows cannot disable Stop, name a
+    // file, expose a preview or authorize a different mission.
+    for (const extra of [
+      { stage: 'applying' }, { task: undefined }, { task: { ...task, completed: 0 } },
+      { task: { ...task, completed: 0, reviewState: 'checking' } },
+      ...[null, [], [[1, true]], [[0, 0]], [[1, 0], [1, 0]], [[1, -1]], [[0.5, 1]],
+        [[65537, 0]], [[0, 65537]], [[label, 2]], [[3, 2, label]], [{ added: 3, removed: 2, label }]]
+        .map(patchStats => ({ patchStats })),
+    ]) {
+      current = status = { ...preview, ...extra }
+      await open()
+      await stop.waitFor()
+      assert.ok(await stop.isEnabled())
+      assert.ok(await stats.isHidden())
+      assert.doesNotMatch(await dialog.innerText(), /Changed files/)
+      await noPreview()
+      await close()
+    }
+    assert.deepEqual(writes, [])
+    // A selection is not a change. Use only the affected file from the
+    // original allowlist and keep the disclosure open through a phase change.
+    current = status = { ...scope, stage: 'verifying', checkStage: 'proof', files: info.files,
+      task: { completed: 4, callLimit: 16, reviewState: 'approved', ...row(5, 5, 111), workerCalls: [1, 1, 1, 1, 1] },
+      patchStats: [[0, 0], [9, 3]] }
+    await open()
+    await stats.locator('summary').click()
+    assert.deepEqual(await stats.locator('code').allTextContents(), [info.files[1]])
+    assert.match(await stats.locator('summary').innerText(), /Changed files · 1.*\+9.*−3/s)
+    await fits()
+    status = { ...current, checkStage: 'tests' }
+    await dialog.getByRole('heading', { name: 'Offline engine tests', exact: true }).waitFor()
+    assert.ok(await stats.evaluate(el => el.open))
+    await close()
     // Review can finish just before the worker publishes its one report.
     // Surface approval without issuing a verdict or inventing a second phase.
     current = status = { ...checking, stage: 'mission', task: { ...task, completed: 0 } }
