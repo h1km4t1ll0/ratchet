@@ -708,6 +708,8 @@
   "Retry unconfirmed. Check status before trying again.": "दोबारा जाँच शुरू होने की पुष्टि नहीं हुई। फिर से कोशिश करने से पहले स्थिति जाँचें।",
   "Private branch": "निजी ब्रांच",
   "Draft revision": "ड्राफ्ट का रिविज़न",
+  "Expand review": "समीक्षा का पैनल बड़ा करें",
+  "Exit expanded view": "बड़े व्यू से बाहर निकलें",
   "PR draft": "PR का मसौदा",
   "Changed files": "बदली गई फ़ाइलें",
   "View diff": "बदलाव देखें",

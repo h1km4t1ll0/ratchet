@@ -708,6 +708,8 @@
   "Retry unconfirmed. Check status before trying again.": "Opakování ověření se nepodařilo potvrdit. Než to zkusíte znovu, zkontrolujte stav.",
   "Private branch": "Soukromá větev",
   "Draft revision": "Revize konceptu",
+  "Expand review": "Zvětšit náhled změn",
+  "Exit expanded view": "Ukončit zvětšené zobrazení",
   "PR draft": "Návrh PR",
   "Changed files": "Změněné soubory",
   "View diff": "Zobrazit změny",

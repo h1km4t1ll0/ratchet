@@ -708,6 +708,8 @@
   "Retry unconfirmed. Check status before trying again.": "Det nya försöket har inte bekräftats. Kontrollera statusen innan du försöker igen.",
   "Private branch": "Privat gren",
   "Draft revision": "Utkastets revision",
+  "Expand review": "Förstora granskningsvyn",
+  "Exit expanded view": "Lämna förstorad vy",
   "PR draft": "PR-utkast",
   "Changed files": "Ändrade filer",
   "View diff": "Visa ändringar",

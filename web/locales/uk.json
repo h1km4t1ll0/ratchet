@@ -708,6 +708,8 @@
   "Retry unconfirmed. Check status before trying again.": "Повторний запуск перевірки не підтверджено. Перед новою спробою перевірте статус місії.",
   "Private branch": "Приватна гілка",
   "Draft revision": "Версія чернетки",
+  "Expand review": "Розгорнути панель огляду змін",
+  "Exit expanded view": "Вийти з розгорнутого режиму",
   "PR draft": "Чернетка PR",
   "Changed files": "Змінені файли",
   "View diff": "Переглянути зміни",

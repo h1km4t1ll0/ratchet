@@ -1,4 +1,6 @@
 const paths: Record<string, string> = {
+  expand: 'M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7',
+  shrink: 'M20 10h-6V4m0 6 7-7M4 14h6v6m0-6-7 7',
   table: 'M3 4h18v16H3zM3 9h18M3 14h18M10 9v11',
   monitor: 'M3 4h18v13H3zM12 17v4M8 21h8',
   link: 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',

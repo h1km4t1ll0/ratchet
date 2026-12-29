@@ -4,9 +4,78 @@ import { base } from './fixture.mjs'
 const key = 'ratchet.development'
 const note = 'Recovered from a previous connection. Nothing was restarted.'
 
+// Both disclosures have been opened from the chat. The review should
+// move the existing dialog, preserving the original content and controls.
+async function checkExpandedReview(page, panel, restored, fits) {
+  const size = page.viewportSize()
+  const header = panel.locator('header')
+  const expand = header.getByRole('button', { name: 'Expand review', exact: true })
+  const exit = header.getByRole('button', { name: 'Exit expanded view', exact: true })
+  const originals = await panel.evaluateHandle(node => ({
+    node, diff: node.querySelector('.develop-diff'), pr: node.querySelector('.develop-pr'),
+    source: node.querySelector('.develop-diff pre'), draft: node.querySelector('.develop-pr [role=region]'),
+  }))
+  const retained = async () => {
+    assert.ok(await originals.evaluate(({ node, diff, pr, source, draft }) =>
+      node === document.querySelector('#developPanel[open]') && diff.open && pr.open &&
+      diff === node.querySelector('.develop-diff') && pr === node.querySelector('.develop-pr') &&
+      source === diff.querySelector('pre') && draft === pr.querySelector('[role=region]')),
+    'expanding or resizing replaced the verified review or closed its disclosures')
+    assert.equal(await panel.locator('.develop-diff pre').textContent(), restored.diff)
+    assert.deepEqual(await panel.locator('.develop-diff [data-from]').evaluateAll(lines =>
+      lines.map(line => [line.dataset.from, line.dataset.to])), [['1', ''], ['', '1']])
+    assert.equal(await panel.locator('.develop-pr [role=region]').textContent(), restored.pr)
+    assert.equal(await panel.locator('[data-fake]').count(), 0)
+  }
+  const expanded = async () => {
+    await exit.waitFor()
+    assert.ok(await expand.isHidden())
+    assert.ok(await panel.evaluate(async node => {
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      await Promise.all(node.getAnimations().map(animation => animation.finished))
+      const box = node.getBoundingClientRect()
+      return node.matches(':modal[data-expanded]') && (innerWidth <= 1099 || box.width > 800) &&
+        box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight &&
+        node.scrollWidth <= node.clientWidth && node.querySelector('#develop').scrollWidth <= node.clientWidth
+    }), 'expanded review must use a wide desktop modal and fit the phone')
+    await retained()
+  }
+  const normal = async () => {
+    await expand.waitFor()
+    await fits()
+    assert.ok(await exit.isHidden())
+    assert.ok(await panel.evaluate(node => !node.hasAttribute('data-expanded') &&
+      node.matches(':modal') === (innerWidth <= 1099)))
+    await retained()
+  }
+  try {
+    await normal()
+    await expand.press('Enter')
+    await expanded()
+    await page.setViewportSize({ width: 320, height: 550 })
+    await expanded()
+    await page.keyboard.press('Escape')
+    await normal()
+    await expand.click()
+    await expanded()
+    await page.setViewportSize(size)
+    await expanded()
+    await page.keyboard.press('Escape')
+    await normal()
+    await expand.click()
+    await exit.click()
+    await normal()
+  } finally {
+    await originals.dispose()
+    await page.setViewportSize(size)
+  }
+}
+
 export async function checkBookmark(page, fixture) {
   const { id, other, info, user, reads, changes, ready, open, close, reload, draft, shortcut, dialog, fits } = fixture
   const original = info.current, account = { ...user }, writes = changes.length
+  const panel = page.locator('#developPanel[open]')
+  const expand = panel.getByRole('button', { name: 'Expand review', exact: true })
   const read = () => page.evaluate(k => sessionStorage.getItem(k), key)
   const set = value => page.evaluate(([k, v]) => sessionStorage.setItem(k, v), [key, value])
   const bookmark = { id, run: original.run, tenant: user.tenant, username: user.username }
@@ -42,6 +111,7 @@ export async function checkBookmark(page, fixture) {
   await click()
   await dialog.getByRole('button', { name: 'Stop', exact: true }).waitFor()
   assert.equal(await dialog.getByText(note).count(), 0)
+  assert.ok(await expand.isHidden())
   await close()
 
   // The host changes the control ID on each connection. Only a revalidated
@@ -55,6 +125,11 @@ export async function checkBookmark(page, fixture) {
   assert.equal(await dialog.locator('.develop-pr [role=region]').textContent(), restored.pr)
   assert.equal(await read(), saved)
   const beforeLinks = reads.length
+  await expand.click()
+  assert.ok(await panel.locator('.develop-diff[open] pre').isVisible())
+  await page.keyboard.press('Escape')
+  assert.equal(await panel.locator('.develop-result details[open]').count(), 0)
+  assert.ok(await expand.evaluate(button => button === document.activeElement))
   for (const [jump, detail] of [['diff', '.develop-diff'], ['pr', '.develop-pr']]) {
     const link = page.locator('#feed [data-jump=' + jump + ']')
     await link.focus()
@@ -62,10 +137,13 @@ export async function checkBookmark(page, fixture) {
     assert.ok(await dialog.locator(detail).evaluate(el =>
       el.open && document.activeElement === el.querySelector('summary')))
   }
+  await checkExpandedReview(page, panel, restored, fits)
   assert.equal(reads.length, beforeLinks)
   assert.equal(changes.length, writes)
   assert.equal(await read(), saved)
   await close()
+  assert.equal(reads.length, beforeLinks)
+  assert.equal(changes.length, writes)
   assert.equal(await page.locator('#feed [data-jump]').count(), 0)
   assert.ok(await page.locator('#feed .verify-link').isVisible())
   info.current = { ...restored, run: '8'.repeat(32) }
@@ -78,6 +156,14 @@ export async function checkBookmark(page, fixture) {
   assert.equal(await read(), saved)
   await close()
 
+  // A verified revision can arrive without either review document.
+  info.current = { ...restored, diff: undefined, pr: undefined }
+  await open()
+  await dialog.getByText(note, { exact: true }).waitFor()
+  assert.equal(await panel.locator('.develop-diff,.develop-pr').count(), 0)
+  assert.ok(await expand.isHidden())
+  await close()
+
   const failed = { ...original, run: 'e'.repeat(32), restored: true, restoredFrom: '9'.repeat(32), task: restored.task,
     stage: 'stopped', reason: 'proof', canRecheck: true }
   info.current = failed
@@ -85,6 +171,7 @@ export async function checkBookmark(page, fixture) {
   await dialog.getByText(note, { exact: true }).waitFor()
   assert.equal(await page.locator('#feed .greeting h1').innerText(), 'Verification failed')
   assert.equal(await page.locator('#feed [data-jump=diff], #feed [data-jump=pr]').count(), 0)
+  assert.ok(await expand.isHidden())
   await close()
   await page.setViewportSize({ width: 320, height: 550 })
   await reloadQuietly()
@@ -92,6 +179,7 @@ export async function checkBookmark(page, fixture) {
   await click()
   const retry = dialog.getByRole('button', { name: 'Retry verification' })
   await retry.waitFor()
+  assert.ok(await expand.isHidden())
   assert.match(await dialog.innerText(), /Recovered from.*Stopped.*Reported tokens.*1,234.*Rattle verification failed/s)
   assert.deepEqual(JSON.parse(await read()), { ...bookmark, run: failed.restoredFrom })
   await fits()

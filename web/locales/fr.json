@@ -708,6 +708,8 @@
   "Retry unconfirmed. Check status before trying again.": "La nouvelle tentative n’a pas été confirmée. Vérifiez le statut avant de réessayer.",
   "Private branch": "Branche privée",
   "Draft revision": "Révision du brouillon",
+  "Expand review": "Agrandir la vue de relecture",
+  "Exit expanded view": "Quitter la vue agrandie",
   "PR draft": "Brouillon de PR",
   "Changed files": "Fichiers modifiés",
   "View diff": "Voir les modifications",

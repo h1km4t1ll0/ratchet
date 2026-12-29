@@ -708,6 +708,8 @@
   "Retry unconfirmed. Check status before trying again.": "再試行を確認できませんでした。もう一度試す前に状態を確認してください。",
   "Private branch": "非公開ブランチ",
   "Draft revision": "下書きのリビジョン",
+  "Expand review": "レビューを拡大表示",
+  "Exit expanded view": "拡大表示を終了",
   "PR draft": "PR の下書き",
   "Changed files": "変更したファイル",
   "View diff": "差分を表示",

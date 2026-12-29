@@ -131,10 +131,12 @@ function unifiedDiff({ files, diff }: Mission) {
     rows.push(`<span class="diff-path"><span hidden>${h(prefix)}</span>${h(file)}\n</span>`)
     const before = added + removed
     while (i < lines.length && !lines[i].startsWith('diff --git ')) {
-      const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@(?: |$)/.exec(lines[i])
+      const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?: |$)/.exec(lines[i])
       if (!hunk) return
+      let left = Number(hunk[1]), right = Number(hunk[3])
+      let old = Number(hunk[2] ?? 1), next = Number(hunk[4] ?? 1)
+      if (left + old > 0xffffffff || right + next > 0xffffffff || (old && !left) || (next && !right)) return
       rows.push(`<span class="diff-hunk">${h(lines[i++])}\n</span>`)
-      let old = Number(hunk[1] ?? 1), next = Number(hunk[2] ?? 1)
       while (i < lines.length && (old || next || lines[i].startsWith('\\'))) {
         const line = lines[i++]
         const mark = line[0]
@@ -145,7 +147,9 @@ function unifiedDiff({ files, diff }: Mission) {
         else if (line === '\\ No newline at end of file') kind = 'note'
         else return
         if (old < 0 || next < 0) return
-        rows.push(`<span class="diff-${kind}">${h(line).replaceAll('\r', '&#13;')}\n</span>`)
+        const from = mark === ' ' || mark === '-' ? left++ : ''
+        const to = mark === ' ' || mark === '+' ? right++ : ''
+        rows.push(`<span class="diff-${kind}" data-from="${from}" data-to="${to}">${h(line).replaceAll('\r', '&#13;')}\n</span>`)
       }
       if (old || next) return
     }
@@ -410,6 +414,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
         if (terminal(m)) {
           const result = required('.develop-result', root)
           outcome(m, result, active, app.notice)
+          if (m.stage === 'ready') panel.review()
           bookmark.entry()
           offerRecheck(m, result)
           const actions = required('.develop-actions', root)

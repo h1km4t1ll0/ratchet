@@ -61,19 +61,77 @@ export function developmentPanel(modal: HTMLDialogElement, dismissed: () => void
 
   function position() {
     if (!panel || !panel.isConnected) return close()
-    if (panel.open && panel.matches(':modal') === narrow.matches) return
+    const overlay = narrow.matches || panel.hasAttribute('data-expanded')
+    if (panel.open && panel.matches(':modal') === overlay) return
     // A separate approval dialog takes precedence over a responsive sheet.
     if (modal.open) return close()
     const root = required('#develop', panel)
     const focus = panel.querySelector<HTMLElement>(':focus')
     const scroll = root.scrollTop
     if (panel.open) panel.close()
-    if (narrow.matches) panel.showModal()
+    if (overlay) panel.showModal()
     else panel.show()
     focus?.focus({ preventScroll: true })
     root.scrollTop = scroll
   }
   narrow.addEventListener('change', position)
+
+  function review() {
+    if (!panel?.querySelector('.develop-diff, .develop-pr')) return
+    required('[data-expand]', panel).hidden = false
+  }
+
+  function reviewControls(dialog: HTMLDialogElement, root: HTMLElement) {
+    const button = required<HTMLButtonElement>('[data-expand]', dialog)
+    const label = (expanded: boolean) => {
+      button.title = tr(expanded ? 'Exit expanded view' : 'Expand review')
+      button.setAttribute('aria-label', button.title)
+      button.innerHTML = icon(expanded ? 'shrink' : 'expand', 18)
+    }
+    label(false)
+    let restore: (() => void) | undefined
+    let active: HTMLDetailsElement | undefined
+    function remember({ target }: Event) {
+      if (target instanceof Element) active = target.closest<HTMLDetailsElement>('.develop-diff, .develop-pr') ?? active
+    }
+    root.addEventListener('focusin', remember)
+    root.addEventListener('click', remember)
+    function back() {
+      if (!restore) return close(true)
+      restore()
+      restore = undefined
+    }
+    button.onclick = () => {
+      if (restore) return back()
+      const items = Array.from(root.querySelectorAll<HTMLDetailsElement>('.develop-diff, .develop-pr'))
+      if (!items.length || panel !== dialog) return
+      const scroll = root.scrollTop
+      const offsets = Array.from(root.querySelectorAll<HTMLElement>('pre, [role=region]'), el => [el, el.scrollTop] as const)
+      const opened = items.filter(item => item.open)
+      const bounds = root.getBoundingClientRect()
+      const visible = opened.filter(item => {
+        const box = item.getBoundingClientRect()
+        return box.top < bounds.bottom && box.bottom > bounds.top
+      })
+      const target = visible.find(item => item === active) ?? visible[0] ?? opened[0]
+      if (!target) items[0].open = true
+      dialog.setAttribute('data-expanded', '')
+      label(true)
+      position()
+      root.scrollTop = 0
+      if (target && target !== items[0]) target.scrollIntoView({ block: 'start' })
+      restore = () => {
+        dialog.removeAttribute('data-expanded')
+        label(false)
+        if (!target) items[0].open = false
+        position()
+        root.scrollTop = scroll
+        for (const [el, offset] of offsets) el.scrollTop = offset
+        button.focus({ preventScroll: true })
+      }
+    }
+    return back
+  }
 
   function focus() {
     if (!panel?.isConnected || !panel.open) return false
@@ -112,26 +170,28 @@ export function developmentPanel(modal: HTMLDialogElement, dismissed: () => void
       <span class="hex" data-pose="ready" aria-hidden="true"></span>
       <h2 id="developTitle">${h(tr('Develop with Hex'))}</h2>
       <time hidden title="${h(tr('Elapsed time'))}"></time>
+      <button type="button" data-expand hidden></button>
       <button type="button" data-dismiss aria-label="${h(tr('Close'))}">${icon('close', 18)}</button>
     </header>`
     required('[data-dismiss]', panel).onclick = () => close(true)
-    panel.oncancel = event => { event.preventDefault(); close(true) }
+    const back = reviewControls(panel, root)
+    panel.oncancel = event => { event.preventDefault(); back() }
     panel.onkeydown = event => {
       if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) {
         event.preventDefault()
-        close(true)
+        if (!event.repeat) back()
       }
     }
     panel.onclick = event => {
       if (!panel || event.target !== panel || !panel.matches(':modal')) return
       const r = panel.getBoundingClientRect()
       if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom)
-        close(true)
+        back()
     }
     panel.append(root)
     required('#view').append(panel)
     position()
   }
   const contains = (root: HTMLElement) => !!panel?.isConnected && panel.open && panel.contains(root)
-  return { dock, focus, contains, close, elapsed }
+  return { dock, focus, contains, close, elapsed, review }
 }

@@ -708,6 +708,8 @@
   "Retry unconfirmed. Check status before trying again.": "尚未确认重试是否已启动。请先查看状态，再重试。",
   "Private branch": "私有分支",
   "Draft revision": "草稿版本",
+  "Expand review": "展开审查面板",
+  "Exit expanded view": "退出展开视图",
   "PR draft": "PR 草稿",
   "Changed files": "已更改的文件",
   "View diff": "查看差异",

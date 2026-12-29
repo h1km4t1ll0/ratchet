@@ -708,6 +708,8 @@
   "Retry unconfirmed. Check status before trying again.": "De nieuwe poging is niet bevestigd. Controleer de status voordat je het opnieuw probeert.",
   "Private branch": "Privébranch",
   "Draft revision": "Revisie van het concept",
+  "Expand review": "Beoordelingsvenster vergroten",
+  "Exit expanded view": "Vergrote weergave verlaten",
   "PR draft": "Concept-PR",
   "Changed files": "Gewijzigde bestanden",
   "View diff": "Wijzigingen bekijken",

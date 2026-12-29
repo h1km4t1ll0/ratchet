@@ -708,6 +708,8 @@
   "Retry unconfirmed. Check status before trying again.": "Yeni deneme doğrulanamadı. Yeniden denemeden önce durumu kontrol edin.",
   "Private branch": "Özel dal",
   "Draft revision": "Taslak sürümü",
+  "Expand review": "İnceleme panelini genişlet",
+  "Exit expanded view": "Genişletilmiş görünümden çık",
   "PR draft": "PR taslağı",
   "Changed files": "Değiştirilen dosyalar",
   "View diff": "Farkları göster",

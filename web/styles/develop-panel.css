@@ -80,7 +80,7 @@
   font-weight: 600;
   letter-spacing: -.025em;
 }
-#developPanel [data-dismiss] {
+#developPanel :is([data-dismiss], [data-expand]) {
   flex: none;
   width: 40px;
   height: 40px;
@@ -88,7 +88,9 @@
   border-radius: 11px;
   color: #b8bbc4;
 }
-#developPanel [data-dismiss]:hover { color: white; background: #ffffff10 }
+#developPanel :is([data-dismiss], [data-expand]):hover { color: white; background: #ffffff10 }
+#developPanel [data-expand]:not([hidden]) { margin-inline-end: -8px; color: #ffad82 }
+#developPanel [data-expand][hidden] { display: none }
 #developPanel #develop {
   flex: 1;
   display: flex;
@@ -390,7 +392,7 @@
 @media (prefers-reduced-motion: no-preference) {
   /* The leading edge slides in without moving the native focus targets. */
   #developPanel[open] { animation: develop-arrive .17s ease-out }
-  #developPanel:modal { animation: develop-reveal .22s cubic-bezier(.2, .75, .3, 1) }
+  #developPanel:modal:not(:has([data-expand]:not([hidden]))) { animation: develop-reveal .22s cubic-bezier(.2, .75, .3, 1) }
   @keyframes develop-arrive { from { opacity: .4 } }
   @keyframes develop-reveal {
     from { clip-path: inset(0 0 0 100%); opacity: .5 }
@@ -399,4 +401,65 @@
 }
 @media (prefers-reduced-motion: reduce) {
   #developPanel button, #developPanel summary::after { transition: none }
+}
+
+/* The verified patch and PR draft stay in the same dialog, with a single
+   vertical scroll area for reading and selecting long changes. */
+#view > #developPanel[data-expanded]:modal {
+  inset: 0;
+  width: min(1160px, 100% - 48px);
+  height: calc(100dvh - 56px);
+  margin: auto;
+  border: 1px solid #ffffff24;
+  border-radius: 18px;
+  box-shadow: 0 24px 80px #0009;
+}
+#developPanel[data-expanded] #develop {
+  padding-block: 0 max(20px, env(safe-area-inset-bottom));
+  scroll-padding-block: 12px;
+}
+#developPanel[data-expanded] #develop > :not(.develop-result) { display: none }
+#developPanel[data-expanded] #develop .develop-result { flex: none; min-width: 0 }
+#developPanel[data-expanded] #develop :is(pre, .develop-pr [role=region]) { max-height: none }
+#developPanel[data-expanded] #develop pre { font-size: 13px }
+#developPanel[data-expanded] #develop .develop-pr [role=region] {
+  padding: clamp(16px, 3vw, 36px);
+  font-size: 15px;
+  line-height: 1.65;
+}
+@media (min-width: 700px) {
+  #developPanel[data-expanded] #develop dl {
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 5px 16px;
+  }
+  #developPanel[data-expanded] #develop dd + dt { margin-top: 0 }
+  #developPanel[data-expanded] #develop pre [data-from] {
+    position: relative;
+    padding-left: 14ch;
+  }
+  #developPanel[data-expanded] #develop pre [data-from]::before,
+  #developPanel[data-expanded] #develop pre [data-to]::after {
+    position: absolute;
+    top: 0;
+    width: 5ch;
+    color: #a4a9b5;
+    text-align: right;
+    user-select: none;
+    pointer-events: none;
+  }
+  #developPanel[data-expanded] #develop pre [data-from]::before { content: attr(data-from); left: 1ch }
+  #developPanel[data-expanded] #develop pre [data-to]::after { content: attr(data-to); left: 7ch }
+}
+@media (max-width: 699px) {
+  #view > #developPanel[data-expanded]:modal {
+    width: 100%;
+    height: 100dvh;
+    border: none;
+    border-radius: 0;
+  }
+  #developPanel[data-expanded] #develop pre { font-size: 12px }
+}
+@media (max-width: 380px) {
+  #developPanel:has([data-expand]:not([hidden])) .develop-bar { gap: 8px }
+  #developPanel:has([data-expand]:not([hidden])) .develop-bar .hex { display: none }
 }
