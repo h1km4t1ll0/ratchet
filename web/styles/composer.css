@@ -29,6 +29,52 @@
   background: #ff96581c;
   border-color: #ffac7870;
 }
+#compose .develop-mini {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: min(100%, 500px);
+  margin: 0 auto 8px;
+  border: 1px solid #ffac7830;
+  border-radius: 16px;
+  background: #ff96580d;
+}
+#compose .develop-mini button {
+  padding: 5px 9px;
+  min-width: 0;
+  min-height: 42px;
+  gap: 8px;
+  border-radius: 15px;
+  color: #ffb387;
+}
+#compose .develop-mini button:hover { background: #ff96581c }
+#compose .develop-mini button:first-child { flex: 1 }
+#compose .develop-mini button:last-child { width: 40px; color: var(--dim) }
+#compose .develop-mini .hex { height: 30px; flex-shrink: 0 }
+#compose .develop-mini strong {
+  flex: 1;
+  min-width: 0;
+  color: #f7ede8;
+  font-size: 13px;
+  font-weight: 540;
+  line-height: 1.28;
+  text-align: start;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+#compose .develop-mini time {
+  color: var(--dim);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#compose .develop-mini[data-passed] {
+  border-color: #69cfa449;
+  background: #69cfa40c;
+}
+#compose .develop-mini[data-passed] strong { color: var(--green) }
 #compose .box {
   border-radius: 24px;
   padding: 8px 12px 12px;

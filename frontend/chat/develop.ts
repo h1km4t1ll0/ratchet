@@ -109,7 +109,7 @@ function progress(m: Mission, tenant: string, paused = false) {
 
 export function development(app: Workspace, readOnly: () => boolean, leaveTask: () => void) {
   const bookmark = missionBookmark(app, readOnly, open)
-  const panel = developmentPanel(app.modal, () => bookmark.present())
+  const panel = developmentPanel(app.modal, () => bookmark.present(), bookmark.entry)
 
   // Dismissing a dialog cannot withdraw an already sent start. Reopening
   // while it is in flight offers a status read, never a second submission.
@@ -142,9 +142,12 @@ export function development(app: Workspace, readOnly: () => boolean, leaveTask: 
     const { user, chatId: id, modal, api } = app
     const composer = find<HTMLTextAreaElement>('#compose textarea')
     let hash = location.hash
-    const allowed = () => app.user === user && user?.authenticated && user.role === 'admin' && !readOnly() &&
+    // The mobile sidebar makes main inert. Only an existing status read
+    // can continue behind it. A chat transition makes the view itself inert.
+    const allowed = (monitor = false) => app.user === user && user?.authenticated && user.role === 'admin' && !readOnly() &&
       !document.body.classList.contains('locked') && app.page === 'chat' && app.chatId === id &&
-      hash === location.hash && !!composer?.isConnected && !composer.closest('[inert]')
+      hash === location.hash && !!composer?.isConnected &&
+      (!composer.closest('[inert]') || (monitor && composer.closest('[inert]')?.matches('main') === true))
     if (!composer || !allowed() || modal.open || panel.focus()) return
     const draft = composer.value
     let edited: string | undefined
@@ -164,6 +167,7 @@ export function development(app: Workspace, readOnly: () => boolean, leaveTask: 
 
     function message(content: string, retry = false) {
       bookmark.present()
+      panel.activity(tr('Check status'), false)
       panel.elapsed()
       root.innerHTML = `<div role="status">${content}</div>`
       if (retry) {
@@ -332,12 +336,13 @@ export function development(app: Workspace, readOnly: () => boolean, leaveTask: 
       let rendered = ''
       function updateStatus(waiting: boolean) {
         showMissionProgress(phases, sample, waiting)
+        const title = waiting ? tr('Waiting for an update') : welcomeStatus(sample)
+        panel.activity((!waiting && proofLabel(sample)) || title, !terminal(sample), sample.stage === 'ready')
         const html = progress(sample, user.tenant, waiting)
         if (rendered === html) return
         rendered = html
         status.innerHTML = html
-        bookmark.present({ id, run: sample.restoredFrom ?? sample.run,
-          title: waiting ? tr('Waiting for an update') : welcomeStatus(sample),
+        bookmark.present({ id, run: sample.restoredFrom ?? sample.run, title,
           scope: sample.files.length === 1 ? sample.files[0] : tr('Allowed files') + ' · ' + sample.files.length })
       }
       function show(m: Mission) {
@@ -373,12 +378,13 @@ export function development(app: Workspace, readOnly: () => boolean, leaveTask: 
         stop.disabled = m.stage === 'stopping'
         timer = window.setTimeout(() => refresh(false), 1200)
       }
+      const watching = () => allowed(true) && panel.contains(root) && root.contains(stop)
       async function refresh(cancel: boolean) {
-        if (!active() || !root.contains(stop) || (cancel && stop.disabled)) return
+        if (!watching() || (cancel && (!active() || stop.disabled))) return
         const ticket = ++epoch
         clearTimeout(timer)
         if (cancel) stop.disabled = true
-        const current = () => active() && ticket === epoch && root.contains(stop)
+        const current = () => watching() && ticket === epoch
         try {
           const next = await api(cancel ? 'developStop' : 'developStatus', { id, run: first.run })
           if (!current()) return
@@ -391,6 +397,7 @@ export function development(app: Workspace, readOnly: () => boolean, leaveTask: 
             // lookup can enable another control, never a delayed timer.
             paused = true
             updateStatus(true)
+            panel.activity(tr('Check status'), true)
             warning.textContent = cancel ? tr('Stop unconfirmed. Check the mission status before trying again.')
               : tr('Live updates paused. Check the connection to resume.')
             stop.innerHTML = icon('refresh', 16) + h(tr('Check status'))
@@ -414,13 +421,13 @@ export function development(app: Workspace, readOnly: () => boolean, leaveTask: 
         try {
           info = await api('developInfo', { id })
         } catch {
-          if (active() && root.contains(stop)) {
+          if (watching()) {
             stop.innerHTML = checkLabel
             stop.disabled = false
           }
           return
         }
-        if (!active() || !root.contains(stop)) return
+        if (!watching()) return
         const next = reconnect(info, previous())
         if (!next) return changed()
         show(next)

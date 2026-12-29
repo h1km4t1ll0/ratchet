@@ -720,6 +720,7 @@
   "Hex development": "Разработка с Хексом",
   "Local viewer": "Локальная панель",
   "Check the status of this mission. Nothing will restart and no model calls will be made.": "Проверьте, как идёт миссия. Хекс ничего не перезапустит и не отправит запросов модели.",
+  "Keep watching in chat": "Следить за работой в чате",
   "Show progress": "Показать ход работы",
   "Disconnect": "Отключить",
   "Show the phase, checks and usage from the local Hex viewer in this tab? Files and reports stay in the viewer.": "Показать в этой вкладке этап, проверки и расход ресурсов из локальной панели Хекса? Файлы и отчёты останутся в панели.",

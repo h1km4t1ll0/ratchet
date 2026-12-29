@@ -43,14 +43,24 @@ export function headline({ stage, task, checkStage, recheck, focused }: Mission)
 
 // Move the existing watch node between layouts. Resizing must never create
 // a second status loop, replace a disclosure, submit a form or cancel a run.
-export function developmentPanel(modal: HTMLDialogElement, dismissed: () => void) {
+export function developmentPanel(modal: HTMLDialogElement, dismissed: () => void, entry: () => void) {
   const narrow = matchMedia('(max-width: 1099px)')
   let panel: HTMLDialogElement | undefined
+  let compact: HTMLElement | undefined
+  let label = ''
+  let offset = 0
+
+  function removeBar() {
+    compact?.remove()
+    compact = undefined
+  }
 
   function close(restore = false) {
     if (!panel) return
     const old = panel
     panel = undefined
+    removeBar()
+    label = ''
     old.close()
     const toast = old.querySelector('#toast')
     if (toast) document.body.append(toast)
@@ -61,6 +71,7 @@ export function developmentPanel(modal: HTMLDialogElement, dismissed: () => void
 
   function position() {
     if (!panel || !panel.isConnected) return close()
+    if (compact) return
     const overlay = narrow.matches || panel.hasAttribute('data-expanded')
     if (panel.open && panel.matches(':modal') === overlay) return
     // A separate approval dialog takes precedence over a responsive sheet.
@@ -134,9 +145,68 @@ export function developmentPanel(modal: HTMLDialogElement, dismissed: () => void
   }
 
   function focus() {
+    if (compact && panel?.isConnected && !modal.open) {
+      removeBar()
+      position()
+      required('#develop', panel).scrollTop = offset
+      entry()
+    }
     if (!panel?.isConnected || !panel.open) return false
     required('[data-dismiss]', panel).focus({ preventScroll: true })
     return true
+  }
+
+  // The original dialog still owns the timeline, disclosures and pending
+  // request. The compact view only mirrors its label and elapsed time.
+  function activity(text: string, running: boolean, passed = false) {
+    label = text
+    if (panel) required('[data-minimize]', panel).hidden = !running
+    if (!compact) return
+    const caption = required('strong', compact)
+    if (caption.textContent !== text) caption.textContent = text
+    compact.toggleAttribute('data-passed', passed)
+    required('.hex', compact).dataset.pose = passed ? 'found' : 'ready'
+  }
+
+  function clock() {
+    if (!panel || !compact) return
+    const sample = required<HTMLTimeElement>('.develop-bar time', panel)
+    const time = required<HTMLTimeElement>('time', compact)
+    time.hidden = sample.hidden
+    time.dateTime = sample.dateTime
+    time.textContent = sample.textContent
+  }
+
+  function minimize() {
+    const composer = find('#compose')
+    if (!composer || !panel?.open || modal.open || compact || !label || panel.hasAttribute('data-expanded')) return
+    offset = required('#develop', panel).scrollTop
+    panel.close()
+    const toast = panel.querySelector('#toast')
+    if (toast) document.body.append(toast)
+    compact = document.createElement('div')
+    compact.className = 'develop-mini'
+    compact.innerHTML = `<button type="button" aria-haspopup="dialog" aria-labelledby="miniLabel miniStatus">
+        <span class="hex" aria-hidden="true" data-pose="ready"></span>
+        <span id="miniLabel" hidden>Hex · ${h(tr('Show progress'))}</span>
+        <strong id="miniStatus" aria-live="polite"></strong><time hidden></time>${icon('expand', 15)}
+      </button>
+      <button type="button" aria-label="${h(tr('Close'))}">${icon('close', 16)}</button>`
+    const [restore, dismiss] = compact.querySelectorAll('button')
+    restore.onclick = event => {
+      if (event.isTrusted && restore.isConnected && !modal.open && !restore.closest('[inert]')) focus()
+    }
+    dismiss.onclick = event => {
+      if (event.isTrusted && dismiss.isConnected && !modal.open && !dismiss.closest('[inert]')) close(true)
+    }
+    activity(label, true)
+    clock()
+    const feed = required('#feed')
+    const pinned = feed.scrollHeight - feed.clientHeight - feed.scrollTop <= 2
+    composer.prepend(compact)
+    entry()
+    if (pinned) feed.scrollTop = feed.scrollHeight
+    required('textarea', composer).focus({ preventScroll: true })
   }
 
   // Only advance when the worker publishes a snapshot. Keep the clock
@@ -148,7 +218,7 @@ export function developmentPanel(modal: HTMLDialogElement, dismissed: () => void
       time.hidden = true
       time.textContent = ''
       time.removeAttribute('datetime')
-      return
+      return clock()
     }
     const duration = 'PT' + seconds + 'S'
     if (time.dateTime === duration) return
@@ -157,6 +227,7 @@ export function developmentPanel(modal: HTMLDialogElement, dismissed: () => void
     time.dateTime = duration
     time.textContent = (hours ? hours + ':' : '') + pad(Math.floor(seconds / 60) % 60) + ':' + pad(seconds % 60)
     time.hidden = false
+    clock()
   }
 
   function dock(root: HTMLElement) {
@@ -170,10 +241,16 @@ export function developmentPanel(modal: HTMLDialogElement, dismissed: () => void
       <span class="hex" data-pose="ready" aria-hidden="true"></span>
       <h2 id="developTitle">${h(tr('Develop with Hex'))}</h2>
       <time hidden title="${h(tr('Elapsed time'))}"></time>
+      <button type="button" data-minimize hidden title="${h(tr('Keep watching in chat'))}"
+        aria-label="${h(tr('Keep watching in chat'))}">${icon('minus', 18)}</button>
       <button type="button" data-expand hidden></button>
       <button type="button" data-dismiss aria-label="${h(tr('Close'))}">${icon('close', 18)}</button>
     </header>`
     required('[data-dismiss]', panel).onclick = () => close(true)
+    const mini = required('[data-minimize]', panel)
+    mini.onclick = event => {
+      if (event.isTrusted && mini.isConnected && !mini.hidden) minimize()
+    }
     const back = reviewControls(panel, root)
     panel.oncancel = event => { event.preventDefault(); back() }
     panel.onkeydown = event => {
@@ -192,6 +269,6 @@ export function developmentPanel(modal: HTMLDialogElement, dismissed: () => void
     required('#view').append(panel)
     position()
   }
-  const contains = (root: HTMLElement) => !!panel?.isConnected && panel.open && panel.contains(root)
-  return { dock, focus, contains, close, elapsed, review }
+  const contains = (root: HTMLElement) => !!panel?.isConnected && (panel.open || !!compact?.isConnected) && panel.contains(root)
+  return { dock, focus, contains, close, elapsed, review, activity }
 }

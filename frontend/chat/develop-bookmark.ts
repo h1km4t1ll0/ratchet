@@ -108,7 +108,7 @@ export function missionBookmark(app: Workspace, readOnly: () => boolean, open: (
   function threadEntry(available: boolean) {
     const button = find('#compose .develop-return')
     const feed = find('#feed')
-    if (!available || !feed?.querySelector('.thread') || find('#developPanel[open]')) {
+    if (!available || !feed?.querySelector('.thread') || find('#developPanel')) {
       button?.remove()
       return
     }

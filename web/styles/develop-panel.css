@@ -80,7 +80,7 @@
   font-weight: 600;
   letter-spacing: -.025em;
 }
-#developPanel :is([data-dismiss], [data-expand]) {
+#developPanel :is([data-dismiss], [data-expand], [data-minimize]) {
   flex: none;
   width: 40px;
   height: 40px;
@@ -88,9 +88,11 @@
   border-radius: 11px;
   color: #b8bbc4;
 }
-#developPanel :is([data-dismiss], [data-expand]):hover { color: white; background: #ffffff10 }
+#developPanel :is([data-dismiss], [data-expand], [data-minimize]):hover { color: white; background: #ffffff10 }
 #developPanel [data-expand]:not([hidden]) { margin-inline-end: -8px; color: #ffad82 }
-#developPanel [data-expand][hidden] { display: none }
+#developPanel :is([data-expand], [data-minimize])[hidden] { display: none }
+#developPanel [data-minimize] { margin-inline-end: -8px }
+#developPanel .develop-bar h2 { min-width: 0; overflow-wrap: anywhere }
 #developPanel .develop-proof-step {
   grid-column: 2 / -1;
   min-width: 0;

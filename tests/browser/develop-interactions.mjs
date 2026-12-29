@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { base } from './fixture.mjs'
 import { checkDisconnect } from './develop-disconnect.mjs'
+import { checkMini } from './develop-mini.mjs'
 
 export async function checkPanelActions(page, fixture) {
   const { id, info, changes, draft, open, close, ready, dialog } = fixture
@@ -53,6 +54,7 @@ export async function checkPanelActions(page, fixture) {
     console.log('PASS  a chat reply keeps the live panel, new missions read the latest draft and read-only mode clears results')
     await page.locator('.mode-btn').click()
     await page.locator('#quick [data-act=setMode][data-id=ask]').click()
+    await checkMini(page, fixture)
     await checkDisconnect(page, fixture)
   } finally {
     await page.unroute(base + '/api', chat)

@@ -34,6 +34,8 @@ On the Compose host, start Ratchet and choose which committed Rattle files this 
 
 The panel starts with the mission goal. Expand it to see the full request, the selected files and the pinned Git revision. You can check the scope again before retrying verification.
 
+To keep writing while a mission runs, choose **Keep watching in chat** (the minus button). The compact bar above your message shows the current step and the elapsed time reported by the host. Select the bar to reopen the same panel and return to your place. Closing the bar ends live updates in this tab. The mission continues on the host. To ask the host to cancel it, open the panel and choose **Stop**.
+
 In **Full research**, the **Phases** list opens when work begins. It can show two researchers working at once. **Input** names the earlier reports a role depends on. A report that finishes out of order waits for its turn to publish. Collapse the list to keep it closed through updates. If updates fail or the host reports a delayed worker, the panel keeps the last attempt counts and marks active roles **Not confirmed** until fresh evidence arrives.
 
 During verification, **Changed files** shows added and removed line counts for the reviewed patch. If you shared several files, expand the row to see which ones changed. The host compares Git's patch with the reviewed bytes before reporting the counts. Source lines and the PR description stay on the host until all checks pass.

@@ -720,6 +720,7 @@
   "Hex development": "Entwicklung mit Hex",
   "Local viewer": "Lokale Ansicht",
   "Check the status of this mission. Nothing will restart and no model calls will be made.": "Prüfe den Status dieser Mission. Dabei wird nichts neu gestartet und kein Modell aufgerufen.",
+  "Keep watching in chat": "Im Chat weiterverfolgen",
   "Show progress": "Fortschritt anzeigen",
   "Disconnect": "Verbindung trennen",
   "Show the phase, checks and usage from the local Hex viewer in this tab? Files and reports stay in the viewer.": "Phase, Prüfungen und Verbrauch aus der lokalen Hex-Ansicht in diesem Tab anzeigen? Dateien und Berichte bleiben in der lokalen Ansicht.",
