@@ -176,6 +176,7 @@ aside { grid-area: sidebar; display: grid; grid-template-columns: minmax(0, 1fr)
 #plan li::before { content: ''; position: absolute; left: 14px; inset-block: 0; width: 1px; background: #42444d }
 #plan li:first-child::before { top: 21px }
 #plan li:last-child::before { bottom: calc(100% - 21px) }
+#plan[data-focused] li::before { display: none }
 .node {
   position: relative;
   border-radius: 50%;
@@ -235,8 +236,10 @@ meter {
   display: block;
   border: 0;
   margin-top: 8px;
-  mask: repeating-linear-gradient(to right, #000 0 calc(6.25% - 3px), transparent calc(6.25% - 3px) 6.25%);
+  --step: 6.25%;
+  mask: repeating-linear-gradient(to right, #000 0 calc(var(--step) - 3px), transparent calc(var(--step) - 3px) var(--step));
 }
+meter[max="4"] { --step: 25% }
 meter::-webkit-meter-bar { background: #373840; border: 0; border-radius: 2px; height: 7px }
 meter::-webkit-meter-optimum-value { background: var(--orange) }
 meter::-moz-meter-bar { background: var(--orange) }

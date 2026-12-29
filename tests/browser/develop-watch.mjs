@@ -1,16 +1,8 @@
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { checkMissionView } from './mission-view.mjs'
+import { checkMissionView, viewerAssets } from './mission-view.mjs'
 
 const origin = 'http://127.0.0.1:51387'
-const assets = new Map([
-  ['/', 'runtime/develop/watch.html'],
-  ['/watch.js', 'runtime/develop/watch.js'],
-  ['/share.js', 'runtime/develop/share.js'],
-  ['/watch.css', 'runtime/develop/watch.css'],
-  ['/mark.svg', 'web/mark.svg'],
-  ['/hex.webp', 'web/hex.webp'],
-])
 const key = 'private-test_fragment-123'
 const now = Date.UTC(2026, 11, 19, 12)
 const injection = '<img src="/probe" onerror="window.injected = true">'
@@ -335,7 +327,7 @@ export async function checkDevelopWatch(browser) {
         requests.push(headers.authorization)
         return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(payload) })
       }
-      const asset = assets.get(url.pathname)
+      const asset = viewerAssets.get(url.pathname)
       if (!asset || headers.authorization) {
         errors.push('Unexpected asset or authorization ' + req.url())
         return route.abort()

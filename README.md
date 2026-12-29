@@ -94,7 +94,7 @@ Replace `--focused` with `--mission` for full research with up to 16 Codex calls
 
 Ratchet applies the proposed edit in a separate local Git repository, runs the Rattle verdict and offline tests, then prepares a branch, diff and PR draft for human review. Your working tree and running tenant stay untouched. [See the checks, data boundaries and low-memory option](docs/DEVELOP.md).
 
-To watch full research, start `./ratchet watch` and open its private link. Replace `--focused` with `--mission --watch-chat` to read the plan and the researchers' reports as Hex saves them. The [local viewer](docs/DEVELOP.md#watch-a-development-mission) shows the proposed diff, Codex usage by role and Rattle checks. Use `--mission --watch` to keep the reports out of the viewer.
+To watch Hex work, start `./ratchet watch` in a second terminal and open its private link. Add `--watch` to either mission command. The [local viewer](docs/DEVELOP.md#watch-a-development-mission) shows the proposed diff, Codex usage and Rattle checks. For full research, use `--mission --watch-chat` to include the plan and research reports.
 
 If the build stops after review, [repeat the full checks](docs/DEVELOP.md#repeat-verification-without-codex) with `./ratchet develop --recheck draft-ID`. Ratchet rebuilds the same patch in a clean checkout without another model call.
 

@@ -215,8 +215,8 @@ def propose(root, run, files, task, mode, mission=False, watch=False, watch_chat
             save_feedback=False, approved_base=None, focused=False):
     if focused:
         mission = True
-        if len(files) != 1 or mode != "full" or watch_chat or (watch and approved_base is None):
-            raise ValueError("Use --focused with one file, full verification and no viewer.")
+        if len(files) != 1 or mode != "full" or watch_chat:
+            raise ValueError("Use --focused with one file and full verification. Omit --watch-chat.")
     if mode not in ("full", "interface"):
         raise ValueError("Unknown verification mode.")
     if (watch or watch_chat) and not mission:
@@ -306,8 +306,8 @@ def recheck(root, run, original, watch=False, watch_chat=False, *, approved=None
         saved = recovery.load_at(run.parent, original)
         if saved != approved:
             raise ValueError("The approved development checkpoint changed.")
-    if saved.focused and (watch_chat or (watch and approved is None)):
-        raise ValueError("Focused rechecks do not support the viewer.")
+    if saved.focused and watch_chat:
+        raise ValueError("Focused rechecks have no research reports. Use --watch without --watch-chat.")
     candidate = Checkout(root, run, saved.files)
     if candidate.base != saved.base:
         raise ValueError("HEAD changed. Recheck in a checkout of the original revision.")
@@ -389,8 +389,8 @@ def main():
     parser.add_argument("task", nargs="?", help="Describe a small change for Hex.")
     args = parser.parse_args()
     if args.focused:
-        if len(args.file or []) != 1 or args.verify != "full" or args.watch or args.watch_chat:
-            parser.error("Use --focused with one file, full verification and no viewer.")
+        if len(args.file or []) != 1 or args.verify != "full" or args.watch_chat:
+            parser.error("Use --focused with one file and full verification. Omit --watch-chat.")
         args.mission = True
     if args.save_feedback and (not args.mission or args.recheck is not None):
         parser.error("Use --save-feedback with a new --mission.")

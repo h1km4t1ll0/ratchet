@@ -1,7 +1,7 @@
 import type { DevelopmentInfo, Mission } from '../types.js'
 import { tr } from '../i18n.js'
 import { runId } from './develop-bookmark.js'
-import { validWorkerUsage } from './mission.js'
+import { focusedRoles, focusedTask, validWorkerUsage } from './mission.js'
 
 export type Scope = Pick<Mission, 'base' | 'files' | 'goal' | 'run' | 'recheck' | 'focused' | 'task'>
 const revision = (id?: string) => typeof id === 'string' && /^[a-f0-9]{40}$/.test(id)
@@ -67,50 +67,13 @@ export function focusedSteps(m: Mission, paused: boolean) {
   const upcoming = !uncertain && (stage === 'starting' || stage === 'mission') ? 'pending' : 'unknown'
   const waiting = m.recheck ? 'unknown' : upcoming
   const active = paused ? 'unknown' : stage === 'stopped' ? 'stopped' : stage === 'mission' ? 'working' : waiting
-  const agentSteps = () => {
-    if (receipt?.review === 'rejected') {
-      // Local source checks can reject both attempts without a reviewer call.
-      // With a mixed receipt we don't know which attempt failed locally.
-      const reviews = task?.workerCalls?.[4]
-      if (reviews === 0) return { implement: 'failed', review: 'unknown' } as const
-      if (reviews === 2) return { implement: 'saved', review: 'rejected' } as const
-      return { implement: 'unknown', review: 'unknown' } as const
-    }
-    if (state === 'approved') return { implement: 'saved', review: 'approved' } as const
-    if (state === 'checking' && task?.workerCalls?.[3]) {
-      return { implement: 'saved', review: task.workerCalls[4] ? active : waiting } as const
-    }
-    const drafting = state === 'requested' || state === 'repairing'
-    return { implement: drafting ? active : waiting, review: waiting } as const
-  }
-  return { ...agentSteps(), proof: receipt?.proof ?? upcoming, tests: receipt?.tests ?? upcoming } as const
+  const roles = focusedRoles(state, task?.workerCalls, receipt?.review === 'rejected', active, waiting)
+  return { ...roles, proof: receipt?.proof ?? upcoming, tests: receipt?.tests ?? upcoming } as const
 }
 
 function filesValid(files: string[]) {
   return Array.isArray(files) && files.length > 0 && files.length <= 8 && new Set(files).size === files.length &&
     files.every(path => typeof path === 'string' && /^src\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.rt$/.test(path))
-}
-
-// A focused phase uses only the last two worker slots. Its single usage
-// row combines implementation and independent review, including repairs.
-function focusedTask(t: NonNullable<Mission['task']>) {
-  const { workerCalls: workers, callsUsed, meteredCalls, reportedTokens, phaseUsage } = t
-  if (t.phases !== 1 || t.callLimit !== 4 || t.partner !== undefined || t.staged !== undefined ||
-      !Array.isArray(workers) || workers.length !== 5 ||
-      workers.some((n, i) => !Number.isInteger(n) || n < 0 || n > (i < 3 ? 0 : 2)) ||
-      callsUsed !== workers[3] + workers[4] || workers[4] > workers[3] ||
-      (t.completed === 1 && t.reviewState !== 'approved') ||
-      (t.reviewState === 'approved' && !workers[4])) return false
-  if (meteredCalls !== undefined || reportedTokens !== undefined) {
-    if (meteredCalls == null || !Number.isInteger(meteredCalls) || meteredCalls < 0 || meteredCalls > callsUsed ||
-        reportedTokens == null || !Number.isSafeInteger(reportedTokens) || reportedTokens < 0 ||
-        reportedTokens > meteredCalls * 0xffffffff) return false
-  }
-  if (phaseUsage === undefined) return true
-  const row = phaseUsage?.[0]
-  return meteredCalls !== undefined && Array.isArray(phaseUsage) && phaseUsage.length === 1 &&
-    !!row && Object.keys(row).length === 3 &&
-    row.callsUsed === callsUsed && row.meteredCalls === meteredCalls && row.reportedTokens === reportedTokens
 }
 
 // Worker counters are cumulative. A later receipt can meter an in-flight

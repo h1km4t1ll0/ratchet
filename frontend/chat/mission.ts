@@ -94,6 +94,47 @@ function validUsageRow(row: UsageRow, limit: number) {
     Number.isSafeInteger(row.reportedTokens) && row.reportedTokens >= 0 && row.reportedTokens <= row.meteredCalls * 0xffffffff
 }
 
+// Local source checks and model review can both reject a proposal.
+export function focusedRoles(state: BackgroundTask['reviewState'], workers: number[] | undefined, rejected: boolean,
+  active: 'working' | 'stopped' | 'pending' | 'unknown', waiting: 'pending' | 'unknown') {
+  if (rejected) {
+    // Local source checks can reject both attempts without a reviewer call.
+    // With a mixed receipt we don't know which attempt failed locally.
+    const reviews = workers?.[4]
+    if (reviews === 0) return { implement: 'failed', review: 'unknown' } as const
+    if (reviews === 2) return { implement: 'saved', review: 'rejected' } as const
+    return { implement: 'unknown', review: 'unknown' } as const
+  }
+  if (state === 'approved') return { implement: 'saved', review: 'approved' } as const
+  if (state === 'checking' && workers?.[3]) {
+    return { implement: 'saved', review: workers[4] ? active : waiting } as const
+  }
+  const drafting = state === 'requested' || state === 'repairing'
+  return { implement: drafting ? active : waiting, review: waiting } as const
+}
+
+// A focused phase uses only the last two worker slots. Its single usage
+// row combines implementation and independent review, including repairs.
+export function focusedTask(t: NonNullable<Mission['task']>) {
+  const { workerCalls: workers, callsUsed, meteredCalls, reportedTokens, phaseUsage } = t
+  if (t.phases !== 1 || t.callLimit !== 4 || t.partner !== undefined || t.staged !== undefined ||
+      !Array.isArray(workers) || workers.length !== 5 ||
+      workers.some((n, i) => !Number.isInteger(n) || n < 0 || n > (i < 3 ? 0 : 2)) ||
+      callsUsed !== workers[3] + workers[4] || workers[4] > workers[3] ||
+      (t.completed === 1 && t.reviewState !== 'approved') ||
+      (t.reviewState === 'approved' && !workers[4])) return false
+  if (meteredCalls !== undefined || reportedTokens !== undefined) {
+    if (meteredCalls == null || !Number.isInteger(meteredCalls) || meteredCalls < 0 || meteredCalls > callsUsed ||
+        reportedTokens == null || !Number.isSafeInteger(reportedTokens) || reportedTokens < 0 ||
+        reportedTokens > meteredCalls * 0xffffffff) return false
+  }
+  if (phaseUsage === undefined) return true
+  const row = phaseUsage?.[0]
+  return meteredCalls !== undefined && Array.isArray(phaseUsage) && phaseUsage.length === 1 &&
+    !!row && Object.keys(row).length === 3 &&
+    row.callsUsed === callsUsed && row.meteredCalls === meteredCalls && row.reportedTokens === reportedTokens
+}
+
 // Each research role has its own phase. Implementation and review share
 // the last phase, so its aggregate alone cannot establish their split.
 export function validWorkerUsage(task: NonNullable<Mission['task']>, focused = false) {

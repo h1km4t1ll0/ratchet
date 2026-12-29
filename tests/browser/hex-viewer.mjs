@@ -1,16 +1,12 @@
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
+import { viewerAssets } from './mission-view.mjs'
 import { staticPath } from '../assets.mjs'
 import { base, coverage, state } from './fixture.mjs'
 
 const origin = 'http://127.0.0.1:51387'
 const key = 'private-test_fragment-123'
 const secret = 'fixture-private-text'
-const files = {
-  '/': 'runtime/develop/watch.html', '/watch.js': 'runtime/develop/watch.js',
-  '/share.js': 'runtime/develop/share.js', '/watch.css': 'runtime/develop/watch.css',
-  '/mark.svg': 'web/mark.svg', '/hex.webp': 'web/hex.webp',
-}
 const usage = (callsUsed, meteredCalls, reportedTokens) => ({ callsUsed, meteredCalls, reportedTokens })
 const mission = {
   branch: 'hex/draft-test', base: 'a'.repeat(40), stage: 'mission', mode: 'full',
@@ -44,7 +40,10 @@ export async function checkHexViewer(browser) {
     window.sent = []
     window.addEventListener('message', event => {
       if (event.data?.type !== 'ratchet-hex-accept/1') return
-      if (window.legacy) delete event.data.phaseUsage
+      if (window.legacy) {
+        delete event.data.phaseUsage
+        delete event.data.focused
+      }
       const port = event.ports[0]
       const send = port.postMessage.bind(port)
       window.injectPacket = send
@@ -57,7 +56,7 @@ export async function checkHexViewer(browser) {
     const { origin: host, pathname } = new URL(req.url())
     if (host === origin && pathname === '/progress' && req.headers().authorization === 'Bearer ' + key)
       return route.fulfill({ json: { ...current, updated: Date.now() } })
-    if (host === origin && Object.hasOwn(files, pathname)) return asset(route, files[pathname])
+    if (host === origin && viewerAssets.has(pathname)) return asset(route, viewerAssets.get(pathname))
     if (host === base) {
       requests.push([req.url(), req.postData(), req.headers().referer])
       if (pathname === '/api') {
@@ -232,6 +231,75 @@ export async function checkHexViewer(browser) {
     await invalid.getByText('Viewer disconnected').waitFor()
     assert.doesNotMatch(await invalid.locator('#hexViewer').innerText(), /fixture-private|32,233|Rattle checks passed/)
     await close(invalid)
+    await viewer.getByRole('button', { name: 'Show in Ratchet' }).waitFor()
+    // A one-phase mission cannot be rendered as a four-phase plan.
+    const focused = { ...mission, branch: 'hex/draft-focused', focused: true, stage: 'starting', task: undefined }
+    current = focused
+    await viewer.locator('#branch').filter({ hasText: 'hex/draft-focused' }).waitFor()
+    await viewer.evaluate(() => { window.sent = []; window.legacy = true })
+    const unsupported = await open()
+    await unsupported.getByRole('button', { name: 'Show progress' }).click()
+    await unsupported.getByText('Viewer disconnected').waitFor()
+    assert.deepEqual(await viewer.evaluate(() => window.sent), ['disconnect'])
+    await close(unsupported)
+    await viewer.evaluate(() => { window.sent = []; window.legacy = false })
+    const live = await open()
+    const box = live.locator('#hexViewer')
+    await box.getByRole('button', { name: 'Show progress' }).click()
+    await box.getByText('Preparing the mission').waitFor()
+    assert.equal(await box.locator('[aria-expanded] b').innerText(), '0 / 1')
+    assert.equal(await box.locator('li').count(), 2)
+    assert.equal(await box.locator('.hex-budget i').count(), 4)
+    const sample = { phases: 1, callLimit: 4, completed: 0, callsUsed: 2, workerCalls: [0, 0, 0, 1, 1],
+      reportedTokens: 4184, meteredCalls: 2, phaseUsage: [usage(2, 2, 4184)] }
+    const step = task => ({ ...focused, stage: 'mission', task: { ...sample, ...task } })
+    current = step({ reviewState: 'checking', callsUsed: 1, workerCalls: [0, 0, 0, 1, 0],
+      meteredCalls: 1, phaseUsage: [usage(1, 1, 4184)] })
+    await box.locator('li[data-state=saved]').getByText('Implementer').waitFor()
+    assert.equal(await box.locator('li[data-state=working]').count(), 0)
+    current = step({ reviewState: 'checking' })
+    await box.getByText('Reviewing the change').waitFor()
+    await box.locator('li[data-state=working]').getByText('Reviewer').waitFor()
+    current = step({ reviewState: 'repairing' })
+    await box.locator('li[data-state=working]').getByText('Implementer').waitFor()
+    for (const [reviews, states] of [['stopped', 'unknown'], ['unknown', 'unknown'], ['saved', 'stopped']].entries()) {
+      const task = { ...sample, reviewState: 'rejected', workerCalls: [0, 0, 0, 2, reviews], callsUsed: 2 + reviews,
+        phaseUsage: [usage(2 + reviews, 2, 4184)] }
+      current = { ...step(task), stage: 'stopped' }
+      await box.locator('[role=status]').filter({ hasText: 'Stopped' }).waitFor()
+      await box.locator('.hex-metrics b').first().filter({ hasText: (2 + reviews) + ' / 4' }).waitFor()
+      assert.deepEqual(await box.locator('li').evaluateAll(rows => rows.map(row => row.dataset.state)), states)
+    }
+    current = { ...step({ completed: 1, reviewState: 'approved', callsUsed: 4, workerCalls: [0, 0, 0, 2, 2],
+      phaseUsage: [usage(4, 2, 4184)] }), stage: 'ready' }
+    await box.locator('[role=status]').filter({ hasText: 'Rattle checks passed' }).waitFor()
+    assert.equal(await box.locator('li[data-state=saved]').count(), 2)
+    assert.equal(await box.locator('[aria-expanded] b').innerText(), '1 / 1')
+    await box.locator('.hex-usage summary').click()
+    assert.match(await box.locator('.hex-cost').innerText(), /Implementer \+ Reviewer[\s\S]*4,184/)
+    assert.doesNotMatch(await box.innerText(), /Planner|researcher|fixture-private/i)
+    await live.setViewportSize({ width: 320, height: 680 })
+    assert.ok(await box.evaluate(el => el.scrollWidth <= el.clientWidth))
+    const sent = await viewer.evaluate(() => window.sent)
+    assert.ok(!JSON.stringify(sent).includes(secret))
+    assert.ok(sent.every(packet => packet.focused === true))
+    await viewer.evaluate(() => {
+      window.injectPacket('offline')
+      const { focused, ...packet } = window.sent.at(-1)
+      window.injectPacket({ ...packet, workers: null, usage: null, completed: 4 })
+    })
+    await box.getByText('Viewer disconnected').waitFor()
+    await close(live)
+    for (const change of [{ partner: 3 }, { focused: false }, { workers: [1, 0, 0, 1, 2] },
+      { usage: [usage(4, 2, 4185)] }, { mode: 'interface' }, { review: 'checking' }]) {
+      await viewer.getByRole('button', { name: 'Show in Ratchet' }).waitFor()
+      const bad = await open()
+      await bad.getByRole('button', { name: 'Show progress' }).click()
+      await bad.getByText('Rattle checks passed').first().waitFor()
+      await viewer.evaluate(edit => window.injectPacket({ ...window.sent.at(-1), ...edit }), change)
+      await bad.getByText('Viewer disconnected').waitFor()
+      await close(bad)
+    }
     await viewer.getByRole('button', { name: 'Show in Ratchet' }).waitFor()
     role = 'operator'
     const operator = await open()

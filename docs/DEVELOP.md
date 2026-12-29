@@ -91,7 +91,7 @@ Choose **Focused** when you can describe the fix and point to one file. Chat sel
 
 The implementer sees the whole file. Ratchet checks each proposed edit against the original text. A separate reviewer then checks the proposal. Neither role can call tools. A clean proposal uses two calls. A source mismatch can use a third call for a correction. If the reviewer objects, a correction and a fresh review take four calls in total. The two paths share one correction. A second failure ends the mission.
 
-Focused missions always require the Rattle theorem, executable verdict and offline tests before a draft is ready. Follow progress in chat. The standalone viewer flags and interface-only checks are unavailable with `--focused`. Rechecking a saved change retains the original mode and makes no model calls.
+Focused missions always require the Rattle theorem, executable verdict and offline tests before a draft is ready. Follow progress in chat or add `--watch` to the command and open [the local viewer](#watch-a-development-mission). The viewer shows one phase with an implementer and a reviewer. There are no research reports to share with `--watch-chat`. Rechecking a saved change with `--recheck draft-ID --watch` keeps the original mode and makes no model calls.
 
 ## Give the change a research and review pass
 
@@ -129,7 +129,7 @@ The page follows the newest opted-in mission in this checkout. To follow only on
 
 **Overview** shows the current step or the proposed change. Select **View changes** to inspect the patch. Use **Wrap lines** to read long edits on a phone. Under **Agents**, select **Report** beside a phase to open its saved evidence. The **Reports** section appears only when the mission shares its reports.
 
-The plan shows dependencies and concurrent research. The viewer shows calls reserved per role and tokens reported per phase. The chat panel and `PR.md` also show tokens by role when the engine recorded them. The last phase combines implementation, corrections and independent review. The engine reconciles each phase with its workers before accepting a saved checkpoint. Earlier runs keep the totals the engine saved.
+The viewer shows calls and reported tokens for each agent when the engine recorded them. Earlier runs may show a combined total for implementation, corrections and independent review. Full research also shows dependencies and concurrent work. The engine reconciles each phase with its workers before accepting a saved checkpoint.
 
 Each attempt counts against the shared limit. If two of three calls report usage, the token count covers those two calls. An unreported count means the provider supplied no measurement. A measured zero appears as zero.
 
@@ -153,7 +153,7 @@ With `--watch-chat`, a confirmed stop or rejection may arrive between viewer upd
 
 Choose **Show in Ratchet** in the private viewer. It opens a new tab at `http://127.0.0.1:7341/`. Sign in as an administrator if needed. Check that the port shown in the invitation matches your viewer, then choose **Show progress** within two minutes. Keep both tabs open.
 
-The panel shows the four saved phases, individual agent budgets, reported token usage, model review and Rattle checks. **Interface check only** means the Rattle proof is still pending. The panel displays what the viewer reports. Use the original build evidence to review a change.
+The panel shows one phase and a four-call budget for focused missions, or four phases and a sixteen-call budget for full research. It also shows individual agent budgets, reported tokens, model review and Rattle checks. **Interface check only** means the Rattle proof is still pending. The panel displays what the viewer reports. Use the original build evidence to review a change.
 
 Expand **Usage by phase** to see how much each phase contributed to the reported token total. A dash means no calls reported usage for that phase. Zero means the provider reported zero tokens. The final row combines implementation and review because they share a phase. Older missions without matching phase counters show only totals.
 

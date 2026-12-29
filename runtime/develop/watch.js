@@ -99,36 +99,6 @@ function elapsed(start, end) {
   return minutes >= 60 ? Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm' : minutes + 'm ' + seconds % 60 + 's'
 }
 
-// A total alone cannot identify who made a call. Ignore partial or inconsistent snapshots.
-function workerUsage({ workerCalls, callsUsed }) {
-  if (!Array.isArray(workerCalls) || workerCalls.length !== limits.length ||
-      !workerCalls.every((n, i) => validCount(n) && n <= limits[i]) ||
-      workerCalls.reduce((sum, n) => sum + n, 0) !== callsUsed) return
-  return workerCalls.map((n, i) => n + ' / ' + limits[i] + ' calls')
-}
-
-function validUsage({ callsUsed, meteredCalls, reportedTokens }) {
-  return validCount(callsUsed) && callsUsed <= 16 && validCount(meteredCalls) && meteredCalls <= callsUsed &&
-    validCount(reportedTokens) && reportedTokens <= meteredCalls * (2 ** 32 - 1)
-}
-
-function phaseTokens(task) {
-  const { phaseUsage, workerCalls } = task
-  if (!Array.isArray(phaseUsage) || phaseUsage.length !== phases.length || !validUsage(task)) return
-  const expected = [...workerCalls.slice(0, 3), workerCalls[3] + workerCalls[4]]
-  const fields = ['callsUsed', 'meteredCalls', 'reportedTokens']
-  if (!phaseUsage.every((row, i) => row && Object.keys(row).length === fields.length && validUsage(row) &&
-      row.callsUsed === expected[i])) return
-  if (!fields.every(key => phaseUsage.reduce((sum, row) => sum + row[key], 0) === task[key])) return
-  return phaseUsage.map(({ callsUsed, meteredCalls, reportedTokens }, index) => {
-    if (!callsUsed) return ''
-    const label = index === 3 ? 'Implementation + review · ' : ''
-    if (!meteredCalls) return label + 'Tokens unreported'
-    const coverage = meteredCalls < callsUsed ? ' · ' + meteredCalls + ' of ' + callsUsed + ' calls metered' : ''
-    return label + reportedTokens.toLocaleString('en') + (reportedTokens === 1 ? ' token' : ' tokens') + coverage
-  })
-}
-
 function reportInputs(graph) {
   if (!Array.isArray(graph) || graph.length !== phases.length) return
   for (const [phase, row] of graph.entries()) {
@@ -138,67 +108,69 @@ function reportInputs(graph) {
   if (graph.at(-1).length === phases.length - 1) return graph
 }
 
-function showPlan(task, live, stopped) {
+function showPlan(task, live, stopped, focused = false) {
   const done = task.completed || 0
-  const usage = workerUsage(task)
-  const totals = usage && phaseTokens(task)
-  const dependencies = usage && reportInputs(task.dependencies)
+  const usage = workerUsage(task, focused)
+  const totals = usage && phaseTokens(task, focused)
+  const breakdown = totals && roleTokens(task)
+  const dependencies = !focused && usage && reportInputs(task.dependencies)
   const review = task.reviewState
-  set('progress', done + ' of 4 saved')
+  const reviews = usage ? task.workerCalls[4] : undefined
+  const rejected = focused && review === 'rejected'
+  const sourceCheck = focused && review === 'checking' && !reviews
+  byId('plan').toggleAttribute('data-focused', focused)
+  set('planTitle', focused ? 'Focused mission' : 'Agent activity')
+  set('progress', done + (focused ? ' of 1 saved' : ' of 4 saved'))
   rows.forEach(({ row, node, title, status, line, worker, calls, inputs, tokens }, index) => {
-    const number = index + 1
-    const saved = number <= done
+    row.hidden = focused && index !== 3
+    if (row.hidden) {
+      delete row.dataset.state
+      for (const item of [node, title, status, worker, calls, inputs, tokens]) text(item, '')
+      return
+    }
+    const number = focused ? 1 : index + 1
+    const saved = number <= done || (rejected && reviews === 2)
     const staged = number === task.staged
     const partner = number === task.partner
-    const reviewing = usage && number === 4 && (review === 'checking' || review === 'approved')
-    const working = live && (partner || number === done + 1) && !saved && !staged && !reviewing
+    const reviewing = (focused || usage) && index === 3 && (review === 'checking' || review === 'approved')
+    const working = live && (partner || number === done + 1) && !saved && !staged && !reviewing && !rejected
     const state = saved ? 'saved' : staged ? 'staged' : working ? 'active' : 'pending'
     const label = saved ? 'Saved' : staged ? 'Awaiting publication'
+      : rejected ? reviews === 0 ? 'Source check failed' : 'Not confirmed'
+      : sourceCheck && live ? 'Checking'
       : working ? partner ? 'In parallel' : 'Working'
       : stopped ? 'Unfinished' : live && reviewing ? review === 'approved' ? 'Approved' : 'In review'
       : live ? 'Queued' : 'Pending'
     if (row.dataset.state !== state) row.dataset.state = state
     // Keep report numbers visible beside the dependency references.
     text(node, saved && !dependencies ? '✓' : String(number))
-    text(title, task.outline?.[index] || phases[index])
+    text(title, focused ? 'Propose the patch' : task.outline?.[index] || phases[index])
     text(status, label)
     line.hidden = !usage
     text(worker, usage ? roles[index] : '')
     text(calls, usage?.[index] || '')
-    tokens.hidden = !totals?.[index]
-    text(tokens, totals?.[index] || '')
+    const count = breakdown?.[index] ?? totals?.[number - 1]
+    tokens.hidden = !count
+    text(tokens, count || '')
     const links = dependencies?.[index]
     inputs.hidden = !links?.length
     text(inputs, links?.length ? (links.length === 1 ? 'Uses report ' : 'Uses reports ') + links.join(', ') : '')
   })
-  set('reviewTitle', usage ? roles[4] : 'Model review')
+  set('reviewTitle', usage || focused ? roles[4] : 'Model review')
   byId('reviewCalls').hidden = !usage
   set('reviewCalls', usage?.[4] || '')
+  byId('reviewTokens').hidden = !breakdown?.[4]
+  set('reviewTokens', breakdown?.[4] || '')
   const corrected = task.repairs > 0
   const result = review === 'approved' ? corrected ? 'Approved after correction' : 'Approved'
+    : rejected && reviews !== 2 ? 'Not confirmed'
     : review === 'rejected' ? 'Rejected'
     : stopped ? 'Incomplete'
-    : !live ? 'Pending'
+    : !live || sourceCheck ? 'Pending'
     : review === 'checking' ? corrected ? 'Checking correction' : 'Checking proposal'
     : review === 'repairing' ? 'Correction requested' : 'Pending'
   set('review', result)
   byId('review').toggleAttribute('data-approved', review === 'approved')
-}
-
-function showBudget(task, recheckOf) {
-  const calls = task.callsUsed
-  const limit = task.callLimit || 16
-  const metered = task.meteredCalls
-  const known = validCount(calls)
-  const measured = validUsage(task) && metered > 0
-  set('callsTitle', recheckOf ? 'Saved Codex calls' : 'Codex calls')
-  set('calls', (known ? calls : '—') + ' / ' + limit)
-  const meter = document.querySelector('meter')
-  meter.max = limit
-  meter.value = known ? calls : 0
-  set('tokens', measured ? task.reportedTokens.toLocaleString('en') : '—')
-  set('coverage', measured ? metered + ' of ' + calls + ' calls metered'
-    : recheckOf ? 'No saved usage reported' : 'No usage reported yet')
 }
 
 function retryCommand({ stage, mode, checkStage, retryDraft, recheckOf, branch }) {
@@ -330,7 +302,7 @@ function activity(run) {
 }
 
 function showChat(run, live) {
-  const reports = run?.chat
+  const reports = run?.focused ? undefined : run?.chat
   const visible = Array.isArray(reports) && reports.length <= 3 &&
     reports.every(report => typeof report === 'string' && report.length <= 65536 && report.trim())
   const list = byId('chatMessages')
@@ -357,7 +329,7 @@ function showChat(run, live) {
 
 let identity = ''
 function changeMission(run) {
-  const next = run ? JSON.stringify([run.branch, run.base, run.started, run.recheckOf]) : ''
+  const next = run ? JSON.stringify([run.branch, run.base, run.started, run.recheckOf, run.focused]) : ''
   if (identity === next) return
   identity = next
   // Hidden DOM also belongs to the old mission. Remove it on loss of
@@ -435,8 +407,11 @@ function display() {
     : check && run.stage === 'verifying' ? 'Verifying · ' + check
     : check && run.stage === 'stopped' ? 'Stopped · ' + check
     : researching && run.recheckOf ? 'Loading saved reports'
+    : researching && run.focused && task.reviewState === 'approved' ? 'Saving the reviewed draft'
+    : researching && run.focused && task.reviewState === 'checking' && !task.workerCalls?.[4] ? 'Checking the proposed edit'
     : researching && task.reviewState === 'checking' ? 'Reviewing the patch'
     : researching && task.reviewState === 'repairing' ? 'Correcting the patch'
+    : researching && run.focused ? 'Writing the patch'
     : researching && task.partner ? 'Parallel research'
     : run.stage === 'ready' && run.mode === 'interface' ? 'Unverified draft'
     : stageName(run)
@@ -445,8 +420,8 @@ function display() {
   set('updated', 'Updated ' + stamp.format(run.updated))
   byId('updated').dateTime = new Date(run.updated).toISOString()
   const modelLive = live && !run.recheckOf
-  showPlan(task, modelLive && researching && !!run.task, run.stage === 'stopped')
-  showBudget(task, run.recheckOf)
+  showPlan(task, modelLive && researching && !!run.task, run.stage === 'stopped', run.focused)
+  showBudget(task, run.recheckOf, run.focused)
   showProof(run, live)
   showEvidence(run)
   showChat(run, modelLive)
@@ -473,7 +448,7 @@ async function refresh() {
           || !Number.isFinite(new Date(run.updated).getTime()) || !['full', 'interface'].includes(run.mode)
           || !Array.isArray(run.files) || typeof run.branch !== 'string' || typeof run.goal !== 'string'
           || (run.recheckOf !== undefined && !validDraft(run.recheckOf))
-          || (run.diff != null && typeof run.diff !== 'string'))) throw Error()
+          || !validProfile(run) || (run.diff != null && typeof run.diff !== 'string'))) throw Error()
       snapshot = run
       error = ''
     }

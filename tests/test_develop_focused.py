@@ -68,12 +68,12 @@ class Focused(unittest.TestCase):
             with self.assertRaises(ValueError):
                 develop.request(text, files, True, focused=True)
 
-    def test_cli_requires_full_checks_one_file_and_no_viewer(self):
+    def test_cli_allows_progress_but_never_chat_reports_or_partial_checks(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(develop, "ROOT", Path(temp).resolve()), \
                 patch.object(develop, "propose") as propose, patch.object(sys, "stderr"), \
                 patch.object(sys, "stdout"), patch.object(develop.signal, "signal"), patch.object(develop.os, "umask"):
             argv = ["develop", "--focused", "--file", FILE, GOAL]
-            for extra in (["--file", FILES[1]], ["--verify", "interface"], ["--watch"], ["--watch-chat"],
+            for extra in (["--file", FILES[1]], ["--verify", "interface"], ["--watch-chat"],
                           ["--recheck", "draft-test"]):
                 with patch.object(sys, "argv", argv + extra), self.assertRaises(SystemExit) as error:
                     develop.main()
@@ -84,6 +84,11 @@ class Focused(unittest.TestCase):
             self.assertTrue(propose.call_args.kwargs["mission"])
             self.assertTrue(propose.call_args.kwargs["focused"])
             self.assertEqual(propose.call_args.args[-1], "full")
+            self.assertFalse(propose.call_args.kwargs["watch"])
+            with patch.object(sys, "argv", argv + ["--watch"]):
+                develop.main()
+            self.assertTrue(propose.call_args.kwargs["watch"])
+            self.assertFalse(propose.call_args.kwargs["watch_chat"])
 
     def test_dispatch_requires_a_fresh_independently_reviewed_source_checked_mission(self):
         fx = disposable.SessionTests()
@@ -260,8 +265,8 @@ class Bridge(unittest.TestCase):
         self.assertTrue(stopped["canRecheck"])
         saved = recovery.load_at(fx.run.parent, fx.run.name)
         self.assertTrue(saved.focused)
-        with patch.object(recovery, "load", return_value=saved), self.assertRaisesRegex(ValueError, "viewer"):
-            develop.recheck(fx.root, fx.run, fx.run.name, watch=True)
+        with patch.object(recovery, "load", return_value=saved), self.assertRaisesRegex(ValueError, "watch-chat"):
+            develop.recheck(fx.root, fx.run, fx.run.name, watch_chat=True)
         recovered = self.restore()
         self.assertEqual(recovered["task"], stopped["task"])
         fx.mission = fx.ask(dict(op="developRecheck", id=CHAT, run=recovered["run"], confirmed=True))
@@ -277,6 +282,34 @@ class Bridge(unittest.TestCase):
         self.assertNotIn("four reports", ready["pr"])
         self.assertNotIn("private", json.dumps(ready))
         self.assertEqual(self.restore()["pr"], ready["pr"])
+
+    def test_watched_cli_recheck_keeps_the_review_and_never_asks_for_reports(self):
+        root = self.fx.root
+        original = root / "build/develop/draft-first"
+        original.mkdir(mode=0o700, parents=True)
+        retry = original.with_name("draft-again")
+        retry.mkdir(mode=0o700)
+        with patch.object(develop, "HexSession") as sessions, patch.object(develop, "verify") as verify, \
+                patch.object(sys, "stdout", io.StringIO()):
+            model = sessions.return_value.__enter__.return_value
+            model.calls = 2
+            model.mission.return_value = receipt(develop.request(GOAL, {FILE: SOURCE}, True, focused=True))
+            verify.side_effect = RuntimeError("Proof failed")
+            with self.assertRaisesRegex(RuntimeError, "Proof failed"):
+                develop.propose(root, original, [FILE], GOAL, "full", focused=True, watch=True)
+            verify.side_effect = None
+            develop.recheck(root, retry, original.name, watch=True)
+            sessions.assert_called_once()
+            model.mission.assert_called_once()
+            self.assertEqual([call.args[-1] for call in verify.call_args_list], ["full", "full"])
+        first, last = [json.loads((folder / "progress.json").read_bytes()) for folder in (original, retry)]
+        self.assertEqual((first["stage"], last["stage"], last["recheckOf"]), ("stopped", "ready", original.name))
+        self.assertEqual(first["task"], last["task"])
+        self.assertEqual(first["diff"], last["diff"])
+        for state in (first, last):
+            self.assertIs(state["focused"], True)
+            self.assertEqual(state["task"]["workerCalls"], [0, 0, 0, 1, 1])
+            self.assertNotIn("chat", state)
 
     def test_a_focused_result_cannot_be_relabelled(self):
         fx = self.fx

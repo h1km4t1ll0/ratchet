@@ -1,6 +1,6 @@
 import type { Workspace } from './workspace.js'
 import type { BackgroundTask, Mission, UsageRow } from '../types.js'
-import { phaseCounters, taskDependencies } from '../chat/mission.js'
+import { focusedRoles, focusedTask, phaseCounters, taskDependencies } from '../chat/mission.js'
 import { required } from '../dom.js'
 import { h } from '../controls.js'
 import { icon } from '../art.js'
@@ -13,12 +13,13 @@ const reviews = ['', 'requested', 'checking', 'repairing', 'approved', 'rejected
 const checks = ['', 'prepare', 'setup', 'interface', 'proof', 'tests']
 const fields = ['stage', 'mode', 'completed', 'partner', 'staged', 'review', 'calls', 'metered', 'tokens', 'workers', 'check']
 interface Progress {
+  focused?: true
   stage: string
   mode: string
   completed: number
   partner: number
   staged: number
-  review: string
+  review: NonNullable<BackgroundTask['reviewState']> | ''
   calls: number
   metered: number
   tokens: number
@@ -44,8 +45,11 @@ function validWorkers(w: number[], calls: number) {
 function validUsage(p: Progress, usage: Progress['usage']) {
   const w = p.workers
   // A transferred array may contain custom properties that shadow Array methods.
-  if (!w || !Array.isArray(usage) || usage.length !== 4 || Object.keys(usage).join() !== '0,1,2,3' ||
+  if (!w || !Array.isArray(usage) || usage.length !== (p.focused ? 1 : 4) ||
+      Object.keys(usage).join() !== (p.focused ? '0' : '0,1,2,3') ||
       !usage.every(row => row && Object.getPrototypeOf(row) === Object.prototype)) return false
+  if (p.focused) return p.calls > 0 && usage[0].callsUsed === p.calls &&
+    usage[0].meteredCalls === p.metered && usage[0].reportedTokens === p.tokens && Object.keys(usage[0]).length === 3
   const rows = phaseCounters({ phases: 4, completed: p.completed, staged: p.staged, callLimit: 16,
     callsUsed: p.calls, meteredCalls: p.metered, reportedTokens: p.tokens, phaseUsage: usage })
   return !!rows && rows.every((row, i) => row.callsUsed === (i === 3 ? w[3] + w[4] : w[i]))
@@ -54,12 +58,21 @@ function validUsage(p: Progress, usage: Progress['usage']) {
 // Loopback is not proof of identity. Accept display data only, never commands,
 // links, filenames, reports, an API credential or a verification receipt.
 function progress(value: unknown): value is Progress {
-  if (!value || typeof value !== 'object' || Object.keys(value).length !== fields.length + Number(Object.hasOwn(value, 'usage')) ||
-      !fields.every(key => Object.hasOwn(value, key))) return false
+  if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype ||
+      !fields.every(key => Object.hasOwn(value, key)) ||
+      Object.keys(value).some(key => key !== 'usage' && key !== 'focused' && !fields.includes(key))) return false
   const p = value as Progress
-  return stages.includes(p.stage) && ['interface', 'full'].includes(p.mode) && checks.includes(p.check) && validTotals(p) &&
-    (p.workers === null || validWorkers(p.workers, p.calls)) &&
-    (!Object.hasOwn(p, 'usage') || p.usage === null || validUsage(p, p.usage))
+  if (!stages.includes(p.stage) || !['interface', 'full'].includes(p.mode) || !checks.includes(p.check) ||
+      !validTotals(p, p.focused) || (p.workers !== null && !validWorkers(p.workers, p.calls))) return false
+  if (Object.hasOwn(p, 'focused')) {
+    if (p.focused !== true || p.mode !== 'full' || p.check === 'interface' || p.partner || p.staged) return false
+    // The viewer may start before Hex has a task or any worker counters.
+    if (!p.workers) return !p.calls && !p.completed && !p.review && (!Object.hasOwn(p, 'usage') || p.usage === null) &&
+      (p.stage === 'starting' || p.stage === 'mission' || p.stage === 'stopped')
+    if (!focusedTask({ phases: 1, callLimit: 4, completed: p.completed, reviewState: p.review || undefined,
+      workerCalls: p.workers, callsUsed: p.calls })) return false
+  }
+  return !Object.hasOwn(p, 'usage') || p.usage === null || validUsage(p, p.usage)
 }
 
 function headline(p: Progress, roles: string[]) {
@@ -68,9 +81,11 @@ function headline(p: Progress, roles: string[]) {
   if (p.stage === 'starting') return tr('Preparing the mission')
   if (p.stage === 'applying') return tr('Preparing the patch')
   if (p.stage === 'verifying') return tr('Checking the change')
-  if (p.review === 'checking') return tr('Reviewing the change')
+  if (p.review === 'checking')
+    return p.focused && !p.workers?.[4] ? tr('Checking the change') : tr('Reviewing the change')
   if (p.review === 'repairing') return tr('Model review · Correction')
   if (p.review === 'approved' || p.completed === 4) return tr('Preparing the patch')
+  if (p.focused) return roles[3]
   if (p.partner === 3 && p.completed === 1) return roles[1] + ' + ' + roles[2]
   return roles[p.completed]
 }
@@ -86,6 +101,21 @@ function checkLabel(p: Progress) {
 }
 
 function roleStatus(p: Progress, i: number) {
+  if (p.focused) {
+    const waiting = p.stage === 'starting' || p.stage === 'mission' ? 'pending' : 'unknown'
+    const active = p.stage === 'stopped' ? 'stopped' : p.stage === 'mission' ? 'working' : waiting
+    const pair = focusedRoles(p.review || undefined, p.workers ?? undefined, p.review === 'rejected', active, waiting)
+    switch (i === 3 ? pair.implement : pair.review) {
+      case 'saved': return ['saved', tr('Saved')]
+      case 'approved': return ['saved', tr('Approved')]
+      case 'working': return ['working', tr('Working')]
+      case 'pending': return ['queued', tr('Queued')]
+      case 'failed': return ['stopped', tr('Error')]
+      case 'rejected': return ['stopped', tr('Rejected')]
+      case 'stopped': return ['stopped', tr('Stopped')]
+      case 'unknown': return ['unknown', tr('Not confirmed')]
+    }
+  }
   const phase = i + 1
   if (i === 4 && p.review === 'approved') return ['saved', tr('Approved')]
   if (i === 4 && p.review === 'rejected') return ['stopped', tr('Rejected')]
@@ -117,6 +147,7 @@ function phaseSpend(p: Progress, roles: string[], focused = false, workers?: Usa
 
 function agents(p: Progress, roles: string[], waiting = false, inputs?: number[][]) {
   const rows = roles.map((name, i) => {
+    if (p.focused && i < 3) return ''
     const [last, label] = roleStatus(p, i)
     const unknown = waiting && last === 'working'
     const state = unknown ? 'unknown' : last
@@ -144,8 +175,7 @@ function missionSample(m?: Pick<Mission, 'stage' | 'task' | 'focused'>) {
   }
   if (!validTotals(p, m.focused)) return
   if (t.workerCalls && t.callsUsed != null && validWorkers(t.workerCalls, p.calls)) p.workers = t.workerCalls
-  // Focused chat receipts have one reconciled usage row. Shared viewer
-  // packets always use the original four-phase validation above.
+  // The chat host's focused receipt already passed focusedTask.
   if (t.reportedTokens != null && p.metered && (m.focused || validUsage(p, t.phaseUsage))) p.usage = t.phaseUsage
   return p
 }
@@ -198,12 +228,13 @@ export function showMissionProgress(root: HTMLElement, mission: Mission, waiting
 
 function details(p: Progress) {
   const partial = p.metered > 0 && p.metered < p.calls
+  const limit = p.focused ? 4 : 16
   return `<div class="hex-metrics">
-      <span>${tr('Model attempts')}<b>${p.calls} / 16</b></span>
+      <span>${tr('Model attempts')}<b>${p.calls} / ${limit}</b></span>
       <span>${tr('Reported tokens')}<b>${p.metered ? p.tokens.toLocaleString(locale) : '—'}</b>
       ${partial ? `<small>${p.metered} / ${p.calls} · ${tr('Attempts')}</small>` : ''}</span>
     </div>
-    <div class="hex-budget" aria-hidden="true">${'<i></i>'.repeat(p.calls)}${'<i class="spare"></i>'.repeat(16 - p.calls)}</div>`
+    <div class="hex-budget" aria-hidden="true">${'<i></i>'.repeat(p.calls)}${'<i class="spare"></i>'.repeat(limit - p.calls)}</div>`
 }
 
 function monitor(host: string) {
@@ -247,12 +278,12 @@ function monitor(host: string) {
       if (part.innerHTML !== html) part.innerHTML = html
     }
     update('.hex-avatar', badge)
-    update('strong', h(tr('Hex development')))
+    update('strong', h(tr('Hex development') + (p?.focused ? ' · ' + tr('Focused') : '')))
     update('[role=status]', h(p ? headline(p, roles) : tr('Waiting for an update')))
-    update('[aria-expanded] b', p ? p.completed + ' / 4' : '')
+    update('[aria-expanded] b', p ? p.completed + (p.focused ? ' / 1' : ' / 4') : '')
     required('[aria-expanded] b', root).title = tr('Phases completed')
     update('.hex-body', p ? details(p) : '')
-    disclosure(required('.hex-usage', root), tr('Usage by phase'), p ? phaseSpend(p, roles) : '',
+    disclosure(required('.hex-usage', root), tr('Usage by phase'), p ? phaseSpend(p, roles, p.focused) : '',
       required('[aria-expanded]', root))
     update('.hex-roles', p ? agents(p, roles) +
       `<div class="hex-check">${icon('shield', 17)}${h(checkLabel(p))}</div>` : '')
@@ -322,11 +353,16 @@ export function bindHexViewer(app: Workspace) {
     if (port || !panel || lost || !admin() || owner !== app.user || app.page !== 'chat' || opener.closed) return end()
     window.removeEventListener('message', offer)
     const channel = new MessageChannel()
+    let focused: boolean | undefined
     port = channel.port1
     port.onmessage = event => {
       if (!panel || lost || port !== channel.port1) return
       if (event.data === 'disconnect') return disconnected()
-      if (event.data !== 'offline' && !progress(event.data)) return disconnected()
+      if (event.data !== 'offline') {
+        if (!progress(event.data)) return disconnected()
+        focused ??= !!event.data.focused
+        if (focused !== !!event.data.focused) return disconnected()
+      }
       clearTimeout(expiry)
       expiry = window.setTimeout(quiet, 25000)
       value = event.data === 'offline' ? undefined : event.data
@@ -335,7 +371,7 @@ export function bindHexViewer(app: Workspace) {
     port.onmessageerror = disconnected
     clearTimeout(expiry)
     expiry = window.setTimeout(disconnected, 8000)
-    opener.postMessage({ type: 'ratchet-hex-accept/1', id, phaseUsage: true }, origin, [channel.port2])
+    opener.postMessage({ type: 'ratchet-hex-accept/1', id, phaseUsage: true, focused: true }, origin, [channel.port2])
     sync()
     required('[aria-expanded]', panel.root).focus({ preventScroll: true })
   }

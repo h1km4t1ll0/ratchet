@@ -18,17 +18,21 @@ window.shareHexProgress = (() => {
   // Build a fresh allowlist. Even the plan and file names stay in this tab.
   function status(run) {
     const task = run.task || {}
+    const focused = run.focused === true
     const completed = task.completed ?? 0
     const calls = task.callsUsed ?? 0
-    if (!validCount(completed) || completed > 4 || !validCount(calls) || calls > 16 ||
-        (task.callLimit != null && task.callLimit !== 16)) return 'offline'
+    if (!validProfile(run) || !validCount(completed) || completed > 4 || !validCount(calls) || calls > 16 ||
+        (task.callLimit != null && task.callLimit !== (focused ? 4 : 16))) return 'offline'
     const metered = validUsage(task) ? task.meteredCalls : 0
-    const workers = workerUsage(task) ? task.workerCalls.slice() : null
-    const usage = workers && calls > 0 && phaseTokens(task) &&
+    const workers = workerUsage(task, focused) ? task.workerCalls.slice() : null
+    if (focused && run.task && (!workers || workers[4] > workers[3] ||
+        (task.reviewState === 'approved' && !workers[4]))) return 'offline'
+    const usage = workers && calls > 0 && phaseTokens(task, focused) &&
       task.phaseUsage.every((row, i) => row.callsUsed > 0 || (i >= completed && task.staged !== i + 1))
       ? task.phaseUsage.map(({ callsUsed, meteredCalls, reportedTokens }) => ({ callsUsed, meteredCalls, reportedTokens }))
       : null
     return {
+      ...(focused ? { focused: true } : {}),
       stage: run.stage,
       mode: run.mode,
       completed,
@@ -85,7 +89,8 @@ window.shareHexProgress = (() => {
     if (!mission || latest === 'offline') return
     const chat = window.open(origin + '/', '_blank')
     if (!chat) return stop('Allow pop-ups to open Ratchet, then try again.')
-    connection = { chat, id: crypto.randomUUID(), deadline: Date.now() + 120000, timer: setInterval(offer, 500) }
+    connection = { chat, focused: latest.focused, id: crypto.randomUUID(), deadline: Date.now() + 120000,
+      timer: setInterval(offer, 500) }
     button.dataset.sharing = 'pending'
     label.textContent = 'Disconnect'
     note.textContent = 'Choose Show progress in Ratchet.'
@@ -100,6 +105,8 @@ window.shareHexProgress = (() => {
     clearInterval(connection.timer)
     connection.phaseUsage = event.data.phaseUsage === true
     const port = connection.port = event.ports[0]
+    if (connection.focused && event.data.focused !== true)
+      return stop('This tab needs a newer Ratchet version to show focused missions.')
     port.onmessage = event => {
       if (connection?.port === port && event.data === 'disconnect') stop()
     }
@@ -109,7 +116,8 @@ window.shareHexProgress = (() => {
   window.addEventListener('pagehide', () => stop())
   return (run, offline) => {
     const identity = run && run.branch.startsWith('hex/') && validDraft(run.branch.slice(4)) &&
-      typeof run.base === 'string' && run.base ? JSON.stringify([run.branch, run.started, run.base]) : ''
+      typeof run.base === 'string' && run.base
+      ? JSON.stringify([run.branch, run.started, run.base, run.focused, run.recheckOf]) : ''
     latest = !identity || offline ? 'offline' : status(run)
     button.hidden = note.hidden = !identity
     if (identity !== mission || connection?.chat.closed) stop()
