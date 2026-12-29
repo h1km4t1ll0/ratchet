@@ -90,6 +90,42 @@ class TaskDependencies(EngineFixture):
         for request, expected in zip((first, second, third, fourth, fifth), GRAPH):
             self.assert_inputs(request, expected)
 
+    def test_missing_space_before_dependency_keeps_the_findings_after_a_long_header(self):
+        titles = ["Inspect " + str(i) + "x" * 140 for i in range(1, 9)]
+        titles[2] += "[after 1]"
+        titles[3] += " [after 1]"
+        header = "\n".join(f"{n}. {title}" for n, title in enumerate(titles, 1))
+        self.assertGreater(len(header), 1024)
+        report = header + "\n\n" + MARKERS[0]
+        self.answer(report)
+        for n in range(2, 9):
+            self.answer(f"Finding {n}.")
+        self.api("taskStart", **dict(CHAT, phases=8), callLimit=8)
+        done = self.wait_for("completed")
+        self.assertEqual(done["callsUsed"], 8)
+        self.assertNotIn("outline", done)
+        self.assertEqual(done["dependencies"], [[], [1], [2], [3], [4], [5], [6], list(range(1, 8))])
+        stored = json.loads(self.db.records["test"]["task"])
+        self.assertEqual(stored["evidence"][0], MARKERS[0])
+        self.assert_inputs(self.db.requests[1], [1])
+        self.assert_inputs(self.db.requests[-1], [1])
+        transcript = [json.loads(row) for row in self.db.records["test"]["sessions/notes"].splitlines()]
+        self.assertEqual(transcript[1]["content"], report)
+
+    def test_missing_space_does_not_consume_an_incomplete_header(self):
+        for report in ("1. Read\n2. Look[after 1]\n\nStill missing the third title.",
+                       "1. Read\n2. Look[after 1]\n3. Verify\nNo separator.\n\nOther notes."):
+            with self.subTest(report=report):
+                self.answer(report)
+                self.answer("Checked the complete reply.")
+                self.answer("Done.")
+                self.api("taskStart", **dict(CHAT, phases=3), callLimit=3)
+                done = self.wait_for("completed")
+                self.assertNotIn("outline", done)
+                stored = json.loads(self.db.records["test"]["task"])
+                self.assertEqual(stored["evidence"][0], report)
+                self.assert_released(time.monotonic())
+
     def test_one_invalid_tag_discards_the_entire_graph(self):
         # The valid branch in phase three must also be discarded. A link
         # from phase four to the final phase would create a cycle.

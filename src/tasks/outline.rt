@@ -37,12 +37,12 @@ pub(super) fn proposed(report: &str, phases: usize) -> Option<(Vec<String>, Plan
         let label = line.trim_start().strip_prefix(prefix.as_str())?.trim_end();
         let text = if let Some((name, links)) = label.split_once("[after") {
             tags.push(format!("[after{links}"));
-            name.strip_suffix(' ')?
+            name.strip_suffix(' ')
         } else {
             tags.push(String::new());
-            label
+            Some(label)
         };
-        if let Some(name) = title(text) { names.push(name); }
+        if let Some(name) = text.and_then(title) { names.push(name); }
         rest = next;
     }
     let (separator, findings) = rest.split_once('\n')?;
