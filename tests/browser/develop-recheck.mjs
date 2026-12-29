@@ -1,6 +1,38 @@
 import assert from 'node:assert/strict'
 import { base } from './fixture.mjs'
 
+// All of these missions completed model review. Only the host's final
+// verified result can attest that either verification step passed.
+export async function assertChecks(dialog, state, interrupted) {
+  const status = await dialog.locator('#develop > [role=status]').innerText()
+  assert.match(status, /Agent phases/)
+  assert.doesNotMatch(status, /Phases completed/)
+  assert.equal(await dialog.locator('.develop-checks [data-check]').count(), 3)
+  const row = async key => {
+    const item = dialog.locator('.develop-checks [data-check=' + key + ']')
+    assert.ok(await item.isVisible(), 'expected a visible ' + key + ' row')
+    return item.innerText()
+  }
+  const [review, proof, tests] = await Promise.all(['review', 'proof', 'tests'].map(row))
+  assert.match(review, /Approved/)
+  assert.doesNotMatch(review, /Passed|Working/)
+  if (state === 'ready') {
+    assert.match(proof, /Passed/)
+    assert.match(tests, /Passed/)
+  } else {
+    assert.doesNotMatch(proof + '\n' + tests, /Passed/)
+  }
+  if (state === 'verifying') {
+    assert.match(proof, /Working/)
+    assert.match(tests, /Pending/)
+    assert.doesNotMatch(tests, /Working/)
+  } else {
+    assert.doesNotMatch(proof + '\n' + tests, /Working/)
+  }
+  if (interrupted === 'proof') assert.match(proof, /Stopped/)
+  if (interrupted === 'tests') assert.match(tests, /Stopped/)
+}
+
 // The original chat and the existing mission route stay in place. Capture
 // every retry separately so a start, extra write or stale stop fails the caller.
 export async function checkRecheck(page, { id, info, result, open, close, fits, dialog, draft, shortcut }) {
@@ -51,6 +83,10 @@ export async function checkRecheck(page, { id, info, result, open, close, fits, 
       await dialog.getByRole('button', { name: 'New mission' }).waitFor()
       assert.equal(await retry.count(), 0)
       assert.equal(await offer.count(), 0)
+      if (invalid.reason === 'review') {
+        assert.match(await dialog.locator('[data-check=review]').innerText(), /Rejected/)
+        assert.doesNotMatch(await dialog.locator('.develop-checks').innerText(), /Approved|Passed|Working/)
+      }
       await close()
     }
     await page.setViewportSize({ width: 320, height: 550 })
@@ -58,6 +94,8 @@ export async function checkRecheck(page, { id, info, result, open, close, fits, 
       info.current = { ...source, reason }
       await open()
       await offer.waitFor()
+      await assertChecks(dialog, 'stopped')
+      if (reason !== 'setup') assert.match(await dialog.locator('[data-check=' + reason + ']').innerText(), /Error/)
       await retry.evaluate(el => el.click())
       await fits()
       await close()
@@ -67,6 +105,7 @@ export async function checkRecheck(page, { id, info, result, open, close, fits, 
       await open()
       await retry.click()
       await (answer === 'lost' ? lost : dialog.getByText('Source changed')).waitFor()
+      assert.doesNotMatch(await dialog.innerText(), /Passed|Working/)
       assert.deepEqual(writes.splice(0), [request])
       assert.equal(await retry.count(), 0)
       if (answer === 'lost') {
@@ -84,6 +123,7 @@ export async function checkRecheck(page, { id, info, result, open, close, fits, 
       await open()
       await retry.click()
       await dialog.getByText(/Retry unconfirmed|Mission details changed/).waitFor()
+      assert.doesNotMatch(await dialog.innerText(), /Passed|Working/)
       assert.equal(await dialog.locator('.develop-pr,.develop-diff').count(), 0)
       assert.doesNotMatch(await dialog.innerText(), /Rattle checks passed|Wrong goal/)
       assert.deepEqual(writes.splice(0), [request])
@@ -95,6 +135,7 @@ export async function checkRecheck(page, { id, info, result, open, close, fits, 
     await retry.press('Enter')
     await stop.waitFor()
     await reused.waitFor()
+    await assertChecks(dialog, 'verifying')
     assert.deepEqual(reads[0], { op: 'developInfo', id })
     assert.deepEqual(writes.splice(0), [request])
     assert.equal(await retry.count(), 0)
@@ -108,6 +149,7 @@ export async function checkRecheck(page, { id, info, result, open, close, fits, 
     await reused.waitFor()
     await stop.click()
     await dialog.getByText('Mission cancelled.').waitFor()
+    await assertChecks(dialog, 'stopped')
     await completedUsage()
     assert.deepEqual(writes.splice(0), [{ op: 'developStop', id, run }])
     await close()
@@ -118,6 +160,7 @@ export async function checkRecheck(page, { id, info, result, open, close, fits, 
     await stop.waitFor()
     info.current = saved
     await dialog.getByText('Rattle checks passed').waitFor()
+    await assertChecks(dialog, 'ready')
     assert.deepEqual(reads.at(-1), { op: 'developStatus', id, run })
     await completedUsage()
     assert.equal(await retry.count(), 0)

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { base } from './fixture.mjs'
+import { assertChecks } from './develop-recheck.mjs'
 
 // Host reconnection changes the run available for controls. A saved result
 // must still belong to exactly the mission the user was watching.
@@ -38,6 +39,7 @@ export async function checkDisconnect(page, { id, info, changes, draft, open, cl
   const retry = button('Retry verification')
   const expectSaved = async () => {
     await dialog.getByText(saved, { exact: true }).waitFor({ timeout: 2000 })
+    await assertChecks(dialog, 'stopped', answer.checkStage)
     assert.ok(await retry.isEnabled())
     assert.equal(await dialog.locator('.develop-pr,.develop-diff').count(), 0)
     assert.doesNotMatch(await dialog.innerText(), /checks\.log|Rattle checks passed|The mission was interrupted/)
@@ -46,6 +48,7 @@ export async function checkDisconnect(page, { id, info, changes, draft, open, cl
   const unconfirmed = 'Stop unconfirmed. Check the mission status before trying again.'
   const expectPaused = async (label, expected) => {
     await dialog.getByText(label, { exact: true }).waitFor({ timeout: 2000 })
+    await assertChecks(dialog, 'paused')
     assert.ok(await check.isVisible() && await check.isEnabled())
     await page.clock.fastForward(60000)
     assert.deepEqual(calls, expected, 'a paused panel must not poll, discover another host or repeat a write')
@@ -57,6 +60,7 @@ export async function checkDisconnect(page, { id, info, changes, draft, open, cl
     answer = watching
     await open()
     await stop.waitFor()
+    await assertChecks(dialog, 'verifying')
     assert.deepEqual(calls, [lookup])
   }
 
@@ -81,6 +85,7 @@ export async function checkDisconnect(page, { id, info, changes, draft, open, cl
       await watch()
       await page.clock.fastForward(2500)
       await dialog.getByText(/Task updates unavailable/).waitFor()
+      assert.doesNotMatch(await dialog.locator('.develop-checks').innerText(), /Passed/)
       assert.equal(await check.count(), 0)
       assert.deepEqual(calls, [lookup, poll])
       await page.clock.fastForward(2500)
@@ -90,6 +95,7 @@ export async function checkDisconnect(page, { id, info, changes, draft, open, cl
       if (candidate === restored) {
         await dialog.getByText(/Recovered from a previous connection/).waitFor()
         await dialog.getByText('Rattle checks passed', { exact: true }).first().waitFor()
+        await assertChecks(dialog, 'ready')
         assert.equal(await dialog.locator('.develop-pr [role=region]').textContent(), restored.pr)
         assert.equal(await dialog.locator('.develop-diff pre').textContent(), restored.diff)
       } else if (candidate === interrupted) {
@@ -104,6 +110,7 @@ export async function checkDisconnect(page, { id, info, changes, draft, open, cl
       if (candidate === interrupted) {
         await retry.click()
         await stop.waitFor()
+        await assertChecks(dialog, 'verifying')
         assert.deepEqual(calls, [lookup, poll, poll, lookup, retryRequest])
         assert.equal(await dialog.getByText(saved).count(), 0)
       }
@@ -143,6 +150,7 @@ export async function checkDisconnect(page, { id, info, changes, draft, open, cl
     answer = { ...watching, stage: 'stopped', reason: 'interrupted' }
     await open()
     await dialog.getByText('The mission was interrupted.', { exact: true }).waitFor()
+    await assertChecks(dialog, 'stopped')
     assert.equal(await retry.count(), 0)
     await close()
     assert.deepEqual(calls, [lookup])
@@ -151,6 +159,7 @@ export async function checkDisconnect(page, { id, info, changes, draft, open, cl
     stopped = { ...watching, stage: 'stopped', reason: 'cancelled' }
     await stop.click()
     await dialog.getByText('Mission cancelled.', { exact: true }).waitFor()
+    await assertChecks(dialog, 'stopped')
     assert.equal(await retry.count(), 0)
     assert.equal(await dialog.getByText(saved).count(), 0)
     await close()
@@ -180,12 +189,14 @@ export async function checkDisconnect(page, { id, info, changes, draft, open, cl
     ])
     await offline.finished()
     await check.and(page.locator(':enabled')).waitFor()
+    await assertChecks(dialog, 'paused')
     assert.equal(await button('Start mission').count(), 0)
     await page.clock.fastForward(60000)
     assert.deepEqual(calls, [lookup, cancel, lookup])
     answer = failed
     await check.click()
     await button('Retry verification').waitFor()
+    await assertChecks(dialog, 'stopped')
     assert.equal(await dialog.locator('.develop-pr,.develop-diff').count(), 0)
     assert.deepEqual(calls, [lookup, cancel, lookup, lookup], 'a lost stop must not be replayed')
     assert.equal(await draft.inputValue(), typed)

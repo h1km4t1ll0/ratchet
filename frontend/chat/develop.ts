@@ -9,7 +9,7 @@ import { required, find, errorMessage } from '../dom.js'
 import { selectQuantity } from '../hex/event-result.js'
 import { developmentPanel } from './develop-panel.js'
 import { missionBookmark } from './develop-bookmark.js'
-import { advances, canRecheck, follows, matches, reconnect, terminal, validInfo, type Scope } from './develop-status.js'
+import { advances, canRecheck, evidence, follows, matches, reconnect, terminal, validInfo, type Scope } from './develop-status.js'
 
 const unavailable = () => tr('Mission details changed. Reopen to check the latest status.')
 
@@ -69,19 +69,37 @@ function stopped({ reason, log, verificationInterrupted }: Mission, tenant: stri
   return `<div class="develop-stop"><strong>${h(label)}</strong>${path}</div>`
 }
 
-function progress(m: Mission, tenant: string) {
+function checks(m: Mission, paused: boolean) {
+  const states = evidence(m, paused)
+  if (!states) return ''
+  const labels = { review: tr('Model review'), proof: tr('Rattle proof and verdict'), tests: tr('Offline engine tests') }
+  const results = {
+    approved: tr('Approved'), rejected: tr('Rejected'), passed: tr('Passed'), working: tr('Working'),
+    failed: tr('Error'), stopped: tr('Stopped'), pending: tr('Pending'), unknown: tr('Not confirmed'),
+  }
+  const row = (key: keyof typeof states, glyph: string) => {
+    const state = states[key]
+    return `<li data-check="${key}" data-state="${state}">${icon(glyph, 15)}
+      <span>${h(labels[key])}</span><b>${h(results[state])}</b></li>`
+  }
+  return `<ul class="develop-checks">${row('review', 'model')}${row('proof', 'shield')}${row('tests', 'terminal')}</ul>`
+}
+
+function progress(m: Mission, tenant: string, paused = false) {
   const count = m.task?.completed ?? 0
   const calls = m.task?.callsUsed
-  const usage = terminal(m) ? tr('Usage is from the original mission.')
+  const usage = terminal(m) || paused ? tr('Usage is from the original mission.')
     : tr('Rechecking a saved change. Usage is from the original mission.')
+  const results = checks(m, paused)
+  const phases = h(tr('Agent phases'))
   const restored = m.restored && !m.verificationInterrupted ? `<p class="develop-restored">${icon('history', 15)}${h(tr('Recovered from a previous connection. Nothing was restarted.'))}</p>` : ''
   return `${restored}<div class="develop-head">
     <span class="hex" aria-hidden="true" data-pose="${m.stage === 'ready' ? 'found' : 'ready'}"></span>
-    <div><h3${m.stage === 'ready' ? ' class="good"' : ''}>${h(headline(m))}</h3>
-      <span>${tr('Phases completed')} · ${count} / 4</span>
+    <div><h3${m.stage === 'ready' ? ' class="good"' : ''}>${h(paused ? tr('Waiting for an update') : headline(m))}</h3>
+      <span>${phases} · ${count} / 4</span>
       ${calls == null ? '' : `<span>${tr('Model attempts')} · ${calls} / 16</span>`}
       ${m.task ? tokens(m.task) : ''}</div>
-    </div><progress aria-label="${h(tr('Phases completed'))}" max="4" value="${count}"></progress>
+    </div>${results || `<progress aria-label="${phases}" max="4" value="${count}"></progress>`}
     ${m.recheck ? `<p>${h(usage)}</p>` : ''}
     ${m.stage === 'stopped' ? stopped(m, tenant) : ''}`
 }
@@ -414,6 +432,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
             // A missing Stop response is ambiguous. Only an explicit status
             // lookup can enable another control, never a delayed timer.
             paused = true
+            status.innerHTML = progress(sample, user.tenant, true)
             warning.textContent = cancel ? tr('Stop unconfirmed. Check the mission status before trying again.')
               : tr('Live updates paused. Check the connection to resume.')
             stop.innerHTML = icon('refresh', 16) + h(tr('Check status'))

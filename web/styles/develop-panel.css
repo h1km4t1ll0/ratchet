@@ -130,6 +130,35 @@
 }
 #developPanel #develop > [role=status] > progress::-webkit-progress-value { background: var(--signal) }
 #developPanel #develop > [role=status] > progress::-moz-progress-bar { background: var(--signal) }
+#developPanel .develop-checks {
+  display: grid;
+  gap: 8px;
+  margin: 15px 0;
+  padding: 12px 0;
+  border-block: 1px solid #ffffff14;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #d7d9de;
+}
+#developPanel .develop-checks li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) fit-content(43%);
+  align-items: center;
+  gap: 9px;
+  text-wrap: pretty;
+}
+#developPanel .develop-checks svg { color: #a4a9b5 }
+#developPanel .develop-checks b {
+  text-align: end;
+  color: #aeb3be;
+  font-size: 12px;
+  font-weight: 500;
+}
+#developPanel .develop-checks :is([data-state="passed"], [data-state="approved"]) b { color: var(--green) }
+#developPanel .develop-checks :is([data-state="failed"], [data-state="rejected"]) b { color: #ff9a94 }
+#developPanel .develop-checks :is([data-state="working"], [data-state="stopped"]) b { color: #ffad7d }
+#developPanel .develop-checks [data-state="working"] svg { color: var(--hot) }
 #developPanel .develop-stop {
   color: #ffd2ab;
   font-size: 13px;

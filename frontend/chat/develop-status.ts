@@ -6,6 +6,29 @@ const revision = (id?: string) => typeof id === 'string' && /^[a-f0-9]{40}$/.tes
 const stages = ['starting', 'mission', 'applying', 'verifying', 'stopping', 'stopped', 'ready']
 export const terminal = (m: Mission) => m.stage === 'ready' || m.stage === 'stopped'
 
+// The last agent phase can finish long before the host verifies its
+// patch. Only a validated ready receipt confirms the full set of checks.
+export function evidence(m: Mission, paused: boolean) {
+  const { task, stage, checkStage, reason } = m
+  const rejected = stage === 'stopped' && (reason === 'review' || task?.reviewState === 'rejected')
+  if (!rejected && (task?.completed !== 4 || task.reviewState !== 'approved')) return
+
+  function check(step: 'proof' | 'tests') {
+    if (rejected || paused) return 'unknown'
+    if (stage === 'ready') return 'passed'
+    if (stage === 'stopped') {
+      if (reason === step) return 'failed'
+      if (checkStage === step && (reason === 'cancelled' || reason === 'interrupted')) return 'stopped'
+      return 'unknown'
+    }
+    if (stage === 'verifying' && checkStage === step) return 'working'
+    if (stage === 'applying' || (stage === 'verifying' && (checkStage === 'setup' ||
+        (step === 'tests' && checkStage === 'proof')))) return 'pending'
+    return 'unknown'
+  }
+  return { review: rejected ? 'rejected' : 'approved', proof: check('proof'), tests: check('tests') } as const
+}
+
 function filesValid(files: string[]) {
   return Array.isArray(files) && files.length > 0 && files.length <= 8 && new Set(files).size === files.length &&
     files.every(path => typeof path === 'string' && /^src\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.rt$/.test(path))

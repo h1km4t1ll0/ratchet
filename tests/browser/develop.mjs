@@ -273,7 +273,7 @@ export async function checkDevelop(page) {
     await stop.waitFor()
     assert.ok((await dialog.innerText()).includes(goal))
     info.current = { ...result, stage: 'verifying', checkStage: 'proof', reason: 'proof', log: 'draft-ignored' }
-    await dialog.getByText('Rattle proof and verdict').first().waitFor()
+    await dialog.getByRole('heading', { name: 'Rattle proof and verdict', exact: true }).waitFor()
     assert.ok(!(await dialog.innerText()).includes(revision))
     assert.doesNotMatch(await dialog.innerText(), /verification failed|draft-ignored|checks\.log/)
     // Reconcile four phase totals with the saved five-role receipt. Repainting
@@ -293,14 +293,14 @@ export async function checkDevelop(page) {
     assert.equal(await breakdown.locator('.hex-cost').count(), 4)
     await fits()
     info.current = { ...info.current, checkStage: 'tests' }
-    await dialog.getByText('Offline engine tests').first().waitFor()
+    await dialog.getByRole('heading', { name: 'Offline engine tests', exact: true }).waitFor()
     assert.ok(await breakdown.evaluate(el => el.open))
     assert.ok(await breakdown.getByText('7,486', { exact: true }).isVisible())
     info.current = { ...info.current, task: { ...task, reportedTokens: 31000 } }
     await breakdown.waitFor({ state: 'hidden' })
     assert.equal(await dialog.getByText('8,381', { exact: true }).count(), 0)
     info.current = { ...result, stage: 'verifying', checkStage: 'proof' }
-    await dialog.getByText('Rattle proof and verdict').first().waitFor()
+    await dialog.getByRole('heading', { name: 'Rattle proof and verdict', exact: true }).waitFor()
     assert.equal(await dialog.locator('.develop-result').innerHTML(), '')
     assert.equal(await dialog.locator('.develop-pr,.develop-diff').count(), 0)
     for (const invalid of [{ run: 'f'.repeat(32) }, { base: revision }, { files: [second] }, { revision: pin },
