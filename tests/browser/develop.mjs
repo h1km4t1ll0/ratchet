@@ -153,6 +153,66 @@ export async function checkDevelop(page) {
       await close()
       assert.equal(await draft.inputValue(), typed)
     }
+    // A mission started entirely in the dialog creates neither a saved
+    // conversation nor a composer draft. It still needs a way back.
+    const shortcut = page.locator('#rail [data-act=showDevelopment]')
+    assert.equal(await shortcut.count(), 0)
+    await draft.fill('')
+    start = 'normal'
+    await open()
+    await choose()
+    await submit.click()
+    await button('Stop').waitFor()
+    await close()
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 680 })
+      await page.goto(base + '/#/chats/' + other)
+      const another = page.locator('#view:not([inert]) #compose textarea')
+      await another.fill('Different question')
+      if (width === 320) await page.locator('#top [data-act=menu]').click()
+      assert.equal(await page.locator('#rail [data-act=open][data-id="' + id + '"]').count(), 0)
+      assert.equal(await shortcut.count(), 1)
+      assert.ok(await shortcut.isVisible())
+      assert.doesNotMatch(await page.locator('#rail').innerText(), /Check restart handling/)
+      await shortcut.click()
+      await button('Stop').waitFor()
+      assert.ok(page.url().endsWith('/chats/' + id))
+      assert.equal(await draft.inputValue(), '')
+      assert.ok((await dialog.innerText()).includes(goal))
+      await close()
+      if (width === 320) {
+        await page.locator('#top [data-act=menu]').click()
+        await shortcut.click()
+        await button('Stop').waitFor()
+        await close()
+      } else {
+        await page.locator('.mode-btn').click()
+        await page.locator('#quick [data-id=read]').click()
+        const before = reads.length
+        await shortcut.click()
+        await page.locator('#toast:text-is("Read only")').waitFor()
+        assert.equal(await dialog.count(), 0)
+        assert.equal(reads.length, before)
+        await page.locator('.mode-btn').click()
+        await page.locator('#quick [data-id=ask]').click()
+      }
+      await page.goto(base + '/#/chats/' + other)
+      await page.waitForFunction(() => document.querySelector('#compose textarea')?.value === 'Different question')
+    }
+    // A newer mission cannot inherit the old shortcut's controls.
+    info.current = { ...info.current, run: 'f'.repeat(32), goal: 'Replacement' }
+    await page.locator('#top [data-act=menu]').click()
+    await shortcut.click()
+    await dialog.getByText(/Mission details changed/).waitFor()
+    assert.doesNotMatch(await dialog.innerText(), /Replacement/)
+    assert.equal(await dialog.locator('.develop-actions').count(), 0)
+    await close()
+    assert.equal(await shortcut.count(), 0)
+    assert.deepEqual(changes.splice(0), [startRequest()])
+    await page.setViewportSize({ width: 1280, height: 800 })
+    info.current = null
+    info.token = 'b'.repeat(32)
+    await draft.fill(typed)
     start = 'accepted'
     await open()
     await choose()
@@ -366,6 +426,7 @@ export async function checkDevelop(page) {
       await failure('proof', invalid, proof)
     user.tenant = 'team_A-2'
     await reload()
+    assert.equal(await shortcut.count(), 0)
     await failure('proof', log, proof, 'build/chat-develop/team_A-2/' + log + '/checks.log')
     user.tenant = '../wrong-tenant'
     await reload()

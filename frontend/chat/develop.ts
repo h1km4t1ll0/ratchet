@@ -205,10 +205,41 @@ function choices(info: DevelopmentInfo) {
 }
 
 export function development(app: Workspace, readOnly: () => boolean) {
+  // Dialog-only missions need a way back even when the conversation has
+  // no saved messages. Keep the handle in this login, never the goal or diff.
+  let latest: { user: Workspace['user']; id: string; run: string } | undefined
+  function paint() {
+    find('#rail [data-act=showDevelopment]')?.remove()
+    if (!latest || latest.user !== app.user || !app.user.authenticated || app.user.role !== 'admin') {
+      latest = undefined
+      return
+    }
+    required('#rail .navtitle').insertAdjacentHTML('beforebegin',
+      `<button type="button" class="develop-link" data-act="showDevelopment">
+        <span class="hex" aria-hidden="true" data-pose="ready"></span>
+        <span class="grow">${h(tr('Hex development'))}<small>${h(tr('Show progress'))}</small></span>
+        ${icon('right', 16)}</button>`)
+  }
+
+  async function showDevelopment() {
+    const target = latest
+    if (!target || target.user !== app.user || !app.user.authenticated || app.user.role !== 'admin' ||
+        app.modal.open || document.body.classList.contains('locked')) return
+    if (readOnly()) return app.notice(tr('Read only'))
+    if (app.pending) return app.notice(tr('Finish the current task first'))
+    if (app.page !== 'chat' || app.chatId !== target.id) await app.render('chat', true, target.id)
+    if (latest !== target || target.user !== app.user || app.chatId !== target.id || app.page !== 'chat') return
+    document.body.classList.remove('open')
+    // Let the mobile drawer release the inert composer first.
+    await Promise.resolve()
+    if (latest !== target || app.chatId !== target.id || target.user !== app.user) return
+    open(target.run)
+  }
+
   // Dismissing a dialog cannot withdraw an already sent start. Reopening
   // while it is in flight offers a status read, never a second submission.
   let sending = false
-  return function open() {
+  function open(expected?: string) {
     const { user, chatId: id, modal, api } = app
     const composer = find<HTMLTextAreaElement>('#compose textarea')
     const hash = location.hash
@@ -251,6 +282,13 @@ export function development(app: Workspace, readOnly: () => boolean) {
       if (!info || !revision(info.base) || !runId(info.token) || !filesValid(info.files) ||
           typeof info.busy !== 'boolean' || info.current === undefined) return message(h(unavailable()))
       const m = info.current
+      if (expected && m?.run !== expected) {
+        if (latest?.run === expected) {
+          latest = undefined
+          paint()
+        }
+        return message(h(unavailable()))
+      }
       if (recover && (!m || !matches(m, recover))) return message(h(unconfirmed), true)
       // An existing job keeps its own pinned revision across Git pulls.
       // Only a new approval belongs to the current checkout.
@@ -285,8 +323,11 @@ export function development(app: Workspace, readOnly: () => boolean) {
           const mission = await api('developStart', {
             id, token: scope.run, base: scope.base, files: scope.files, input: scope.goal, confirmed: true,
           })
-          if (!active()) return
           if (!matches(mission, scope)) return load(undefined, scope)
+          if (!active()) {
+            if (user === app.user) remember(mission)
+            return
+          }
           watch(mission)
         } catch (error) {
           if (!active()) return
@@ -299,7 +340,14 @@ export function development(app: Workspace, readOnly: () => boolean) {
       }
     }
 
+    function remember(m: Mission) {
+      latest = { user, id, run: m.run }
+      paint()
+    }
+
     function watch(first: Mission) {
+      expected = undefined
+      remember(first)
       root.innerHTML = `<div role="status"></div><div class="develop-warning" role="alert"></div>
         <div class="hex-progress"></div>
         <div class="develop-result"></div>
@@ -353,4 +401,5 @@ export function development(app: Workspace, readOnly: () => boolean) {
 
     void load()
   }
+  return { open: () => open(), showDevelopment, paint }
 }

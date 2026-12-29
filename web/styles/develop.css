@@ -1,3 +1,22 @@
+#rail .develop-link {
+  margin-top: 6px;
+  padding: 9px 10px;
+  background: #ffffff07;
+  border: 1px solid #ffffff0f;
+  text-align: start;
+  line-height: 1.3;
+  font-size: 14px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.develop-link .hex { height: 36px }
+.develop-link small {
+  display: block;
+  margin-top: 3px;
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--dim);
+}
 dialog[open]:has(#develop) {
   display: flex;
   flex-direction: column;

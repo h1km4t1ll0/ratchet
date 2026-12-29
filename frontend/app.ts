@@ -97,9 +97,14 @@ const reviews = reviewPlans(workspace, hex.wait, async () => {
   await render()
   thread(true)
 })
-const { thread, chrome, restrict, holdEditor, togglePanel, syncPanel } = workspaceView(workspace, {
+const missions = development(workspace, quick.readOnly)
+const { thread, chrome: paintChrome, restrict, holdEditor, togglePanel, syncPanel } = workspaceView(workspace, {
   drafts, isChecking: () => run.checkingScript, bind: hex.bind, repaint: reviews.repaint,
 })
+function chrome() {
+  paintChrome()
+  missions.paint()
+}
 const skills = skillEditor(workspace, hex.wait, commandAllowed, () => quick.close())
 function redraw() {
   chrome()
@@ -114,7 +119,8 @@ const run = conversation(workspace, {
   },
 })
 const commands: Commands = {
-  develop: development(workspace, quick.readOnly),
+  develop: missions.open,
+  showDevelopment: missions.showDevelopment,
   taskPanel: () => { quick.close(); togglePanel() },
   ...run.actions,
   ...skills.actions,
