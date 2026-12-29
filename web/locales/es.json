@@ -719,6 +719,7 @@
   "Open the private draft on the host to review the full diff.": "Abre el borrador privado en el host para revisar todos los cambios.",
   "Hex development": "Desarrollo con Hex",
   "Local viewer": "Visor local",
+  "Check the status of this mission. Nothing will restart and no model calls will be made.": "Consulta el estado de esta misión. No se reiniciará nada ni se harán llamadas al modelo.",
   "Show progress": "Mostrar progreso",
   "Disconnect": "Desconectar",
   "Show the phase, checks and usage from the local Hex viewer in this tab? Files and reports stay in the viewer.": "¿Mostrar en esta pestaña la fase, las comprobaciones y el consumo del visor local de Hex? Los archivos e informes se quedan en el visor.",

@@ -93,7 +93,8 @@ function bindSidebar(app: Workspace, action: Action) {
   })
 }
 
-export function navigation(app: Workspace, action: Action, editJob: (id: string) => void) {
+export function navigation(app: Workspace, action: Action, editJob: (id: string) => void,
+  missions: { invite(digest: string): void; close(): void }) {
   bindSidebar(app, action)
   const { render, modal, notice } = app
   let routing = false
@@ -103,16 +104,22 @@ export function navigation(app: Workspace, action: Action, editJob: (id: string)
       history.replaceState(null, '', locationFor(app.page, app.chatId))
       return notice(tr('Finish the current task first'))
     }
-    const parsed = route(location.hash)
+    const fragment = location.hash, user = app.user
+    const parsed = route(fragment)
     const target = parsed?.page || (app.user.role === 'viewer' ? 'history' : 'chat')
     const key = parsed?.key
     routing = true
     try {
       if (target === 'chat' && key && key !== app.chatId) await action('open', key)
       else await render(target)
+      if (fragment !== location.hash || user !== app.user) return
       if (app.page !== target) {
         history.replaceState(null, '', locationFor(app.page, app.chatId))
         return notice(tr('Administrator privileges required'))
+      }
+      if (parsed?.mission && app.chatId === key) {
+        if (app.user.role !== 'admin') return notice(tr('Administrator privileges required'))
+        return missions.invite(parsed.mission)
       }
       if (!parsed) history.replaceState(null, '', locationFor(app.page, app.chatId))
       if (!key || target === 'chat') return
@@ -137,14 +144,18 @@ export function navigation(app: Workspace, action: Action, editJob: (id: string)
     } catch (err) {
       // A hash change updates the URL before the requested messages arrive.
       // Restore the visible chat on failure without replacing a newer route.
-      if (target === 'chat' && key && key !== app.chatId && route(location.hash)?.key === key && $('#compose'))
+      if (target === 'chat' && key && key !== app.chatId && fragment === location.hash && user === app.user && $('#compose'))
         history.replaceState(null, '', locationFor(app.page, app.chatId))
       throw err
     } finally {
       routing = false
     }
   }
-  window.addEventListener('hashchange', () => follow().catch((e) => notice(errorMessage(e))))
+  window.addEventListener('hashchange', () => {
+    // Even in the same chat a different fragment invalidates the old status read.
+    if (!app.pending) missions.close()
+    follow().catch((e) => notice(errorMessage(e)))
+  })
   document.addEventListener('click', (e) => {
     if (!(e.target instanceof Element)) return
     const a = e.target.closest<HTMLAnchorElement>('a.deep-link')

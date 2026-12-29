@@ -719,6 +719,7 @@
   "Open the private draft on the host to review the full diff.": "Všechny změny si můžete prohlédnout po otevření soukromého konceptu na hostiteli.",
   "Hex development": "Vývoj s Hexem",
   "Local viewer": "Místní přehled",
+  "Check the status of this mission. Nothing will restart and no model calls will be made.": "Zjistěte stav této mise. Nic se znovu nespustí a model se nezavolá.",
   "Show progress": "Zobrazit průběh",
   "Disconnect": "Odpojit",
   "Show the phase, checks and usage from the local Hex viewer in this tab? Files and reports stay in the viewer.": "Zobrazit na této kartě fázi, kontroly a využití z místního přehledu Hexu? Soubory a zprávy zůstanou v přehledu.",

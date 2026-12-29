@@ -719,6 +719,7 @@
   "Open the private draft on the host to review the full diff.": "Öppna det privata utkastet på värddatorn för att granska alla ändringar.",
   "Hex development": "Utveckling med Hex",
   "Local viewer": "Lokal vy",
+  "Check the status of this mission. Nothing will restart and no model calls will be made.": "Kontrollera statusen för det här uppdraget. Inget startas om och inga modellanrop görs.",
   "Show progress": "Visa förlopp",
   "Disconnect": "Koppla från",
   "Show the phase, checks and usage from the local Hex viewer in this tab? Files and reports stay in the viewer.": "Visa fas, kontroller och förbrukning från den lokala Hex-vyn på den här fliken? Filer och rapporter finns kvar i den lokala vyn.",

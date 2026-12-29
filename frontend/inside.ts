@@ -16,6 +16,8 @@ const pages: Record<string, string> = {
   access: 'access',
 }
 export function route(hash: string) {
+  const mission = hash.match(/^#\/chats\/([A-Za-z0-9_-]{1,64})\/hex\/([0-9a-f]{64})$/)
+  if (mission) return { page: 'chat', key: mission[1], mission: mission[2] }
   const match = hash.match(/^#\/([a-z]+)(?:\/([A-Za-z0-9_-]{1,64}))?$/)
   if (!match || !Object.hasOwn(pages, match[1])) return null
   const [, section, key] = match

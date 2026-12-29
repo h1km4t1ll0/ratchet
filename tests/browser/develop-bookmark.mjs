@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { base } from './fixture.mjs'
+import { checkMissionLink } from './develop-link.mjs'
 
 const key = 'ratchet.development'
 const note = 'Recovered from a previous connection. Nothing was restarted.'
@@ -233,6 +234,7 @@ export async function checkBookmark(page, fixture) {
   assert.match(await dialog.innerText(), /Recovered from.*Rattle checks passed.*Reported tokens.*1,234/s)
   assert.equal(await dialog.locator('.develop-pr [role=region]').textContent(), restored.pr)
   assert.equal(await read(), saved)
+  await checkMissionLink(page, fixture, restored, { key, note, saved, read })
   const beforeLinks = reads.length
   assert.ok(await patchButton(panel).isHidden())
   await expand.click()

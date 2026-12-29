@@ -719,6 +719,7 @@
   "Open the private draft on the host to review the full diff.": "Tüm farkları incelemek için ana makinedeki özel taslağı açın.",
   "Hex development": "Hex ile geliştirme",
   "Local viewer": "Yerel görüntüleyici",
+  "Check the status of this mission. Nothing will restart and no model calls will be made.": "Bu görevin durumunu kontrol edin. Hiçbir işlem yeniden başlatılmayacak ve modele istek gönderilmeyecek.",
   "Show progress": "İlerlemeyi göster",
   "Disconnect": "Bağlantıyı kes",
   "Show the phase, checks and usage from the local Hex viewer in this tab? Files and reports stay in the viewer.": "Yerel Hex görüntüleyicisindeki aşama, kontroller ve kullanım bu sekmede gösterilsin mi? Dosyalar ve raporlar görüntüleyicide kalır.",

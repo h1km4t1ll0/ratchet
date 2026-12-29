@@ -4,11 +4,52 @@ import { icon } from '../art.js'
 import { h } from '../controls.js'
 import { find, required } from '../dom.js'
 import { tr } from '../i18n.js'
+import { selectQuantity } from '../hex/event-result.js'
 
 const key = 'ratchet.development'
 const name = (id: string) => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(id)
 export const runId = (id: string) => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id)
 type Target = { id: string; run: string }
+
+// A link names a result. It carries neither the control ID used to stop
+// a mission nor any of its content. The host still authorizes each read.
+export async function missionDigest(tenant: string, id: string, run: string) {
+  if (!name(id) || !name(tenant) || !runId(run) || !crypto.subtle) return
+  const bytes = new TextEncoder().encode(JSON.stringify(['ratchet.hex/1', tenant, id, run]))
+  try {
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+    return Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('')
+  } catch { return }
+}
+
+export async function offerMissionLink(root: HTMLElement, app: Workspace, run: string, active: () => boolean) {
+  const pin = required('.develop-pin', root)
+  const { chatId, user } = app
+  const digest = await missionDigest(user.tenant, chatId, run)
+  if (!digest || !active() || !root.contains(pin)) return
+  const link = new URL('#/chats/' + chatId + '/hex/' + digest, location.origin + location.pathname).href
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'quiet'
+  button.innerHTML = icon('link', 16) + h(tr('Copy link'))
+  const fallback = document.createElement('code')
+  fallback.hidden = true
+  pin.append(button)
+  const current = () => active() && app.user === user && root.contains(button) && !!button.closest('details[open]')
+  button.onclick = async event => {
+    if (!event.isTrusted || !current()) return
+    try {
+      await navigator.clipboard.writeText(link)
+      if (current()) app.notice(tr('Link copied'))
+    } catch {
+      if (!current()) return
+      pin.append(fallback)
+      fallback.hidden = false
+      fallback.textContent = link
+      selectQuantity(fallback, app.notice)
+    }
+  }
+}
 
 // A dialog-only mission need not create a saved conversation. The tab
 // remembers how to reach it, never its contents or any approval.

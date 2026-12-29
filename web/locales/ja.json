@@ -719,6 +719,7 @@
   "Open the private draft on the host to review the full diff.": "差分全体を確認するには、ホストで非公開の下書きを開いてください。",
   "Hex development": "Hex での開発",
   "Local viewer": "ローカルビューア",
+  "Check the status of this mission. Nothing will restart and no model calls will be made.": "ミッションの状況を確認します。処理の再開やモデルの呼び出しは行いません。",
   "Show progress": "進捗を表示",
   "Disconnect": "切断",
   "Show the phase, checks and usage from the local Hex viewer in this tab? Files and reports stay in the viewer.": "Hex のローカルビューアからフェーズ、チェック状況、使用量をこのタブに表示しますか？ファイルとレポートはビューアにのみ表示されます。",

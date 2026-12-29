@@ -719,6 +719,7 @@
   "Open the private draft on the host to review the full diff.": "请在主机上打开私有草稿，查看完整差异。",
   "Hex development": "使用 Hex 开发",
   "Local viewer": "本地查看器",
+  "Check the status of this mission. Nothing will restart and no model calls will be made.": "查看此任务的进度。不会重新启动任何操作，也不会调用模型。",
   "Show progress": "显示进度",
   "Disconnect": "断开连接",
   "Show the phase, checks and usage from the local Hex viewer in this tab? Files and reports stay in the viewer.": "在此标签页显示 Hex 本地查看器中的阶段、检查情况和用量吗？文件和报告将保留在查看器中。",

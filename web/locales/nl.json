@@ -719,6 +719,7 @@
   "Open the private draft on the host to review the full diff.": "Open het privéconcept op de host om alle wijzigingen te bekijken.",
   "Hex development": "Ontwikkelen met Hex",
   "Local viewer": "Lokale weergave",
+  "Check the status of this mission. Nothing will restart and no model calls will be made.": "Bekijk de status van deze missie. Er wordt niets opnieuw gestart en er worden geen modelaanroepen gedaan.",
   "Show progress": "Voortgang tonen",
   "Disconnect": "Verbinding verbreken",
   "Show the phase, checks and usage from the local Hex viewer in this tab? Files and reports stay in the viewer.": "Fase, controles en verbruik uit de lokale Hex-weergave in dit tabblad tonen? Bestanden en rapporten blijven in de lokale weergave.",

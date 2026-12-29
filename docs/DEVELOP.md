@@ -80,6 +80,10 @@ Each tenant keeps a private reference to its latest attempt in `build/chat-devel
 
 The tab remembers the account, tenant, chat ID and original run ID for the shortcut. It fetches the result only when you open it. Signing out clears the shortcut.
 
+To return from another tab, expand the mission goal and choose **Copy link** on localhost or HTTPS. The link includes the chat ID and a fingerprint of the original mission in that workspace. It carries no goal, files, patch or control token. Treat the chat ID as private.
+
+Open the link as an authorized administrator of the same workspace and choose **Show progress**. Ratchet checks the latest result on the bridge, including a confirmed recovery on a new connection. If another mission has replaced it, Ratchet won’t show the replacement. Opening a link never starts work or calls a model.
+
 ## One small file
 
 Choose **Focused** when you can describe the fix and point to one file. Chat selects this mode when the entire committed file, the goal and the instructions fit in 8,192 UTF-8 bytes. Changing the selection or goal can make a focused draft too large. Shorten it or explicitly choose **Full research** to use the larger budget.

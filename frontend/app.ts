@@ -462,7 +462,7 @@ async function init() {
   document.body.classList.remove('locked')
 }
 
-const routes = navigation(workspace, action, hex.editJob)
+const routes = navigation(workspace, action, hex.editJob, missions)
 const viewerTab = bindHexViewer(workspace)
 listen(workspace, { action, form, commandAllowed, mcpMatches: run.mcpMatches })
 const decide = watch(workspace, redraw)

@@ -9,7 +9,7 @@ import { required, find, errorMessage } from '../dom.js'
 import { outcome } from './develop-review.js'
 import { bridgeSetup, missionForm, pinned } from './develop-form.js'
 import { developmentPanel, headline, patchSummary } from './develop-panel.js'
-import { missionBookmark } from './develop-bookmark.js'
+import { missionBookmark, missionDigest, offerMissionLink } from './develop-bookmark.js'
 import { advances, callLimit, canRecheck, evidence, focusedSteps, follows, matches, phases, reconnect, terminal,
   proofLabel, validInfo, type Scope } from './develop-status.js'
 
@@ -114,10 +114,34 @@ export function development(app: Workspace, readOnly: () => boolean, leaveTask: 
   // Dismissing a dialog cannot withdraw an already sent start. Reopening
   // while it is in flight offers a status read, never a second submission.
   let sending = false
-  function open(expected?: string, previousRun?: string) {
+  function invite(digest: string) {
+    const { modal, user, chatId } = app
+    const hash = location.hash
+    panel.close()
+    if (readOnly()) return app.notice(tr('Read only'))
+    app.dialog(tr('Hex development'),
+      `<p id="followHint">${h(tr('Check the status of this mission. Nothing will restart and no model calls will be made.'))}</p>
+        <button type="button" class="primary" data-follow aria-describedby="followHint">
+          ${icon('route', 17)}${h(tr('Show progress'))}</button>`)
+    const follow = required<HTMLButtonElement>('[data-follow]', modal)
+    const current = () => user === app.user && app.page === 'chat' && chatId === app.chatId && hash === location.hash
+    const declined = () => {
+      if (!modal.open && modal.contains(follow) && current()) history.replaceState(null, '', '#/chats/' + chatId)
+    }
+    modal.addEventListener('close', declined, { once: true })
+    follow.onclick = event => {
+      if (!event.isTrusted || !modal.open || !modal.contains(follow) || !current() || readOnly()) return
+      if (app.pending) return app.notice(tr('Finish the current task first'))
+      modal.removeEventListener('close', declined)
+      modal.close()
+      open({ digest })
+    }
+  }
+
+  function open(expected?: string | { digest: string }, previousRun?: string) {
     const { user, chatId: id, modal, api } = app
     const composer = find<HTMLTextAreaElement>('#compose textarea')
-    const hash = location.hash
+    let hash = location.hash
     const allowed = () => app.user === user && user?.authenticated && user.role === 'admin' && !readOnly() &&
       !document.body.classList.contains('locked') && app.page === 'chat' && app.chatId === id &&
       hash === location.hash && !!composer?.isConnected && !composer.closest('[inert]')
@@ -154,7 +178,7 @@ export function development(app: Workspace, readOnly: () => boolean, leaveTask: 
     }
 
     function changed() {
-      bookmark.forget(id, expected)
+      if (typeof expected !== 'object') bookmark.forget(id, expected)
       message(h(unavailable()))
     }
 
@@ -175,7 +199,21 @@ export function development(app: Workspace, readOnly: () => boolean, leaveTask: 
       if (!validInfo(info)) return changed()
       const m = info.current
       if (recover && (retry ? !follows(m, recover) : !m || !matches(m, recover))) return message(h(unknown), true)
-      if (expected && (m?.restoredFrom ?? m?.run) !== expected) return changed()
+      if (expected) {
+        if (!m) return changed()
+        const run = m.restoredFrom ?? m.run
+        if (typeof expected === 'string') {
+          if (run !== expected) return changed()
+        } else {
+          const digest = await missionDigest(user.tenant, id, run)
+          if (!active()) return
+          if (!digest || digest !== expected.digest) return changed()
+          // A login challenge reloads the document. Keep the link until the
+          // host and the browser have both confirmed which result it names.
+          hash = '#/chats/' + id
+          history.replaceState(null, '', hash)
+        }
+      }
       if (!m) bookmark.forget(id)
       if (m && (m.run !== previous || !terminal(m))) return watch(m, retry ? recover : undefined)
       if (sending) return message(h(unconfirmed), true)
@@ -282,7 +320,8 @@ export function development(app: Workspace, readOnly: () => boolean, leaveTask: 
       let patchMarkup = ''
       const phases = required('.hex-progress', root)
       const warning = required('[role=alert]', root)
-      const stop = required<HTMLButtonElement>('button', root)
+      const stop = required<HTMLButtonElement>('.develop-actions button', root)
+      void offerMissionLink(root, app, first.restoredFrom ?? first.run, active)
       const stopLabel = stop.innerHTML
       let sample = first, epoch = 0, timer: number, failures = 0, paused = false
       // The retry can start before its first receipt arrives. Retain the
@@ -392,5 +431,5 @@ export function development(app: Workspace, readOnly: () => boolean, leaveTask: 
     void load(previousRun)
   }
   const { session, paint, showDevelopment, entry } = bookmark
-  return { open: () => open(), session, paint, showDevelopment, entry, close: panel.close, forget: bookmark.forget }
+  return { open: () => open(), invite, session, paint, showDevelopment, entry, close: panel.close, forget: bookmark.forget }
 }
