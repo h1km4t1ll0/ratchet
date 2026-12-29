@@ -45,7 +45,10 @@ export async function checkMissionLink(page, fixture, restored, { key, note, sav
   await follow()
   await close()
   await page.waitForURL(base + '/#/chats/' + id)
-  await checkLeaveDuringLookup(page, fixture, url, follow)
+  await checkLeaveDuringLookup(page, fixture, url, follow, 'back')
+  await checkLeaveDuringLookup(page, fixture, url, follow, 'dismiss')
+  await reload()
+  assert.equal(await dialog.count(), 0, 'dismissing a pending lookup must dismiss the invitation on reload')
   await checkLinkSession(page, fixture, url, follow)
   const first = await follow()
   assert.equal(reads.length, before)
@@ -66,15 +69,16 @@ export async function checkMissionLink(page, fixture, restored, { key, note, sav
   assert.equal(changes.length, actions)
   await close()
   info.current = restored
-  await page.goto(base + '/#/chats/' + id)
+  assert.equal(page.url(), base + '/#/chats/' + id, 'a dismissed stale link must not reopen on reload')
   await reload()
+  assert.equal(await dialog.count(), 0)
   await fixture.shortcut.click()
   await dialog.getByText(note, { exact: true }).waitFor()
   assert.deepEqual(reads.slice(before), Array(3).fill({ op: 'developInfo', id }))
   console.log('PASS  mission links require consent, survive reconnection and reject stale or late results')
 }
 
-async function checkLeaveDuringLookup(page, { id, info, dialog, draft }, url, follow) {
+async function checkLeaveDuringLookup(page, { id, info, dialog, draft }, url, follow, how) {
   const size = page.viewportSize()
   let release, finished
   const pause = new Promise(resolve => { release = resolve })
@@ -97,7 +101,11 @@ async function checkLeaveDuringLookup(page, { id, info, dialog, draft }, url, fo
     await Promise.all([page.waitForRequest(request =>
       request.url() === base + '/api' && request.postDataJSON().op === 'developInfo'), accept.click()])
     assert.equal(page.url(), url, 'retain the invitation until the host validates the result')
-    await page.goBack()
+    if (how === 'back') await page.goBack()
+    else {
+      await dialog.locator('[data-dismiss]').click()
+      assert.equal(page.url(), base + '/#/chats/' + id, 'close must retire a pending mission link')
+    }
     await page.waitForURL(base + '/#/chats/' + id)
     await dialog.waitFor({ state: 'hidden' })
     release()

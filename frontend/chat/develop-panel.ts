@@ -46,6 +46,7 @@ export function headline({ stage, task, checkStage, recheck, focused }: Mission)
 export function developmentPanel(modal: HTMLDialogElement, dismissed: () => void, entry: () => void) {
   const narrow = matchMedia('(max-width: 1099px)')
   let panel: HTMLDialogElement | undefined
+  let onDismiss: (() => void) | undefined
   let compact: HTMLElement | undefined
   let label = ''
   let offset = 0
@@ -59,6 +60,10 @@ export function developmentPanel(modal: HTMLDialogElement, dismissed: () => void
     if (!panel) return
     const old = panel
     panel = undefined
+    // Only the user's Close, Escape or backdrop action consumes a pending
+    // invitation. Session expiry and navigation must preserve the URL.
+    if (restore) onDismiss?.()
+    onDismiss = undefined
     removeBar()
     label = ''
     old.close()
@@ -230,9 +235,10 @@ export function developmentPanel(modal: HTMLDialogElement, dismissed: () => void
     clock()
   }
 
-  function dock(root: HTMLElement) {
+  function dock(root: HTMLElement, dismiss?: () => void) {
     if (panel?.contains(root)) return
     close()
+    onDismiss = dismiss
     if (modal.contains(root)) modal.close()
     panel = document.createElement('dialog')
     panel.id = 'developPanel'

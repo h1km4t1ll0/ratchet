@@ -154,9 +154,14 @@ export function development(app: Workspace, readOnly: () => boolean, leaveTask: 
     leaveTask()
     const root = document.createElement('section')
     root.id = 'develop'
+    function consumeLink() {
+      if (typeof expected !== 'object' || !allowed()) return
+      hash = '#/chats/' + id
+      history.replaceState(null, '', hash)
+    }
     if (expected) {
       modal.querySelector('#develop')?.remove()
-      panel.dock(root)
+      panel.dock(root, consumeLink)
       bookmark.entry()
     } else {
       app.dialog(tr('Develop with Hex'), '')
@@ -214,8 +219,7 @@ export function development(app: Workspace, readOnly: () => boolean, leaveTask: 
           if (!digest || digest !== expected.digest) return changed()
           // A login challenge reloads the document. Keep the link until the
           // host and the browser have both confirmed which result it names.
-          hash = '#/chats/' + id
-          history.replaceState(null, '', hash)
+          consumeLink()
         }
       }
       if (!m) bookmark.forget(id)
