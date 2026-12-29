@@ -677,6 +677,8 @@
   "No verified draft was produced. Your checkout is unchanged.": "検証済みの下書きは作成されませんでした。お使いの作業ツリーに変更はありません。",
   "Private branch": "非公開ブランチ",
   "Draft revision": "下書きのリビジョン",
+  "PR draft": "PR の下書き",
+  "Changed files": "変更したファイル",
   "View diff": "差分を表示",
   "Open the private draft on the host to review the full diff.": "差分全体を確認するには、ホストで非公開の下書きを開いてください。",
   "Hex development": "Hex での開発",

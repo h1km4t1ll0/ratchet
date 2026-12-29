@@ -81,7 +81,6 @@ dialog:has(#develop) > .row:first-child {
   font-size: 12px;
   color: var(--dim);
 }
-#develop dd { margin: 0 0 8px }
 #develop .develop-pin code {
   display: block;
   color: #d4d7de;
@@ -159,15 +158,127 @@ dialog:has(#develop) > .row:first-child {
   display: block;
   color: #cbcdd5;
 }
-#develop details { padding-block: 0 }
-#develop summary { padding-block: 11px; font-weight: 540 }
+dialog[open]:has(#develop .develop-result dl) {
+  width: min(660px, 100vw - 24px);
+}
+#develop:has(.develop-result dl) progress::-webkit-progress-value { background: var(--green) }
+#develop:has(.develop-result dl) progress::-moz-progress-bar { background: var(--green) }
+#develop dl {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 5px 16px;
+  align-items: baseline;
+}
+#develop dd { margin: 0; user-select: all }
+#develop details {
+  padding: 0;
+  background: #1b1c20;
+  border-color: #ffffff19;
+}
+#develop details + details { margin-top: 8px }
+#develop details[open] { border-color: #ffffff29 }
+#develop summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 11px 38px 11px 13px;
+  font-weight: 540;
+  border-radius: 9px;
+}
+#develop summary::after { inset-inline-end: 15px }
+#develop summary span {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-right: auto;
+  min-width: 0;
+}
+#develop summary svg { color: var(--dim) }
+#develop details[open] summary svg { color: var(--hot) }
+#develop summary b { font-size: 13px; font-weight: 600 }
+#develop summary small { font-weight: 420 }
+#develop pre,
+#develop .develop-pr [role=region] {
+  margin: 0;
+  max-height: min(44dvh, 400px);
+  border-radius: 0 0 9px 9px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: #53565e transparent;
+  white-space: pre-wrap;
+  background: #141518;
+  tab-size: 4;
+}
+#develop [tabindex]:focus-visible {
+  outline: 2px solid var(--hot);
+  outline-offset: -2px;
+}
 #develop pre {
   border-top: 1px solid #ffffff14;
-  padding-block: 12px;
-  margin: 0;
-  max-height: 36dvh;
   font-size: 12px;
-  tab-size: 4;
+  line-height: 1.65;
+  color: #c5c8cf;
+}
+#develop pre > span {
+  display: block;
+  padding-inline: 12px;
+  border-inline-start: 2px solid transparent;
+}
+#develop pre .diff-path {
+  padding-block: 8px;
+  font-weight: 560;
+  color: #ededef;
+  background: #27292f;
+}
+#develop .diff-path:not(:first-child) { margin-top: 12px }
+#develop .diff-hunk {
+  padding-block: 3px;
+  color: #acc9f3;
+  background: #1b273b;
+}
+#develop .diff-add {
+  color: #abedca;
+  background: #173129;
+  border-color: #58ae8a;
+}
+#develop .diff-remove {
+  color: #ffb6b3;
+  background: #391f26;
+  border-color: #da7472;
+}
+#develop .diff-note { color: var(--dim); font-style: italic }
+#develop .develop-copy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 1px solid #ffffff14;
+  padding: 1px 5px 1px 13px;
+}
+#develop .develop-copy button {
+  width: auto;
+  min-width: 0;
+  font-size: 13px;
+  padding-inline: 10px;
+  min-height: 36px;
+}
+#develop .develop-copy code { color: var(--dim) }
+#develop .develop-pr [role=region] {
+  padding: 13px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #d7d9de;
+}
+@media (max-width: 560px) {
+  #develop dl { display: block }
+  #develop dd { margin-bottom: 6px }
+  #develop .develop-diff summary { gap: 5px 8px }
+  #develop .develop-diff summary span { flex-basis: 100% }
+  #develop .develop-diff summary small { margin-right: auto }
+  #develop pre > span { padding-inline: 8px }
+  #develop pre { font-size: 11px }
 }
 @media (max-width: 440px) {
   #develop button { width: 100% }

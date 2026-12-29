@@ -204,11 +204,12 @@ export interface Mission {
   goal: string
   stage: 'starting' | 'mission' | 'applying' | 'verifying' | 'stopping' | 'stopped' | 'ready'
   task?: Pick<BackgroundTask, 'completed' | 'reviewState' | 'partner' | 'callsUsed' | 'callLimit' |
-    'meteredCalls' | 'reportedTokens'>
+    'meteredCalls' | 'reportedTokens' | 'workerCalls' | 'staged' | 'phaseUsage'>
   checkStage?: 'prepare' | 'setup' | 'interface' | 'proof' | 'tests'
   revision?: string
   branch?: string
   diff?: string
+  pr?: string
 }
 export interface DevelopmentInfo {
   base: string

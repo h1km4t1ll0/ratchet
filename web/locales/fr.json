@@ -677,6 +677,8 @@
   "No verified draft was produced. Your checkout is unchanged.": "Aucun brouillon vérifié n’a été produit. Votre copie de travail est intacte.",
   "Private branch": "Branche privée",
   "Draft revision": "Révision du brouillon",
+  "PR draft": "Brouillon de PR",
+  "Changed files": "Fichiers modifiés",
   "View diff": "Voir les modifications",
   "Open the private draft on the host to review the full diff.": "Ouvrez le brouillon privé sur la machine hôte pour examiner toutes les modifications.",
   "Hex development": "Développement avec Hex",

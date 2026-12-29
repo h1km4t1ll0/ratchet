@@ -677,6 +677,8 @@
   "No verified draft was produced. Your checkout is unchanged.": "Er is geen geverifieerd concept gemaakt. Je werkkopie is ongewijzigd.",
   "Private branch": "Privébranch",
   "Draft revision": "Revisie van het concept",
+  "PR draft": "Concept-PR",
+  "Changed files": "Gewijzigde bestanden",
   "View diff": "Wijzigingen bekijken",
   "Open the private draft on the host to review the full diff.": "Open het privéconcept op de host om alle wijzigingen te bekijken.",
   "Hex development": "Ontwikkelen met Hex",

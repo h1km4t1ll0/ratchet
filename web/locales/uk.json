@@ -677,6 +677,8 @@
   "No verified draft was produced. Your checkout is unchanged.": "Не вдалося отримати перевірену чернетку. Ваша робоча копія залишилася без змін.",
   "Private branch": "Приватна гілка",
   "Draft revision": "Версія чернетки",
+  "PR draft": "Чернетка PR",
+  "Changed files": "Змінені файли",
   "View diff": "Переглянути зміни",
   "Open the private draft on the host to review the full diff.": "Відкрийте приватну чернетку на хості, щоб переглянути всі зміни.",
   "Hex development": "Розробка з Хексом",

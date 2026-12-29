@@ -1,5 +1,5 @@
 import type { Workspace } from './workspace.js'
-import type { BackgroundTask } from '../types.js'
+import type { BackgroundTask, Mission } from '../types.js'
 import { phaseCounters } from '../chat/mission.js'
 import { required } from '../dom.js'
 import { h } from '../controls.js'
@@ -7,6 +7,7 @@ import { icon } from '../art.js'
 import { locale, tr } from '../i18n.js'
 
 const limits = [4, 4, 4, 2, 2]
+const roleNames = () => [tr('Planner'), tr('Source researcher'), tr('Boundary researcher'), tr('Implementer'), tr('Reviewer')]
 const stages = ['starting', 'mission', 'applying', 'verifying', 'ready', 'stopped']
 const reviews = ['', 'requested', 'checking', 'repairing', 'approved', 'rejected']
 const checks = ['', 'prepare', 'setup', 'interface', 'proof', 'tests']
@@ -26,27 +27,38 @@ interface Progress {
   check: string
 }
 
+const count = (n: number, max: number) => Number.isSafeInteger(n) && n >= 0 && n <= max
+
+function validTotals(p: Progress) {
+  return reviews.includes(p.review) && count(p.completed, 4) && [0, 3].includes(p.partner) && [0, 3].includes(p.staged) &&
+    count(p.calls, 16) && count(p.metered, p.calls) && count(p.tokens, p.metered * 0xffffffff) &&
+    (p.stage !== 'ready' || (p.completed === 4 && p.review === 'approved'))
+}
+
+function validWorkers(w: number[], calls: number) {
+  return Array.isArray(w) && w.length === limits.length && Object.keys(w).length === limits.length &&
+    limits.every((limit, index) => count(w[index], limit)) && w.reduce((a, b) => a + b, 0) === calls
+}
+
+function validUsage(p: Progress, usage: Progress['usage']) {
+  const w = p.workers
+  // A transferred array may contain custom properties that shadow Array methods.
+  if (!w || !Array.isArray(usage) || usage.length !== 4 || Object.keys(usage).join() !== '0,1,2,3' ||
+      !usage.every(row => row && Object.getPrototypeOf(row) === Object.prototype)) return false
+  const rows = phaseCounters({ phases: 4, completed: p.completed, staged: p.staged, callLimit: 16,
+    callsUsed: p.calls, meteredCalls: p.metered, reportedTokens: p.tokens, phaseUsage: usage })
+  return !!rows && rows.every((row, i) => row.callsUsed === (i === 3 ? w[3] + w[4] : w[i]))
+}
+
 // Loopback is not proof of identity. Accept display data only, never commands,
 // links, filenames, reports, an API credential or a verification receipt.
 function progress(value: unknown): value is Progress {
   if (!value || typeof value !== 'object' || Object.keys(value).length !== fields.length + Number(Object.hasOwn(value, 'usage')) ||
       !fields.every(key => Object.hasOwn(value, key))) return false
   const p = value as Progress
-  const count = (n: number, max: number) => Number.isSafeInteger(n) && n >= 0 && n <= max
-  if (!stages.includes(p.stage) || !['interface', 'full'].includes(p.mode) || !reviews.includes(p.review) ||
-      !checks.includes(p.check) || !count(p.completed, 4) || ![0, 3].includes(p.partner) || ![0, 3].includes(p.staged) ||
-      !count(p.calls, 16) || !count(p.metered, p.calls) || !count(p.tokens, p.metered * (2 ** 32 - 1))) return false
-  if (p.stage === 'ready' && (p.completed !== 4 || p.review !== 'approved')) return false
-  const w = p.workers
-  if (w !== null && (!Array.isArray(w) || w.length !== limits.length || Object.keys(w).length !== limits.length ||
-      !limits.every((limit, index) => count(w[index], limit)) || w.reduce((a, b) => a + b, 0) !== p.calls)) return false
-  if (!Object.hasOwn(p, 'usage') || p.usage === null) return true
-  // A transferred array may contain custom properties that shadow Array methods.
-  if (!w || !Array.isArray(p.usage) || p.usage.length !== 4 || Object.keys(p.usage).join() !== '0,1,2,3' ||
-      !p.usage.every(row => row && Object.getPrototypeOf(row) === Object.prototype)) return false
-  const rows = phaseCounters({ phases: 4, completed: p.completed, staged: p.staged, callLimit: 16,
-    callsUsed: p.calls, meteredCalls: p.metered, reportedTokens: p.tokens, phaseUsage: p.usage })
-  return !!rows && rows.every((row, i) => row.callsUsed === (i === 3 ? w[3] + w[4] : w[i]))
+  return stages.includes(p.stage) && ['interface', 'full'].includes(p.mode) && checks.includes(p.check) && validTotals(p) &&
+    (p.workers === null || validWorkers(p.workers, p.calls)) &&
+    (!Object.hasOwn(p, 'usage') || p.usage === null || validUsage(p, p.usage))
 }
 
 function headline(p: Progress, roles: string[]) {
@@ -78,6 +90,7 @@ function roleStatus(p: Progress, i: number) {
   if (i === 4 && p.review === 'rejected') return ['stopped', tr('Rejected')]
   if (phase <= p.completed) return ['saved', tr('Saved')]
   if (p.stage === 'stopped') return ['stopped', tr('Stopped')]
+  if (p.stage === 'stopping') return ['stopping', tr('Stopping…')]
   if (phase === p.staged) return ['staged', tr('Report saved, waiting to publish')]
   if (p.stage === 'mission') {
     const active = p.review === 'checking' ? i === 4 : phase === p.partner || phase === p.completed + 1
@@ -108,8 +121,54 @@ function agents(p: Progress, roles: string[]) {
       <span>${h(name)}<small>${h(label)}</small></span>${calls}</li>`
   }).join('')
   return `<div class="hex-legend">${tr('Agent')}${p.workers ? `<span>${tr('Attempts')}</span>` : ''}</div>
-    <ol>${rows}</ol>
-    <div class="hex-check">${icon('shield', 17)}${h(checkLabel(p))}</div>`
+    <ol>${rows}</ol>`
+}
+
+// Project only public counters and role states. A malformed optional breakdown
+// must not discard the independently validated agent budgets in the dialog.
+function missionSample(m?: Pick<Mission, 'stage' | 'task'>) {
+  const t = m?.task
+  if (!m || !t || (t.callLimit != null && t.callLimit !== 16)) return
+  const p: Progress = {
+    stage: m.stage, mode: 'full', check: '', completed: t.completed, review: t.reviewState ?? '',
+    partner: t.partner ?? 0, staged: t.staged ?? 0, calls: t.callsUsed ?? 0, workers: null,
+    metered: t.meteredCalls ?? 0, tokens: t.reportedTokens ?? 0,
+  }
+  if (!validTotals(p)) return
+  if (t.workerCalls && t.callsUsed != null && validWorkers(t.workerCalls, p.calls)) p.workers = t.workerCalls
+  if (t.reportedTokens != null && p.metered && validUsage(p, t.phaseUsage)) p.usage = t.phaseUsage
+  return p
+}
+
+const usagePanel = '<details class="hex-usage" hidden><summary></summary><div></div></details>'
+const rendered = new WeakMap<HTMLElement, string>()
+
+// Keep the native summary and its open state alive between samples.
+function disclosure(panel: HTMLElement, label: string, html: string, fallback: HTMLElement) {
+  if (!html && panel.contains(document.activeElement)) fallback.focus({ preventScroll: true })
+  panel.hidden = !html
+  const summary = required('summary', panel)
+  if (summary.textContent !== label) summary.textContent = label
+  // SVG markup is normalized by the browser. Compare the original HTML to
+  // avoid replacing unchanged role rows and restarting their animations.
+  if (rendered.get(panel) !== html) {
+    required('div', panel).innerHTML = html
+    rendered.set(panel, html)
+  }
+}
+
+export function showMissionProgress(root: HTMLElement, mission?: Pick<Mission, 'stage' | 'task'>) {
+  const p = missionSample(mission)
+  if (!root.firstElementChild) {
+    if (!p) return
+    root.tabIndex = -1
+    root.innerHTML = usagePanel + '<details class="hex-roles" hidden><summary></summary><div></div></details>'
+  }
+  const roles = roleNames()
+  const list = required('.hex-roles', root)
+  disclosure(list, tr('Phases'), p ? agents(p, roles) : '', root)
+  disclosure(required('.hex-usage', root), tr('Usage by phase'), p ? phaseSpend(p, roles) : '',
+    p ? required('summary', list) : root)
 }
 
 function details(p: Progress) {
@@ -127,7 +186,7 @@ function monitor(host: string) {
   root.id = 'hexViewer'
   required('#top').after(root)
   function display(state: 'offer' | 'status' | 'lost', p?: Progress) {
-    const roles = [tr('Planner'), tr('Source researcher'), tr('Boundary researcher'), tr('Implementer'), tr('Reviewer')]
+    const roles = roleNames()
     const badge = `<span class="hex" aria-hidden="true" data-pose="${p?.stage === 'ready' ? 'found' : 'ready'}"></span>`
     const source = `<span class="hex-origin">${tr('Local viewer')} · ${h(host)}</span>`
     root.ariaLabel = tr('Hex development')
@@ -152,7 +211,7 @@ function monitor(host: string) {
         <b></b>${icon('down', 16)}
       </button>
       <div id="hexDetails"><div class="hex-body"></div>
-        <details class="hex-usage" hidden><summary></summary><div></div></details>
+        ${usagePanel}
         <div class="hex-roles"></div><div class="hex-foot">
         <span></span><div><button type="button" data-viewer></button>
         <button type="button" data-end></button></div></div></div>`
@@ -168,13 +227,10 @@ function monitor(host: string) {
     update('[aria-expanded] b', p ? p.completed + ' / 4' : '')
     required('[aria-expanded] b', root).title = tr('Phases completed')
     update('.hex-body', p ? details(p) : '')
-    const usage = required<HTMLDetailsElement>('.hex-usage', root)
-    const costs = p ? phaseSpend(p, roles) : ''
-    if (!costs && usage.contains(document.activeElement)) required('[aria-expanded]', root).focus({ preventScroll: true })
-    usage.hidden = !costs
-    update('.hex-usage summary', h(tr('Usage by phase')))
-    update('.hex-usage > div', costs)
-    update('.hex-roles', p ? agents(p, roles) : '')
+    disclosure(required('.hex-usage', root), tr('Usage by phase'), p ? phaseSpend(p, roles) : '',
+      required('[aria-expanded]', root))
+    update('.hex-roles', p ? agents(p, roles) +
+      `<div class="hex-check">${icon('shield', 17)}${h(checkLabel(p))}</div>` : '')
     update('.hex-foot > span', source + h(tr('Open the viewer for details.')))
     update('[data-viewer]', icon('monitor', 16) + h(tr('Local viewer')))
     update('[data-end]', h(tr('Disconnect')))

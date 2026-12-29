@@ -11,6 +11,7 @@ export async function checkDevelop(page) {
   const pin = 'a'.repeat(40), revision = 'b'.repeat(40)
   const diff = 'diff --git a/' + file + ' b/' + file + '\n--- a/' + file + '\n+++ b/' + file +
     '\n@@ -1 +1 @@\n-err\n+<button data-fake>Hide me</button>\n'
+  const pr = '# Local draft\n\n[Private](https://example.invalid/)\n</pre><a data-fake>Draft & "code"</a>\n'
   const info = { base: pin, token: 'c'.repeat(32), files: [file, second], busy: false, current: null }
   const model = { ...state, jobs: [], skills: [], busy: false, task: null, sessions: [],
     config: { ...state.config, provider: 'codex', model: 'Codex' } }
@@ -90,7 +91,7 @@ export async function checkDevelop(page) {
     return release
   }
   const ready = run => ({ run, base: pin, goal, files: [file], stage: 'ready', checkStage: 'tests',
-    revision, branch: 'hex/' + run, diff, task: { completed: 4, callLimit: 16, callsUsed: 6, reviewState: 'approved' } })
+    revision, branch: 'hex/' + run, diff, pr, task: { completed: 4, callLimit: 16, callsUsed: 6, reviewState: 'approved' } })
   const choose = async () => {
     await text.fill(goal)
     await check.check()
@@ -201,6 +202,33 @@ export async function checkDevelop(page) {
     info.current = { ...result, stage: 'verifying', checkStage: 'proof' }
     await dialog.getByText('Rattle proof and verdict').first().waitFor()
     assert.ok(!(await dialog.innerText()).includes(revision))
+    // Reconcile four phase totals with the saved five-role receipt. Repainting
+    // must not close a section the user is reading while the proof runs.
+    const usage = [8381, 8144, 8222, 7486].map(reportedTokens => ({ callsUsed: 2, meteredCalls: 2, reportedTokens }))
+    const task = { ...result.task, callsUsed: 8, meteredCalls: 8, reportedTokens: 32233,
+      workerCalls: [2, 2, 2, 1, 1], phaseUsage: usage }
+    info.current = { ...info.current, task }
+    const breakdown = dialog.locator('.hex-usage')
+    const roles = dialog.locator('.hex-roles')
+    await roles.locator('summary').click()
+    assert.equal(await roles.locator('li[data-state=saved]').count(), 5)
+    assert.match(await roles.innerText(), /Reviewer.*Approved/s)
+    await roles.locator('summary').click()
+    await breakdown.locator('summary').click()
+    await breakdown.getByText('8,381', { exact: true }).waitFor()
+    assert.equal(await breakdown.locator('.hex-cost').count(), 4)
+    await fits()
+    info.current = { ...info.current, checkStage: 'tests' }
+    await dialog.getByText('Offline engine tests').first().waitFor()
+    assert.ok(await breakdown.evaluate(el => el.open))
+    assert.ok(await breakdown.getByText('7,486', { exact: true }).isVisible())
+    info.current = { ...info.current, task: { ...task, reportedTokens: 31000 } }
+    await breakdown.waitFor({ state: 'hidden' })
+    assert.equal(await dialog.getByText('8,381', { exact: true }).count(), 0)
+    info.current = { ...result, stage: 'verifying', checkStage: 'proof' }
+    await dialog.getByText('Rattle proof and verdict').first().waitFor()
+    assert.equal(await dialog.locator('.develop-result').innerHTML(), '')
+    assert.equal(await dialog.locator('.develop-pr,.develop-diff').count(), 0)
     for (const invalid of [{ run: 'f'.repeat(32) }, { base: revision }, { files: [second] }, { revision: pin },
       { task: { completed: 3, reviewState: 'requested' } }]) {
       status = { ...result, ...invalid }
@@ -217,13 +245,48 @@ export async function checkDevelop(page) {
     await dialog.getByText('View diff').click()
     assert.equal(await dialog.locator('pre').textContent(), diff)
     assert.equal(await dialog.locator('[data-fake]').count(), 0)
+    const stats = dialog.locator('.develop-diff summary')
+    assert.match(await stats.innerText(), /Changed files · 1.*\+1.*−1/s)
+    const colors = await dialog.locator('pre').evaluate(pre =>
+      ['.diff-add', '.diff-remove', '.diff-hunk'].map(name => getComputedStyle(pre.querySelector(name)).backgroundColor))
+    assert.equal(new Set(colors).size, 3)
+    const preview = dialog.locator('.develop-pr')
+    assert.ok(!(await preview.evaluate(el => el.open)))
+    await dialog.getByText('View diff').click()
+    await copyDraft(page, preview, pr)
+    assert.equal(await dialog.locator('a,[data-fake]').count(), 0)
+    await fits()
+    await page.setViewportSize({ width: 390, height: 720 })
     await fits()
     await page.setViewportSize({ width: 1280, height: 800 })
     await fits()
     await close()
+    const multi = diff + 'diff --git a/' + second + ' b/' + second + '\nindex 12345..67890 100644\n' +
+      '--- a/' + second + '\n+++ b/' + second + '\n@@ -5,3 +5,4 @@ fn run() {\n unchanged\n---\n-old\n+++\n+new\n+' +
+      'long'.repeat(120) + '\n\\ No newline at end of file\n'
+    info.current = { ...result, files: [file, second], diff: multi, pr: undefined }
     await open()
-    await dialog.getByText('Rattle checks passed').first().waitFor()
+    await stats.waitFor()
+    assert.match(await stats.innerText(), /Changed files · 2.*\+4.*−3/s)
+    assert.equal(await preview.count(), 0)
+    await stats.press('Enter')
+    assert.equal(await dialog.locator('pre').textContent(), multi)
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 680 })
+      await fits()
+      assert.ok(await dialog.locator('pre').evaluate(el => el.scrollWidth <= el.clientWidth))
+    }
     await close()
+    // Missing or malformed optional previews cannot offer unverified text to copy.
+    for (const invalid of [{ pr: null, diff: undefined }, { pr: ['ignored'], diff: multi },
+      { pr: '雪'.repeat(11000), diff: diff.slice(0, -40) }, { pr: '  ', diff: '+++ fake\n' }]) {
+      info.current = { ...result, ...invalid }
+      await open()
+      await dialog.getByText('Rattle checks passed').first().waitFor()
+      assert.equal(await dialog.locator('.develop-pr,.develop-diff,[data-fake]').count(), 0)
+      await close()
+    }
+    info.current = result
     // A newer repository commit must not hide the old pinned draft or
     // prevent the admin from starting on the current revision.
     info.base = 'e'.repeat(40)
@@ -276,5 +339,35 @@ export async function checkDevelop(page) {
     await page.setViewportSize(size)
     await page.evaluate(lang => lang === null ? localStorage.removeItem('ratchet.language')
       : localStorage.setItem('ratchet.language', lang), language)
+  }
+}
+
+// Keep the real clipboard out of this fixture, including on failure.
+async function copyDraft(page, preview, expected) {
+  const copy = preview.getByRole('button', { name: 'Copy text', exact: true })
+  const value = preview.getByRole('region', { name: 'PR draft', exact: true })
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writes: [], async writeText(text) { this.writes.push(text) },
+    } })
+  })
+  const writes = () => page.evaluate(() => navigator.clipboard.writes)
+  try {
+    await preview.locator('summary').press('Enter')
+    assert.equal(await value.textContent(), expected)
+    await copy.evaluate(el => el.click())
+    await value.evaluate(el => { el.textContent = 'Different text' })
+    await copy.click()
+    assert.deepEqual(await writes(), [])
+    await value.evaluate((el, text) => { el.textContent = text }, expected)
+    await copy.click()
+    assert.deepEqual(await writes(), [expected])
+    await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw Error('private clipboard error') } })
+    await copy.press('Enter')
+    await page.waitForFunction(() => getSelection()?.toString().includes('Local draft'))
+    assert.doesNotMatch(await page.locator('#toast').innerText(), /private clipboard/)
+    assert.deepEqual(await writes(), [expected])
+  } finally {
+    await page.evaluate(() => { delete navigator.clipboard })
   }
 }

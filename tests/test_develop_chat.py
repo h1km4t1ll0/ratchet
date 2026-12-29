@@ -193,14 +193,20 @@ class Host(unittest.TestCase):
         self.assertEqual((progress["stage"], progress["checkStage"]), ("verifying", "proof"))
         self.assertEqual(progress["task"]["workerCalls"], [1] * 5)
         self.assertNotIn("private", json.dumps(progress))
-        for key in ("diff", "revision", "branch"):
+        for key in ("diff", "revision", "branch", "pr"):
             self.assertNotIn(key, progress)
         self.progress()
         self.assertNotIn("diff", self.status())
         self.proc.poll.return_value = 0
+        # A synthetic progress record alone cannot prove there is a commit.
+        self.assertEqual(self.status()["stage"], "stopped")
+        self.begin()
+        self.finish_worker()
+        self.proc.poll.return_value = 0
         done = self.status()
         self.assertEqual((done["stage"], done["revision"], done["branch"], done["diff"]),
-                         ("ready", TIP, "hex/" + self.run.name, "+<button>\n"))
+                         ("ready", self.git("-C", str(self.run / "checkout"), "rev-parse", "HEAD"),
+                          "hex/" + self.run.name, (self.run / "change.diff").read_text()))
         self.assertNotIn("private", json.dumps(done))
         self.assertFalse(self.info()["busy"])
 
@@ -215,7 +221,7 @@ class Host(unittest.TestCase):
                 self.proc.poll.return_value = exit_code
                 final = self.status()
                 self.assertEqual(final["stage"], "stopped")
-                self.assertFalse({"diff", "revision", "branch"} & final.keys())
+                self.assertFalse({"diff", "revision", "branch", "pr"} & final.keys())
 
     def test_mixed_or_oversized_diffs_are_never_published(self):
         self.begin()
@@ -224,9 +230,10 @@ class Host(unittest.TestCase):
         self.proc.poll.return_value = 0
         self.assertEqual(self.status()["stage"], "stopped")
         self.begin()
-        self.progress(diff="雪" * 50_000)
+        self.finish_worker()
         self.proc.poll.return_value = 0
-        self.assertEqual(self.status()["stage"], "ready")
+        with patch.object(chat_host, "_DIFF_LIMIT", 4):
+            self.assertEqual(self.status()["stage"], "ready")
         self.assertNotIn("diff", self.status())
 
     def test_stop_is_idempotent_and_does_not_release_a_racing_result(self):
@@ -252,13 +259,12 @@ class Host(unittest.TestCase):
         propose.assert_called_once_with(self.root, self.run, FILES[:1], GOAL, "full",
                                         mission=True, watch=True, approved_base=self.base)
 
-    def test_real_private_checkout_receipt_and_commit_with_fake_codex_and_checks(self):
-        self.begin()
+    def finish_worker(self, summary="For review. 雪 <b>only text</b>"):
         def fake_mission(prompt):
             task = dict(id="mission", runId="a1" * 16, prompt=prompt, status="completed", phases=4,
                         completed=4, callLimit=16, callsUsed=5, workerCalls=[1] * 5, parallelism=2,
                         reviewState="approved", reviewNote="private", repairs=0)
-            proposal = dict(title="Change sample", summary="For review.",
+            proposal = dict(title="Change sample ✓", summary=summary,
                             edits=[dict(path=FILES[0], old="original", input="replacement")])
             receipt = dict(task=task, reports=["private"] * 3 + [json.dumps(proposal)],
                            sourceCheck=dict(repaired=False, edits=[dict(path=FILES[0], start=0, end=8, line=1)]))
@@ -270,6 +276,7 @@ class Host(unittest.TestCase):
             on_stage("proof")
             self.assertEqual(self.status()["checkStage"], "proof")
             self.assertNotIn("diff", self.status())
+            self.assertNotIn("pr", self.status())
 
         with patch.object(develop, "HexSession") as sessions, patch.object(develop, "verify", side_effect=check), \
                 patch("sys.stdout", new=io.StringIO()):
@@ -279,16 +286,82 @@ class Host(unittest.TestCase):
             chat_host.worker(self.root, self.run, io.BytesIO(json.dumps(self.payload).encode()))
         model.mission.assert_called_once()
         model.ask.assert_not_called()
+        self.assertNotIn("pr", self.status())
         self.assertNotIn("diff", self.status())
+
+    def test_real_private_checkout_receipt_and_commit_with_fake_codex_and_checks(self):
+        self.begin()
+        self.finish_worker()
         self.proc.poll.return_value = 0
         ready = self.status()
         self.assertEqual(ready["stage"], "ready")
         self.assertEqual(ready["revision"], self.git("-C", str(self.run / "checkout"), "rev-parse", "HEAD"))
         self.assertIn("+replacement", ready["diff"])
+        self.assertEqual(ready["pr"].encode(), (self.run / "PR.md").read_bytes())
+        self.assertIn("Change sample ✓", ready["pr"])
+        self.assertIn("雪 <b>only text</b>", ready["pr"])
+        self.assertEqual(self.info()["current"]["pr"], ready["pr"])
+        self.assertIsNone(self.info("another-chat")["current"])
         self.assertNotIn("private", json.dumps(ready))
         self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
         self.assertEqual((self.root / FILES[0]).read_text(), "original\n")
         self.assertFalse((self.root / "build/develop").exists())
+
+    def test_tampered_draft_or_wrong_commit_never_releases_the_patch(self):
+        for case in ("text", "title", "verdict", "branch", "base", "commit", "diff", "receipt", "failed"):
+            with self.subTest(case=case):
+                self.begin()
+                self.finish_worker()
+                draft = self.run / "PR.md"
+                if case == "commit":
+                    self.git("-C", str(self.run / "checkout"), "commit", "-qm", "Different", "--allow-empty")
+                elif case == "diff":
+                    progress = json.loads((self.run / "progress.json").read_text())
+                    progress["diff"] += "+unverified\n"
+                    save_private(self.run / "progress.json", json.dumps(progress).encode())
+                    save_private(self.run / "change.diff", progress["diff"].encode())
+                elif case == "receipt":
+                    receipt = json.loads((self.run / "mission.json").read_bytes())
+                    receipt["reports"][0] = "Unrelated report."
+                    save_private(self.run / "mission.json", json.dumps(receipt).encode())
+                elif case != "failed":
+                    old = dict(text="For review.", title="Change sample", verdict="Rattle verdict passed.",
+                               branch="hex/" + self.run.name, base=self.base)[case]
+                    raw = draft.read_text()
+                    self.assertIn(old, raw)
+                    save_private(draft, raw.replace(old, "other").encode())
+                self.proc.poll.return_value = int(case == "failed")
+                result = self.status()
+                self.assertEqual(result["stage"], "stopped")
+                self.assertFalse({"diff", "revision", "branch", "pr"} & result.keys())
+
+    def test_draft_limit_counts_utf8_bytes_and_never_truncates(self):
+        self.begin()
+        self.finish_worker()
+        self.proc.poll.return_value = 0
+        draft = (self.run / "PR.md").read_text()
+        self.assertLess(len(draft), len(draft.encode()))
+        with patch.object(chat_host, "_PR_LIMIT", len(draft)):
+            result = self.status()
+        self.assertEqual(result["stage"], "ready")
+        self.assertIn("diff", result)
+        self.assertNotIn("pr", result)
+
+    def test_credential_like_proposal_metadata_stays_private(self):
+        self.begin()
+        self.finish_worker("sk-" + "x" * 25)
+        self.proc.poll.return_value = 0
+        self.assertNotIn("pr", self.status())
+        self.assertNotIn("sk-", json.dumps(self.status()))
+
+    def test_wire_limit_includes_escaping_and_line_delimiter(self):
+        reply = dict(pair=PAIR, seq="a" * 32, data={"pr": "雪" * 10_000})
+        self.assertEqual(json.loads(chat_host._line(reply)), reply)
+        reply["data"]["pr"] = "\x01" * 200_000
+        wire = chat_host._line(reply)
+        self.assertLessEqual(len(wire), 1024 * 1024)
+        self.assertTrue(wire.endswith(b"\n"))
+        self.assertEqual(set(json.loads(wire)), {"pair", "seq", "error"})
 
     def test_stale_base_before_or_during_checkout_stops_before_model_access(self):
         run = self.root / "test-run"

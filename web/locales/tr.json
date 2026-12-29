@@ -677,6 +677,8 @@
   "No verified draft was produced. Your checkout is unchanged.": "Doğrulanmış bir taslak oluşturulamadı. Çalışma kopyanız değişmedi.",
   "Private branch": "Özel dal",
   "Draft revision": "Taslak sürümü",
+  "PR draft": "PR taslağı",
+  "Changed files": "Değiştirilen dosyalar",
   "View diff": "Farkları göster",
   "Open the private draft on the host to review the full diff.": "Tüm farkları incelemek için ana makinedeki özel taslağı açın.",
   "Hex development": "Hex ile geliştirme",

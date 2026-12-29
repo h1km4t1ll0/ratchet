@@ -677,6 +677,8 @@
   "No verified draft was produced. Your checkout is unchanged.": "Ověřený koncept nevznikl. Vaše pracovní kopie zůstala beze změn.",
   "Private branch": "Soukromá větev",
   "Draft revision": "Revize konceptu",
+  "PR draft": "Návrh PR",
+  "Changed files": "Změněné soubory",
   "View diff": "Zobrazit změny",
   "Open the private draft on the host to review the full diff.": "Všechny změny si můžete prohlédnout po otevření soukromého konceptu na hostiteli.",
   "Hex development": "Vývoj s Hexem",

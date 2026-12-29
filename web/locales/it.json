@@ -677,6 +677,8 @@
   "No verified draft was produced. Your checkout is unchanged.": "Non è stata prodotta alcuna bozza verificata. La tua copia di lavoro è invariata.",
   "Private branch": "Branch privato",
   "Draft revision": "Revisione della bozza",
+  "PR draft": "Bozza di PR",
+  "Changed files": "File modificati",
   "View diff": "Mostra modifiche",
   "Open the private draft on the host to review the full diff.": "Apri la bozza privata sul computer host per esaminare tutte le modifiche.",
   "Hex development": "Sviluppo con Hex",

@@ -110,7 +110,7 @@
 }
 .hex-budget i { flex: 1; background: var(--hot); border-radius: 2px }
 .hex-budget i.spare { background: #37393f }
-#hexDetails small { display: block; font-size: 12px; color: var(--dim) }
+.hex-metrics small, .hex-usage small, .hex-roles small { display: block; font-size: 12px; color: var(--dim) }
 #hexDetails .hex-usage {
   display: block;
   background: #ffffff04;
@@ -125,7 +125,13 @@
   padding-block: 10px;
   color: #e7e8eb;
 }
-#hexDetails .hex-usage > div { padding: 0 0 12px }
+.hex-usage > div { padding: 0 0 12px }
+#develop .hex-progress details[hidden] { display: none }
+#develop .hex-progress details + details { margin-top: 6px }
+#develop .hex-progress summary { color: #e7e8eb; font-size: 13px }
+#develop .hex-progress details > div { padding-inline: 13px }
+#develop .hex-legend { margin-top: 4px }
+#develop .hex-cost progress { margin: 0 }
 .hex-cost {
   display: grid;
   align-items: baseline;
@@ -159,8 +165,8 @@
   font-weight: 500;
   margin: 20px 0 7px;
 }
-#hexDetails ol { padding: 0; margin: 0 0 12px }
-#hexDetails li {
+.hex-roles ol { padding: 0; margin: 0 0 12px }
+.hex-roles li {
   position: relative;
   list-style: none;
   display: grid;
@@ -171,7 +177,7 @@
   font-size: 14px;
   font-weight: 510;
 }
-#hexDetails li:not(:nth-last-child(-n+2))::after {
+.hex-roles li:not(:nth-last-child(-n+2))::after {
   content: '';
   position: absolute;
   width: 1px;
@@ -180,9 +186,9 @@
   left: 15px;
   background: #ffffff22;
 }
-#hexDetails li:last-child { margin-top: 6px; padding-top: 14px; border-top: 1px solid #ffffff12 }
-#hexDetails li b { font-size: 12px; color: #ced0d5; font-weight: 520 }
-#hexDetails li small { font-weight: 400 }
+.hex-roles li:last-child { margin-top: 6px; padding-top: 14px; border-top: 1px solid #ffffff12 }
+.hex-roles li b { font-size: 12px; color: #ced0d5; font-weight: 520 }
+.hex-roles li small { font-weight: 400 }
 .hex-node {
   display: grid;
   place-items: center;
@@ -193,18 +199,18 @@
   color: var(--dim);
   background: #222328;
 }
-#hexDetails [data-state=saved] .hex-node {
+.hex-roles [data-state=saved] .hex-node {
   color: var(--green);
   border-color: #70c9a038;
   background: #192924;
 }
-#hexDetails [data-state=working] .hex-node {
+.hex-roles [data-state=working] .hex-node {
   background: #36261d;
   border-color: #ff884d70;
   color: var(--hot);
 }
-#hexDetails [data-state=working] small { color: #ffa877 }
-#hexDetails [data-state=queued] { color: var(--dim) }
+.hex-roles [data-state=working] small { color: #ffa877 }
+.hex-roles [data-state=queued] { color: var(--dim) }
 .hex-check {
   display: flex;
   align-items: center;
@@ -269,15 +275,15 @@
   .hex-metrics { padding: 8px 12px }
   .hex-metrics b { font-size: 16px }
   .hex-budget { margin: 7px 0 }
-  #hexDetails li {
+  .hex-roles li {
     font-size: 13px;
     grid-template-columns: 30px minmax(0, 1fr) auto;
     padding-block: 4px;
     gap: 8px;
   }
-  #hexDetails li > span:nth-child(2) { display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px }
-  #hexDetails li:last-child { padding-top: 8px; margin-top: 4px }
-  #hexDetails ol { margin-bottom: 5px }
+  .hex-roles li > span:nth-child(2) { display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px }
+  .hex-roles li:last-child { padding-top: 8px; margin-top: 4px }
+  .hex-roles ol { margin-bottom: 5px }
   .hex-check { padding-block: 9px }
   .hex-foot { padding-top: 9px; gap: 8px }
 }
@@ -286,6 +292,6 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   #hexDetails:not([hidden]) { animation: panel-arrive .18s ease-out }
-  #hexDetails [data-state=working] .hex-node { animation: phase-glow 2.8s ease-in-out infinite }
+  .hex-roles [data-state=working] .hex-node { animation: phase-glow 2.8s ease-in-out infinite }
   #hexViewer [aria-expanded] > svg { transition: transform .18s ease-out }
 }

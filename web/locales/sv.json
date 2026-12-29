@@ -677,6 +677,8 @@
   "No verified draft was produced. Your checkout is unchanged.": "Inget verifierat utkast skapades. Din arbetskopia är oförändrad.",
   "Private branch": "Privat gren",
   "Draft revision": "Utkastets revision",
+  "PR draft": "PR-utkast",
+  "Changed files": "Ändrade filer",
   "View diff": "Visa ändringar",
   "Open the private draft on the host to review the full diff.": "Öppna det privata utkastet på värddatorn för att granska alla ändringar.",
   "Hex development": "Utveckling med Hex",

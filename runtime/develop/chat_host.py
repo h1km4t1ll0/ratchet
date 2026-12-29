@@ -11,14 +11,16 @@ from subprocess import DEVNULL, Popen
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 if __name__ == "__main__":
     sys.path.insert(0, str(HERE))
 
 from artifacts import DRAFT, directory, read_private
-from checkout import _FILE_BYTES, _PRIVATE, _SOURCE, _git, _head
+from checkout import _CREDENTIAL, _FILE_BYTES, _PRIVATE, _SOURCE, _changes, _git, _head, _text
 from progress import public_task
+from session import mission_receipt
 
 
 _ID = re.compile(r"[a-zA-Z0-9_-]{1,64}")
@@ -26,6 +28,7 @@ _KEY = re.compile(r"[a-f0-9]{32}")
 _REVISION = re.compile(r"[a-f0-9]{40}")
 _CHECKS = ("prepare", "setup", "interface", "proof", "tests")
 _DIFF_LIMIT = 128 * 1024
+_PR_LIMIT = 32 * 1024
 
 
 def _matches(pattern, text):
@@ -47,6 +50,14 @@ def _unique(items):
     if len(result) != len(items):
         raise ValueError("Duplicate field.")
     return result
+
+
+def _line(reply):
+    wire = json.dumps(reply, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
+    if len(wire) <= 1024 * 1024:
+        return wire
+    error = dict(pair=reply["pair"], seq=reply["seq"], error="Development response exceeds the size limit.")
+    return json.dumps(error).encode() + b"\n"
 
 
 def _base(root, files):
@@ -95,6 +106,61 @@ def worker(root, run, stream):
         raise ValueError("Invalid development input.")
     develop.propose(root, run, data["files"], data["goal"], "full",
                     mission=True, watch=True, approved_base=data["base"])
+
+
+def _checked_draft(folder, run, snapshot, diff, checked):
+    """Only share the host's exact PR and committed patch for this approved mission."""
+    import develop
+    import recovery
+
+    base, tip = snapshot["base"], snapshot["revision"]
+    branch, files = snapshot["branch"], snapshot["files"]
+    checkout = run / "checkout"
+    with directory(Path("checkout/.git"), folder):
+        if (_head(checkout) != tip or _git(checkout, "symbolic-ref", "HEAD") != f"refs/heads/{branch}\n".encode()):
+            raise ValueError("Different draft branch or commit.")
+        headers, _, message = _git(checkout, "cat-file", "commit", tip).partition(b"\n\n")
+        parents = [line for line in headers.splitlines() if line.startswith(b"parent ")]
+        if parents != [b"parent " + base.encode()]:
+            raise ValueError("Different base revision.")
+        sources = {path: _text(_git(checkout, "cat-file", "blob", f"{base}:{path}").decode()) for path in files}
+        prompt = develop.request(snapshot["goal"], sources, True)
+        calls = checked.get("callsUsed")
+        if type(calls) is not int or not 5 <= calls <= 16:
+            raise ValueError("Invalid mission usage.")
+        raw = read_private(folder, "mission.json", 2 * 1024 * 1024)
+        receipt = mission_receipt(raw, prompt, calls)
+        metadata = dict(version=1, draft=run.name, base=base, files=files, goal=snapshot["goal"],
+                        runId=receipt["task"]["runId"])
+        response = read_private(folder, "response.json", 512 * 1024)
+        if read_private(folder, "recheck.json", 65536) != recovery._record(metadata, raw, response, diff):
+            raise ValueError("Different mission checkpoint.")
+        counters = public_task(receipt["task"])
+        counters.pop("outline", None)
+        proposal = develop.parse(receipt["reports"][-1])
+        if (checked != counters or message != (proposal["title"] + "\n").encode()
+                or any(snapshot.get(key) != proposal[key] for key in ("title", "summary"))):
+            raise ValueError("Different reviewed proposal.")
+        develop._match_locations(sources, proposal["edits"], receipt["sourceCheck"]["edits"])
+        changed = _changes(sources, proposal["edits"])
+        flags = ("--no-ext-diff", "--no-textconv", "--no-color", "--no-renames")
+        paths = _git(checkout, "diff", *flags, "--name-only", "-z", base, tip, "--")
+        if set(paths.decode().split("\0")[:-1]) != set(changed) or any(
+                _git(checkout, "cat-file", "blob", f"{tip}:{path}") != text.encode()
+                for path, text in changed.items()):
+            raise ValueError("Different committed sources.")
+        if diff != _git(checkout, "diff", *flags, base, tip, "--", *files):
+            raise ValueError("Different committed diff.")
+
+    # Reuse the full-verdict template, including evidence and source locations.
+    # Never substitute a partial document or share unrelated text from the run.
+    candidate = SimpleNamespace(branch=branch, base=base, files=files)
+    expected = develop._draft(candidate, tip, proposal, calls, "full", receipt).encode()
+    draft = read_private(folder, "PR.md", len(expected))
+    if draft != expected:
+        raise ValueError("Different local review draft.")
+    if len(draft) <= _PR_LIMIT and not _CREDENTIAL.search(draft.decode()):
+        return draft.decode()
 
 
 class Job:
@@ -155,7 +221,10 @@ class Job:
         diff = read_private(folder, "change.diff", 2 * 1024 * 1024)
         if not diff or snapshot.get("diff") != diff.decode():
             raise ValueError("Different diff.")
+        draft = _checked_draft(folder, self.run, snapshot, diff, checked)
         details.pop("checkStage", None)
+        if draft is not None:
+            details["pr"] = draft
         if len(diff) <= _DIFF_LIMIT:
             details["diff"] = snapshot["diff"]
         return dict(details, stage="ready", revision=revision, branch=branch)
@@ -167,7 +236,7 @@ class Job:
         try:
             with directory(self.run) as folder:
                 progress = self._progress(folder, exit_code)
-        except (ValueError, OSError, RecursionError):
+        except (ValueError, OSError, RuntimeError):
             stage = "stopping" if self.stopping else "starting"
             progress = dict(stage="stopped" if exit_code is not None else stage)
         status = {**self.request, **progress}
@@ -284,7 +353,7 @@ class Host:
             except asyncio.CancelledError:
                 await pending
                 raise
-            peer.stdin.write(json.dumps(reply, ensure_ascii=False).encode() + b"\n")
+            peer.stdin.write(_line(reply))
             await peer.stdin.drain()
 
 

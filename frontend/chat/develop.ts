@@ -1,10 +1,12 @@
 import type { Workspace } from '../app/workspace.js'
 import type { DevelopmentInfo, Mission } from '../types.js'
 import { Refusal } from '../app/client.js'
+import { showMissionProgress } from '../app/hex-viewer.js'
 import { locale, tr } from '../i18n.js'
 import { icon } from '../art.js'
 import { h } from '../controls.js'
 import { required, find, errorMessage } from '../dom.js'
+import { selectQuantity } from '../hex/event-result.js'
 
 type Scope = Pick<Mission, 'base' | 'files' | 'goal' | 'run'>
 const runId = (id: string) => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id)
@@ -76,13 +78,94 @@ function progress(m: Mission) {
     </div><progress aria-label="${h(tr('Phases completed'))}" max="4" value="${count}"></progress>`
 }
 
-function outcome(m: Mission) {
-  if (m.stage === 'stopped') return `<p>${tr('No verified draft was produced. Your checkout is unchanged.')}</p>`
-  if (m.stage !== 'ready') return ''
-  return `<dl><dt>${tr('Private branch')}</dt><dd><code>${h(m.branch)}</code></dd>
+function previewText(text: unknown, limit: number): text is string {
+  return typeof text === 'string' && text.length <= limit && !!text.trim() &&
+    !/[\0\p{Cs}]/u.test(text) && new TextEncoder().encode(text).length <= limit
+}
+
+// The host compares ordinary files at the same path with renames disabled.
+// Count only complete hunks. Lines of code can themselves start with +++ or ---.
+function unifiedDiff({ files, diff }: Mission) {
+  if (!previewText(diff, 128 * 1024) || !diff.endsWith('\n')) return
+  const lines = diff.slice(0, -1).split('\n')
+  const changed = new Set<string>()
+  const rows: string[] = []
+  let i = 0, added = 0, removed = 0
+  while (i < lines.length) {
+    const header = i
+    const file = files.find(path => lines[i] === 'diff --git a/' + path + ' b/' + path)
+    if (!file || changed.has(file)) return
+    changed.add(file)
+    i++
+    if (lines[i]?.startsWith('index ')) i++
+    if (lines[i++] !== '--- a/' + file || lines[i++] !== '+++ b/' + file) return
+    // Keep the original text intact but display the repeated path only once.
+    const prefix = lines.slice(header, i - 1).join('\n') + '\n+++ b/'
+    rows.push(`<span class="diff-path"><span hidden>${h(prefix)}</span>${h(file)}\n</span>`)
+    const before = added + removed
+    while (i < lines.length && !lines[i].startsWith('diff --git ')) {
+      const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@(?: |$)/.exec(lines[i])
+      if (!hunk) return
+      rows.push(`<span class="diff-hunk">${h(lines[i++])}\n</span>`)
+      let old = Number(hunk[1] ?? 1), next = Number(hunk[2] ?? 1)
+      while (i < lines.length && (old || next || lines[i].startsWith('\\'))) {
+        const line = lines[i++]
+        const mark = line[0]
+        let kind = 'context'
+        if (mark === '+') { next--; added++; kind = 'add' }
+        else if (mark === '-') { old--; removed++; kind = 'remove' }
+        else if (mark === ' ') { old--; next-- }
+        else if (line === '\\ No newline at end of file') kind = 'note'
+        else return
+        if (old < 0 || next < 0) return
+        rows.push(`<span class="diff-${kind}">${h(line).replaceAll('\r', '&#13;')}\n</span>`)
+      }
+      if (old || next) return
+    }
+    if (added + removed === before) return
+  }
+  return `<details class="develop-diff">
+    <summary><span>${icon('edit', 16)}${tr('View diff')}</span>
+      <small>${tr('Changed files')} · ${changed.size}</small>
+      <b class="good">+${added}</b><b class="danger">−${removed}</b></summary>
+    <pre tabindex="0" aria-label="${h(tr('View diff'))}">${rows.join('')}</pre>
+  </details>`
+}
+
+function outcome(m: Mission, result: HTMLElement, active: () => boolean, notice: Workspace['notice']) {
+  if (m.stage === 'stopped') {
+    result.innerHTML = `<p>${tr('No verified draft was produced. Your checkout is unchanged.')}</p>`
+    return
+  }
+  if (m.stage !== 'ready') return
+  result.innerHTML = `<dl><dt>${tr('Private branch')}</dt><dd><code>${h(m.branch)}</code></dd>
     <dt>${tr('Draft revision')}</dt><dd><code>${h(m.revision)}</code></dd></dl>
-    ${m.diff ? `<details><summary>${tr('View diff')}</summary><pre tabindex="0">${h(m.diff)}</pre></details>`
-      : `<p>${tr('Open the private draft on the host to review the full diff.')}</p>`}`
+    ${unifiedDiff(m) ?? `<p>${tr('Open the private draft on the host to review the full diff.')}</p>`}`
+  const source = m.pr
+  if (!previewText(source, 32 * 1024)) return
+  result.insertAdjacentHTML('beforeend', `<details class="develop-pr">
+    <summary><span>${icon('log', 16)}${tr('PR draft')}</span></summary>
+    <div class="develop-copy"><code>PR.md</code>
+      <button type="button">${icon('copy', 15)}${tr('Copy text')}</button></div>
+    <div role="region" aria-label="${h(tr('PR draft'))}" tabindex="0"></div>
+  </details>`)
+  const preview = required<HTMLDetailsElement>('.develop-pr', result)
+  const value = required('[role=region]', preview)
+  const copy = required<HTMLButtonElement>('button', preview)
+  value.textContent = source
+  const visible = () => active() && preview.open && copy.isConnected && value.isConnected && value.textContent === source
+  copy.onclick = async event => {
+    if (!event.isTrusted || !visible() || copy.disabled) return
+    copy.disabled = true
+    try {
+      await navigator.clipboard.writeText(source)
+      if (visible()) notice(tr('Copied'))
+    } catch {
+      if (visible()) selectQuantity(value, notice)
+    } finally {
+      copy.disabled = false
+    }
+  }
 }
 
 function choices(info: DevelopmentInfo) {
@@ -108,7 +191,7 @@ export function development(app: Workspace, readOnly: () => boolean) {
     const hash = location.hash
     const allowed = () => app.user === user && user?.authenticated && user.role === 'admin' && !readOnly() &&
       !document.body.classList.contains('locked') && app.page === 'chat' && app.chatId === id &&
-      hash === location.hash && composer?.isConnected && !composer.closest('[inert]')
+      hash === location.hash && !!composer?.isConnected && !composer.closest('[inert]')
     if (!composer || !allowed() || modal.open) return
     const draft = composer.value
     app.dialog(tr('Develop with Hex'), '<section id="develop"></section>')
@@ -195,24 +278,28 @@ export function development(app: Workspace, readOnly: () => boolean) {
 
     function watch(first: Mission) {
       root.innerHTML = `<div role="status"></div><div class="develop-warning" role="alert"></div>
+        <div class="hex-progress"></div>
         <div class="develop-result"></div>
         <div class="develop-goal">${h(first.goal)}</div>
         <div class="develop-files">${first.files.map(path => `<code>${h(path)}</code>`).join('')}</div>
         ${pinned(first.base)}
         <div class="develop-actions"><button type="button" class="secondary">${icon('stop', 16)}${tr('Stop')}</button></div>`
       const status = required('[role=status]', root)
+      const phases = required('.hex-progress', root)
       const warning = required('[role=alert]', root)
       const stop = required<HTMLButtonElement>('button', root)
       let sample = first, epoch = 0, timer: number
       function show(m: Mission) {
         sample = m
+        showMissionProgress(phases, m)
         const html = progress(m)
         if (status.innerHTML !== html) status.innerHTML = html
         warning.textContent = ''
         if (terminal(m)) {
-          required('.develop-result', root).innerHTML = outcome(m)
-          stop.parentElement!.innerHTML = `<button type="button" class="secondary">${icon('plus', 16)}${tr('New mission')}</button>`
-          required('button', root).onclick = () => load(m.run)
+          outcome(m, required('.develop-result', root), active, app.notice)
+          const actions = required('.develop-actions', root)
+          actions.innerHTML = `<button type="button" class="secondary">${icon('plus', 16)}${tr('New mission')}</button>`
+          required('button', actions).onclick = () => load(m.run)
           return
         }
         stop.disabled = m.stage === 'stopping'
@@ -231,6 +318,7 @@ export function development(app: Workspace, readOnly: () => boolean) {
           show(next)
         } catch {
           if (!current()) return
+          showMissionProgress(phases)
           warning.textContent = tr('Task updates unavailable. Retrying…')
           stop.disabled = sample.stage === 'stopping'
           timer = window.setTimeout(() => refresh(false), 2000)

@@ -677,6 +677,8 @@
   "No verified draft was produced. Your checkout is unchanged.": "Не удалось получить проверенный черновик. Ваша рабочая копия осталась без изменений.",
   "Private branch": "Приватная ветка",
   "Draft revision": "Версия черновика",
+  "PR draft": "Черновик PR",
+  "Changed files": "Изменённые файлы",
   "View diff": "Посмотреть изменения",
   "Open the private draft on the host to review the full diff.": "Откройте приватный черновик на хосте, чтобы просмотреть все изменения.",
   "Hex development": "Разработка с Хексом",
