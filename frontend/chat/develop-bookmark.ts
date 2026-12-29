@@ -24,6 +24,46 @@ export function missionBookmark(app: Workspace, readOnly: () => boolean, open: (
   let latest: Target | undefined
   let live: (Target & { title: string; scope: string }) | undefined
 
+  // These links only reveal existing controls in the open mission. They
+  // cannot poll the host, start a new mission or grant any approval.
+  function sections(actions: HTMLElement, current?: Target) {
+    const root = current && find('#developPanel[open] #develop')
+    actions.toggleAttribute('data-mission', !!root)
+    const links = [
+      ['usage', '.hex-usage', 'stats'],
+      ['diff', '.develop-diff', 'edit'],
+      ['pr', '.develop-pr', 'log'],
+    ] as const
+    for (const [jump, selector, glyph] of links) {
+      const old = actions.querySelector<HTMLButtonElement>(`[data-jump="${jump}"]`)
+      const section = root?.querySelector<HTMLDetailsElement>(selector)
+      if (!current || !section || section.hidden) {
+        old?.remove()
+        continue
+      }
+      const label = jump === 'usage' ? (section.hasAttribute('data-workers') ? tr('Reported tokens') : tr('Usage by phase'))
+        : jump === 'diff' ? tr('View diff') : tr('PR draft')
+      const link = old ?? document.createElement('button')
+      if (!old) {
+        link.type = 'button'
+        link.dataset.jump = jump
+        link.innerHTML = icon(glyph, 16) + '<strong></strong>'
+        actions.append(link)
+      }
+      const text = required('strong', link)
+      if (text.textContent !== label) text.textContent = label
+      link.onclick = () => {
+        if (owner !== app.user || app.user.role !== 'admin' || readOnly() || app.page !== 'chat' ||
+            app.chatId !== current.id || live?.run !== current.run || !link.isConnected ||
+            section.hidden || !section.closest('#developPanel[open]')) return
+        const summary = required('summary', section)
+        section.open = true
+        summary.focus({ preventScroll: true })
+        summary.scrollIntoView({ block: 'center' })
+      }
+    }
+  }
+
   // Only an open panel has live information. A bookmark can offer a
   // status lookup, never restore a phase or assume a run is still active.
   function entry() {
@@ -50,6 +90,7 @@ export function missionBookmark(app: Workspace, readOnly: () => boolean, open: (
       delete subtitle.dataset.welcome
       subtitle.classList.remove('develop-source')
     }
+    sections(actions, current)
     const action = resume ? 'showDevelopment' : 'develop'
     const button = actions.querySelector<HTMLButtonElement>('.develop-entry')
     if (allowed && button?.dataset.act === action) return

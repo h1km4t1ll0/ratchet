@@ -54,7 +54,20 @@ export async function checkBookmark(page, fixture) {
   assert.match(await dialog.innerText(), /Recovered from.*Rattle checks passed.*Reported tokens.*1,234/s)
   assert.equal(await dialog.locator('.develop-pr [role=region]').textContent(), restored.pr)
   assert.equal(await read(), saved)
+  const beforeLinks = reads.length
+  for (const [jump, detail] of [['diff', '.develop-diff'], ['pr', '.develop-pr']]) {
+    const link = page.locator('#feed [data-jump=' + jump + ']')
+    await link.focus()
+    await page.keyboard.press('Enter')
+    assert.ok(await dialog.locator(detail).evaluate(el =>
+      el.open && document.activeElement === el.querySelector('summary')))
+  }
+  assert.equal(reads.length, beforeLinks)
+  assert.equal(changes.length, writes)
+  assert.equal(await read(), saved)
   await close()
+  assert.equal(await page.locator('#feed [data-jump]').count(), 0)
+  assert.ok(await page.locator('#feed .verify-link').isVisible())
   info.current = { ...restored, run: '8'.repeat(32) }
   await reloadQuietly()
   assert.ok(await page.locator('#feed [data-act=showDevelopment]').isVisible())
@@ -70,6 +83,8 @@ export async function checkBookmark(page, fixture) {
   info.current = failed
   await open()
   await dialog.getByText(note, { exact: true }).waitFor()
+  assert.equal(await page.locator('#feed .greeting h1').innerText(), 'Verification failed')
+  assert.equal(await page.locator('#feed [data-jump=diff], #feed [data-jump=pr]').count(), 0)
   await close()
   await page.setViewportSize({ width: 320, height: 550 })
   await reloadQuietly()

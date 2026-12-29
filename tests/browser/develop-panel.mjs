@@ -40,6 +40,32 @@ export async function checkPanel(page, fixture) {
   const lookup = { op: 'developInfo', id }
   const status = { op: 'developStatus', id, run: info.token }
   const polling = req => req.url() === base + '/api' && req.postDataJSON().op === 'developStatus'
+  const heading = page.locator('#feed .greeting h1')
+  const resume = page.locator('#feed .suggestions [data-act=showDevelopment]')
+  const usage = page.locator('#feed button[data-jump=usage]')
+  const spend = panel.locator('.hex-usage')
+  const tiles = () => page.locator('#feed .suggestions > button:visible, #feed .suggestions .verify-link:visible')
+    .evaluateAll(nodes => nodes.map(button => button.dataset.act))
+  const welcome = await tiles()
+  assert.ok(welcome.length > 1 && welcome.includes('writeScript'))
+  const restored = async () => {
+    assert.deepEqual(await tiles(), welcome, 'closing the panel must restore the normal welcome actions')
+    assert.ok(await usage.isHidden())
+    assert.ok(await resume.isVisible())
+  }
+  const missionControls = async () => {
+    assert.deepEqual(await tiles(), [], 'unrelated welcome tiles must stay hidden beside a mission')
+    assert.ok(await heading.isVisible() && await resume.isVisible())
+    const items = page.locator('#feed .greeting h1:visible, #feed .suggestions button:visible')
+    const { width, height } = page.viewportSize()
+    assert.ok(await items.evaluateAll(nodes => {
+      const bounds = document.querySelector('#feed').getBoundingClientRect()
+      return nodes.length > 1 && nodes.every(item => {
+        const box = item.getBoundingClientRect()
+        return box.width > 0 && box.left >= bounds.left - 1 && box.right <= bounds.right + 1
+      })
+    }), 'the welcome headline and shortcuts must fit horizontally within the chat at ' + width + '×' + height)
+  }
 
   await open()
   await choose()
@@ -62,14 +88,7 @@ export async function checkPanel(page, fixture) {
           return !item.closest('[inert]') && box.width > 0 && box.height > 0 && box.right <= bounds.left + 1
         })
       }), 'the panel must sit to the right of both the feed and composer')
-      assert.ok(await page.locator('#feed').evaluate(feed => {
-        const bounds = feed.getBoundingClientRect()
-        const items = feed.querySelectorAll('.greeting h1, .suggestions button')
-        return items.length > 1 && Array.from(items).every(item => {
-          const box = item.getBoundingClientRect()
-          return box.width > 0 && box.left >= bounds.left - 1 && box.right <= bounds.right + 1
-        })
-      }), 'the welcome headline and shortcuts must fit horizontally within the chat at ' + width + '×' + height)
+      await missionControls()
       assert.ok(await draft.isEditable())
       await draft.click()
     }
@@ -80,11 +99,10 @@ export async function checkPanel(page, fixture) {
   try {
     const [request] = await Promise.all([page.waitForRequest(polling), submit.click()])
     original = info.current
-    const heading = page.locator('#feed .greeting h1')
-    const resume = page.locator('#feed [data-act=showDevelopment]')
     assert.equal(await heading.textContent(), 'Preparing the mission')
     assert.equal(await page.locator('#feed [data-fake]').count(), 0)
     assert.ok(await resume.isVisible())
+    assert.ok(await usage.isHidden(), 'usage is unavailable before the first receipt')
     await resume.click()
     assert.ok(await panel.locator('[data-dismiss]').evaluate(b => b === document.activeElement))
     assert.equal(await panel.count(), 1, 'a live mission should dock in the chat after approval')
@@ -114,12 +132,29 @@ export async function checkPanel(page, fixture) {
     await panel.getByText('Rattle proof and verdict', { exact: true }).first().waitFor()
     assert.equal(await heading.textContent(), 'Rattle proof and verdict')
     assert.deepEqual(reads.slice(before), [lookup, status, status])
+    // Hold the next scheduled read so a slow machine cannot mistake a
+    // regular poll for a request triggered by the local usage shortcut.
+    const releaseUsage = delayStatus()
+    try {
+      await page.waitForRequest(polling)
+      await missionControls()
+      assert.ok(await usage.isVisible())
+      assert.ok(await spend.evaluate(el => !el.open))
+      await usage.click()
+      assert.ok(await spend.evaluate(el => el.open))
+      assert.ok(await spend.locator('summary').evaluate(el => el === document.activeElement))
+      assert.ok(await spend.getByText('7,654', { exact: true }).isVisible())
+      assert.deepEqual(reads.slice(before), [lookup, status, status, status])
+      assert.deepEqual(changes, [startRequest()])
+    } finally {
+      releaseUsage()
+    }
     assert.equal(await draft.inputValue(), typed)
     await stop.press('Escape')
     await panel.waitFor({ state: 'hidden' })
     assert.equal(await modal.count(), 0)
     assert.equal(await heading.textContent(), 'What can Hex do for you?')
-    assert.ok(await resume.isVisible())
+    await restored()
     await draft.click()
     assert.equal(await draft.inputValue(), typed)
 
@@ -129,7 +164,6 @@ export async function checkPanel(page, fixture) {
     await page.locator('#developPanel:modal').waitFor()
     await stop.waitFor()
     assert.deepEqual(reads.slice(count), [lookup])
-    const spend = panel.locator('.hex-usage')
     await spend.locator('summary').click()
     assert.match(await spend.locator('summary').innerText(), /Reported tokens/)
     assert.deepEqual(await spend.locator('.hex-cost > span').allInnerTexts(),
@@ -143,6 +177,7 @@ export async function checkPanel(page, fixture) {
     await fits()
     await panel.getByRole('button', { name: 'Close', exact: true }).click()
     await panel.waitFor({ state: 'hidden' })
+    await restored()
     await draft.click()
     assert.equal(await draft.inputValue(), typed)
     await draft.fill('')

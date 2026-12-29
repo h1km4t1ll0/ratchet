@@ -35,6 +35,13 @@ function stopReason(reason: Mission['reason'], proofMemory?: true) {
   }
 }
 
+function welcomeStatus(m: Mission) {
+  if (m.stage !== 'stopped' || !m.reason || m.verificationInterrupted) return headline(m)
+  if (m.reason === 'proof' || m.reason === 'tests' || (m.reason === 'setup' && m.canRecheck))
+    return tr('Verification failed')
+  return stopReason(m.reason) || headline(m)
+}
+
 function stopped({ reason, log, verificationInterrupted, proofMemory }: Mission, tenant: string) {
   const label = verificationInterrupted
     ? tr('The bridge disconnected during verification. The reviewed change is saved.')
@@ -381,7 +388,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
         rendered = html
         status.innerHTML = html
         bookmark.present({ id, run: sample.restoredFrom ?? sample.run,
-          title: waiting ? tr('Waiting for an update') : headline(sample),
+          title: waiting ? tr('Waiting for an update') : welcomeStatus(sample),
           scope: sample.files.length === 1 ? sample.files[0] : tr('Allowed files') + ' · ' + sample.files.length })
       }
       function show(m: Mission) {
@@ -403,6 +410,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
         if (terminal(m)) {
           const result = required('.develop-result', root)
           outcome(m, result, active, app.notice)
+          bookmark.entry()
           offerRecheck(m, result)
           const actions = required('.develop-actions', root)
           actions.innerHTML = `<button type="button" class="secondary">${icon('plus', 16)}${tr('New mission')}</button>`

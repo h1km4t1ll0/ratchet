@@ -183,6 +183,31 @@
   transition: translate .18s;
 }
 #feed .code-actions button:is(:hover, :focus-visible) svg:last-child { translate: 3px 0 }
+
+/* Give the empty chat direct links to the work already visible beside it.
+   The ordinary welcome actions return as soon as the user closes the panel. */
+#feed .suggestions:has(.code-actions[data-mission]) > button,
+#feed .code-actions[data-mission] :is(.verify-link, small, button > svg:last-child) { display: none }
+#feed .suggestions .code-actions[data-mission] {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#feed .code-actions[data-mission] button {
+  --tone: #d3d5db;
+  font-size: 13px;
+  border: 1px solid #ffffff16;
+  background: #ffffff04;
+  min-height: 38px;
+  padding: 6px 12px;
+  gap: 7px;
+  max-width: 100%;
+}
+#feed .code-actions[data-mission] .develop-entry { --tone: #ffae7e }
+#feed .code-actions[data-mission] strong { overflow-wrap: anywhere }
+#feed .code-actions[data-mission] svg:first-child { width: 16px; height: 16px }
 #feed .code-actions button:is(:hover, :focus-visible) {
   background-color: #ffffff09;
   border-color: color-mix(in srgb, var(--tone) 40%, transparent);
