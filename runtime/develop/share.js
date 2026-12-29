@@ -23,6 +23,11 @@ window.shareHexProgress = (() => {
     if (!validCount(completed) || completed > 4 || !validCount(calls) || calls > 16 ||
         (task.callLimit != null && task.callLimit !== 16)) return 'offline'
     const metered = validUsage(task) ? task.meteredCalls : 0
+    const workers = workerUsage(task) ? task.workerCalls.slice() : null
+    const usage = workers && calls > 0 && phaseTokens(task) &&
+      task.phaseUsage.every((row, i) => row.callsUsed > 0 || (i >= completed && task.staged !== i + 1))
+      ? task.phaseUsage.map(({ callsUsed, meteredCalls, reportedTokens }) => ({ callsUsed, meteredCalls, reportedTokens }))
+      : null
     return {
       stage: run.stage,
       mode: run.mode,
@@ -33,7 +38,8 @@ window.shareHexProgress = (() => {
       calls,
       metered,
       tokens: metered ? task.reportedTokens : 0,
-      workers: workerUsage(task) ? task.workerCalls.slice() : null,
+      workers,
+      usage,
       check: run.checkStage === 'prepare' || checks.has(run.checkStage) ? run.checkStage : '',
     }
   }
@@ -63,7 +69,10 @@ window.shareHexProgress = (() => {
 
   function publish() {
     if (!connection?.port) return
-    connection.port.postMessage(latest)
+    // A viewer can outlive a web deployment. Older tabs accept totals only.
+    const packet = latest === 'offline' ? latest : { ...latest }
+    if (!connection.phaseUsage && packet !== 'offline') delete packet.usage
+    connection.port.postMessage(packet)
     const state = latest === 'offline' ? 'offline' : 'connected'
     if (button.dataset.sharing === state) return
     button.dataset.sharing = state
@@ -89,6 +98,7 @@ window.shareHexProgress = (() => {
         connection.chat.closed) return stop()
     if (event.data.type !== 'ratchet-hex-accept/1' || event.ports.length !== 1) return
     clearInterval(connection.timer)
+    connection.phaseUsage = event.data.phaseUsage === true
     const port = connection.port = event.ports[0]
     port.onmessage = event => {
       if (connection?.port === port && event.data === 'disconnect') stop()

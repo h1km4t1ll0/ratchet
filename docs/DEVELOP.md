@@ -77,6 +77,8 @@ Choose **Show in Ratchet** in the private viewer. It opens a new tab at `http://
 
 The panel shows the four saved phases, individual agent budgets, reported token usage, model review and Rattle checks. **Interface check only** means the Rattle proof is still pending. The panel displays what the viewer reports. Use the original build evidence to review a change.
 
+Expand **Usage by phase** to see how much each phase contributed to the reported token total. A dash means no calls reported usage for that phase. Zero means the provider reported zero tokens. The final row combines implementation and review because they share a phase. Older missions without matching phase counters show only totals.
+
 Only counters and predefined status values cross tabs. The goal, code, diffs, reports and private link stay in the viewer. Nothing from the panel enters chat history or the model context. Choose **Local viewer** to return to the original tab for details. **Disconnect** in either tab ends sharing. Changing missions or reloading a tab also ends the connection. Starting another mission requires a new invitation.
 
 ### How a missed match gets corrected

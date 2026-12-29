@@ -1,4 +1,6 @@
 import type { Workspace } from './workspace.js'
+import type { BackgroundTask } from '../types.js'
+import { phaseCounters } from '../chat/mission.js'
 import { required } from '../dom.js'
 import { h } from '../controls.js'
 import { icon } from '../art.js'
@@ -20,13 +22,14 @@ interface Progress {
   metered: number
   tokens: number
   workers: number[] | null
+  usage?: BackgroundTask['phaseUsage'] | null
   check: string
 }
 
 // Loopback is not proof of identity. Accept display data only, never commands,
 // links, filenames, reports, an API credential or a verification receipt.
 function progress(value: unknown): value is Progress {
-  if (!value || typeof value !== 'object' || Object.keys(value).length !== fields.length ||
+  if (!value || typeof value !== 'object' || Object.keys(value).length !== fields.length + Number(Object.hasOwn(value, 'usage')) ||
       !fields.every(key => Object.hasOwn(value, key))) return false
   const p = value as Progress
   const count = (n: number, max: number) => Number.isSafeInteger(n) && n >= 0 && n <= max
@@ -35,8 +38,15 @@ function progress(value: unknown): value is Progress {
       !count(p.calls, 16) || !count(p.metered, p.calls) || !count(p.tokens, p.metered * (2 ** 32 - 1))) return false
   if (p.stage === 'ready' && (p.completed !== 4 || p.review !== 'approved')) return false
   const w = p.workers
-  return w === null || (Array.isArray(w) && w.length === limits.length && Object.keys(w).length === limits.length &&
-    limits.every((limit, index) => count(w[index], limit)) && w.reduce((a, b) => a + b, 0) === p.calls)
+  if (w !== null && (!Array.isArray(w) || w.length !== limits.length || Object.keys(w).length !== limits.length ||
+      !limits.every((limit, index) => count(w[index], limit)) || w.reduce((a, b) => a + b, 0) !== p.calls)) return false
+  if (!Object.hasOwn(p, 'usage') || p.usage === null) return true
+  // A transferred array may contain custom properties that shadow Array methods.
+  if (!w || !Array.isArray(p.usage) || p.usage.length !== 4 || Object.keys(p.usage).join() !== '0,1,2,3' ||
+      !p.usage.every(row => row && Object.getPrototypeOf(row) === Object.prototype)) return false
+  const rows = phaseCounters({ phases: 4, completed: p.completed, staged: p.staged, callLimit: 16,
+    callsUsed: p.calls, meteredCalls: p.metered, reportedTokens: p.tokens, phaseUsage: p.usage })
+  return !!rows && rows.every((row, i) => row.callsUsed === (i === 3 ? w[3] + w[4] : w[i]))
 }
 
 function headline(p: Progress, roles: string[]) {
@@ -76,7 +86,20 @@ function roleStatus(p: Progress, i: number) {
   return ['queued', tr('Queued')]
 }
 
-function details(p: Progress, roles: string[]) {
+function phaseSpend(p: Progress, roles: string[]) {
+  if (!p.usage || !p.metered) return ''
+  const rows = p.usage.map(({ callsUsed, meteredCalls, reportedTokens }, i) => {
+    if (!callsUsed) return ''
+    const label = h(i === 3 ? roles[3] + ' + ' + roles[4] : roles[i])
+    const amount = meteredCalls ? reportedTokens.toLocaleString(locale) : '—'
+    const coverage = meteredCalls < callsUsed ? ' (' + meteredCalls + ' / ' + callsUsed + ')' : ''
+    const bar = meteredCalls && p.tokens ? `<progress max="${p.tokens}" value="${reportedTokens}" aria-hidden="true"></progress>` : ''
+    return `<div class="hex-cost"><span>${label}</span><b>${h(amount)}</b>${coverage ? `<small>${coverage}</small>` : ''}${bar}</div>`
+  }).join('')
+  return rows + (p.metered < p.calls ? `<small>${tr('Fractions show how many attempts reported tokens.')}</small>` : '')
+}
+
+function agents(p: Progress, roles: string[]) {
   const rows = roles.map((name, i) => {
     const [state, label] = roleStatus(p, i)
     const calls = p.workers ? `<b>${p.workers[i]} / ${limits[i]}</b>` : ''
@@ -84,16 +107,19 @@ function details(p: Progress, roles: string[]) {
       <span class="hex-node">${state === 'saved' ? icon('check', 14) : icon(['route', 'search', 'shield', 'edit', 'eye'][i], 15)}</span>
       <span>${h(name)}<small>${h(label)}</small></span>${calls}</li>`
   }).join('')
+  return `<div class="hex-legend">${tr('Agent')}${p.workers ? `<span>${tr('Attempts')}</span>` : ''}</div>
+    <ol>${rows}</ol>
+    <div class="hex-check">${icon('shield', 17)}${h(checkLabel(p))}</div>`
+}
+
+function details(p: Progress) {
   const partial = p.metered > 0 && p.metered < p.calls
   return `<div class="hex-metrics">
       <span>${tr('Model attempts')}<b>${p.calls} / 16</b></span>
       <span>${tr('Reported tokens')}<b>${p.metered ? p.tokens.toLocaleString(locale) : '—'}</b>
       ${partial ? `<small>${p.metered} / ${p.calls} · ${tr('Attempts')}</small>` : ''}</span>
     </div>
-    <div class="hex-budget" aria-hidden="true">${'<i></i>'.repeat(p.calls)}${'<i class="spare"></i>'.repeat(16 - p.calls)}</div>
-    <div class="hex-legend">${tr('Agent')}${p.workers ? `<span>${tr('Attempts')}</span>` : ''}</div>
-    <ol>${rows}</ol>
-    <div class="hex-check">${icon('shield', 17)}${h(checkLabel(p))}</div>`
+    <div class="hex-budget" aria-hidden="true">${'<i></i>'.repeat(p.calls)}${'<i class="spare"></i>'.repeat(16 - p.calls)}</div>`
 }
 
 function monitor(host: string) {
@@ -125,7 +151,9 @@ function monitor(host: string) {
         <span><strong></strong><span role="status"></span></span>
         <b></b>${icon('down', 16)}
       </button>
-      <div id="hexDetails"><div class="hex-body"></div><div class="hex-foot">
+      <div id="hexDetails"><div class="hex-body"></div>
+        <details class="hex-usage" hidden><summary></summary><div></div></details>
+        <div class="hex-roles"></div><div class="hex-foot">
         <span></span><div><button type="button" data-viewer></button>
         <button type="button" data-end></button></div></div></div>`
       if (matchMedia('(max-width: 800px), (max-height: 550px)').matches) toggle()
@@ -139,7 +167,14 @@ function monitor(host: string) {
     update('[role=status]', h(p ? headline(p, roles) : tr('Waiting for an update')))
     update('[aria-expanded] b', p ? p.completed + ' / 4' : '')
     required('[aria-expanded] b', root).title = tr('Phases completed')
-    update('.hex-body', p ? details(p, roles) : '')
+    update('.hex-body', p ? details(p) : '')
+    const usage = required<HTMLDetailsElement>('.hex-usage', root)
+    const costs = p ? phaseSpend(p, roles) : ''
+    if (!costs && usage.contains(document.activeElement)) required('[aria-expanded]', root).focus({ preventScroll: true })
+    usage.hidden = !costs
+    update('.hex-usage summary', h(tr('Usage by phase')))
+    update('.hex-usage > div', costs)
+    update('.hex-roles', p ? agents(p, roles) : '')
     update('.hex-foot > span', source + h(tr('Open the viewer for details.')))
     update('[data-viewer]', icon('monitor', 16) + h(tr('Local viewer')))
     update('[data-end]', h(tr('Disconnect')))
@@ -219,7 +254,7 @@ export function bindHexViewer(app: Workspace) {
     port.onmessageerror = disconnected
     clearTimeout(expiry)
     expiry = window.setTimeout(disconnected, 8000)
-    opener.postMessage({ type: 'ratchet-hex-accept/1', id }, origin, [channel.port2])
+    opener.postMessage({ type: 'ratchet-hex-accept/1', id, phaseUsage: true }, origin, [channel.port2])
     sync()
     required('[aria-expanded]', panel.root).focus({ preventScroll: true })
   }

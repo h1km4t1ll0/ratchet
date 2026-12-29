@@ -89,7 +89,8 @@ export function taskDependencies(rows: BackgroundTask['dependencies'], phases: n
 
 // A phase can spend attempts before it publishes or even before an earlier
 // phase has finished. Trust only a complete breakdown of the current totals.
-export function phaseCounters(task: BackgroundTask) {
+export function phaseCounters(task: Pick<BackgroundTask,
+  'phaseUsage' | 'phases' | 'callLimit' | 'completed' | 'staged' | 'callsUsed' | 'meteredCalls' | 'reportedTokens'>) {
   const { phaseUsage, phases, callLimit } = task
   if (!Array.isArray(phaseUsage) || phases < 2 || phases > 12 || phaseUsage.length !== phases ||
       callLimit == null || !Number.isInteger(callLimit) || callLimit > 40 * phases) return

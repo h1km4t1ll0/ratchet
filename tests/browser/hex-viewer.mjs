@@ -11,15 +11,18 @@ const files = {
   '/share.js': 'runtime/develop/share.js', '/watch.css': 'runtime/develop/watch.css',
   '/mark.svg': 'web/mark.svg', '/hex.webp': 'web/hex.webp',
 }
+const usage = (callsUsed, meteredCalls, reportedTokens) => ({ callsUsed, meteredCalls, reportedTokens })
 const mission = {
   branch: 'hex/draft-test', base: 'a'.repeat(40), stage: 'mission', mode: 'full',
   goal: secret, files: [secret + '.rt'], diff: secret, chat: [secret], started: Date.now() - 15000,
   task: { completed: 1, partner: 3, callsUsed: 4, callLimit: 16, workerCalls: [2, 1, 1, 0, 0],
+    phaseUsage: [usage(2, 2, 3800), usage(1, 0, 0), usage(1, 1, 1324), usage(0, 0, 0)],
     meteredCalls: 3, reportedTokens: 5124, outline: Array(4).fill(secret) },
 }
 const finished = {
   ...mission, stage: 'ready', checkStage: 'tests',
   task: { completed: 4, reviewState: 'approved', callsUsed: 8, callLimit: 16, meteredCalls: 8,
+    phaseUsage: [usage(2, 2, 8000), usage(1, 1, 0), usage(1, 1, 7400), usage(4, 4, 16833)],
     reportedTokens: 32233, workerCalls: [2, 1, 1, 2, 2] },
 }
 
@@ -41,6 +44,7 @@ export async function checkHexViewer(browser) {
     window.sent = []
     window.addEventListener('message', event => {
       if (event.data?.type !== 'ratchet-hex-accept/1') return
+      if (window.legacy) delete event.data.phaseUsage
       const port = event.ports[0]
       const send = port.postMessage.bind(port)
       window.injectPacket = send
@@ -95,12 +99,19 @@ export async function checkHexViewer(browser) {
     const draft = chat.locator('#compose textarea')
     await draft.fill('Keep my draft')
     await panel.getByRole('button', { name: 'Show progress' }).click()
-    await contains('Source researcher')
+    await panel.locator('ol').getByText('Source researcher').waitFor()
     await contains('5,124')
     await contains('4 / 16')
+    const breakdown = panel.locator('.hex-usage')
+    const summary = breakdown.locator('summary')
+    const amounts = breakdown.locator('.hex-cost b')
+    await summary.press('Enter')
+    assert.deepEqual(await amounts.allTextContents(), ['3,800', '—', '1,324'])
+    assert.match(await breakdown.innerText(), /0 \/ 1/)
+    assert.equal(await breakdown.locator('progress').count(), 2)
     assert.deepEqual(await viewer.evaluate(() => window.sent[0]), {
       stage: 'mission', mode: 'full', completed: 1, partner: 3, staged: 0, review: '',
-      calls: 4, metered: 3, tokens: 5124, workers: [2, 1, 1, 0, 0], check: '',
+      calls: 4, metered: 3, tokens: 5124, workers: [2, 1, 1, 0, 0], check: '', usage: mission.task.phaseUsage,
     })
     assert.equal(await panel.locator('[data-state=working]').count(), 2)
     assert.equal(await panel.locator('[data-state=saved]').count(), 1)
@@ -112,9 +123,18 @@ export async function checkHexViewer(browser) {
     assert.ok(await panel.locator('ol').isHidden())
     await fold.press('Enter')
     assert.ok(await panel.locator('ol').isVisible())
+    // The final phase includes review. A measured zero is different from missing usage.
+    await summary.focus()
+    current = { ...mission, task: { ...finished.task, completed: 3, reviewState: 'checking' } }
+    await contains('16,833')
+    assert.ok(await summary.evaluate(el => document.activeElement === el && el.parentNode.open))
+    assert.deepEqual(await amounts.allTextContents(), ['8,000', '0', '7,400', '16,833'])
+    assert.match(await breakdown.innerText(), /Implementer \+ Reviewer/)
+    assert.equal(await breakdown.locator('progress').last().getAttribute('max'), '32233')
     await viewer.evaluate(() => window.injectPacket('offline'))
     await contains('Waiting for an update')
     assert.ok(await panel.locator('ol').isHidden())
+    assert.ok(await summary.isHidden())
     await draft.focus()
     current = { ...finished, stage: 'verifying', checkStage: 'proof' }
     await contains('Checking the change')
@@ -123,9 +143,19 @@ export async function checkHexViewer(browser) {
     assert.ok(await draft.evaluate(el => el === document.activeElement))
     assert.equal(await draft.inputValue(), 'Keep my draft')
     await chat.setViewportSize({ width: 320, height: 600 })
-    current = { ...finished, mode: 'interface', checkStage: 'interface' }
+    assert.ok(await summary.isVisible())
+    assert.ok(await breakdown.evaluate(el => el.open && el.scrollWidth <= el.clientWidth))
+    current = { ...mission, task: { ...mission.task, workerCalls: [0, 3, 1, 0, 0],
+      phaseUsage: [usage(0, 0, 0), usage(3, 2, 3800), usage(1, 1, 1324), usage(0, 0, 0)] } }
+    await contains('5,124')
+    assert.ok(await summary.isHidden())
+    assert.equal(await viewer.evaluate(() => window.sent.at(-1).usage), null)
+    current = { ...finished, mode: 'interface', checkStage: 'interface', task: { ...finished.task,
+      phaseUsage: [{ ...finished.task.phaseUsage[0], note: secret }, ...finished.task.phaseUsage.slice(1)] } }
     await contains('Interface check only')
     assert.doesNotMatch(await panel.innerText(), /Rattle checks passed/)
+    assert.ok(await summary.isHidden())
+    assert.equal(await viewer.evaluate(() => window.sent.at(-1).usage), null)
     assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth))
     assert.ok(await draft.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight))
     await chat.setViewportSize({ width: 1280, height: 800 })
@@ -162,10 +192,39 @@ export async function checkHexViewer(browser) {
     await full.getByText('Rattle checks passed').first().waitFor()
     assert.ok(await full.locator('#hexDetails').isHidden())
     await full.locator('#hexViewer button[aria-expanded]').click()
+    await full.locator('.hex-usage summary').click()
+    await full.locator('.hex-cost').last().getByText('16,833').waitFor()
+    // At phone height, opening the breakdown should leave the shortcuts above the composer.
+    assert.ok(await full.locator('#feed .suggestions').evaluate(el => {
+      const bounds = el.getBoundingClientRect()
+      return bounds.top >= document.querySelector('#feed').getBoundingClientRect().top &&
+        bounds.bottom <= document.querySelector('#compose').getBoundingClientRect().top + 1
+    }))
     await full.getByRole('button', { name: 'Disconnect' }).click()
     await full.locator('#hexViewer').waitFor({ state: 'detached' })
     await close(full)
 
+    await viewer.evaluate(() => { window.legacy = true })
+    const legacy = await open()
+    await legacy.getByRole('button', { name: 'Show progress' }).click()
+    await legacy.getByText('Rattle checks passed').first().waitFor()
+    assert.equal(await viewer.evaluate(() => Object.hasOwn(window.sent.at(-1), 'usage')), false)
+    assert.ok(await legacy.locator('.hex-usage summary').isHidden())
+    await legacy.getByRole('button', { name: 'Disconnect' }).click()
+    await close(legacy)
+    await viewer.evaluate(() => { window.legacy = false })
+    await viewer.getByRole('button', { name: 'Show in Ratchet' }).waitFor()
+    const malformed = await open()
+    await malformed.getByRole('button', { name: 'Show progress' }).click()
+    await malformed.getByText('Rattle checks passed').first().waitFor()
+    await viewer.evaluate(() => {
+      const packet = structuredClone(window.sent.at(-1))
+      packet.usage.entries = 0
+      window.injectPacket(packet)
+    })
+    await malformed.getByText('Viewer disconnected').waitFor()
+    await close(malformed)
+    await viewer.getByRole('button', { name: 'Show in Ratchet' }).waitFor()
     const invalid = await open()
     await invalid.getByRole('button', { name: 'Show progress' }).click()
     await invalid.getByText('Rattle checks passed').first().waitFor()

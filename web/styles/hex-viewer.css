@@ -111,6 +111,46 @@
 .hex-budget i { flex: 1; background: var(--hot); border-radius: 2px }
 .hex-budget i.spare { background: #37393f }
 #hexDetails small { display: block; font-size: 12px; color: var(--dim) }
+#hexDetails .hex-usage {
+  display: block;
+  background: #ffffff04;
+  border: 1px solid #ffffff0f;
+  border-radius: 10px;
+  padding: 0 12px;
+  margin-top: 12px;
+}
+#hexDetails .hex-usage[hidden] { display: none }
+#hexDetails .hex-usage summary {
+  font-size: 13px;
+  padding-block: 10px;
+  color: #e7e8eb;
+}
+#hexDetails .hex-usage > div { padding: 0 0 12px }
+.hex-cost {
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 12px;
+  margin-bottom: 12px;
+  color: #ced0d5;
+  font-size: 12px;
+}
+.hex-cost:last-child { margin-bottom: 0 }
+.hex-cost b { font-weight: 580; color: var(--ink) }
+.hex-cost small { grid-column: 2; justify-self: end }
+.hex-cost progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 5px;
+  appearance: none;
+  border: 0;
+  border-radius: 5px;
+  background: #393b42;
+  overflow: hidden;
+}
+.hex-cost progress::-webkit-progress-bar { background: #393b42 }
+.hex-cost progress::-webkit-progress-value { background: #ffa372; border-radius: 5px }
+.hex-cost progress::-moz-progress-bar { background: #ffa372; border-radius: 5px }
 .hex-legend {
   display: flex;
   justify-content: space-between;
@@ -212,6 +252,10 @@
 }
 @media (max-width: 800px) {
   #hexViewer { --gutter: 14px }
+  /* When the monitor occupies the top of a phone, keep new-chat actions in reach. */
+  #hexViewer:not([hidden]):has([aria-expanded=true]) + #view #feed .greeting { display: none }
+  #hexViewer:not([hidden]):has([aria-expanded=true]) + #view #feed .verify-link small { display: none }
+  #hexViewer:not([hidden]):has([aria-expanded=true]) + #view #feed .suggestions button { min-height: 41px }
   #hexViewer:not([data-view=status]):not([hidden]) {
     grid-template-columns: auto minmax(0, 1fr);
     gap: 10px;
