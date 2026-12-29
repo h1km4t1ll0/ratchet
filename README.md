@@ -79,7 +79,9 @@ Compose starts a separate PostgreSQL database. Run `./ratchet down` to stop the 
 
 ### Ask Hex to change Ratchet
 
-In chat, open **+ → Develop with Hex** after [pairing Codex with the files you approve](docs/DEVELOP.md#start-from-chat). For one small Rattle file, **Focused** sends the entire file to an implementer and an independent reviewer. A clean proposal takes two calls. One correction and a fresh review bring the maximum to four. Choose **Full research** for a plan and two researchers.
+[Pair Codex with the files you approve](docs/DEVELOP.md#start-from-chat). In a new chat, choose **Develop with Hex**. In an existing conversation, open it from **+**. Use **Show progress** to return to the same mission after closing its panel.
+
+For one small Rattle file, **Focused** sends the entire file to an implementer and an independent reviewer. A clean proposal takes two calls. One correction and a fresh review bring the maximum to four. Choose **Full research** for a plan and two researchers.
 
 You can also run a focused mission from a built checkout with Codex signed in.
 

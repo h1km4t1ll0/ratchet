@@ -104,7 +104,8 @@ const missions = development(workspace, quick.readOnly, selected =>
     closeTaskPanel()
   })
 const { thread, chrome: paintChrome, restrict, holdEditor, togglePanel, syncPanel, closeTaskPanel } = workspaceView(workspace, {
-  drafts, isChecking: () => run.checkingScript, bind: hex.bind, repaint: reviews.repaint,
+  drafts, isChecking: () => run.checkingScript, bind: hex.bind,
+  repaint() { reviews.repaint(); missions.entry() },
 })
 function chrome() {
   paintChrome()
@@ -289,7 +290,10 @@ function paint(same: boolean, y: number) {
 }
 async function action(a: string, k = '', btn?: HTMLButtonElement) {
   if (btn && quick.click(a, k, btn)) {
-    if (a === 'setMode' && quick.readOnly()) missions.close()
+    if (a === 'setMode') {
+      if (quick.readOnly()) missions.close()
+      missions.entry()
+    }
     return
   }
   if (a === 'copyLink') {

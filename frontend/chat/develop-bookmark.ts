@@ -22,16 +22,63 @@ function serialize(user: User, { id, run }: Target) {
 export function missionBookmark(app: Workspace, readOnly: () => boolean, open: (expected: string) => void) {
   let owner: User | undefined
   let latest: Target | undefined
+  let live: (Target & { title: string; scope: string }) | undefined
+
+  // Only an open panel has live information. A bookmark can offer a
+  // status lookup, never restore a phase or assume a run is still active.
+  function entry() {
+    const actions = find('#feed .code-actions')
+    if (!actions) return
+    const allowed = owner && owner === app.user && owner.authenticated && owner.role === 'admin' &&
+      app.page === 'chat' && !readOnly()
+    const resume = allowed && latest?.id === app.chatId ? latest : undefined
+    const current = resume && live?.id === resume.id && live.run === resume.run ? live : undefined
+    const title = required('#feed .greeting h1')
+    const subtitle = required('#feed .greeting p')
+    if (current) {
+      if (!subtitle.classList.contains('develop-source')) {
+        title.dataset.welcome = title.textContent ?? ''
+        subtitle.dataset.welcome = subtitle.textContent ?? ''
+      }
+      if (title.textContent !== current.title) title.textContent = current.title
+      if (subtitle.textContent !== current.scope) subtitle.textContent = current.scope
+      subtitle.classList.add('develop-source')
+    } else if (subtitle.classList.contains('develop-source')) {
+      title.textContent = title.dataset.welcome ?? ''
+      subtitle.textContent = subtitle.dataset.welcome ?? ''
+      delete title.dataset.welcome
+      delete subtitle.dataset.welcome
+      subtitle.classList.remove('develop-source')
+    }
+    const action = resume ? 'showDevelopment' : 'develop'
+    const button = actions.querySelector<HTMLButtonElement>('.develop-entry')
+    if (allowed && button?.dataset.act === action) return
+    button?.remove()
+    if (!allowed) return
+    const name = resume ? tr('Show progress') : tr('Develop with Hex')
+    const hint = resume ? tr('Hex development') : tr('Draft a Rattle change with Codex.')
+    actions.insertAdjacentHTML('afterbegin', `<button type="button" class="develop-entry" data-act="${action}">
+      ${icon(resume ? 'route' : 'terminal', 20)}
+      <span><strong>${h(name)}</strong><small>${h(hint)}</small></span>${icon('right', 17)}
+    </button>`)
+  }
+
+  function present(sample?: typeof live) {
+    live = sample
+    entry()
+  }
 
   function forget(id?: string, run?: string) {
     if (id && (latest?.id !== id || (run && latest.run !== run))) return
     latest = undefined
+    present()
     find('#rail [data-act=showDevelopment]')?.remove()
     try { sessionStorage.removeItem(key) } catch { /* Storage is optional. */ }
   }
 
   function session(user?: User) {
     owner = user
+    live = undefined
     latest = undefined
     try {
       const raw = sessionStorage.getItem(key)
@@ -63,6 +110,7 @@ export function missionBookmark(app: Workspace, readOnly: () => boolean, open: (
     const raw = serialize(owner, { id, run })
     if (!raw) return forget()
     latest = { id, run }
+    entry()
     try { sessionStorage.setItem(key, raw) } catch {
       try { sessionStorage.removeItem(key) } catch { /* Use the in-memory shortcut. */ }
     }
@@ -83,5 +131,5 @@ export function missionBookmark(app: Workspace, readOnly: () => boolean, open: (
     if (latest !== target || app.chatId !== target.id || owner !== app.user) return
     open(target.run)
   }
-  return { session, paint, showDevelopment, remember, forget }
+  return { session, paint, showDevelopment, remember, forget, present, entry }
 }

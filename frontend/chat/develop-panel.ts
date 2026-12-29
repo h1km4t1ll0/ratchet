@@ -5,7 +5,7 @@ import { tr } from '../i18n.js'
 
 // Move the existing watch node between layouts. Resizing must never create
 // a second status loop, replace a disclosure, submit a form or cancel a run.
-export function developmentPanel(modal: HTMLDialogElement) {
+export function developmentPanel(modal: HTMLDialogElement, dismissed: () => void) {
   const narrow = matchMedia('(max-width: 1099px)')
   let panel: HTMLDialogElement | undefined
 
@@ -17,6 +17,7 @@ export function developmentPanel(modal: HTMLDialogElement) {
     const toast = old.querySelector('#toast')
     if (toast) document.body.append(toast)
     old.remove()
+    dismissed()
     if (restore && !modal.open) find('#compose textarea')?.focus({ preventScroll: true })
   }
 

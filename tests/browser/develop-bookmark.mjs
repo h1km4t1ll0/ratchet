@@ -22,6 +22,7 @@ export async function checkBookmark(page, fixture) {
   const cleared = async () => {
     assert.equal(await read(), null)
     assert.equal(await shortcut.count(), 0)
+    assert.equal(await page.locator('#feed [data-act=showDevelopment]').count(), 0)
   }
   const click = async () => {
     const before = reads.length
@@ -35,6 +36,8 @@ export async function checkBookmark(page, fixture) {
   Object.assign(restored.task, { meteredCalls: 6, reportedTokens: 1234 })
   await page.goto(base + '/#/chats/' + other)
   await reloadQuietly()
+  assert.ok(await page.locator('#feed [data-act=develop]').isVisible())
+  assert.equal(await page.locator('#feed [data-act=showDevelopment]').count(), 0)
   assert.ok(await shortcut.isVisible())
   await click()
   await dialog.getByRole('button', { name: 'Stop', exact: true }).waitFor()
@@ -54,6 +57,8 @@ export async function checkBookmark(page, fixture) {
   await close()
   info.current = { ...restored, run: '8'.repeat(32) }
   await reloadQuietly()
+  assert.ok(await page.locator('#feed [data-act=showDevelopment]').isVisible())
+  assert.equal(await page.locator('#feed .greeting h1').textContent(), 'What can Hex do for you?')
   await click()
   await dialog.getByText(note, { exact: true }).waitFor()
   assert.equal(await dialog.locator('.develop-pr [role=region]').textContent(), restored.pr)

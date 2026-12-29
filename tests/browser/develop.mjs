@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { base, checkpoint, state } from './fixture.mjs'
 import { checkRecheck } from './develop-recheck.mjs'
 import { checkBookmark } from './develop-bookmark.mjs'
-import { checkFit, checkPanel } from './develop-panel.mjs'
+import { checkFit, checkPanel, openFromChat } from './develop-panel.mjs'
 import { checkPanelActions } from './develop-interactions.mjs'
 import { checkBridgeCommand, checkBridgePicker, checkConnected, checkMissionDraft } from './develop-setup.mjs'
 
@@ -106,13 +106,13 @@ export async function checkDevelop(page) {
     await page.goto(base + '/#/chats/' + id)
     await reload()
     await menu.click()
-    assert.equal(await action.count(), 0)
+    assert.equal(await page.locator('[data-act=develop]').count(), 0)
     user.role = 'admin'
     await reload()
     await page.locator('.mode-btn').click()
     await page.locator('#quick [data-id=read]').click()
     await menu.click()
-    assert.equal(await action.count(), 0)
+    assert.equal(await page.locator('[data-act=develop]').count(), 0)
     await page.keyboard.press('Escape')
     assert.deepEqual(reads, [])
     await page.locator('.mode-btn').click()
@@ -120,7 +120,7 @@ export async function checkDevelop(page) {
     await draft.fill(typed)
     disconnected = true
     await page.setViewportSize({ width: 320, height: 550 })
-    await checkBridgeCommand(page, { open, dialog, fits }, 'default')
+    await checkBridgeCommand(page, { open: () => openFromChat(page), dialog, fits }, 'default')
     disconnected = false
     await checkBridgePicker(page, { open, close, dialog, fits, draft, typed, model, changes })
     await checkMissionDraft(page, { open, close, dialog, fits, draft, typed, info, changes })

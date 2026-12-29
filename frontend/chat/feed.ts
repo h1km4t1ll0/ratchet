@@ -47,7 +47,7 @@ function welcome(s: State, admin: boolean) {
     button('chatSchedule', null, tr('Schedule a task')),
     files ? button('run', null, s.project ? tr('Project root') : tr('Show files'), s.project ? '/project' : '/list') : '',
     offline ? button('picker', null, tr('Connect model')) : button('commands', null, tr('All commands')),
-    admin ? verificationShortcut() : '',
+    admin ? `<div class="code-actions">${verificationShortcut()}</div>` : '',
   ]
   return `<div class="empty">
     <div class="greeting">

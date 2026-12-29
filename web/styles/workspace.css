@@ -85,8 +85,15 @@
   text-wrap: balance;
 }
 #feed .suggestions {
-  width: min(100%, 766px);
+  width: min(100%, 752px);
   gap: 10px;
+}
+@media (min-width: 986px), (min-width: 741px) and (max-width: 800px) {
+  #feed .suggestions:has(> button:nth-child(4)) {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  #feed .suggestions > button { justify-content: flex-start }
 }
 #feed .suggestions button {
   min-height: 46px;
@@ -110,7 +117,7 @@
 .suggestions [data-act='chatSchedule'] { --art: url('../ratchet-clock.webp') }
 .suggestions [data-act='run'] { --art: url('../ratchet-folder.webp') }
 .suggestions :is([data-act='commands'], [data-act='picker']) { --art: url('../ratchet-terminal.webp') }
-.suggestions button:not(.verify-link)::before {
+.suggestions > button::before {
   content: '';
   display: block;
   width: 32px;
@@ -127,39 +134,58 @@
 .suggestions button:is(:hover, :focus-visible)::before {
   transform: translateY(-2px) rotate(-6deg);
 }
-#feed .suggestions .verify-link {
-  flex: 0 0 100%;
-  min-height: 44px;
-  padding: 7px;
-  margin-top: 3px;
-  border: 0;
-  color: #aeb8b7;
-  background: transparent;
-  text-align: left;
+#feed .greeting .develop-source {
+  font: 13px/1.5 ui-monospace, monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: min(100%, 55ch);
 }
-#feed .verify-link strong {
-  color: #96dcbd;
+.suggestions .code-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  flex: 0 0 100%;
+  grid-column: 1 / -1;
+  margin-top: 3px;
+  width: 100%;
+  gap: inherit;
+}
+#feed .code-actions button {
+  --tone: #96dcbd;
+  min-height: 54px;
+  padding: 10px 12px;
+  justify-content: flex-start;
+  color: #aeb8b7;
+  text-align: start;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--tone) 6%, transparent), transparent);
+  border-color: color-mix(in srgb, var(--tone) 14%, transparent);
+}
+#feed .code-actions .develop-entry {
+  --tone: #ffae7e;
+}
+#feed .code-actions strong {
+  color: var(--tone);
   font-weight: 560;
 }
-#feed .verify-link svg:first-child {
+#feed .code-actions svg:first-child {
   width: 19px;
-  color: var(--green);
+  color: var(--tone);
 }
-#feed .verify-link small {
-  margin-left: 6px;
-  font-size: 13px;
+#feed .code-actions small {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
 }
-#feed .verify-link svg:last-child {
+#feed .code-actions svg:last-child {
   color: var(--dim);
+  margin-inline-start: auto;
   transition: translate .18s;
 }
-#feed .verify-link:hover svg:last-child { translate: 3px 0 }
-#feed .suggestions .verify-link:is(:hover, :focus-visible) {
-  background: transparent;
-}
-#feed .verify-link:is(:hover, :focus-visible) strong {
-  text-decoration: underline;
-  text-underline-offset: 4px;
+#feed .code-actions button:is(:hover, :focus-visible) svg:last-child { translate: 3px 0 }
+#feed .code-actions button:is(:hover, :focus-visible) {
+  background-color: #ffffff09;
+  border-color: color-mix(in srgb, var(--tone) 40%, transparent);
 }
 
 @supports (grid-template-rows: subgrid) {
@@ -203,7 +229,7 @@
 
 @media (max-width: 1040px), (max-height: 699px) {
   #feed .suggestions button { font-size: 13px; padding: 6px 9px }
-  .suggestions button:not(.verify-link)::before { width: 27px; height: 27px }
+  .suggestions > button::before { width: 27px; height: 27px }
 }
 @media (max-width: 740px), (min-width: 801px) and (max-width: 985px) {
   #feed .empty { padding: 14px 16px }
@@ -214,9 +240,11 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
-  #feed .suggestions button:not(.verify-link) { justify-content: flex-start }
-  #feed .suggestions .verify-link { grid-column: 1 / -1; margin: 0; gap: 6px }
-  #feed .verify-link small { display: block; margin: 2px 0 0; font-size: 12px }
+  #feed .suggestions > button { justify-content: flex-start }
+  #feed .code-actions { margin-top: 0 }
+  #feed .code-actions button { min-height: 46px; padding: 7px 9px; gap: 7px }
+  #feed .code-actions svg:last-child, #feed .code-actions small { display: none }
+  #feed .code-actions svg:first-child { margin-inline: 3px }
 }
 @media (max-width: 480px) {
   #feed .empty { padding: 9px 13px }
@@ -229,7 +257,7 @@
   #feed .greeting h1 { font-size: 23px }
   #feed .greeting p { margin: 5px auto 11px }
   .greeting .hex-play { margin-bottom: 9px }
-  #feed .verify-link small { display: none }
+  #feed .code-actions small { display: none }
 }
 @media (max-height: 585px) {
   #feed .greeting p { display: none }
@@ -239,7 +267,7 @@
   #feed .empty { padding-inline: 9px }
   #feed .suggestions { gap: 6px }
   #feed .suggestions button { padding: 6px; font-size: 12px }
-  .suggestions button:not(.verify-link)::before { width: 23px; height: 23px }
+  .suggestions > button::before { width: 23px; height: 23px }
 }
 @media (max-height: 440px) {
   #feed .greeting .hex-play, .greeting::before, .greeting::after { display: none }
@@ -251,6 +279,13 @@
      Keep the dock's sticky actions inside the visible chat area. */
   #view:has(> #developPanel[open]) {
     container-type: size;
+  }
+  #view:has(> #developPanel[open]) #feed .suggestions:has(> button:nth-child(4)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #view:has(> #developPanel[open]) #feed .greeting h1 {
+    font-size: clamp(24px, 3.6cqw, 34px);
+    overflow-wrap: anywhere;
   }
   #view > #developPanel[open]:not(:modal) {
     align-self: start;

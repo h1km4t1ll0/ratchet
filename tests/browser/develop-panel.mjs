@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import { base } from './fixture.mjs'
 
+export async function openFromChat(page) {
+  const entry = page.locator('#feed [data-act=develop]')
+  assert.ok(await entry.isVisible(), 'admins can open development from a new chat')
+  assert.match(await entry.innerText(), /Develop with Hex/)
+  await entry.focus()
+  await page.keyboard.press('Enter')
+}
+
 // A viewport resize can fire the media-query change after Playwright
 // returns. Measure the settled layout, never a sheet still sliding in.
 export async function checkFit(page, dialog) {
@@ -72,6 +80,13 @@ export async function checkPanel(page, fixture) {
   try {
     const [request] = await Promise.all([page.waitForRequest(polling), submit.click()])
     original = info.current
+    const heading = page.locator('#feed .greeting h1')
+    const resume = page.locator('#feed [data-act=showDevelopment]')
+    assert.equal(await heading.textContent(), 'Preparing the mission')
+    assert.equal(await page.locator('#feed [data-fake]').count(), 0)
+    assert.ok(await resume.isVisible())
+    await resume.click()
+    assert.ok(await panel.locator('[data-dismiss]').evaluate(b => b === document.activeElement))
     assert.equal(await panel.count(), 1, 'a live mission should dock in the chat after approval')
     await layout(size.width, size.height)
     await draft.fill(typed)
@@ -90,18 +105,23 @@ export async function checkPanel(page, fixture) {
     release()
     await (await request.response()).finished()
     await panel.getByText('Rattle proof and verdict', { exact: true }).first().waitFor()
+    assert.equal(await heading.textContent(), 'Rattle proof and verdict')
     assert.deepEqual(reads.slice(before), [lookup, status, status])
     assert.equal(await draft.inputValue(), typed)
     await stop.press('Escape')
     await panel.waitFor({ state: 'hidden' })
     assert.equal(await modal.count(), 0)
+    assert.equal(await heading.textContent(), 'What can Hex do for you?')
+    assert.ok(await resume.isVisible())
     await draft.click()
     assert.equal(await draft.inputValue(), typed)
 
     await page.setViewportSize({ width: 320, height: 640 })
-    await open()
+    const count = reads.length
+    await resume.click()
     await page.locator('#developPanel:modal').waitFor()
     await stop.waitFor()
+    assert.deepEqual(reads.slice(count), [lookup])
     await fits()
     await panel.getByRole('button', { name: 'Close', exact: true }).click()
     await panel.waitFor({ state: 'hidden' })

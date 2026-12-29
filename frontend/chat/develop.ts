@@ -214,8 +214,8 @@ function outcome(m: Mission, result: HTMLElement, active: () => boolean, notice:
 
 export function development(app: Workspace, readOnly: () => boolean, chooseCodex: (selected: () => void) => void,
     leaveTask: () => void) {
-  const panel = developmentPanel(app.modal)
   const bookmark = missionBookmark(app, readOnly, open)
+  const panel = developmentPanel(app.modal, () => bookmark.present())
 
   // Dismissing a dialog cannot withdraw an already sent start. Reopening
   // while it is in flight offers a status read, never a second submission.
@@ -244,6 +244,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
     const unconfirmed = tr('Start unconfirmed. Check status before trying again.')
 
     function message(content: string, retry = false) {
+      bookmark.present()
       root.innerHTML = `<div role="status">${content}</div>`
       if (retry) {
         root.insertAdjacentHTML('beforeend', `<button type="button" class="secondary">${icon('refresh')}${tr('Check status')}</button>`)
@@ -407,6 +408,9 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
         if (rendered === html) return
         rendered = html
         status.innerHTML = html
+        bookmark.present({ id, run: sample.restoredFrom ?? sample.run,
+          title: waiting ? tr('Waiting for an update') : headline(sample),
+          scope: sample.files.length === 1 ? sample.files[0] : tr('Allowed files') + ' · ' + sample.files.length })
       }
       function show(m: Mission) {
         sample = m
@@ -489,6 +493,6 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
 
     void load(previousRun)
   }
-  const { session, paint, showDevelopment } = bookmark
-  return { open: () => open(), session, paint, showDevelopment, close: panel.close, forget: bookmark.forget }
+  const { session, paint, showDevelopment, entry } = bookmark
+  return { open: () => open(), session, paint, showDevelopment, entry, close: panel.close, forget: bookmark.forget }
 }
