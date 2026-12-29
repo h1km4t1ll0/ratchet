@@ -1,0 +1,297 @@
+"""One private, approved development run at a time for a paired Codex tenant."""
+
+import asyncio
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import signal
+from subprocess import DEVNULL, Popen
+import sys
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+if __name__ == "__main__":
+    sys.path.insert(0, str(HERE))
+
+from artifacts import DRAFT, directory, read_private
+from checkout import _FILE_BYTES, _PRIVATE, _SOURCE, _git, _head
+from progress import public_task
+
+
+_ID = re.compile(r"[a-zA-Z0-9_-]{1,64}")
+_KEY = re.compile(r"[a-f0-9]{32}")
+_REVISION = re.compile(r"[a-f0-9]{40}")
+_CHECKS = ("prepare", "setup", "interface", "proof", "tests")
+_DIFF_LIMIT = 128 * 1024
+
+
+def _matches(pattern, text):
+    return isinstance(text, str) and pattern.fullmatch(text) is not None
+
+
+def _files(files):
+    return (isinstance(files, list) and 1 <= len(files) <= 8
+            and all(_matches(_SOURCE, f) and len(f) <= 512 and not _PRIVATE.search(f) for f in files)
+            and len(set(files)) == len(files))
+
+
+def _goal(text):
+    return isinstance(text, str) and text.strip() and "\0" not in text and len(text.encode()) <= 4096
+
+
+def _unique(items):
+    result = dict(items)
+    if len(result) != len(items):
+        raise ValueError("Duplicate field.")
+    return result
+
+
+def _base(root, files):
+    base = _head(root)
+    if not _matches(_REVISION, base):
+        raise ValueError("Expected a SHA-1 Git checkout.")
+    records = _git(root, "ls-tree", "-rlz", base, "--", *files)
+    found = set()
+    for row in records.split(b"\0")[:-1]:
+        fields, name = row.split(b"\t", 1)
+        mode, _, _, size = fields.split()
+        if mode not in (b"100644", b"100755") or int(size) > _FILE_BYTES:
+            raise ValueError("Only ordinary bounded sources are allowed.")
+        found.add(name.decode())
+    if found != set(files):
+        raise ValueError("Expected committed Rattle sources.")
+    return base
+
+
+def _folder(root, tenant):
+    if not _matches(_ID, tenant):
+        raise ValueError("Invalid tenant.")
+    folder = root
+    for part in ("build", "chat-develop", tenant):
+        folder = folder / part
+        folder.mkdir(mode=0o700, exist_ok=True)
+        if folder.resolve(strict=True) != folder or not folder.is_dir():
+            raise ValueError("Expected a local development directory.")
+        info = folder.stat()
+        if folder != root / "build" and (info.st_uid != os.getuid() or info.st_mode & 0o077):
+            raise ValueError("Expected a private development directory.")
+    return folder
+
+
+def worker(root, run, stream):
+    """Fixed child entry point. The approval is data on stdin, never a command."""
+    import develop
+
+    raw = stream.read(32769)
+    if len(raw) > 32768:
+        raise ValueError("Oversized development input.")
+    data = json.loads(raw, object_pairs_hook=_unique)
+    if (not isinstance(data, dict) or set(data) != {"tenant", "files", "goal", "base"}
+            or not _matches(_REVISION, data["base"]) or not _goal(data["goal"]) or not _files(data["files"])
+            or not DRAFT.fullmatch(run.name) or run.parent != _folder(root, data["tenant"])):
+        raise ValueError("Invalid development input.")
+    develop.propose(root, run, data["files"], data["goal"], "full",
+                    mission=True, watch=True, approved_base=data["base"])
+
+
+class Job:
+    def __init__(self, root, tenant, chat, token, base, files, goal):
+        self.chat = chat
+        self.request = dict(run=token, base=base, files=files.copy(), goal=goal)
+        self.stopping = False
+        self.result = None
+        self.run = Path(tempfile.mkdtemp(dir=_folder(root, tenant), prefix="draft-"))
+        payload = dict(tenant=tenant, goal=goal, files=files, base=base)
+        env = {k: os.environ[k] for k in ("PATH", "HOME", "USER", "TMPDIR", "LANG", "CODEX_HOME") if k in os.environ}
+        with tempfile.TemporaryFile(dir=self.run.parent) as source:
+            source.write(json.dumps(payload, ensure_ascii=False).encode())
+            source.seek(0)
+            self.child = Popen([sys.executable, "-I", "-B", str(Path(__file__).resolve())],
+                               stdin=source, cwd=self.run, stdout=DEVNULL, stderr=DEVNULL,
+                               env=env, start_new_session=True)
+
+    def stop(self):
+        if not self.stopping and self.child.poll() is None:
+            self.child.terminate()
+            self.stopping = True
+
+    def _progress(self, folder, exit_code):
+        snapshot = json.loads(read_private(folder, "progress.json", 2 * 1024 * 1024), object_pairs_hook=_unique)
+        branch = "hex/" + self.run.name
+        if (not isinstance(snapshot, dict) or snapshot.get("branch") != branch or snapshot.get("mode") != "full"
+                or any(snapshot.get(key) != self.request[key] for key in ("base", "files", "goal"))):
+            raise ValueError("Different draft.")
+        details = {}
+        # A saved progress task already has its private fields (including phases) removed.
+        # Restore the fixed phase count solely to validate the optional per-phase counters.
+        task = snapshot.get("task")
+        if isinstance(task, dict):
+            details["task"] = public_task(dict(task, phases=4))
+            details["task"].pop("outline", None)
+        stage = snapshot.get("stage")
+        check = snapshot.get("checkStage")
+        if check in _CHECKS:
+            details["checkStage"] = check
+        if exit_code is None:
+            if stage == "ready":
+                stage = "verifying"
+            if self.stopping or stage == "stopped":
+                stage = "stopping"
+            if stage not in ("starting", "mission", "applying", "verifying", "stopping"):
+                raise ValueError("Unknown draft stage.")
+            return dict(details, stage=stage)
+
+        # The trusted worker emits ready only after full verification and commit.
+        # A stop, stale file, failed exit or unconfirmed receipt can never release a diff.
+        revision = snapshot.get("revision")
+        checked = details.get("task", {})
+        if (self.stopping or exit_code != 0 or stage != "ready" or not _matches(_REVISION, revision)
+                or revision == self.request["base"] or checked.get("completed") != 4
+                or checked.get("reviewState") != "approved"):
+            return dict(details, stage="stopped")
+        diff = read_private(folder, "change.diff", 2 * 1024 * 1024)
+        if not diff or snapshot.get("diff") != diff.decode():
+            raise ValueError("Different diff.")
+        details.pop("checkStage", None)
+        if len(diff) <= _DIFF_LIMIT:
+            details["diff"] = snapshot["diff"]
+        return dict(details, stage="ready", revision=revision, branch=branch)
+
+    def status(self):
+        if self.result is not None:
+            return self.result
+        exit_code = self.child.poll()
+        try:
+            with directory(self.run) as folder:
+                progress = self._progress(folder, exit_code)
+        except (ValueError, OSError, RecursionError):
+            stage = "stopping" if self.stopping else "starting"
+            progress = dict(stage="stopped" if exit_code is not None else stage)
+        status = {**self.request, **progress}
+        if exit_code is not None:
+            self.result = status
+        return status
+
+
+class Refused(Exception):
+    """Only these fixed messages may cross the bridge."""
+
+
+class Host:
+    def __init__(self, root, tenant, files):
+        if not _matches(_ID, tenant) or not _files(files):
+            raise ValueError("Choose one to eight distinct public src/*.rt files.")
+        self.root = root.resolve(strict=True)
+        self.tenant = tenant
+        self.files = tuple(files)
+        _base(self.root, self.files)
+        self.pair = self.job = None
+        self.pending = {}
+        self.seen = set()
+
+    def bind(self, pair):
+        if self.pair is not None or not _matches(_KEY, pair):
+            raise ValueError("Expected a fresh Codex pairing.")
+        self.pair = pair
+
+    def _info(self, chat):
+        base = _base(self.root, self.files)
+        current = self.job.status() if self.job and self.job.chat == chat else None
+        busy = (current["stage"] not in ("ready", "stopped") if current
+                else self.job is not None and self.job.child.poll() is None)
+        now = time.monotonic()
+        self.pending = {key: item for key, item in self.pending.items() if item[2] > now}
+        token = secrets.token_hex(16)
+        self.pending[chat] = token, base, now + 120
+        return dict(base=base, files=list(self.files), busy=busy, token=token, current=current)
+
+    def _start(self, chat, request, expires):
+        approval = self.pending.get(chat)
+        if (set(request) != {"op", "id", "base", "token", "files", "input", "confirmed"}
+                or request["confirmed"] is not True or not approval or request["token"] != approval[0]
+                or request["base"] != approval[1] or time.monotonic() >= approval[2]):
+            raise Refused("Review and confirm the current development request.")
+        del self.pending[chat]
+        files = request["files"]
+        if not _files(files) or not set(files).issubset(self.files) or not _goal(request["input"]):
+            raise Refused("Choose approved files and enter a goal up to 4096 bytes.")
+        if self.job and self.job.child.poll() is None:
+            raise Refused("A development mission is already running.")
+        if (_head(self.root) != approval[1] or time.monotonic() >= approval[2]
+                or time.time_ns() // 1_000_000 >= expires):
+            raise Refused("Review the current source revision and confirm again.")
+        self.job = Job(self.root, self.tenant, chat, approval[0], approval[1], files, request["input"])
+        return self.job.status()
+
+    def _request(self, request, expires):
+        if not isinstance(request, dict) or not _matches(_ID, request.get("id")):
+            raise Refused("Invalid development request.")
+        chat, op = request["id"], request.get("op")
+        if op == "developInfo" and set(request) == {"op", "id"}:
+            return self._info(chat)
+        if op == "developStart":
+            return self._start(chat, request, expires)
+        if (op in ("developStatus", "developStop") and set(request) == {"op", "id", "run"}
+                and self.job and self.job.chat == chat and self.job.request["run"] == request["run"]):
+            if op == "developStop":
+                self.job.stop()
+            return self.job.status()
+        raise Refused("Development mission unavailable.")
+
+    def handle(self, frame):
+        if (not self.pair or not isinstance(frame, dict)
+                or frame.get("pair") != self.pair or frame.get("tenant") != self.tenant):
+            raise ValueError("Unexpected development pairing.")
+        if frame.get("ping") is True and set(frame) == {"ping", "pair", "tenant"}:
+            return dict(pair=self.pair, ok=True)
+        seq = frame.get("seq")
+        if not _matches(_KEY, seq):
+            raise ValueError("Invalid request identifier.")
+        route = dict(pair=self.pair, seq=seq)
+        try:
+            if seq in self.seen:
+                raise Refused("Development request already consumed.")
+            self.seen.add(seq)
+            expires = frame.get("expires")
+            if (set(frame) != {"pair", "tenant", "seq", "expires", "request"}
+                    or type(expires) is not int or expires <= time.time_ns() // 1_000_000):
+                raise Refused("Development request expired.")
+            return dict(route, data=self._request(frame["request"], expires))
+        except Refused as error:
+            return dict(route, error=str(error))
+        except (ValueError, OSError, RuntimeError):
+            return dict(route, error="Could not confirm the development request.")
+
+    def close(self):
+        if self.job:
+            self.job.stop()
+            self.job.child.wait()
+
+    async def serve(self, peer):
+        while True:
+            raw = await asyncio.wait_for(peer.stdout.readline(), 15)
+            if not raw:
+                raise EOFError("Development bridge closed.")
+            frame = json.loads(raw, object_pairs_hook=_unique)
+            # Git checks run off the model event loop. Finish any in-flight launch
+            # before close() decides whether there is a worker to stop.
+            pending = asyncio.get_running_loop().run_in_executor(None, self.handle, frame)
+            try:
+                reply = await asyncio.shield(pending)
+            except asyncio.CancelledError:
+                await pending
+                raise
+            peer.stdin.write(json.dumps(reply, ensure_ascii=False).encode() + b"\n")
+            await peer.stdin.drain()
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        worker(HERE.parents[1], Path.cwd(), sys.stdin.buffer)
+    except (KeyboardInterrupt, ValueError, OSError, RuntimeError):
+        sys.exit(1)

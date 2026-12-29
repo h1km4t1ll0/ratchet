@@ -197,6 +197,26 @@ export interface EventProfile {
   proof: string
 }
 export interface Inspection { proof: string; output: string; localKind?: 'decimal' | 'text' }
+export interface Mission {
+  run: string
+  base: string
+  files: string[]
+  goal: string
+  stage: 'starting' | 'mission' | 'applying' | 'verifying' | 'stopping' | 'stopped' | 'ready'
+  task?: Pick<BackgroundTask, 'completed' | 'reviewState' | 'partner' | 'callsUsed' | 'callLimit' |
+    'meteredCalls' | 'reportedTokens'>
+  checkStage?: 'prepare' | 'setup' | 'interface' | 'proof' | 'tests'
+  revision?: string
+  branch?: string
+  diff?: string
+}
+export interface DevelopmentInfo {
+  base: string
+  token: string
+  files: string[]
+  busy: boolean
+  current: Mission | null
+}
 export interface Results {
   me: User | { authenticated: false; setup: boolean }
   members: Members
@@ -208,6 +228,10 @@ export interface Results {
   taskStop: BackgroundTask | null
   taskResume: BackgroundTask | null
   taskStatus: BackgroundTask | null
+  developInfo: DevelopmentInfo
+  developStart: Mission
+  developStatus: Mission
+  developStop: Mission
   localTask: boolean
   patches: Patch[]
   patch: Change

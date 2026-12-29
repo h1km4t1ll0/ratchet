@@ -9,6 +9,7 @@ import { tr, setupLanguages } from './i18n.js'
 import { styleChoices } from './choices.js'
 import { workflow } from './hex/plans.js'
 import { composer } from './chat/composer.js'
+import { development } from './chat/develop.js'
 import { h, button, ib } from './controls.js'
 import { chat } from './chat/feed.js'
 import type { Workspace, Commands } from './app/workspace.js'
@@ -113,6 +114,7 @@ const run = conversation(workspace, {
   },
 })
 const commands: Commands = {
+  develop: development(workspace, quick.readOnly),
   taskPanel: () => { quick.close(); togglePanel() },
   ...run.actions,
   ...skills.actions,

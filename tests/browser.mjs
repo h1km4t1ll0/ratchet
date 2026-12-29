@@ -12,6 +12,7 @@ import { checkCalendarTools } from './browser/calendar-tools.mjs'
 import { checkLocalDraft, checkReuseDrafts } from './browser/local-drafts.mjs'
 import { checkCommands } from './browser/commands.mjs'
 import { checkDevelopWatch } from './browser/develop-watch.mjs'
+import { checkDevelop } from './browser/develop.mjs'
 import { checkHexViewer } from './browser/hex-viewer.mjs'
 import { checkInlineRetention } from './browser/draft-retention.mjs'
 import { checkCalendar } from './browser/calendar.mjs'
@@ -61,6 +62,7 @@ async function check(page, click) {
   await checkTaskOutage(page)
   await checkTaskPanel(page)
   await checkMcp(page)
+  await checkDevelop(page)
   report([...coverage, ...await page.coverage.stopJSCoverage()])
 }
 

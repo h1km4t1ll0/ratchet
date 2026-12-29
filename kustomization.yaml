@@ -49,6 +49,7 @@ configMapGenerator:
       - web/chat/markdown.js
       - web/chat/mcp.js
       - web/chat/mission.js
+      - web/chat/develop.js
       - web/chat/reasoning.js
       - web/chat/run.js
       - web/chat/skills.js
@@ -103,6 +104,7 @@ configMapGenerator:
       - web/styles/disclosures.css
       - web/styles/forms.css
       - web/styles/hex-viewer.css
+      - web/styles/develop.css
       - web/styles/inside.css
       - web/styles/locale.css
       - web/styles/memory.css

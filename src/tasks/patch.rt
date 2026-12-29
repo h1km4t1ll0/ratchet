@@ -33,7 +33,7 @@ fn heading(value: &str, limit: usize) -> bool {
         && !value.chars().any(|c| c.is_control() || (c != ' ' && c.is_whitespace()))
 }
 
-fn valid_path(path: &str) -> bool {
+pub(super) fn valid_path(path: &str) -> bool {
     let Some(relative) = path.strip_prefix("src/").and_then(|name| name.strip_suffix(".rt")) else { return false; };
     if path.len() > 512 || !relative.split('/').all(|part| !part.is_empty()
         && part.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))) {

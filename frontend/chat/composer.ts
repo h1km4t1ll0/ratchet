@@ -274,6 +274,7 @@ export function composer({ state, user, api, notice, tools, allowed, picker }: C
     )
     if (admin() && mode !== 'read') {
       if (state().config.provider !== 'offline') links.unshift(button('insert', 'plus', tr('Create tool'), 'tool', 'quick-link'))
+      links.unshift(button('develop', 'terminal', tr('Develop with Hex'), 'develop', 'quick-link'))
     }
     if (state().project && allowed('list'))
       links.unshift(button('run', 'folder', tr('Project root'), '/project', 'quick-link'))

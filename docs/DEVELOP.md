@@ -1,6 +1,6 @@
 # Give Hex a Ratchet issue
 
-Use `./ratchet develop` on a trusted host checkout. Each run starts from the committed `HEAD`, including when the working tree has unsaved edits. A separate local repository holds the branch. You decide whether to publish it.
+Start [from chat](#start-from-chat) or run `./ratchet develop` on a trusted host checkout. Each run starts from the committed `HEAD`, including when the working tree has unsaved edits. A separate local repository holds the branch. You decide whether to publish it.
 
 ## First run
 
@@ -14,6 +14,22 @@ The disposable Compose project uses cached images. On a new host, pull `postgres
 ```
 
 Repeat `--file` for up to eight existing Rattle files under `src/`. Each file can be up to 64 KiB. Choose a focused task and include the behavior that must stay unchanged. **Only select files you can send to Codex.** Filename and key-pattern checks catch some common mistakes. They cannot identify every secret. The task itself goes to Codex and may also remain in your shell history.
+
+## Start from chat
+
+On the Compose host, start Ratchet and choose which committed Rattle files this tenant may share with Codex. The pairing below lets tenant admins request draft edits to either or both files. Use a trusted SHA-1 checkout. Keep the bridge running.
+
+```sh
+./ratchet codex --develop src/tasks/restart.rt src/tasks/review.rt
+```
+
+1. Select **Codex** in the [chat model picker](CODEX.md#connect). Type a goal in the composer, such as “Make the missing-review error explain how to retry.”
+2. Open **+ → Develop with Hex**. Review the goal, the pinned Git revision and the files. Select only the files needed for this change.
+3. Choose **Start mission**. Hex has up to 16 Codex calls, including independent review. The development session gets copies of the selected files and the goal. It has a separate database and no access to the tenant’s chat history.
+4. Reopen **Develop with Hex** in the same chat to follow progress or choose **Stop**. Closing the dialog leaves the mission running. A stop cannot undo a model call already sent.
+5. After review, Rattle proof, executable verdict and offline tests, inspect **View diff** and the private branch. Diffs larger than 128 KiB stay on the host. Review the generated `PR.md` and `change.diff` in `build/chat-develop/<tenant>/<draft-ID>/`. The branch name after `hex/` gives the draft ID. Publishing and installation require separate decisions.
+
+The bridge accepts one mission at a time. Each confirmation expires after two minutes or a change of revision. If a start reply is lost, check status in the original chat before starting another mission. Only the latest run is available through that pairing. Disconnecting the bridge stops an active worker. Private draft files remain on the host.
 
 ## Give the change a research and review pass
 

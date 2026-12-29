@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import sys
 import tempfile
 
@@ -221,14 +222,18 @@ class Slot:
         return reply
 
 
-async def pair(engine, binary):
+async def pair(engine, binary, development=None):
     slots = [Slot()]
     pairing = None
+    service = None
     seen = set()
     first = True
     try:
         while True:
             frame = await read(engine)
+            if service is not None and service.done():
+                service.result()
+                raise EOFError("Development bridge disconnected.")
             if first:
                 first = False
                 print("Codex paired. Select Codex in Ratchet. Keep this process running.", flush=True)
@@ -238,7 +243,13 @@ async def pair(engine, binary):
                         raise ValueError("Invalid pairing")
                     slots.append(Slot())
                     await write(engine, dict(ok=True, slots=2, pair=pairing))
+                    if development is not None:
+                        if not re.fullmatch(r"[a-f0-9]{32}", pairing):
+                            raise ValueError("Invalid development pairing.")
+                        service = asyncio.create_task(development(pairing))
                     continue
+                if development is not None:
+                    raise ValueError("Development requires a paired two-slot host.")
             # A legacy engine never negotiates a second slot. New engines
             # bind every request, heartbeat and result to the original pair.
             index = frame.get("slot", 0 if pairing is None else None)
@@ -250,15 +261,34 @@ async def pair(engine, binary):
                 reply.update(pair=pairing, slot=index)
             await write(engine, reply)
     finally:
+        if service is not None and not service.done():
+            service.cancel()
         for slot in slots:
             slot.stop()
         await asyncio.gather(*(slot.retiring for slot in slots if slot.retiring is not None))
+        if service is not None:
+            await asyncio.gather(service, return_exceptions=True)
+
+
+async def develop_bridge(docker, host, pairing):
+    host.bind(pairing)
+    peer = await asyncio.create_subprocess_exec(
+        *docker, "develop-bridge", pairing, cwd=ROOT, stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, limit=65536)
+    try:
+        await host.serve(peer)
+    finally:
+        try:
+            await asyncio.to_thread(host.close)
+        finally:
+            await close(peer)
 
 
 async def main():
     args = sys.argv[1:]
-    if args not in ([], ["check"], ["restore"]):
-        sys.exit("Usage: ./ratchet codex [check|restore]")
+    opt_in = args[:1] == ["--develop"] and 2 <= len(args) <= 9
+    if not opt_in and args not in ([], ["check"], ["restore"]):
+        sys.exit("Usage: ./ratchet codex [check|restore|--develop src/FILE.rt ...]")
     tenant = os.environ.get("RATCHET_TENANT", "default")
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", tenant):
         sys.exit("Invalid tenant")
@@ -266,6 +296,21 @@ async def main():
     if args == ["restore"]:
         child = await asyncio.create_subprocess_exec(*docker, "codex-restore", cwd=ROOT)
         sys.exit(await child.wait())
+    development = None
+    if opt_in:
+        # Disposable Hex sessions always launch this script with no options.
+        # Only the outer host can grant access to committed repository files.
+        sys.path.insert(0, str(ROOT / "runtime/develop"))
+        from chat_host import Host
+
+        try:
+            host = Host(ROOT, tenant, args[1:])
+        except (ValueError, OSError):
+            sys.exit("Select one to eight distinct, committed public src/*.rt files in a SHA-1 checkout.")
+
+        async def development(pairing):
+            await develop_bridge(docker, host, pairing)
+
     binary = shutil.which("codex")
     if not binary:
         sys.exit("Install the Codex CLI and sign in with ChatGPT.")
@@ -277,15 +322,24 @@ async def main():
         *docker, "codex-bridge", cwd=ROOT, stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE, limit=LIMIT)
     try:
-        await pair(engine, binary)
+        await pair(engine, binary, development)
     finally:
         await close(engine)
 
 
+async def foreground():
+    if sys.argv[1:2] == ["--develop"]:
+        # Shut down the worker before closing its parent pairing, even on SIGTERM.
+        loop = asyncio.get_running_loop()
+        for event in (signal.SIGTERM, signal.SIGINT):
+            loop.add_signal_handler(event, asyncio.current_task().cancel)
+    await main()
+
+
 if __name__ == "__main__":
     try:
-        asyncio.run(main())
-    except KeyboardInterrupt:
+        asyncio.run(foreground())
+    except (KeyboardInterrupt, asyncio.CancelledError):
         pass
     except (OSError, EOFError, ValueError, asyncio.TimeoutError, KeyError) as error:
         sys.exit("Codex pairing failed. Check the CLI version, ChatGPT sign-in and Ratchet engine. "

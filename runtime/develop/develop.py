@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "runtime/develop"))
 import recovery
 from artifacts import DRAFT, save_private
-from checkout import Checkout
+from checkout import Checkout, _head
 from failures import record_rejection
 from progress import Progress
 from session import HexSession, MISSION_WORKERS, MissionRejected, MissionStopped, check_stage, valid_worker_calls
@@ -175,14 +175,19 @@ Review the diff, the contracts and the behavior before publishing. Nothing was p
 """
 
 
-def propose(root, run, files, task, mode, mission=False, watch=False, watch_chat=False, *, save_feedback=False):
+def propose(root, run, files, task, mode, mission=False, watch=False, watch_chat=False, *,
+            save_feedback=False, approved_base=None):
     if mode not in ("full", "interface"):
         raise ValueError("Unknown verification mode.")
     if (watch or watch_chat) and not mission:
         raise ValueError("Use --watch or --watch-chat with --mission.")
     if save_feedback and not mission:
         raise ValueError("Use --save-feedback with --mission.")
+    if approved_base is not None and _head(root) != approved_base:
+        raise ValueError("Source HEAD changed before checkout.")
     candidate = Checkout(root, run, files)
+    if approved_base is not None and candidate.base != approved_base:
+        raise ValueError("Source HEAD changed during checkout.")
     sources = candidate.sources()
     prompt = request(task, sources, mission)
     viewer = (Progress(run, task, candidate.files, candidate.base, mode, watch_chat=watch_chat)

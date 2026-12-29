@@ -1,0 +1,185 @@
+// An optional side channel to the tenant's existing Codex pairing. The HTTP
+// request only starts or inspects a private draft. It never waits on a model,
+// touches the workspace or holds its lock while a proof is running.
+use crate::{Res, codex, config, fresh_id, ioerr, json, now_ms, scope, store};
+use crate::json::{Value, quote as q};
+use std::fs;
+use std::io::Write;
+
+const OFFLINE: &str = "Development bridge offline. Start ./ratchet codex --develop with approved files on the host.";
+const CHANGED: &str = "Mission details changed. Reopen to check the latest status.";
+const INVALID: &str = "Invalid development request.";
+const CALL_MS: u64 = 5000;
+
+fn key(value: &str, size: usize) -> bool {
+    value.len() == size && value.chars().all(|c| c.is_ascii_digit() || matches!(c, 'a'..='f'))
+}
+
+fn confirmed(v: &Value, field: &str) -> bool {
+    matches!(v.get(field), Ok(Value::Scalar(s)) if s == "true")
+}
+
+fn selection(v: &Value) -> bool {
+    let Value::Array(files) = v else { return false; };
+    if files.is_empty() || files.len() > 8 { return false; }
+    let mut selected = Vec::new();
+    for file in files {
+        let Value::Text(path) = file else { return false; };
+        if !super::patch::valid_path(path) || selected.contains(&path.as_str()) { return false; }
+        selected.push(path.as_str());
+    }
+    true
+}
+
+// Require exactly the fields the host understands. Never forward a browser's
+// session, tenant override, arbitrary command or provider credentials.
+fn validate(v: &Value) -> Res<()> {
+    let Value::Object(fields) = v else { return Err(INVALID.to_string()); };
+    store::name(v.field("id")?)?;
+    let valid = match v.field("op")? {
+        "developInfo" => fields.len() == 2,
+        "developStatus" | "developStop" => fields.len() == 3 && key(v.field("run")?, 32),
+        "developStart" => {
+            let goal = v.field("input")?;
+            fields.len() == 7 && confirmed(v, "confirmed") && !goal.trim().is_empty()
+                && goal.len() <= 4096 && !goal.contains('\0')
+                && key(v.field("base")?, 40) && key(v.field("token")?, 32)
+                && selection(v.get("files")?)
+        }
+        _ => false,
+    };
+    if !valid { return Err(INVALID.to_string()); }
+    Ok(())
+}
+
+#[unconfined]
+fn live() -> Res<String> {
+    let status = store::optional(&scope::temp("developStatus"), 512)?;
+    if status.is_empty() || store::try_lock_named("developHost")?.is_some() {
+        return Err(OFFLINE.to_string());
+    }
+    let value = json::parse(&status)?;
+    let pair = value.field("pair")?;
+    let time = value.get("time")?.number()?;
+    let now = now_ms();
+    if time > now || now - time > CALL_MS || codex::connected()? != pair {
+        return Err(OFFLINE.to_string());
+    }
+    Ok(pair.to_string())
+}
+
+#[unconfined]
+fn wait(pair: &str, seq: &str, expires: u64) -> Res<String> {
+    let file = scope::temp("developResult");
+    while now_ms() < expires {
+        if live()? != pair { return Err(CHANGED.to_string()); }
+        let raw = store::optional(&file, 1048576)?;
+        if !raw.is_empty() {
+            let reply = json::parse(&raw)?;
+            if reply.field("seq")? == seq && reply.field("pair")? == pair {
+                if let Ok(reason) = reply.field("error") { return Err(reason.to_string()); }
+                return Ok(json::encode(reply.get("data")?));
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err(CHANGED.to_string())
+}
+
+#[unconfined]
+pub fn request(v: &Value) -> Res<String> {
+    if !scope::admin() { return Err("Insufficient permissions".to_string()); }
+    validate(v)?;
+    let _call = store::lock_named("developCall")?;
+    let pair = live()?;
+    if v.field("op")? == "developStart" && config::get()?.provider != "codex" {
+        return Err("Select Codex before starting a development mission.".to_string());
+    }
+    let seq = fresh_id()?;
+    let expires = now_ms() + CALL_MS;
+    let input = scope::temp("developRequest");
+    let _ = fs::remove_file(scope::temp("developResult"));
+    let frame = format!("{{\"pair\":{},\"tenant\":{},\"seq\":{},\"expires\":{expires},\"request\":{}}}",
+        q(&pair), q(&scope::tenant()), q(&seq), json::encode(v));
+    store::save(&input, &frame)?;
+    let result = wait(&pair, &seq, expires);
+    let _ = fs::remove_file(&input);
+    let _ = fs::remove_file(scope::temp("developResult"));
+    result
+}
+
+#[unconfined]
+fn exchange(line: &str, pair: &str) -> Res<String> {
+    println!("{line}");
+    std::io::stdout().flush().map_err(ioerr)?;
+    let mut reply = String::new();
+    if std::io::stdin().read_line(&mut reply).map_err(ioerr)? == 0 || reply.len() > 1048576
+        || codex::connected()? != pair {
+        return Err(OFFLINE.to_string());
+    }
+    Ok(reply)
+}
+
+#[unconfined]
+fn poll(pair: &str, consumed: &mut String) -> Res<()> {
+    let input = scope::temp("developRequest");
+    let raw = store::optional(&input, 32768)?;
+    if raw.is_empty() || store::try_lock_named("developCall")?.is_some() { return Ok(()); }
+    let item = json::parse(&raw)?;
+    let seq = item.field("seq")?;
+    let now = now_ms();
+    let expires = item.get("expires")?.number()?;
+    if seq == consumed.as_str() || !key(seq, 32) || item.field("pair")? != pair
+        || item.field("tenant")? != scope::tenant() || expires <= now || expires - now > CALL_MS {
+        return Ok(());
+    }
+    validate(item.get("request")?)?;
+    // Record consumption before the first byte leaves the process. A lost
+    // acknowledgement is resolved by inspecting status, never by retrying.
+    *consumed = seq.to_string();
+    let raw_reply = exchange(&raw, pair)?;
+    let reply = json::parse(&raw_reply)?;
+    if reply.field("seq")? != seq || reply.field("pair")? != pair {
+        return Err(CHANGED.to_string());
+    }
+    if now_ms() < expires && store::optional(&input, 32768)? == raw {
+        store::save(&scope::temp("developResult"), &raw_reply)?;
+    }
+    Ok(())
+}
+
+#[unconfined]
+pub fn bridge(pair: &str) -> Res<()> {
+    if !key(pair, 32) { return Err(OFFLINE.to_string()); }
+    let _host = store::lock_named("developHost")?;
+    let status = scope::temp("developStatus");
+    let _ = fs::remove_file(&status);
+    // The host can start the side channel just before the Codex handshake
+    // is published. Only accept that exact pairing, never a replacement.
+    let deadline = now_ms() + CALL_MS;
+    while codex::connected().is_err() && now_ms() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    if codex::connected()? != pair { return Err(OFFLINE.to_string()); }
+    {
+        let _call = store::lock_named("developCall")?;
+        let _ = fs::remove_file(scope::temp("developRequest"));
+    }
+    let ping = format!("{{\"pair\":{},\"tenant\":{},\"ping\":true}}", q(pair), q(&scope::tenant()));
+    let mut pulse = 0;
+    let mut consumed = String::new();
+    loop {
+        if codex::connected()? != pair { return Err(OFFLINE.to_string()); }
+        let now = now_ms();
+        if now >= pulse {
+            let answer = json::parse(&exchange(&ping, pair)?)?;
+            if !confirmed(&answer, "ok") || answer.field("pair")? != pair {
+                return Err(OFFLINE.to_string());
+            }
+            store::save(&status, &format!("{{\"pair\":{},\"time\":{now}}}", q(pair)))?;
+            pulse = now + 1000;
+        }
+        poll(pair, &mut consumed)?;
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}

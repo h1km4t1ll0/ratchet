@@ -2,7 +2,7 @@
 
 Use your ChatGPT sign-in on the Docker Compose host. Codex runs inference remotely. You can leave local model servers off.
 
-To work on Ratchet itself, [ask Hex for a local development branch](DEVELOP.md). That command creates a disposable pairing independent of your chat tenant.
+To let tenant admins [start a development mission in chat](DEVELOP.md#start-from-chat), pair with `./ratchet codex --develop src/tasks/restart.rt`. Choose the source files explicitly. The standard `./ratchet codex` command grants no repository access. You can also [prepare a local draft from the command line](DEVELOP.md) without pairing a chat tenant.
 
 ## Connect
 

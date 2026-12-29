@@ -1,0 +1,245 @@
+import type { Workspace } from '../app/workspace.js'
+import type { DevelopmentInfo, Mission } from '../types.js'
+import { Refusal } from '../app/client.js'
+import { locale, tr } from '../i18n.js'
+import { icon } from '../art.js'
+import { h } from '../controls.js'
+import { required, find, errorMessage } from '../dom.js'
+
+type Scope = Pick<Mission, 'base' | 'files' | 'goal' | 'run'>
+const runId = (id: string) => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id)
+const revision = (id?: string) => typeof id === 'string' && /^[a-f0-9]{40}$/.test(id)
+const stages = ['starting', 'mission', 'applying', 'verifying', 'stopping', 'stopped', 'ready']
+const terminal = (m: Mission) => m.stage === 'ready' || m.stage === 'stopped'
+const unavailable = () => tr('Mission details changed. Reopen to check the latest status.')
+
+function filesValid(files: string[]) {
+  return Array.isArray(files) && files.length > 0 && files.length <= 8 && new Set(files).size === files.length &&
+    files.every(path => typeof path === 'string' && /^src\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.rt$/.test(path))
+}
+
+// A progress sample is display data. Only a completed review on the pinned
+// sources with its own draft commit can be presented as a verified result.
+function matches(m: Mission, scope: Scope) {
+  if (!m || !runId(m.run) || m.run !== scope.run || !revision(m.base) || m.base !== scope.base ||
+      !filesValid(m.files) || m.files.length !== scope.files.length || m.files.some(path => !scope.files.includes(path)) ||
+      typeof m.goal !== 'string' || !m.goal.trim() || m.goal !== scope.goal || !stages.includes(m.stage)) return false
+  const t = m.task
+  if (t && (!Number.isInteger(t.completed) || t.completed < 0 || t.completed > 4 ||
+      (t.callLimit != null && t.callLimit !== 16) ||
+      (t.callsUsed != null && (!Number.isInteger(t.callsUsed) || t.callsUsed < t.completed || t.callsUsed > 16)))) return false
+  return m.stage !== 'ready' || (t?.completed === 4 && t.reviewState === 'approved' && revision(m.revision) &&
+    m.revision !== m.base && typeof m.branch === 'string' && /^hex\/[A-Za-z0-9_-]+$/.test(m.branch) &&
+    (m.diff === undefined || typeof m.diff === 'string'))
+}
+
+function headline({ stage, task, checkStage }: Mission) {
+  if (stage === 'ready') return tr('Rattle checks passed')
+  if (stage === 'stopped') return tr('Stopped')
+  if (stage === 'stopping') return tr('Stopping…')
+  if (stage === 'applying') return tr('Preparing the patch')
+  if (stage === 'verifying') {
+    if (checkStage === 'proof') return tr('Rattle proof and verdict')
+    if (checkStage === 'tests') return tr('Offline engine tests')
+    if (checkStage === 'interface') return tr('Exporting Rattle interfaces')
+    if (checkStage === 'setup') return tr('Preparing Rattle inputs')
+    if (checkStage === 'prepare') return tr('Preparing the patch')
+    return tr('Checking the change')
+  }
+  if (stage === 'starting' || !task) return tr('Preparing the mission')
+  if (task.reviewState === 'checking') return tr('Reviewing the change')
+  if (task.reviewState === 'repairing') return tr('Model review · Correction')
+  if (task.completed === 1 && task.partner === 3) return tr('Source researcher') + ' + ' + tr('Boundary researcher')
+  return [tr('Planner'), tr('Source researcher'), tr('Boundary researcher'), tr('Implementer'), tr('Preparing the patch')][task.completed]
+}
+
+function pinned(base: string) {
+  return `<div class="develop-pin">${tr('Pinned revision')}<code>${h(base)}</code></div>`
+}
+
+function tokens({ meteredCalls: measured, reportedTokens: count, callsUsed: calls }: NonNullable<Mission['task']>) {
+  if (!measured || !calls || !Number.isInteger(measured) || measured < 1 || measured > calls ||
+      count == null || !Number.isSafeInteger(count) || count < 0 || count > measured * 0xffffffff) return ''
+  const partial = measured < calls ? ` (${measured} / ${calls} ${tr('Attempts')})` : ''
+  return `<span>${tr('Reported tokens')} · ${h(count.toLocaleString(locale))}${partial}</span>`
+}
+
+function progress(m: Mission) {
+  const count = m.task?.completed ?? 0
+  const calls = m.task?.callsUsed
+  return `<div class="develop-head">
+    <span class="hex" aria-hidden="true" data-pose="${m.stage === 'ready' ? 'found' : 'ready'}"></span>
+    <div><h3${m.stage === 'ready' ? ' class="good"' : ''}>${h(headline(m))}</h3>
+      <span>${tr('Phases completed')} · ${count} / 4</span>
+      ${calls == null ? '' : `<span>${tr('Model attempts')} · ${calls} / 16</span>`}
+      ${m.task ? tokens(m.task) : ''}</div>
+    </div><progress aria-label="${h(tr('Phases completed'))}" max="4" value="${count}"></progress>`
+}
+
+function outcome(m: Mission) {
+  if (m.stage === 'stopped') return `<p>${tr('No verified draft was produced. Your checkout is unchanged.')}</p>`
+  if (m.stage !== 'ready') return ''
+  return `<dl><dt>${tr('Private branch')}</dt><dd><code>${h(m.branch)}</code></dd>
+    <dt>${tr('Draft revision')}</dt><dd><code>${h(m.revision)}</code></dd></dl>
+    ${m.diff ? `<details><summary>${tr('View diff')}</summary><pre tabindex="0">${h(m.diff)}</pre></details>`
+      : `<p>${tr('Open the private draft on the host to review the full diff.')}</p>`}`
+}
+
+function choices(info: DevelopmentInfo) {
+  const files = info.files.map(path => `<label><input type="checkbox" autocomplete="off"><code>${h(path)}</code></label>`)
+  return `<label>${tr('What should change?')}<textarea rows="3" autocomplete="off"></textarea></label>
+    <fieldset><legend>${tr('Allowed files')}</legend><div>${files.join('')}</div></fieldset>
+    ${pinned(info.base)}
+    <div id="developConsent">
+      <p>${icon('send', 16)}${tr('Codex receives only your goal and the files you select. Up to 16 model calls.')}</p>
+      <p>${icon('shield', 16)}${tr('Hex runs full checks on a private draft. Your checkout stays unchanged.')}</p>
+    </div>
+    <div class="develop-actions"><button type="button" class="primary" aria-describedby="developConsent" disabled>
+      ${icon('play', 16)}${tr('Start mission')}</button></div>`
+}
+
+export function development(app: Workspace, readOnly: () => boolean) {
+  // Dismissing a dialog cannot withdraw an already sent start. Reopening
+  // while it is in flight offers a status read, never a second submission.
+  let sending = false
+  return function open() {
+    const { user, chatId: id, modal, api } = app
+    const composer = find<HTMLTextAreaElement>('#compose textarea')
+    const hash = location.hash
+    const allowed = () => app.user === user && user?.authenticated && user.role === 'admin' && !readOnly() &&
+      !document.body.classList.contains('locked') && app.page === 'chat' && app.chatId === id &&
+      hash === location.hash && composer?.isConnected && !composer.closest('[inert]')
+    if (!composer || !allowed() || modal.open) return
+    const draft = composer.value
+    app.dialog(tr('Develop with Hex'), '<section id="develop"></section>')
+    const root = required('#develop', modal)
+    const active = () => modal.open && modal.contains(root) && allowed()
+    const unconfirmed = tr('Start unconfirmed. Check status before trying again.')
+
+    function message(content: string, retry = false) {
+      root.innerHTML = `<div role="status">${content}</div>`
+      if (retry) {
+        root.insertAdjacentHTML('beforeend', `<button type="button" class="secondary">${icon('refresh')}${tr('Check status')}</button>`)
+        required('button', root).onclick = () => load()
+      }
+    }
+
+    function setup() {
+      message(`<p>${tr('Select Codex as your model and run this command on the host.')}</p>
+        <code>./ratchet codex --develop src/tasks/restart.rt</code>`, app.state.config.provider === 'codex')
+    }
+
+    async function load(previous?: string, recover?: Scope) {
+      if (!active()) return
+      message(h(tr('Checking availability…')))
+      let info: DevelopmentInfo
+      try {
+        info = await api('developInfo', { id })
+      } catch (error) {
+        if (!active()) return
+        if (recover) return message(h(unconfirmed), true)
+        if (error instanceof Refusal && /bridge offline|Codex disconnected/i.test(error.reason)) return setup()
+        return message(h(errorMessage(error)), true)
+      }
+      if (!active()) return
+      if (!info || !revision(info.base) || !runId(info.token) || !filesValid(info.files) ||
+          typeof info.busy !== 'boolean' || info.current === undefined) return message(h(unavailable()))
+      const m = info.current
+      if (recover && (!m || !matches(m, recover))) return message(h(unconfirmed), true)
+      // An existing job keeps its own pinned revision across Git pulls.
+      // Only a new approval belongs to the current checkout.
+      if (m !== null && (!m || !matches(m, m) || m.files.some(path => !info.files.includes(path))))
+        return message(h(unavailable()))
+      if (m && (m.run !== previous || !terminal(m))) return watch(m)
+      if (sending) return message(h(unconfirmed), true)
+      if (app.state.config.provider !== 'codex') return setup()
+      if (info.busy) return message(h(tr('Another mission is running.')), true)
+      edit(info)
+    }
+
+    function edit(info: DevelopmentInfo) {
+      root.innerHTML = choices(info)
+      const goal = required<HTMLTextAreaElement>('textarea', root)
+      goal.value = draft
+      const boxes = [...root.querySelectorAll<HTMLInputElement>('input')]
+      const selected = () => info.files.filter((_, n) => boxes[n].checked)
+      const start = required<HTMLButtonElement>('.primary', root)
+      const update = () => { start.disabled = !goal.value.trim() || !selected().length }
+      goal.oninput = update
+      for (const box of boxes) box.onchange = update
+      if (!matchMedia('(pointer: coarse)').matches) goal.focus({ preventScroll: true })
+      start.onclick = async () => {
+        if (!active() || !root.contains(start) || start.disabled || sending) return
+        const scope = { run: info.token, base: info.base, goal: goal.value.trim(), files: selected() }
+        if (!scope.goal || !scope.files.length) return
+        if (app.state.config.provider !== 'codex') return setup()
+        sending = start.disabled = true
+        message(h(tr('Preparing the mission')))
+        try {
+          const mission = await api('developStart', {
+            id, token: scope.run, base: scope.base, files: scope.files, input: scope.goal, confirmed: true,
+          })
+          if (!active()) return
+          if (!matches(mission, scope)) return load(undefined, scope)
+          watch(mission)
+        } catch (error) {
+          if (!active()) return
+          if (!(error instanceof Refusal)) return load(undefined, scope)
+          if (/bridge offline|Codex disconnected/i.test(error.reason)) return setup()
+          message(h(error.message), true)
+        } finally {
+          sending = false
+        }
+      }
+    }
+
+    function watch(first: Mission) {
+      root.innerHTML = `<div role="status"></div><div class="develop-warning" role="alert"></div>
+        <div class="develop-result"></div>
+        <div class="develop-goal">${h(first.goal)}</div>
+        <div class="develop-files">${first.files.map(path => `<code>${h(path)}</code>`).join('')}</div>
+        ${pinned(first.base)}
+        <div class="develop-actions"><button type="button" class="secondary">${icon('stop', 16)}${tr('Stop')}</button></div>`
+      const status = required('[role=status]', root)
+      const warning = required('[role=alert]', root)
+      const stop = required<HTMLButtonElement>('button', root)
+      let sample = first, epoch = 0, timer: number
+      function show(m: Mission) {
+        sample = m
+        const html = progress(m)
+        if (status.innerHTML !== html) status.innerHTML = html
+        warning.textContent = ''
+        if (terminal(m)) {
+          required('.develop-result', root).innerHTML = outcome(m)
+          stop.parentElement!.innerHTML = `<button type="button" class="secondary">${icon('plus', 16)}${tr('New mission')}</button>`
+          required('button', root).onclick = () => load(m.run)
+          return
+        }
+        stop.disabled = m.stage === 'stopping'
+        timer = window.setTimeout(() => refresh(false), 1200)
+      }
+      async function refresh(cancel: boolean) {
+        if (!active() || !root.contains(stop) || (cancel && stop.disabled)) return
+        const ticket = ++epoch
+        clearTimeout(timer)
+        if (cancel) stop.disabled = true
+        const current = () => active() && ticket === epoch && root.contains(stop)
+        try {
+          const next = await api(cancel ? 'developStop' : 'developStatus', { id, run: first.run })
+          if (!current()) return
+          if (!matches(next, first) || stages.indexOf(next.stage) < stages.indexOf(sample.stage)) return message(h(unavailable()))
+          show(next)
+        } catch {
+          if (!current()) return
+          warning.textContent = tr('Task updates unavailable. Retrying…')
+          stop.disabled = sample.stage === 'stopping'
+          timer = window.setTimeout(() => refresh(false), 2000)
+        }
+      }
+      stop.onclick = () => refresh(true)
+      show(first)
+    }
+
+    void load()
+  }
+}
