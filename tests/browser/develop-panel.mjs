@@ -27,6 +27,57 @@ export async function checkFit(page, dialog) {
   assert.equal(overflow, null, 'development view should fit at ' + width + '×' + height)
 }
 
+// Check the visible plan without opening a disclosure or invoking an agent.
+export async function checkResearchers(page, { info, result, dialog, stop, fits }) {
+  const task = { completed: 1, partner: 3, callsUsed: 3, callLimit: 16, meteredCalls: 2,
+    reportedTokens: 12345, workerCalls: [1, 1, 1, 0, 0], dependencies: [[], [1], [1], [1, 2, 3]] }
+  const sample = { run: result.run, goal: result.goal, base: result.base, files: result.files, stage: 'mission', task }
+  info.current = sample
+  await dialog.getByText(/3 \/ 16/).first().waitFor()
+  const roles = dialog.locator('.hex-roles')
+  const rows = roles.locator('li')
+  const working = roles.locator('li[data-state=working]')
+  const labels = () => working.locator('small:first-of-type').allInnerTexts()
+  const states = () => rows.evaluateAll(items => items.map(el => el.dataset.state))
+  assert.ok(await roles.evaluate(el => el.open), 'show both researchers without an extra click')
+  assert.deepEqual(await states(), ['saved', 'working', 'working', 'queued', 'queued'])
+  assert.deepEqual(await labels(), ['Working', 'Working'])
+  assert.deepEqual(await working.locator('.hex-input').allInnerTexts(), ['Input · Planner', 'Input · Planner'])
+  assert.deepEqual(await rows.locator('b').allInnerTexts(), ['1 / 4', '1 / 4', '1 / 4', '0 / 2', '0 / 2'])
+  assert.ok(await working.first().isVisible() && await working.last().isVisible())
+  await fits()
+  info.current = { ...sample, workerDelayed: true }
+  await dialog.getByRole('heading', { name: 'Waiting for an update', exact: true }).waitFor()
+  assert.deepEqual(await states(), ['saved', 'unknown', 'unknown', 'queued', 'queued'])
+  assert.deepEqual(await rows.locator('b').allInnerTexts(), ['1 / 4', '1 / 4', '1 / 4', '0 / 2', '0 / 2'])
+  assert.ok(await stop.isEnabled())
+  info.current = { ...sample, task: { ...task, partner: undefined, staged: 3 } }
+  await roles.getByText('Report saved, waiting to publish').waitFor()
+  assert.deepEqual(await states(), ['saved', 'working', 'staged', 'queued', 'queued'])
+  await roles.locator('summary').click()
+  info.current = { ...sample, task: { ...task, partner: undefined, completed: 2,
+    dependencies: [[], [1], [2], [1, 2, '<b data-fake>']] } }
+  await dialog.getByRole('heading', { name: 'Boundary researcher', exact: true }).waitFor()
+  assert.ok(await roles.evaluate(el => !el.open))
+  assert.equal(await roles.locator('.hex-input,[data-fake]').count(), 0)
+  await roles.locator('summary').press('Enter')
+  assert.deepEqual(await states(), ['saved', 'saved', 'working', 'queued', 'queued'])
+  const outage = route => route.request().postDataJSON().op === 'developStatus'
+    ? route.fulfill({ status: 503, json: {} }) : route.fallback()
+  await page.route(base + '/api', outage)
+  try {
+    await dialog.getByText(/Task updates unavailable/).waitFor()
+    assert.equal(await working.count(), 0)
+    await dialog.getByText(/Live updates paused/).waitFor()
+    assert.deepEqual(await states(), ['saved', 'saved', 'unknown', 'queued', 'queued'])
+  } finally { await page.unroute(base + '/api', outage) }
+  info.current.task.dependencies = task.dependencies
+  await dialog.getByRole('button', { name: 'Check status', exact: true }).click()
+  await stop.waitFor()
+  assert.deepEqual(await labels(), ['Working'])
+  assert.deepEqual(await working.locator('.hex-input').allInnerTexts(), ['Input · Planner'])
+}
+
 // Keep a real status request pending while crossing the layout breakpoint.
 // The same mission and composer must survive each move without a new lookup.
 export async function checkPanel(page, fixture) {

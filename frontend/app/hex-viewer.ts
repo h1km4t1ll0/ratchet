@@ -1,6 +1,6 @@
 import type { Workspace } from './workspace.js'
 import type { BackgroundTask, Mission, UsageRow } from '../types.js'
-import { phaseCounters } from '../chat/mission.js'
+import { phaseCounters, taskDependencies } from '../chat/mission.js'
 import { required } from '../dom.js'
 import { h } from '../controls.js'
 import { icon } from '../art.js'
@@ -115,13 +115,18 @@ function phaseSpend(p: Progress, roles: string[], focused = false, workers?: Usa
   return rows + (p.metered < p.calls ? `<small>${tr('Fractions show how many attempts reported tokens.')}</small>` : '')
 }
 
-function agents(p: Progress, roles: string[]) {
+function agents(p: Progress, roles: string[], waiting = false, inputs?: number[][]) {
   const rows = roles.map((name, i) => {
-    const [state, label] = roleStatus(p, i)
+    const [last, label] = roleStatus(p, i)
+    const unknown = waiting && last === 'working'
+    const state = unknown ? 'unknown' : last
     const calls = p.workers ? `<b>${p.workers[i]} / ${limits[i]}</b>` : ''
+    const sources = last === 'working' || last === 'staged' ? inputs?.[i] : undefined
+    const origin = sources?.length
+      ? `<small class="hex-input">${h(tr('Input'))} · ${sources.map(n => h(roles[n - 1])).join(', ')}</small>` : ''
     return `<li data-state="${state}">
       <span class="hex-node">${state === 'saved' ? icon('check', 14) : icon(['route', 'search', 'shield', 'edit', 'eye'][i], 15)}</span>
-      <span>${h(name)}<small>${h(label)}</small></span>${calls}</li>`
+      <span>${h(name)}<small>${h(unknown ? tr('Not confirmed') : label)}</small>${origin}</span>${calls}</li>`
   }).join('')
   return `<div class="hex-legend">${tr('Agent')}${p.workers ? `<span>${tr('Attempts')}</span>` : ''}</div>
     <ol>${rows}</ol>`
@@ -162,18 +167,25 @@ function disclosure(panel: HTMLElement, label: string, html: string, fallback: H
   }
 }
 
-export function showMissionProgress(root: HTMLElement, mission?: Pick<Mission, 'stage' | 'task' | 'focused'>) {
+export function showMissionProgress(root: HTMLElement, mission: Mission, waiting: boolean) {
   const p = missionSample(mission)
   if (!root.firstElementChild) {
     if (!p) return
     root.tabIndex = -1
-    root.innerHTML = mission?.focused ? usagePanel :
+    root.innerHTML = mission.focused ? usagePanel :
       usagePanel + '<details class="hex-roles" hidden><summary></summary><div></div></details>'
+    // Choose the initial layout once. Polling must respect a manual collapse.
+    if (!mission.focused && p.stage === 'mission' && p.completed < 4)
+      required<HTMLDetailsElement>('.hex-roles', root).open = true
   }
   const roles = roleNames()
   // Focused chat puts role attempts alongside verification in a single list.
   const list = root.querySelector<HTMLElement>('.hex-roles')
-  if (list) disclosure(list, tr('Phases'), p ? agents(p, roles) : '', root)
+  if (list) {
+    // Only the chat bridge can provide report numbers, never report text.
+    const inputs = p?.workers ? taskDependencies(mission.task?.dependencies, 4) : undefined
+    disclosure(list, tr('Phases'), p ? agents(p, roles, waiting, inputs) : '', root)
+  }
   // Only the chat status validator accepts a reconciled worker breakdown.
   // Older receipts and viewer packets retain their aggregate final phase.
   const workers = mission?.task?.workerUsage

@@ -209,7 +209,9 @@
   border-color: #ff884d70;
   color: var(--hot);
 }
-.hex-roles [data-state=working] small { color: #ffa877 }
+.hex-roles [data-state=working] small:first-of-type { color: #ffa877 }
+.hex-roles li .hex-input { flex-basis: 100%; line-height: 1.4; margin-top: 2px }
+.hex-roles [data-state=unknown] small:first-of-type { color: #ebc892 }
 .hex-roles [data-state=queued] { color: var(--dim) }
 .hex-check {
   display: flex;

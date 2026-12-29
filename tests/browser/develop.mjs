@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { base, checkpoint, state } from './fixture.mjs'
 import { checkRecheck } from './develop-recheck.mjs'
 import { checkBookmark } from './develop-bookmark.mjs'
-import { checkFit, checkPanel, openFromChat } from './develop-panel.mjs'
+import { checkFit, checkPanel, checkResearchers, openFromChat } from './develop-panel.mjs'
 import { checkPanelActions } from './develop-interactions.mjs'
 import { checkBridgeCommand, checkBridgePicker, checkConnected, checkMissionDraft } from './develop-setup.mjs'
 
@@ -263,9 +263,7 @@ export async function checkDevelop(page) {
     await stop.waitFor()
     assert.deepEqual(changes.splice(0), [startRequest()])
     const result = ready(info.token)
-    info.current = { ...result, stage: 'mission',
-      task: { completed: 1, partner: 3, callsUsed: 3, callLimit: 16, meteredCalls: 2, reportedTokens: 12345 } }
-    await dialog.getByText(/3 \/ 16/).first().waitFor()
+    await checkResearchers(page, { info, result, dialog, stop, fits })
     assert.match(await dialog.innerText(), /Reported tokens · 12,345 \(2 \/ 3 Attempts\)/)
     assert.equal(await dialog.locator('pre,[data-fake]').count(), 0)
     await fits()
@@ -273,6 +271,7 @@ export async function checkDevelop(page) {
     await open()
     await stop.waitFor()
     assert.ok((await dialog.innerText()).includes(goal))
+    await dialog.locator('.hex-roles[open] summary').click()
     info.current = { ...result, stage: 'verifying', checkStage: 'proof', reason: 'proof', log: 'draft-ignored' }
     await dialog.getByRole('heading', { name: 'Rattle proof and verdict', exact: true }).waitFor()
     assert.ok(!(await dialog.innerText()).includes(revision))
@@ -285,6 +284,7 @@ export async function checkDevelop(page) {
     info.current = { ...info.current, task }
     const breakdown = dialog.locator('.hex-usage')
     const roles = dialog.locator('.hex-roles')
+    assert.ok(await roles.evaluate(el => !el.open))
     await roles.locator('summary').click()
     assert.equal(await roles.locator('li[data-state=saved]').count(), 5)
     assert.match(await roles.innerText(), /Reviewer.*Approved/s)

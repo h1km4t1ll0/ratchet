@@ -301,6 +301,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
       // markup so a poll with no changes keeps the live region intact.
       let rendered = ''
       function updateStatus(waiting: boolean) {
+        showMissionProgress(phases, sample, waiting)
         const html = progress(sample, user.tenant, waiting)
         if (rendered === html) return
         rendered = html
@@ -314,7 +315,6 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
         failures = 0
         if (paused) stop.innerHTML = stopLabel
         paused = false
-        showMissionProgress(phases, m)
         const summary = patchSummary(m)
         if (summary !== patchMarkup) {
           patch.innerHTML = summary
@@ -368,7 +368,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
             return
           }
           // Preserve the last confirmed counters and expanded phases while offline.
-          if (sample.focused || proofLabel(sample)) updateStatus(true)
+          updateStatus(true)
           warning.textContent = tr('Task updates unavailable. Retrying…')
           stop.disabled = sample.stage === 'stopping'
           timer = window.setTimeout(() => refresh(false), 2000)

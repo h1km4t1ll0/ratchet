@@ -221,7 +221,8 @@ export interface Mission {
   restored?: true
   restoredFrom?: string
   task?: Pick<BackgroundTask, 'completed' | 'reviewState' | 'partner' | 'callsUsed' | 'callLimit' |
-    'meteredCalls' | 'reportedTokens' | 'workerCalls' | 'staged' | 'phaseUsage'> & { phases?: number; workerUsage?: UsageRow[] }
+    'meteredCalls' | 'reportedTokens' | 'workerCalls' | 'staged' | 'phaseUsage' | 'dependencies'> &
+    { phases?: number; workerUsage?: UsageRow[] }
   checkStage?: 'prepare' | 'setup' | 'interface' | 'proof' | 'tests'
   proofStep?: 'gate' | 'theorem' | 'verdict'
   revision?: string
