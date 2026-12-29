@@ -12,6 +12,13 @@ def _encode(data):
     return json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
 
 
+def metadata(draft, base, files, goal, run_id, focused):
+    record = dict(version=1, draft=draft, base=base, files=files, goal=goal, runId=run_id)
+    if focused:
+        record["focused"] = True
+    return record
+
+
 def _record(metadata, mission, response, diff):
     # Detect mixed runs and incomplete copies. The local user owns the records.
     inputs = [hashlib.sha256(data).hexdigest() for data in (mission, response, diff)]
@@ -40,10 +47,10 @@ class Evidence:
         """Publish the manifest last. A partial write cannot authorize a recheck."""
         raw = diff.encode()
         self._save("change.diff", raw)
-        metadata = dict(version=1, draft=self.run.name, base=candidate.base, files=candidate.files,
-                        goal=goal, runId=self.receipt["task"]["runId"])
+        task = self.receipt["task"]
+        record = metadata(self.run.name, candidate.base, candidate.files, goal, task["runId"], task.get("phases") == 1)
         self.check()
-        self._save("recheck.json", _record(metadata, self._files["mission.json"],
+        self._save("recheck.json", _record(record, self._files["mission.json"],
                                            self._files["response.json"], raw))
 
     def match_diff(self, diff, saved):
@@ -89,13 +96,15 @@ class SavedMission:
     mission: bytes
     response: bytes
     diff: bytes
+    focused: bool = False
 
     def restore(self, prompt):
         response = json.loads(self.response)
         if (not isinstance(response, dict) or set(response) != {"answer", "calls"}
-                or type(response["calls"]) is not int or not 5 <= response["calls"] <= 16):
+                or type(response["calls"]) is not int
+                or not (2 <= response["calls"] <= 4 if self.focused else 5 <= response["calls"] <= 16)):
             raise ValueError("Invalid saved provider usage.")
-        receipt = mission_receipt(self.mission, prompt, response["calls"])
+        receipt = mission_receipt(self.mission, prompt, response["calls"], focused=self.focused)
         if receipt["task"]["runId"] != self.run_id or receipt["reports"][-1] != response["answer"]:
             raise ValueError("The saved response does not match the reviewed mission.")
         return receipt
@@ -116,14 +125,18 @@ def load_at(parent, draft):
             response = read_private(folder, "response.json", 512 * 1024)
             diff = read_private(folder, "change.diff", 2 * 1024 * 1024)
         record = json.loads(raw)
-        if (isinstance(record, dict) and set(record) == {
-                "version", "draft", "base", "files", "goal", "runId", "checksum"}
+        fields = {"version", "draft", "base", "files", "goal", "runId", "checksum"}
+        focused = isinstance(record, dict) and record.get("focused") is True
+        if focused:
+            fields.add("focused")
+        if (isinstance(record, dict) and set(record) == fields
+                and (not focused or (isinstance(record["files"], list) and len(record["files"]) == 1))
                 and type(record["version"]) is int and record["version"] == 1
                 and record["draft"] == draft and isinstance(record["goal"], str)):
             del record["checksum"]
             if raw == _record(record, mission, response, diff):
                 return SavedMission(draft, record["base"], record["files"], record["goal"],
-                                    record["runId"], mission, response, diff)
+                                    record["runId"], mission, response, diff, focused)
     except (OSError, ValueError, RecursionError):
         pass
     raise ValueError("Missing or inconsistent recheck records. Use the original approved mission directory.")

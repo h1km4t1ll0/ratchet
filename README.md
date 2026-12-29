@@ -79,18 +79,20 @@ Compose starts a separate PostgreSQL database. Run `./ratchet down` to stop the 
 
 ### Ask Hex to change Ratchet
 
-From a built checkout with Codex signed in, choose the committed Rattle files Hex can see and edit.
+In chat, open **+ → Develop with Hex** after [pairing Codex with the files you approve](docs/DEVELOP.md#start-from-chat). For one small Rattle file, **Focused** sends the entire file to an implementer and an independent reviewer. A clean proposal takes two calls. One correction and a fresh review bring the maximum to four. Choose **Full research** for a plan and two researchers.
+
+You can also run a focused mission from a built checkout with Codex signed in.
 
 ```sh
-./ratchet develop --file src/tasks/review.rt \
-  "Make the error for a missing review reason explain what to return."
+./ratchet develop --focused --file src/tasks/outline.rt \
+  "Reject plan titles longer than 120 UTF-8 bytes. Keep the existing Unicode checks."
 ```
 
-Add `--mission` to have Hex plan the change and investigate the code and its edge cases. Before model review, [Ratchet checks each replacement](src/tasks/patch.rt) against the original source. If a match is missing or ambiguous, Hex can correct the proposal once. The entire mission has a limit of 16 Codex calls.
+Replace `--focused` with `--mission` for full research with up to 16 Codex calls. In both modes [Ratchet checks each replacement](src/tasks/patch.rt) against the original source before model review. A missing or ambiguous match uses the same correction as a reviewer's objection.
 
 Ratchet applies the proposed edit in a separate local Git repository, runs the Rattle verdict and offline tests, then prepares a branch, diff and PR draft for human review. Your working tree and running tenant stay untouched. [See the checks, data boundaries and low-memory option](docs/DEVELOP.md).
 
-To watch Hex work, start `./ratchet watch` and open its private link. Add `--mission --watch-chat` to the command above to read the plan and the researchers' reports as Hex saves them. The [local viewer](docs/DEVELOP.md#watch-a-development-mission) shows the proposed diff, Codex usage by role and Rattle checks. Use `--mission --watch` to keep the reports out of the viewer.
+To watch full research, start `./ratchet watch` and open its private link. Replace `--focused` with `--mission --watch-chat` to read the plan and the researchers' reports as Hex saves them. The [local viewer](docs/DEVELOP.md#watch-a-development-mission) shows the proposed diff, Codex usage by role and Rattle checks. Use `--mission --watch` to keep the reports out of the viewer.
 
 If the build stops after review, [repeat the full checks](docs/DEVELOP.md#repeat-verification-without-codex) with `./ratchet develop --recheck draft-ID`. Ratchet rebuilds the same patch in a clean checkout without another model call.
 

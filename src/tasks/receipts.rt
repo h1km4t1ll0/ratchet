@@ -7,7 +7,9 @@ impl Task {
     // Both the publisher and recovery check use the text shown in chat.
     // The model's assembled prompt is private to the worker.
     pub(super) fn phase_label(&self) -> String {
-        if self.completed == 0 { self.prompt.clone() }
+        // A focused prompt contains the entire selected file. Its only
+        // publication is a reviewed report with the standard phase header.
+        if self.completed == 0 && !self.workers.focused() { self.prompt.clone() }
         else { format!("Phase {} of {}", self.completed + 1, self.phases) }
     }
 

@@ -10,10 +10,10 @@ import unicodedata
 
 if __package__:
     from .artifacts import DRAFT, directory, read_private
-    from .session import valid_worker_calls
+    from .mission_receipts import profile, valid_worker_calls, worker_totals
 else:
     from artifacts import DRAFT, directory, read_private
-    from session import valid_worker_calls
+    from mission_receipts import profile, valid_worker_calls, worker_totals
 
 
 _FILE = "failure.json"
@@ -43,15 +43,15 @@ def _scope(base, files):
     return hashlib.sha256(json.dumps([base, sorted(files)], separators=(",", ":")).encode()).hexdigest()
 
 
-def _rejected(task, prompt, calls):
+def _rejected(task, prompt, calls, focused):
     if (not isinstance(task, dict) or type(calls) is not int or not isinstance(prompt, str)
             or not prompt.strip() or len(prompt.encode()) > 8192):
         return False
     expected = dict(id="mission", prompt=prompt, status="failed", reviewState="rejected", repairs=1,
-                    phases=4, completed=3, parallelism=2, callLimit=16, callsUsed=calls)
+                    completed=0 if focused else 3, callsUsed=calls, **profile(focused))
     extra = {"runId", "workerCalls", "reviewNote", "reviewKey", "updated", "error",
              "meteredCalls", "reportedTokens", "dependencies", "outline", "phaseUsage"}
-    if set(task) - expected.keys() - extra:
+    if set(task) - expected.keys() - extra or not valid_worker_calls(task):
         return False
     for key, value in expected.items():
         if type(task.get(key)) is not type(value) or task[key] != value:
@@ -67,16 +67,20 @@ def _evidence(task, scope):
     identity = task.get("runId")
     if (not isinstance(identity, str) or not re.fullmatch(r"[a-f0-9]{32}", identity)
             or not isinstance(scope, str) or not re.fullmatch(r"[a-f0-9]{64}", scope)
-            or not valid_worker_calls(task)):
+            or not worker_totals(task)):
         return None
     counts = task["workerCalls"]
-    if min(counts[:3]) < 1 or counts[3] != 2:
+    focused = task.get("phases") == 1 or task.get("focused") is True
+    if counts[3] != 2 or (any(counts[:3]) if focused else min(counts[:3]) < 1):
         return None
     # A local rejection skips the reviewer call. A single call cannot tell
     # us which proposal failed locally. Never infer the order from model text.
     kind = ("source", "mixed", "reviewer")[counts[4]]
-    return dict(version=1, scope=scope, runId=identity, kind=kind,
-                workerCalls=counts.copy(), callsUsed=task["callsUsed"])
+    record = dict(version=1, scope=scope, runId=identity, kind=kind,
+                  workerCalls=counts.copy(), callsUsed=task["callsUsed"])
+    if focused:
+        record["focused"] = True
+    return record
 
 
 def _encode(record):
@@ -122,10 +126,10 @@ def _feedback(folder, run_id, note):
 
 
 def record_rejection(run: Path, base: str, files: list[str], task: dict, prompt: str, calls: int,
-                     *, save_feedback=False) -> str | None:
+                     *, save_feedback=False, focused=False) -> str | None:
     """Offer one local diagnostic. Never retry a request or overwrite a record."""
     try:
-        if not DRAFT.fullmatch(run.name) or not _rejected(task, prompt, calls):
+        if not DRAFT.fullmatch(run.name) or not _rejected(task, prompt, calls, focused):
             return None
         record = _evidence(task, _scope(base, files))
         if not record:
@@ -141,7 +145,8 @@ def record_rejection(run: Path, base: str, files: list[str], task: dict, prompt:
                         continue
                     if previous["runId"] == record["runId"]:
                         return None
-                    if previous["scope"] == record["scope"] and previous["kind"] == record["kind"]:
+                    if (previous["scope"] == record["scope"] and previous["kind"] == record["kind"]
+                            and previous.get("focused", False) == focused):
                         match = entry.name
             _create(folder, _FILE, record)
             saved = save_feedback is True and _feedback(folder, record["runId"], task.get("reviewNote"))

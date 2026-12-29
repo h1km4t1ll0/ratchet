@@ -122,12 +122,17 @@
   text-wrap: pretty;
 }
 #developPanel .develop-head div > span { margin: 0; font-size: 12.5px }
+#developPanel .develop-head .develop-focused {
+  color: #ffbd90;
+  font-weight: 600;
+}
 #developPanel #develop > [role=status] > progress {
   height: 5px;
   margin-block: 14px 18px;
   background: #36373d;
   mask: linear-gradient(to right, #000 calc(100% - 3px), transparent 0) 0 0 / calc(25% + .75px) 100% repeat-x;
 }
+#developPanel #develop > [role=status] > progress[max="1"] { mask: none }
 #developPanel #develop > [role=status] > progress::-webkit-progress-value { background: var(--signal) }
 #developPanel #develop > [role=status] > progress::-moz-progress-bar { background: var(--signal) }
 #developPanel .develop-checks {

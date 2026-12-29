@@ -9,12 +9,13 @@ pub(super) struct Cursor {
     pub(super) run: String,
     pub(super) claim: String,
     pub(super) revision: String,
+    pub(super) focused: bool,
 }
 
 impl Cursor {
     #[unconfined]
     fn ready(&self, task: &mut Task) -> Res<bool> {
-        let same = task.run == self.run;
+        let same = task.run == self.run && task.workers.focused() == self.focused;
         let owner = task.restart.owner == self.claim;
         let pending = !task.attempt.is_empty() || task.parallel.partner != 0;
         // A concurrent Stop legitimately replaced our idle revision.
@@ -24,7 +25,9 @@ impl Cursor {
             return Ok(false);
         }
         let pinned = gate::tasks::task_idle(same, owner, task.revision == self.revision, task.active, pending);
-        if !gate::tasks::task_phase(pinned, task.status == "running", task.completed, task.phases) {
+        let running = task.status == "running";
+        if !gate::tasks::task_phase(pinned, running, task.completed, task.phases)
+            && !gate::tasks::focused_phase(self.focused, pinned, running, task.completed, task.phases) {
             return Err(CHANGED.to_string());
         }
         Ok(true)

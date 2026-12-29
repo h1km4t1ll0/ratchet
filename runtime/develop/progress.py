@@ -100,6 +100,9 @@ def _report_inputs(rows):
 def public_task(task):
     """Do not publish prompts, drafts, credentials, raw errors or approval identifiers."""
     result = {}
+    focused = type(task.get("phases")) is int and task["phases"] == 1
+    if focused:
+        result["phases"] = 1
     for key in ("completed", "partner", "staged", "callsUsed", "callLimit", "meteredCalls",
                 "reportedTokens", "repairs"):
         if type(task.get(key)) is int:
@@ -107,23 +110,27 @@ def public_task(task):
     if task.get("reviewState") in ("requested", "checking", "repairing", "approved", "rejected"):
         result["reviewState"] = task["reviewState"]
     outline = task.get("outline")
-    if isinstance(outline, list) and len(outline) == 4 and all(_text(s, 160) for s in outline):
+    if not focused and isinstance(outline, list) and len(outline) == 4 and all(_text(s, 160) for s in outline):
         result["outline"] = outline
     if valid_worker_calls(task):
         result["workerCalls"] = task["workerCalls"].copy()
         if "phaseUsage" in task:
             fields = ("callsUsed", "meteredCalls", "reportedTokens")
             result["phaseUsage"] = [{key: row[key] for key in fields} for row in task["phaseUsage"]]
-        if _report_inputs(task.get("dependencies")):
+        if focused and task.get("dependencies") == [[]]:
+            result["dependencies"] = [[]]
+        elif not focused and _report_inputs(task.get("dependencies")):
             result["dependencies"] = [row.copy() for row in task["dependencies"]]
     return result
 
 
 class Progress:
-    def __init__(self, run, goal, files, base, mode, *, watch_chat=False, recheck_of=None):
+    def __init__(self, run, goal, files, base, mode, *, watch_chat=False, recheck_of=None, focused=False):
         self.run = run
         self.data = dict(started=_now(), goal=goal, files=list(files), base=base, mode=mode,
                          branch="hex/" + run.name, stage="starting")
+        if focused:
+            self.data["focused"] = True
         if recheck_of is not None:
             self.data["recheckOf"] = recheck_of
         self.watch_chat = watch_chat

@@ -44,7 +44,7 @@ impl Plan {
     pub(super) fn sequential(phases: usize) -> Plan {
         let mut links = vec![Vec::new()];
         for phase in 2..phases { links.push(vec![phase - 1]); }
-        links.push((1..phases).collect());
+        if phases > 1 { links.push((1..phases).collect()); }
         Plan { links, evidence: Vec::new() }
     }
 

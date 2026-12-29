@@ -207,11 +207,12 @@ export interface Mission {
   log?: string
   canRecheck?: boolean
   verificationInterrupted?: true
+  focused?: true
   recheck?: boolean
   restored?: true
   restoredFrom?: string
   task?: Pick<BackgroundTask, 'completed' | 'reviewState' | 'partner' | 'callsUsed' | 'callLimit' |
-    'meteredCalls' | 'reportedTokens' | 'workerCalls' | 'staged' | 'phaseUsage'>
+    'meteredCalls' | 'reportedTokens' | 'workerCalls' | 'staged' | 'phaseUsage'> & { phases?: number }
   checkStage?: 'prepare' | 'setup' | 'interface' | 'proof' | 'tests'
   revision?: string
   branch?: string
@@ -222,6 +223,7 @@ export interface DevelopmentInfo {
   base: string
   token: string
   files: string[]
+  focusBytes?: Record<string, number>
   busy: boolean
   lowMemory?: boolean
   current: Mission | null

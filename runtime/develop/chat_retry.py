@@ -18,7 +18,7 @@ def failure(folder, run, task, check):
     """Send a fixed stage, never stderr, review text or a host-supplied path."""
     if task.get("reviewState") == "rejected":
         return dict(reason="review")
-    if task.get("reviewState") != "approved" or task.get("completed") != 4 or check not in STAGES:
+    if task.get("reviewState") != "approved" or task.get("completed") != task.get("phases", 4) or check not in STAGES:
         return dict(reason="interrupted")
     # Keep path lookup local and bound to this run. No file contents cross
     # the channel, including when a compiler message quotes the input.
@@ -35,8 +35,7 @@ def failure(folder, run, task, check):
 
 def fingerprint(saved):
     """Reuse the existing checkpoint checksum when crossing the private child pipe."""
-    metadata = dict(version=1, draft=saved.draft, base=saved.base, files=saved.files,
-                    goal=saved.goal, runId=saved.run_id)
+    metadata = recovery.metadata(saved.draft, saved.base, saved.files, saved.goal, saved.run_id, saved.focused)
     return json.loads(recovery._record(metadata, saved.mission, saved.response, saved.diff))["checksum"]
 
 
@@ -68,6 +67,7 @@ def _failed(path, saved, task, proposal):
     elif isinstance(progress, dict) and "recheckOf" in progress:
         raise ValueError("Expected the original mission.")
     if (not isinstance(progress, dict) or progress.get("checkStage") not in STAGES or "revision" in progress
+            or progress.get("focused", False) is not saved.focused
             or any(progress.get(key) != value for key, value in expected.items())):
         raise ValueError("Not a failed verification of this mission.")
     return progress["checkStage"]
@@ -79,11 +79,12 @@ def approved(root, parent, draft, request, *, current=None, reason=None):
 
     saved = recovery.load_at(parent, draft)
     if (not saved.diff or saved.base != request["base"] or saved.files != request["files"]
+            or request.get("focused", False) is not saved.focused
             or saved.goal != request["goal"] or checkout._head(root) != saved.base):
         raise ValueError("The original mission scope changed.")
     sources = {f: checkout._text(checkout._git(root, "cat-file", "blob", f"{saved.base}:{f}").decode())
                for f in saved.files}
-    receipt = saved.restore(develop.request(saved.goal, sources, True))
+    receipt = saved.restore(develop.request(saved.goal, sources, True, focused=saved.focused))
     proposal = develop.parse(receipt["reports"][-1])
     develop._match_locations(sources, proposal["edits"], receipt["sourceCheck"]["edits"])
     checkout._changes(sources, proposal["edits"])

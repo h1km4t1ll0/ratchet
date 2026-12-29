@@ -94,7 +94,8 @@ impl Task {
         if task.prompt.trim().is_empty() || task.prompt.len() > 8192 || task.completed > task.phases
             || ((task.status == "completed") != (task.completed == task.phases))
             || (task.pacing.enabled() && (task.budget.is_none() || (task.completed > 0 && task.plan.is_none())))
-            || !gate::tasks::task_phase(true, true, 0, task.phases) {
+            || (!gate::tasks::task_phase(true, true, 0, task.phases)
+                && !gate::tasks::focused_phase(task.workers.focused(), true, true, 0, task.phases)) {
             return Err("Invalid background task.".to_string());
         }
         task.validate_parallel()?;
@@ -283,7 +284,7 @@ fn launch(mut task: Task, owner: File, automatic: bool, pairing: String) -> Res<
     task.save("running", false, "")?;
     let result = task.render(false);
     let tenant = scope::tenant();
-    let mut cursor = idle::Cursor { run: task.run, claim, revision: task.revision };
+    let mut cursor = idle::Cursor { run: task.run, claim, revision: task.revision, focused: task.workers.focused() };
     std::thread::spawn_detached(move || {
         let _owner = owner;
         let run = cursor.run.clone();
@@ -310,7 +311,8 @@ fn begin(v: &Value, development: bool) -> Res<String> {
         return Err("Enter a task up to 8 KB.".to_string());
     }
     let phases = v.get("phases")?.number()? as usize;
-    if !gate::tasks::task_phase(true, true, 0, phases) {
+    if !gate::tasks::task_phase(true, true, 0, phases)
+        && !gate::tasks::focused_phase(development, true, true, 0, phases) {
         return Err("Choose between 2 and 12 phases.".to_string());
     }
     let _control = control()?;
@@ -352,7 +354,7 @@ fn begin(v: &Value, development: bool) -> Res<String> {
     }
     let task = Task {
         id: id.to_string(), run: fresh_id()?, revision, prompt: prompt.to_string(), phases, completed: 0,
-        workers: workers::Workers::new(development),
+        workers: workers::Workers::new(development, phases),
         status: String::new(), updated: 0, error: String::new(), active: false,
         attempt: String::new(), checkpoint: String::new(), outline: Vec::new(), plan: None, budget: Some(budget), pacing, parallel, review, restart,
     };

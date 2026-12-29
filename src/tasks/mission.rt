@@ -36,7 +36,7 @@ fn reports(task: &Task, transcript: &str) -> Res<Vec<String>> {
         match row.field("role")? {
             "user" => {
                 if open || row.field("taskRun")? != task.run || row.get("phase")?.number()? as usize != index + 1
-                    || row.get("phases")?.number()? != 4 { return Err(CHANGED.to_string()); }
+                    || row.get("phases")?.number()? as usize != task.phases { return Err(CHANGED.to_string()); }
                 open = true;
             }
             "assistant" => {
@@ -58,9 +58,10 @@ fn reports(task: &Task, transcript: &str) -> Res<Vec<String>> {
 }
 
 #[unconfined]
-fn receipt(run: &str, prompt: &str) -> Res<String> {
+fn receipt(run: &str, prompt: &str, focused: bool) -> Res<String> {
     let task = super::current()?;
-    let same = task.id == "mission" && task.run == run && task.prompt == prompt && task.phases == 4;
+    let phases = if focused { 1 } else { 4 };
+    let same = task.id == "mission" && task.run == run && task.prompt == prompt && task.phases == phases;
     let finished = task.status == "completed" && !task.active && task.error.is_empty();
     if !same || !finished { return Err("Development mission did not complete.".to_string()); }
     task.workers.finish(task.review.repairs(), task.review.locally_repaired())?;
@@ -68,9 +69,13 @@ fn receipt(run: &str, prompt: &str) -> Res<String> {
     let proposal = items.last().ok_or_else(|| CHANGED.to_string())?;
     let check = patch::check(proposal)?;
     let matched = task.review.matches_source(proposal, &check)?;
-    if !gate::tasks::mission_release(same, finished, task.review.approved(), matched, task.completed, items.len()) {
-        return Err(CHANGED.to_string());
-    }
+    let approved = task.review.approved();
+    let release = if focused {
+        gate::tasks::focused_release(same, finished, approved, matched, task.completed, items.len())
+    } else {
+        gate::tasks::mission_release(same, finished, approved, matched, task.completed, items.len())
+    };
+    if !release { return Err(CHANGED.to_string()); }
     let reports: Vec<String> = items.iter().map(|text| q(text)).collect();
     let source = format!("{{\"repaired\":{},\"edits\":{}}}", task.review.locally_repaired(), check.edits);
     Ok(format!("{{\"task\":{},\"reports\":[{}],\"sourceCheck\":{source}}}", task.render(false), reports.join(",")))
@@ -86,15 +91,22 @@ pub fn run() -> Res<String> {
     if source.len() > 65536 { return Err("Mission input too large.".to_string()); }
     let input = json::parse(&source)?;
     let prompt = input.field("prompt")?;
-    if !matches!(&input, Value::Object(fields) if fields.len() == 2) || input.get("checkEdits")?.number()? != 1 {
+    let focused = input.get("focused").is_ok();
+    let expected = if focused { 3 } else { 2 };
+    if !matches!(&input, Value::Object(fields) if fields.len() == expected) || input.get("checkEdits")?.number()? != 1
+        || (focused && input.get("focused")?.number()? != 1) {
         return Err("Expected a development prompt with source checks enabled.".to_string());
     }
-    let request = format!("{{\"id\":\"mission\",\"prompt\":{},\"phases\":4,\"parallelism\":2,\"review\":1,\"callLimit\":16}}", q(prompt));
+    let request = if focused {
+        format!("{{\"id\":\"mission\",\"prompt\":{},\"phases\":1,\"parallelism\":1,\"review\":1,\"callLimit\":4}}", q(prompt))
+    } else {
+        format!("{{\"id\":\"mission\",\"prompt\":{},\"phases\":4,\"parallelism\":2,\"review\":1,\"callLimit\":16}}", q(prompt))
+    };
     let started = json::parse(&super::begin(&json::parse(&request)?, true)?)?;
     let run = started.field("runId")?;
     loop {
         if let Ok(_owner) = store::lock_named(OWNER) {
-            return receipt(run, prompt);
+            return receipt(run, prompt, focused);
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
     }

@@ -10,11 +10,11 @@ import { selectQuantity } from '../hex/event-result.js'
 import { missionForm, pinned } from './develop-form.js'
 import { developmentPanel } from './develop-panel.js'
 import { missionBookmark } from './develop-bookmark.js'
-import { advances, canRecheck, evidence, follows, matches, reconnect, terminal, validInfo, type Scope } from './develop-status.js'
+import { advances, callLimit, canRecheck, evidence, follows, matches, phases, reconnect, terminal, validInfo, type Scope } from './develop-status.js'
 
 const unavailable = () => tr('Mission details changed. Reopen to check the latest status.')
 
-function headline({ stage, task, checkStage, recheck }: Mission) {
+function headline({ stage, task, checkStage, recheck, focused }: Mission) {
   if (stage === 'ready') return tr('Rattle checks passed')
   if (stage === 'stopped') return tr('Stopped')
   if (stage === 'stopping') return tr('Stopping…')
@@ -31,6 +31,7 @@ function headline({ stage, task, checkStage, recheck }: Mission) {
   if (stage === 'starting' || !task) return tr('Preparing the mission')
   if (task.reviewState === 'checking') return tr('Reviewing the change')
   if (task.reviewState === 'repairing') return tr('Model review · Correction')
+  if (focused) return task.reviewState === 'approved' ? tr('Preparing the patch') : tr('Implementer')
   if (task.completed === 1 && task.partner === 3) return tr('Source researcher') + ' + ' + tr('Boundary researcher')
   return [tr('Planner'), tr('Source researcher'), tr('Boundary researcher'), tr('Implementer'), tr('Preparing the patch')][task.completed]
 }
@@ -88,15 +89,16 @@ function progress(m: Mission, tenant: string, paused = false) {
   const usage = terminal(m) || paused ? tr('Usage is from the original mission.')
     : tr('Rechecking a saved change. Usage is from the original mission.')
   const results = checks(m, paused)
-  const phases = h(tr('Agent phases'))
+  const label = h(tr('Agent phases'))
   const restored = m.restored && !m.verificationInterrupted ? `<p class="develop-restored">${icon('history', 15)}${h(tr('Recovered from a previous connection. Nothing was restarted.'))}</p>` : ''
   return `${restored}<div class="develop-head">
     <span class="hex" aria-hidden="true" data-pose="${m.stage === 'ready' ? 'found' : 'ready'}"></span>
     <div><h3${m.stage === 'ready' ? ' class="good"' : ''}>${h(paused ? tr('Waiting for an update') : headline(m))}</h3>
-      <span>${phases} · ${count} / 4</span>
-      ${calls == null ? '' : `<span>${tr('Model attempts')} · ${calls} / 16</span>`}
+      ${m.focused ? `<span class="develop-focused">${h(tr('Focused'))}</span>` : ''}
+      <span>${label} · ${count} / ${phases(m)}</span>
+      ${calls == null ? '' : `<span>${tr('Model attempts')} · ${calls} / ${callLimit(m)}</span>`}
       ${m.task ? tokens(m.task) : ''}</div>
-    </div>${results || `<progress aria-label="${phases}" max="4" value="${count}"></progress>`}
+    </div>${results || `<progress aria-label="${label}" max="${phases(m)}" value="${count}"></progress>`}
     ${m.recheck ? `<p>${h(usage)}</p>` : ''}
     ${m.stage === 'stopped' ? stopped(m, tenant) : ''}`
 }
@@ -302,12 +304,13 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
         // Keep the dialog in place. If it shrinks on pointer-up, a second
         // click lands on the backdrop and hides the pending mission.
         goal.readOnly = true
-        required<HTMLFieldSetElement>('fieldset', root).disabled = true
+        for (const group of root.querySelectorAll('fieldset')) group.disabled = true
         start.setAttribute('aria-busy', 'true')
         start.textContent = tr('Preparing the mission')
         try {
           const mission = await api('developStart', {
             id, token: scope.run, base: scope.base, files: scope.files, input: scope.goal, confirmed: true,
+            ...(scope.focused ? { focused: true } : {}),
           })
           if (!matches(mission, scope)) return load(undefined, scope)
           if (!active()) {

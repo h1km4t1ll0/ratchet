@@ -16,6 +16,48 @@ SETTINGS = dict(provider="local", model="fixture", toolProtocol="native", token=
                 tools="list,read,write,edit,move,mkdir,plugin,remember,propose", steps="2")
 
 
+def single_phase_finish(old, new, header, answer):
+    """Mirror the private mission exception in ratchet_private.task_publish."""
+    excluded = {"partner", "held", "staged", "autoResume", "resumeOwner", "resumeConfig",
+                "inspect", "inspectConfig", "reviewPath", "reviewPage", "reviewEvidence",
+                "intervalMinutes", "nextPhaseAt", "outline", "dependencies", "evidence"}
+    if excluded.intersection(old) or old["id"] != "mission" or old["checkpoint"] != "" or old["attempt"] != "":
+        return False
+    if (not re.fullmatch("[0-9a-f]{64}", old["missionSource"])
+            or not re.fullmatch("[0-9a-f]{32}", old["reviewKey"])
+            or not isinstance(old["reviewNote"], str) or not old["reviewNote"].strip()
+            or not isinstance(old["reviewDraft"], str) or not old["reviewDraft"].strip()):
+        return False
+    for key in ("phases", "completed", "parallelism", "callLimit", "repairs", "active"):
+        if type(old[key]) is not int:
+            return False
+    if (old["phases"], old["completed"], old["parallelism"], old["callLimit"]) != (1, 0, 1, 4):
+        return False
+    local = "missionRepair" in old
+    if local and (type(old["missionRepair"]) is not int or old["missionRepair"] != 1 or old["repairs"] != 1):
+        return False
+    if old["repairs"] not in (0, 1):
+        return False
+    drafts = 1 + old["repairs"]
+    calls = [0, 0, 0, drafts, drafts - int(local)]
+    if old["workerCalls"] != calls or any(type(n) is not int for n in old["workerCalls"]):
+        return False
+    usage = {key: old[key] for key in ("callsUsed", "meteredCalls", "reportedTokens")}
+    if (old["phaseUsage"] != [usage] or old["callsUsed"] != sum(calls)
+            or any(type(n) is not int for row in (usage, old["phaseUsage"][0]) for n in row.values())
+            or not 0 <= old["meteredCalls"] <= sum(calls)
+            or not 0 <= old["reportedTokens"] <= old["meteredCalls"] * (2**32 - 1)):
+        return False
+    if (header["content"] != "Phase 1 of 1" or new["revision"] in (old["reviewKey"], old["runId"])
+            or answer["attempt"] in (old["reviewKey"], old["runId"], old["revision"], new["revision"])):
+        return False
+    checkpoint = old["reviewDraft"].lstrip()[:1024]
+    expected = dict(old, status="completed", completed=1, revision=new["revision"], updated=new["updated"],
+                    checkpoint=checkpoint, dependencies=[[]], evidence=[checkpoint])
+    del expected["reviewDraft"]
+    return expected == new
+
+
 class Peer(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -81,6 +123,8 @@ class Peer(BaseHTTPRequestHandler):
                 if not new["revision"] or new["revision"] == old["revision"] or new["completed"] != phase:
                     return "stale"
                 if "held" in new or "staged" in new:
+                    return "stale"
+                if old["phases"] == 1 and (not final or not single_phase_finish(old, new, header, answer)):
                     return "stale"
                 if final:
                     report = old["reviewDraft"]

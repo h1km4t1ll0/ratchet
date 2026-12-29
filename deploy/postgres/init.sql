@@ -157,7 +157,7 @@ DECLARE
   unchanged jsonb; report jsonb; draft text;
   -- Unicode White_Space used by the engine's trim_start before taking a checkpoint.
   whitespace text := U&' \0009\000A\000B\000C\000D\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000';
-  phase_no int; last_line int; chat text;
+  phase_no int; last_line int; chat text; single_phase boolean;
 BEGIN
   IF expected IS NULL OR expected !~ '^[0-9a-f]{32}$' THEN
     RAISE EXCEPTION 'Invalid task revision' USING ERRCODE='22023';
@@ -172,16 +172,36 @@ BEGIN
   IF prior->'revision' IS DISTINCT FROM to_jsonb(expected) THEN RETURN 'stale'; END IF;
   lines := string_to_array(left(batch,-1),chr(10));
   last_line := cardinality(lines);
+  single_phase := reviewed AND (prior->'phases')::text='1';
   IF (right(batch,1)=chr(10) AND strpos(batch,chr(13))=0 AND last_line BETWEEN 3 AND 131
       AND prior @> '{"status":"running","active":0}' AND NOT prior ? 'partner'
       AND jsonb_typeof(prior->'id')='string' AND prior->>'id' ~ '^[A-Za-z0-9_-]{1,64}$'
       AND jsonb_typeof(prior->'runId')='string' AND prior->>'runId' ~ '^[0-9a-f]{32}$'
-      AND (prior->'phases')::text ~ '^([2-9]|1[0-2])$'
-      AND (prior->'completed')::text ~ '^([1-9]|1[01])$') IS NOT TRUE THEN
+      AND (single_phase OR ((prior->'phases')::text ~ '^([2-9]|1[0-2])$'
+        AND (prior->'completed')::text ~ '^([1-9]|1[01])$'))) IS NOT TRUE THEN
     RAISE EXCEPTION 'Invalid publication task' USING ERRCODE='22023';
   END IF;
+  IF single_phase THEN
+    IF (prior @> '{"id":"mission","completed":0,"parallelism":1,"callLimit":4,"checkpoint":""}'
+        AND NOT prior ?| ARRAY['autoResume','resumeOwner','resumeConfig','inspect','inspectConfig','reviewPath',
+          'reviewPage','reviewEvidence','intervalMinutes','nextPhaseAt','outline','dependencies','evidence']
+        AND jsonb_typeof(prior->'missionSource')='string' AND prior->>'missionSource' ~ '^[0-9a-f]{64}$'
+        AND CASE WHEN prior ? 'missionRepair' THEN prior @> '{"missionRepair":1,"repairs":1,"callsUsed":3}'
+              AND prior->'workerCalls'='[0,0,0,2,1]'::jsonb
+            WHEN prior->'repairs'='0'::jsonb THEN prior @> '{"callsUsed":2}' AND prior->'workerCalls'='[0,0,0,1,1]'::jsonb
+            ELSE prior @> '{"repairs":1,"callsUsed":4}' AND prior->'workerCalls'='[0,0,0,2,2]'::jsonb END
+        AND prior->'phaseUsage'=jsonb_build_array(jsonb_build_object('callsUsed',prior->'callsUsed',
+          'meteredCalls',prior->'meteredCalls','reportedTokens',prior->'reportedTokens'))
+        AND prior->'meteredCalls'<=prior->'callsUsed'
+        AND CASE WHEN (prior->'meteredCalls')::text ~ '^[0-4]$' AND (prior->'reportedTokens')::text ~ '^[0-9]{1,11}$'
+            THEN (prior->>'reportedTokens')::bigint <= (prior->>'meteredCalls')::int * 4294967295 END) IS NOT TRUE THEN
+      RAISE EXCEPTION 'Invalid single-phase mission' USING ERRCODE='22023';
+    END IF;
+    -- Seed only the comparison copy. The first approved report creates the whole plan.
+    prior := prior || '{"dependencies":[[]],"evidence":[]}'::jsonb;
+  END IF;
   phase_no := (prior->>'completed')::int + 1;
-  IF (jsonb_array_length(prior->'evidence')=phase_no-1
+  IF NOT single_phase AND (jsonb_array_length(prior->'evidence')=phase_no-1
       AND prior->'evidence'-> -1=prior->'checkpoint') IS NOT TRUE THEN
     RAISE EXCEPTION 'Invalid prior evidence' USING ERRCODE='22023';
   END IF;

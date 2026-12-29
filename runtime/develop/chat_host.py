@@ -4,7 +4,6 @@ import asyncio
 import json
 import os
 from pathlib import Path
-import re
 import secrets
 import signal
 from subprocess import DEVNULL, Popen
@@ -20,31 +19,15 @@ if __name__ == "__main__":
 from artifacts import DRAFT, directory, read_private
 import chat_journal
 import chat_retry
-from checkout import _CREDENTIAL, _FILE_BYTES, _PRIVATE, _SOURCE, _changes, _git, _head, _text
+from chat_scope import _ID, _KEY, _REVISION, _files, _folder, _goal, _matches
+from checkout import _CREDENTIAL, _FILE_BYTES, _changes, _git, _head, _text
 from progress import public_task
 from session import mission_receipt
 
 
-_ID = re.compile(r"[a-zA-Z0-9_-]{1,64}")
-_KEY = re.compile(r"[a-f0-9]{32}")
-_REVISION = re.compile(r"[a-f0-9]{40}")
 _CHECKS = ("prepare", "setup", "interface", "proof", "tests")
 _DIFF_LIMIT = 128 * 1024
 _PR_LIMIT = 32 * 1024
-
-
-def _matches(pattern, text):
-    return isinstance(text, str) and pattern.fullmatch(text) is not None
-
-
-def _files(files):
-    return (isinstance(files, list) and 1 <= len(files) <= 8
-            and all(_matches(_SOURCE, f) and len(f) <= 512 and not _PRIVATE.search(f) for f in files)
-            and len(set(files)) == len(files))
-
-
-def _goal(text):
-    return isinstance(text, str) and text.strip() and "\0" not in text and len(text.encode()) <= 4096
 
 
 def _unique(items):
@@ -63,35 +46,23 @@ def _line(reply):
 
 
 def _base(root, files):
+    from develop import focus_bytes
+
     base = _head(root)
     if not _matches(_REVISION, base):
         raise ValueError("Expected a SHA-1 Git checkout.")
     records = _git(root, "ls-tree", "-rlz", base, "--", *files)
-    found = set()
+    found = {}
     for row in records.split(b"\0")[:-1]:
         fields, name = row.split(b"\t", 1)
         mode, _, _, size = fields.split()
         if mode not in (b"100644", b"100755") or int(size) > _FILE_BYTES:
             raise ValueError("Only ordinary bounded sources are allowed.")
-        found.add(name.decode())
-    if found != set(files):
+        path = name.decode()
+        found[path] = focus_bytes(path, int(size))
+    if found.keys() != set(files):
         raise ValueError("Expected committed Rattle sources.")
-    return base
-
-
-def _folder(root, tenant):
-    if not _matches(_ID, tenant):
-        raise ValueError("Invalid tenant.")
-    folder = root
-    for part in ("build", "chat-develop", tenant):
-        folder = folder / part
-        folder.mkdir(mode=0o700, exist_ok=True)
-        if folder.resolve(strict=True) != folder or not folder.is_dir():
-            raise ValueError("Expected a local development directory.")
-        info = folder.stat()
-        if folder != root / "build" and (info.st_uid != os.getuid() or info.st_mode & 0o077):
-            raise ValueError("Expected a private development directory.")
-    return folder
+    return base, {path: size for path, size in found.items() if size}
 
 
 def worker(root, run, stream):
@@ -103,8 +74,13 @@ def worker(root, run, stream):
         raise ValueError("Oversized development input.")
     data = json.loads(raw, object_pairs_hook=_unique)
     fields = {"tenant", "files", "goal", "base"}
+    options = {}
+    if isinstance(data, dict) and data.get("focused") is True:
+        fields.add("focused")
+        options["focused"] = True
     if (not isinstance(data, dict) or set(data) not in (fields, fields | {"recheckOf", "checkpoint"})
             or not _matches(_REVISION, data["base"]) or not _goal(data["goal"]) or not _files(data["files"])
+            or (options and len(data["files"]) != 1)
             or not DRAFT.fullmatch(run.name) or run.parent != _folder(root, data["tenant"])):
         raise ValueError("Invalid development input.")
     if "recheckOf" in data:
@@ -113,7 +89,7 @@ def worker(root, run, stream):
             raise ValueError("The reviewed checkpoint changed.")
         return develop.recheck(root, run, saved.draft, watch=True, approved=saved)
     develop.propose(root, run, data["files"], data["goal"], "full",
-                    mission=True, watch=True, approved_base=data["base"])
+                    mission=True, watch=True, approved_base=data["base"], **options)
 
 
 def _checked_draft(folder, run, snapshot, diff, checked, original=None):
@@ -132,14 +108,12 @@ def _checked_draft(folder, run, snapshot, diff, checked, original=None):
         if parents != [b"parent " + base.encode()]:
             raise ValueError("Different base revision.")
         sources = {path: _text(_git(checkout, "cat-file", "blob", f"{base}:{path}").decode()) for path in files}
-        prompt = develop.request(snapshot["goal"], sources, True)
+        focused = snapshot.get("focused") is True
+        prompt = develop.request(snapshot["goal"], sources, True, focused=focused)
         calls = checked.get("callsUsed")
-        if type(calls) is not int or not 5 <= calls <= 16:
-            raise ValueError("Invalid mission usage.")
         raw = read_private(folder, "mission.json", 2 * 1024 * 1024)
-        receipt = mission_receipt(raw, prompt, calls)
-        metadata = dict(version=1, draft=run.name, base=base, files=files, goal=snapshot["goal"],
-                        runId=receipt["task"]["runId"])
+        receipt = mission_receipt(raw, prompt, calls, focused=focused)
+        metadata = recovery.metadata(run.name, base, files, snapshot["goal"], receipt["task"]["runId"], focused)
         response = read_private(folder, "response.json", 512 * 1024)
         proposal = develop.parse(receipt["reports"][-1])
         if original is not None:
@@ -177,9 +151,14 @@ def _checked_draft(folder, run, snapshot, diff, checked, original=None):
 
 
 class Job:
-    def __init__(self, root, tenant, chat, token, base, files, goal, original=None, *, previous=None, resume=None):
+    def __init__(self, root, tenant, chat, token, base, files, goal, original=None, *,
+                 previous=None, resume=None, focused=False):
         self.chat = chat
         self.request = dict(run=token, base=base, files=files.copy(), goal=goal)
+        if original is not None:
+            focused = original.focused
+        if focused:
+            self.request["focused"] = True
         self.stopping = False
         self.disconnected = resume is not None and resume.record["exit"] == 130
         self.result = None
@@ -197,6 +176,8 @@ class Job:
         self.run = Path(tempfile.mkdtemp(dir=_folder(root, tenant), prefix="draft-"))
         self.ticket = chat_journal.Ticket.claim(self.run, tenant, chat, token, original, previous)
         payload = dict(tenant=tenant, goal=goal, files=files, base=base)
+        if focused:
+            payload["focused"] = True
         if original is not None:
             self.request["recheck"] = True
             payload.update(recheckOf=original.draft, checkpoint=chat_retry.fingerprint(original))
@@ -233,15 +214,18 @@ class Job:
         snapshot = json.loads(read_private(folder, "progress.json", 2 * 1024 * 1024), object_pairs_hook=_unique)
         branch = "hex/" + self.run.name
         if (not isinstance(snapshot, dict) or snapshot.get("branch") != branch or snapshot.get("mode") != "full"
+                or snapshot.get("focused") is not self.request.get("focused")
                 or (snapshot.get("recheckOf") != self.original.draft if self.original else "recheckOf" in snapshot)
                 or any(snapshot.get(key) != self.request[key] for key in ("base", "files", "goal"))):
             raise ValueError("Different draft.")
         details = {}
-        # A saved progress task already has its private fields (including phases) removed.
-        # Restore the fixed phase count solely to validate the optional per-phase counters.
+        # Full snapshots omit phases for compatibility. Focused snapshots retain the single phase.
+        phases = 1 if self.request.get("focused") else 4
         task = snapshot.get("task")
         if isinstance(task, dict):
-            details["task"] = public_task(dict(task, phases=4))
+            if type(task.get("phases", 4)) is not int or task.get("phases", 4) != phases:
+                raise ValueError("Different mission profile.")
+            details["task"] = public_task(dict(task, phases=phases))
             details["task"].pop("outline", None)
         stage = snapshot.get("stage")
         check = snapshot.get("checkStage")
@@ -261,7 +245,7 @@ class Job:
         revision = snapshot.get("revision")
         checked = details.get("task", {})
         if (self.stopping or exit_code != 0 or stage != "ready" or not _matches(_REVISION, revision)
-                or revision == self.request["base"] or checked.get("completed") != 4
+                or revision == self.request["base"] or checked.get("completed") != phases
                 or checked.get("reviewState") != "approved"):
             if exit_code and stage == "stopped" and not self.stopping:
                 details.update(chat_retry.failure(folder, self.run, checked, check))
@@ -318,7 +302,7 @@ class Host:
         self.pair = pair
 
     def _info(self, chat):
-        base = _base(self.root, self.files)
+        base, limits = _base(self.root, self.files)
         current = None
         if self.job is not None and self.job.child is not None:
             if self.job.chat == chat:
@@ -340,8 +324,10 @@ class Host:
         now = time.monotonic()
         self.pending = {key: item for key, item in self.pending.items() if item[2] > now}
         token = secrets.token_hex(16)
-        self.pending[chat] = token, base, now + 120
+        self.pending[chat] = token, base, now + 120, limits
         info = dict(base=base, files=list(self.files), busy=busy, token=token, current=current)
+        if limits:
+            info["focusBytes"] = limits.copy()
         if self.low_memory:
             info["lowMemory"] = True
         return info
@@ -395,7 +381,11 @@ class Host:
 
     def _start(self, chat, request, expires):
         approval = self.pending.get(chat)
-        if (set(request) != {"op", "id", "base", "token", "files", "input", "confirmed"}
+        focused = request.get("focused") is True
+        fields = {"op", "id", "base", "token", "files", "input", "confirmed"}
+        if focused:
+            fields.add("focused")
+        if (set(request) != fields
                 or request["confirmed"] is not True or not approval or request["token"] != approval[0]
                 or request["base"] != approval[1] or time.monotonic() >= approval[2]):
             raise Refused("Review and confirm the current development request.")
@@ -403,12 +393,14 @@ class Host:
         files = request["files"]
         if not _files(files) or not set(files).issubset(self.files) or not _goal(request["input"]):
             raise Refused("Choose approved files and enter a goal up to 4096 bytes.")
+        if focused and (len(files) != 1 or len(request["input"].encode()) > approval[3].get(files[0], 0)):
+            raise Refused("Choose one file and a goal that fit the focused mission.")
         if self.job and self.job.poll() is None:
             raise Refused("A development mission is already running.")
         if (_head(self.root) != approval[1] or time.monotonic() >= approval[2]
                 or time.time_ns() // 1_000_000 >= expires):
             raise Refused("Review the current source revision and confirm again.")
-        self.job = Job(self.root, self.tenant, chat, approval[0], approval[1], files, request["input"])
+        self.job = Job(self.root, self.tenant, chat, approval[0], approval[1], files, request["input"], focused=focused)
         return self._status()
 
     def _request(self, request, expires):

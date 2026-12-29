@@ -12,134 +12,17 @@ import sys
 import tempfile
 import time
 
+if __package__:
+    from .mission_receipts import MISSION_WORKERS, _text, _unique_fields, mission_receipt, profile, valid_worker_calls
+else:
+    # This file can be loaded directly by path from an isolated Python process.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from mission_receipts import MISSION_WORKERS, _text, _unique_fields, mission_receipt, profile, valid_worker_calls
 
 TOOLS = "list,read,search"
 ASK_SECONDS = 600
 # Allow all 16 turns to run sequentially at the engine's four-minute limit.
 MISSION_SECONDS = 4200
-# Fixed receipt order, independent of the model's phase titles.
-MISSION_WORKERS = (
-    ("Planner", 4),
-    ("Source researcher", 4),
-    ("Boundary researcher", 4),
-    ("Implementer", 2),
-    ("Reviewer", 2),
-)
-
-
-def _unique_fields(pairs):
-    fields = dict(pairs)
-    if len(fields) != len(pairs):
-        raise ValueError("Duplicate mission receipt field.")
-    return fields
-
-
-def _text(value, limit):
-    return isinstance(value, str) and bool(value.strip()) and len(value.encode()) <= limit
-
-
-def _source_check(check):
-    """Validate the receipt shape before matching the ranges against the committed tree."""
-    if (not isinstance(check, dict) or set(check) != {"repaired", "edits"}
-            or type(check["repaired"]) is not bool
-            or not isinstance(check["edits"], list) or not 1 <= len(check["edits"]) <= 32):
-        return False
-    ranges = {}
-    for edit in check["edits"]:
-        if not isinstance(edit, dict) or set(edit) != {"path", "start", "end", "line"}:
-            return False
-        path, start, end, line = edit["path"], edit["start"], edit["end"], edit["line"]
-        if (not _text(path, 512) or not re.fullmatch(r"src/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.rt", path)
-                or any(type(n) is not int for n in (start, end, line))
-                or not 0 <= start < end <= 65536 or not 1 <= line <= start + 1):
-            return False
-        spans = ranges.setdefault(path, [])
-        if any(start < high and end > low for low, high in spans):
-            return False
-        spans.append((start, end))
-    return True
-
-
-def _phase_usage(task, workers):
-    """Reconcile the optional four-phase breakdown with the five development roles."""
-    if "phaseUsage" not in task:
-        return True
-    usage = task["phaseUsage"]
-    fields = {"callsUsed", "meteredCalls", "reportedTokens"}
-    if (type(task.get("phases")) is not int or task["phases"] != 4
-            or not isinstance(usage, list) or len(usage) != task["phases"]
-            or any(type(task.get(key)) is not int for key in fields)):
-        return False
-    # Implementation, correction and independent review share the last phase.
-    expected = workers[:3] + [sum(workers[3:])]
-    for row, calls in zip(usage, expected):
-        if (not isinstance(row, dict) or row.keys() != fields
-                or any(type(row[key]) is not int for key in fields)
-                or row["callsUsed"] != calls or not 0 <= row["meteredCalls"] <= calls
-                or not 0 <= row["reportedTokens"] <= row["meteredCalls"] * (2**32 - 1)):
-            return False
-    return all(sum(row[key] for row in usage) == task[key] for key in fields)
-
-
-def valid_worker_calls(task):
-    """Reconcile a live worker snapshot, including roles that have not started yet."""
-    counts = task.get("workerCalls")
-    return (isinstance(counts, list) and len(counts) == len(MISSION_WORKERS)
-            and all(type(n) is int and 0 <= n <= limit for n, (_, limit) in zip(counts, MISSION_WORKERS))
-            and type(task.get("callsUsed")) is int and sum(counts) == task["callsUsed"]
-            and _phase_usage(task, counts))
-
-
-def _finished_workers(task, repairs, source_repaired):
-    # Earlier checked engines recorded only the total. Never infer a split.
-    if "workerCalls" not in task:
-        return "phaseUsage" not in task
-    if not valid_worker_calls(task):
-        return False
-    planner, source, boundary, implementer, reviewer = task["workerCalls"]
-    return (min(planner, source, boundary) >= 1 and implementer == 1 + repairs
-            and reviewer == 1 + repairs - int(source_repaired))
-
-
-def _approved(task, prompt, calls, source_repaired):
-    # Accept only public fields from a completed, reviewed four-phase task.
-    required = dict(id="mission", prompt=prompt, phases=4, completed=4, status="completed",
-                    reviewState="approved", parallelism=2, callLimit=16, callsUsed=calls)
-    extra = {"runId", "repairs", "reviewNote", "reviewKey", "updated", "error",
-             "meteredCalls", "reportedTokens", "dependencies", "outline", "workerCalls", "phaseUsage"}
-    if not isinstance(task, dict) or set(task) - required.keys() - extra:
-        return False
-    for key, value in required.items():
-        if type(task.get(key)) is not type(value) or task[key] != value:
-            return False
-    run = task.get("runId")
-    repairs = task.get("repairs")
-    note = task.get("reviewNote")
-    # A failed local match consumes the one correction. The initial reviewer
-    # call is skipped, but a fresh verdict is still required on the revision.
-    minimum = 6 if source_repaired else 7 if repairs else 5
-    return (isinstance(run, str) and re.fullmatch(r"[a-f0-9]{32}", run)
-            and type(repairs) is int and repairs in (0, 1)
-            and (not source_repaired or repairs == 1)
-            and minimum <= calls <= 16 and task.get("error", "") == ""
-            and _finished_workers(task, repairs, source_repaired)
-            and _text(note, 512) and not re.search(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", note))
-
-
-def mission_receipt(raw, prompt, calls):
-    try:
-        result = json.loads(raw.decode(), object_pairs_hook=_unique_fields)
-        if isinstance(result, dict) and set(result) == {"task", "reports", "sourceCheck"}:
-            reports = result["reports"]
-            check = result["sourceCheck"]
-            if (isinstance(reports, list) and len(reports) == 4
-                    and all(_text(report, 65536) for report in reports)
-                    and _source_check(check)
-                    and _approved(result["task"], prompt, calls, check["repaired"])):
-                return result
-    except (ValueError, RecursionError):
-        pass
-    raise RuntimeError("Could not confirm the approved mission and its provider requests.")
 
 
 def check_stage(path: Path, sources=None):
@@ -392,13 +275,16 @@ class HexSession:
             self.close()
             raise
 
-    def _terminal_error(self, prompt):
+    def _terminal_error(self, prompt, focused=False):
         # A nonzero exit alone proves nothing. Read the one-shot database
         # before teardown and preserve the original error on any uncertainty.
         try:
             self._check_bridge()
             task = self._api("taskStatus", timeout=5)
             if (not isinstance(task, dict) or task.get("id") != "mission" or task.get("prompt") != prompt
+                    or (focused and any(type(task.get(k)) is not int or task[k] != v
+                                        for k, v in profile(True).items()))
+                    or (not focused and task.get("phases") == 1)
                     or not valid_worker_calls(task)):
                 return None
             if (task.get("status") == "failed" and task.get("reviewState") == "rejected"
@@ -409,22 +295,25 @@ class HexSession:
                     return MissionRejected(task, calls)
             elif (task.get("status") in ("failed", "stopped", "interrupted")
                   and task.get("reviewState") in ("requested", "checking", "repairing")
-                  and task.get("phases") == 4 and type(task.get("completed")) is int
-                  and 0 <= task["completed"] < 4 and isinstance(task.get("runId"), str)
+                  and task.get("phases") == (1 if focused else 4) and type(task.get("completed")) is int
+                  and 0 <= task["completed"] < task["phases"] and isinstance(task.get("runId"), str)
                   and re.fullmatch(r"[a-f0-9]{32}", task["runId"])):
                 return MissionStopped(task)
         except (OSError, RuntimeError, ValueError, RecursionError):
             pass
         return None
 
-    def mission(self, prompt: str) -> dict:
-        """Run one reviewed mission and preserve the engine's four reports in order."""
+    def mission(self, prompt: str, *, focused=False) -> dict:
+        """Run one reviewed mission and preserve the engine's reports in order."""
         if not self._ready or self.steps != 4 or self.calls:
             raise RuntimeError("A mission requires a fresh session with a four-step limit.")
         if not _text(prompt, 8192):
             raise ValueError("Supply a mission prompt of up to 8 KiB.")
         # Older engines reject unknown fields before dispatching any model call.
-        request = json.dumps({"prompt": prompt, "checkEdits": 1}, ensure_ascii=False) + "\n"
+        fields = {"prompt": prompt, "checkEdits": 1}
+        if focused:
+            fields["focused"] = 1
+        request = json.dumps(fields, ensure_ascii=False) + "\n"
         # Consume this session before dispatch. A lost response cannot tell us
         # how many calls were made or which reports reached the database.
         self._ready = False
@@ -434,7 +323,7 @@ class HexSession:
                 raw = self._compose("exec", "-T", "engine", "/app/bin/ratchet", "develop-mission",
                                     data=request.encode(), timeout=MISSION_SECONDS)
             except _MissionExit:
-                failure = self._terminal_error(prompt)
+                failure = self._terminal_error(prompt, focused)
                 if failure is not None:
                     # The disposable database disappears on close. A viewer
                     # failure must never replace a confirmed mission failure.
@@ -447,7 +336,7 @@ class HexSession:
                 raise
             calls = self._usage()
             self._check_bridge()
-            receipt = mission_receipt(raw, prompt, calls)
+            receipt = mission_receipt(raw, prompt, calls, focused=focused)
             self.calls = calls
             return receipt
         except BaseException:

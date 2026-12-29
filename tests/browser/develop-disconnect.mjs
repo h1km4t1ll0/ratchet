@@ -79,6 +79,9 @@ export async function checkDisconnect(page, { id, info, changes, draft, open, cl
       { ...restored, goal: 'Replacement' },
       { ...restored, base: 'e'.repeat(40) },
       { ...restored, files: [info.files[1]] },
+      // Matching source and run identity cannot change the approved route.
+      { ...restored, focused: true, task: { ...task, phases: 1, completed: 1, callLimit: 4, callsUsed: 2,
+        workerCalls: [0, 0, 0, 1, 1] } },
       { ...failed, goal: 'Replacement' },
     ]) {
       refusal = candidate !== restored

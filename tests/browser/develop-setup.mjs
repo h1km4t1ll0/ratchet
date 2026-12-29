@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { base } from './fixture.mjs'
+import { checkFocused } from './develop-focused.mjs'
 
 // Stub the clipboard before opening the dialog. Never read or replace
 // anything on the real clipboard, including when a check fails.
@@ -215,4 +216,5 @@ export async function checkMissionDraft(page, { open, close, dialog, fits, draft
   } finally {
     await page.unroute(base + '/api', handler)
   }
+  await checkFocused(page, { open, close, dialog, fits, draft, typed, info, changes })
 }

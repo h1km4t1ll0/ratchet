@@ -44,10 +44,13 @@ fn validate(v: &Value) -> Res<()> {
         "developRecheck" => fields.len() == 4 && key(v.field("run")?, 32) && confirmed(v, "confirmed"),
         "developStart" => {
             let goal = v.field("input")?;
-            fields.len() == 7 && confirmed(v, "confirmed") && !goal.trim().is_empty()
+            let files = v.get("files")?;
+            let profile = fields.len() == 7 || (fields.len() == 8 && confirmed(v, "focused")
+                && matches!(files, Value::Array(items) if items.len() == 1));
+            profile && confirmed(v, "confirmed") && !goal.trim().is_empty()
                 && goal.len() <= 4096 && !goal.contains('\0')
                 && key(v.field("base")?, 40) && key(v.field("token")?, 32)
-                && selection(v.get("files")?)
+                && selection(files)
         }
         _ => false,
     };

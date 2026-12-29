@@ -29,10 +29,11 @@ interface Progress {
 
 const count = (n: number, max: number) => Number.isSafeInteger(n) && n >= 0 && n <= max
 
-function validTotals(p: Progress) {
-  return reviews.includes(p.review) && count(p.completed, 4) && [0, 3].includes(p.partner) && [0, 3].includes(p.staged) &&
-    count(p.calls, 16) && count(p.metered, p.calls) && count(p.tokens, p.metered * 0xffffffff) &&
-    (p.stage !== 'ready' || (p.completed === 4 && p.review === 'approved'))
+function validTotals(p: Progress, focused = false) {
+  const phases = focused ? 1 : 4
+  return reviews.includes(p.review) && count(p.completed, phases) && [0, 3].includes(p.partner) && [0, 3].includes(p.staged) &&
+    count(p.calls, focused ? 4 : 16) && count(p.metered, p.calls) && count(p.tokens, p.metered * 0xffffffff) &&
+    (p.stage !== 'ready' || (p.completed === phases && p.review === 'approved'))
 }
 
 function validWorkers(w: number[], calls: number) {
@@ -84,10 +85,11 @@ function checkLabel(p: Progress) {
   return p.stage === 'stopped' ? tr('Stopped') : tr('Checks pending')
 }
 
-function roleStatus(p: Progress, i: number) {
-  const phase = i + 1
+function roleStatus(p: Progress, i: number, focused: boolean) {
+  const phase = focused && i === 3 ? 1 : i + 1
   if (i === 4 && p.review === 'approved') return ['saved', tr('Approved')]
   if (i === 4 && p.review === 'rejected') return ['stopped', tr('Rejected')]
+  if (focused && i === 3 && ['checking', 'approved'].includes(p.review)) return ['saved', tr('Saved')]
   if (phase <= p.completed) return ['saved', tr('Saved')]
   if (p.stage === 'stopped') return ['stopped', tr('Stopped')]
   if (p.stage === 'stopping') return ['stopping', tr('Stopping…')]
@@ -99,11 +101,11 @@ function roleStatus(p: Progress, i: number) {
   return ['queued', tr('Queued')]
 }
 
-function phaseSpend(p: Progress, roles: string[]) {
+function phaseSpend(p: Progress, roles: string[], focused = false) {
   if (!p.usage || !p.metered) return ''
   const rows = p.usage.map(({ callsUsed, meteredCalls, reportedTokens }, i) => {
     if (!callsUsed) return ''
-    const label = h(i === 3 ? roles[3] + ' + ' + roles[4] : roles[i])
+    const label = h(focused || i === 3 ? roles[3] + ' + ' + roles[4] : roles[i])
     const amount = meteredCalls ? reportedTokens.toLocaleString(locale) : '—'
     const coverage = meteredCalls < callsUsed ? ' (' + meteredCalls + ' / ' + callsUsed + ')' : ''
     const bar = meteredCalls && p.tokens ? `<progress max="${p.tokens}" value="${reportedTokens}" aria-hidden="true"></progress>` : ''
@@ -112,9 +114,11 @@ function phaseSpend(p: Progress, roles: string[]) {
   return rows + (p.metered < p.calls ? `<small>${tr('Fractions show how many attempts reported tokens.')}</small>` : '')
 }
 
-function agents(p: Progress, roles: string[]) {
-  const rows = roles.map((name, i) => {
-    const [state, label] = roleStatus(p, i)
+function agents(p: Progress, roles: string[], focused = false) {
+  const offset = focused ? 3 : 0
+  const rows = roles.slice(offset).map((name, index) => {
+    const i = index + offset
+    const [state, label] = roleStatus(p, i, focused)
     const calls = p.workers ? `<b>${p.workers[i]} / ${limits[i]}</b>` : ''
     return `<li data-state="${state}">
       <span class="hex-node">${state === 'saved' ? icon('check', 14) : icon(['route', 'search', 'shield', 'edit', 'eye'][i], 15)}</span>
@@ -126,17 +130,19 @@ function agents(p: Progress, roles: string[]) {
 
 // Project only public counters and role states. A malformed optional breakdown
 // must not discard the independently validated agent budgets in the dialog.
-function missionSample(m?: Pick<Mission, 'stage' | 'task'>) {
+function missionSample(m?: Pick<Mission, 'stage' | 'task' | 'focused'>) {
   const t = m?.task
-  if (!m || !t || (t.callLimit != null && t.callLimit !== 16)) return
+  if (!m || !t || (t.callLimit != null && t.callLimit !== (m.focused ? 4 : 16))) return
   const p: Progress = {
     stage: m.stage, mode: 'full', check: '', completed: t.completed, review: t.reviewState ?? '',
     partner: t.partner ?? 0, staged: t.staged ?? 0, calls: t.callsUsed ?? 0, workers: null,
     metered: t.meteredCalls ?? 0, tokens: t.reportedTokens ?? 0,
   }
-  if (!validTotals(p)) return
+  if (!validTotals(p, m.focused)) return
   if (t.workerCalls && t.callsUsed != null && validWorkers(t.workerCalls, p.calls)) p.workers = t.workerCalls
-  if (t.reportedTokens != null && p.metered && validUsage(p, t.phaseUsage)) p.usage = t.phaseUsage
+  // Focused chat receipts have one reconciled usage row. Shared viewer
+  // packets always use the original four-phase validation above.
+  if (t.reportedTokens != null && p.metered && (m.focused || validUsage(p, t.phaseUsage))) p.usage = t.phaseUsage
   return p
 }
 
@@ -157,7 +163,7 @@ function disclosure(panel: HTMLElement, label: string, html: string, fallback: H
   }
 }
 
-export function showMissionProgress(root: HTMLElement, mission?: Pick<Mission, 'stage' | 'task'>) {
+export function showMissionProgress(root: HTMLElement, mission?: Pick<Mission, 'stage' | 'task' | 'focused'>) {
   const p = missionSample(mission)
   if (!root.firstElementChild) {
     if (!p) return
@@ -166,8 +172,8 @@ export function showMissionProgress(root: HTMLElement, mission?: Pick<Mission, '
   }
   const roles = roleNames()
   const list = required('.hex-roles', root)
-  disclosure(list, tr('Phases'), p ? agents(p, roles) : '', root)
-  disclosure(required('.hex-usage', root), tr('Usage by phase'), p ? phaseSpend(p, roles) : '',
+  disclosure(list, tr('Phases'), p ? agents(p, roles, mission?.focused) : '', root)
+  disclosure(required('.hex-usage', root), tr('Usage by phase'), p ? phaseSpend(p, roles, mission?.focused) : '',
     p ? required('summary', list) : root)
 }
 

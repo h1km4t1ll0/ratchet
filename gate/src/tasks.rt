@@ -69,6 +69,26 @@ pub fn mission_release(same: bool, finished: bool, approved: bool, matched: bool
     same && finished && approved && matched && completed == 4 && reports == 4
 }
 
+/// Only a private development run can start a single implementation
+/// phase. Publication still needs an independent source-matched verdict.
+#[total]
+pub fn focused_phase(development: bool, same: bool, running: bool, completed: usize, phases: usize) -> bool
+    ensures { result ≡ (((development && same) && running) && (eqb completed 0 && eqb phases 1)) }
+    ensures scoped { result ≡ true → (development && same) ≡ true }
+    ensures first { result ≡ true → (eqb completed 0 && eqb phases 1) ≡ true }
+{
+    development && same && running && completed == 0 && phases == 1
+}
+
+#[total]
+pub fn focused_release(same: bool, finished: bool, approved: bool, matched: bool, completed: usize, reports: usize) -> bool
+    ensures { result ≡ ((((same && finished) && approved) && matched) && (eqb completed 1 && eqb reports 1)) }
+    ensures reviewed { result ≡ true → ((same && approved) && matched) ≡ true }
+    ensures complete { result ≡ true → (eqb completed 1 && eqb reports 1) ≡ true }
+{
+    same && finished && approved && matched && completed == 1 && reports == 1
+}
+
 /// A worker may request a phase only for its own live task. All budgets
 /// are checked again after loading a record, including after a restart.
 #[total]

@@ -46,6 +46,8 @@ run_group() {
         -v "$PWD/tests/develop_bridge.py:/suite/develop_bridge.py:ro" \
         -v "$PWD/tests/develop_mission.py:/suite/develop_mission.py:ro" \
         -v "$PWD/tests/mission_workers.py:/suite/mission_workers.py:ro" \
+        -v "$PWD/tests/mission_focused.py:/suite/mission_focused.py:ro" \
+        -v "$PWD/runtime/develop/mission_receipts.py:/suite/develop_host/mission_receipts.py:ro" \
         -v "$PWD/runtime/develop/artifacts.py:/suite/develop_host/artifacts.py:ro" \
         -v "$PWD/runtime/develop/failures.py:/suite/develop_host/failures.py:ro" \
         -v "$PWD/runtime/develop/session.py:/suite/develop_host/session.py:ro" \

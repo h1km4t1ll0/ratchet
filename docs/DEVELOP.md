@@ -20,15 +20,15 @@ Repeat `--file` for up to eight existing Rattle files under `src/`. Each file ca
 On the Compose host, start Ratchet and choose which committed Rattle files this tenant may share with Codex. The pairing below lets tenant admins request draft edits to either or both files. Use a trusted SHA-1 checkout. Keep the bridge running.
 
 ```sh
-./ratchet codex --develop src/tasks/restart.rt src/tasks/review.rt
+./ratchet codex --develop src/tasks/outline.rt src/tasks/review.rt
 ```
 
 1. Type a goal in the composer, such as “Make the missing-review error explain how to retry.” Open **+ → Develop with Hex**. If the bridge is offline, copy the example command, adjust the file paths on the host and choose **Check status**. For a named tenant, the example includes its `RATCHET_TENANT` value.
 2. If the bridge is connected and another provider is active, **Select model** opens the [model picker](CODEX.md#connect) with Codex selected. Confirm the change only if all chats and scheduled tasks in this workspace should use Codex. The dialog returns to the goal, the pinned Git revision and the available files. Select only the files needed for this change.
 3. Check the goal size and choose **Start mission**. The limit is 4,096 UTF-8 bytes after trimming surrounding whitespace. If the two-minute confirmation expires or the source revision changes, the open dialog refreshes the available files and keeps your edits. Review the revision, select files again and confirm. Closing the dialog discards those edits and leaves the chat draft untouched.
-   Hex has up to 16 Codex calls, including independent review. The development session gets copies of the selected files and the goal. It has a separate database and no access to the tenant’s chat history.
+   Check the call limit before confirming. [Focused](#one-small-file) uses up to 4 calls for a single file. **Full research** uses up to 16. The development session gets copies of the selected files and the goal. It has a separate database and no access to the tenant’s chat history.
 4. Follow progress beside the conversation on wide screens. On a smaller screen, close the panel to keep chatting. Closing the panel leaves the mission running. Choose **Hex development → Show progress** in the sidebar to return from another conversation, even if the original chat was empty. The shortcut survives a reload in the same tab. In a new tab, reopen **Develop with Hex** in the original chat. Choose **Stop** to cancel. A stop cannot undo a model call already sent. Switching chats or selecting read-only mode closes the panel.
-5. Open **Usage by phase** for the reported token breakdown and **Phases** for the five roles. The fourth agent phase includes implementation and review. After review, the panel lists the model's decision, the Rattle proof and verdict, and offline tests separately. Both checks show **Passed** only after the host confirms the verified draft. **Not confirmed** means the panel has no final result for that check.
+5. Open **Usage by phase** for the reported token breakdown and **Phases** for the roles. Implementation and review share one phase, the only phase in Focused mode and the fourth in Full research. After review, the panel lists the model's decision, the Rattle proof and verdict, and offline tests separately. Both checks show **Passed** only after the host confirms the verified draft. **Not confirmed** means the panel has no final result for that check.
 6. After review, Rattle proof, executable verdict and offline tests, open **View diff** to compare the changed lines. Use **PR draft** to read or copy the local description and verification notes. The host checks these against the saved proposal and committed changes. Diffs larger than 128 KiB, drafts larger than 32 KiB and drafts with recognized credential patterns stay on the host. Review the generated `PR.md` and `change.diff` in `build/chat-develop/<tenant>/<draft-ID>/`. The branch name after `hex/` gives the draft ID. Publishing and installation require separate decisions.
 
 If a mission stops before verification finishes, the panel distinguishes cancellation, rejected review, setup, proof, test failures and interruption. For a failed proof, inspect the displayed `checks.log` on the host. Compiler output can include source text and stays private. The previous attempt can still count toward your Codex allowance.
@@ -58,6 +58,19 @@ If the bridge shuts down during setup, proof or offline tests, it asks the worke
 Each tenant keeps a private reference to its latest attempt in `build/chat-develop/<tenant>/last-mission.json`. Starting a new attempt replaces that reference before the worker starts. The host checks the original approval, source revision and result again before showing it. A new connection issues fresh controls. Older drafts remain on disk.
 
 The tab remembers the account, tenant, chat ID and original run ID for the shortcut. It fetches the result only when you open it. Signing out clears the shortcut.
+
+## One small file
+
+Choose **Focused** when you can describe the fix and point to one file. Chat selects this mode when the entire committed file, the goal and the instructions fit in 8,192 UTF-8 bytes. Changing the selection or goal can make a focused draft too large. Shorten it or explicitly choose **Full research** to use the larger budget.
+
+```sh
+./ratchet develop --focused --file src/tasks/outline.rt \
+  "Reject plan titles longer than 120 UTF-8 bytes. Keep the existing Unicode checks."
+```
+
+The implementer sees the whole file. Ratchet checks each proposed edit against the original text. A separate reviewer then checks the proposal. Neither role can call tools. A clean proposal uses two calls. A source mismatch can use a third call for a correction. If the reviewer objects, a correction and a fresh review take four calls in total. The two paths share one correction. A second failure ends the mission.
+
+Focused missions always require the Rattle theorem, executable verdict and offline tests before a draft is ready. Follow progress in chat. The standalone viewer flags and interface-only checks are unavailable with `--focused`. Rechecking a saved change retains the original mode and makes no model calls.
 
 ## Give the change a research and review pass
 

@@ -10,6 +10,7 @@ from threading import Event
 import codex_bridge
 from background_tasks import EngineFixture, SETTINGS
 from mission_workers import WorkerChecks
+from mission_focused import FocusedChecks
 
 
 PROMPT = "Review example.rt and propose a correction.\nKeep the café label."
@@ -38,7 +39,7 @@ def anchor(edit, source):
     return dict(path=edit["path"], start=start, end=start + len(old), line=raw[:start].count(b"\n") + 1)
 
 
-class DevelopMission(WorkerChecks, EngineFixture):
+class DevelopMission(FocusedChecks, WorkerChecks, EngineFixture):
     def launch(self):
         # EngineFixture supplies the HTTP peer. Only the CLI owns the task.
         self.env["RATCHET_KEY"] = codex_bridge.KEY
@@ -88,7 +89,10 @@ class DevelopMission(WorkerChecks, EngineFixture):
         self.assertEqual(result.returncode, 0, result.stderr)
         receipt = json.loads(result.stdout)
         self.assertEqual(set(receipt), {"task", "reports", "sourceCheck"})
-        self.assert_worker_receipt(receipt)
+        if request.get("focused") == 1:
+            self.assert_focused_receipt(receipt)
+        else:
+            self.assert_worker_receipt(receipt)
         return receipt
 
     def test_source_checks_cannot_be_omitted_or_disabled(self):

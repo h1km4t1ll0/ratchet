@@ -161,6 +161,19 @@ class DevelopBridge(EngineFixture):
         self.assertNotIn(self.pair_id, str(self.db.records))
         self.assertNotIn(TOKEN, str(self.db.records))
 
+    def test_focused_start_must_be_explicit_and_limited_to_one_file(self):
+        self.connect()
+        start = dict(START, focused=True, files=FILES[:1])
+        self.api(**start, reject=True)
+        self.api("connection", provider="codex", model="", token="")
+        for ticket in (VIEWER, OPERATOR, OTHER, ""):
+            self.api(**start, ticket=ticket, reject=True)
+        for bad in (dict(START, focused=True), dict(start, confirmed=False), dict(start, path=FILES[1]),
+                    dict(start, files=[]), *(dict(start, focused=v) for v in (False, 1, None, "true"))):
+            self.api(**bad, reject=True)
+        self.assertEqual(self.frames, [])
+        self.exchange(start, dict(data=dict(MISSION, files=FILES[:1], focused=True)))
+
     def test_permissions_are_checked_before_the_host_receives_any_request(self):
         self.connect()
         self.api("connection", provider="codex", model="", token="")

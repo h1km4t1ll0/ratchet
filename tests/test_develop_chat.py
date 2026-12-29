@@ -132,7 +132,8 @@ class Host(unittest.TestCase):
         self.assertEqual(self.host.handle(dict(pair=PAIR, tenant=TENANT, ping=True)), dict(pair=PAIR, ok=True))
         info = self.info()
         self.assertRegex(info["token"], "^[a-f0-9]{32}$")
-        self.assertEqual(info, dict(base=self.base, files=FILES, busy=False, token=info["token"], current=None))
+        self.assertEqual(info, dict(base=self.base, files=FILES, busy=False, token=info["token"], current=None,
+                                    focusBytes={path: 4096 for path in FILES}))
         job = self.ask(start(info))
         self.assertEqual(job, dict(run=info["token"], base=self.base, files=FILES[:1], goal=GOAL, stage="starting"))
         self.assertEqual(self.payload, dict(tenant=TENANT, goal=GOAL, files=FILES[:1], base=self.base))
