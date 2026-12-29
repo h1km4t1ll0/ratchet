@@ -45,6 +45,22 @@ dialog:has(#develop) > .row:first-child {
   height: clamp(74px, 12dvh, 128px);
   max-height: 40dvh;
 }
+#develop textarea[aria-invalid="true"] { border-color: #ff9a94 }
+#develop .develop-size {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  margin: -3px 0 15px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--dim);
+}
+#develop #goalError { color: #ffafa8 }
+#develop #goalError:empty { display: none }
+#develop #goalSize { margin-inline-start: auto }
+#develop .develop-confirm { color: #ffc499; margin-bottom: 12px }
 #develop fieldset {
   margin: 0;
   padding: 0;

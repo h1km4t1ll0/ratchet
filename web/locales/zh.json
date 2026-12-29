@@ -467,6 +467,8 @@
   "Every hour": "每小时",
   "Link copied": "已复制链接",
   "What should change?": "要修改什么？",
+  "Shorten the goal to 4,096 bytes.": "请将目标描述缩短至 4,096 字节以内。",
+  "Review the files again before starting.": "开始前请再次检查文件。",
   "Version history": "版本历史",
   "No previous versions.": "暂无历史版本。",
   "Restore": "恢复",

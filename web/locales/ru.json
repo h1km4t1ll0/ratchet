@@ -467,6 +467,8 @@
   "Every hour": "Каждый час",
   "Link copied": "Ссылка скопирована",
   "What should change?": "Что изменить?",
+  "Shorten the goal to 4,096 bytes.": "Сократите описание цели до 4 096 байт.",
+  "Review the files again before starting.": "Перед запуском ещё раз проверьте файлы.",
   "Version history": "История версий",
   "No previous versions.": "Предыдущих версий нет.",
   "Restore": "Восстановить",

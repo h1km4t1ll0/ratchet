@@ -467,6 +467,8 @@
   "Every hour": "Jede Stunde",
   "Link copied": "Link kopiert",
   "What should change?": "Was ändern?",
+  "Shorten the goal to 4,096 bytes.": "Kürze die Zielbeschreibung auf höchstens 4.096 Byte.",
+  "Review the files again before starting.": "Prüfe die Dateien vor dem Start noch einmal.",
   "Version history": "Versionsverlauf",
   "No previous versions.": "Keine früheren Versionen.",
   "Restore": "Wiederherstellen",

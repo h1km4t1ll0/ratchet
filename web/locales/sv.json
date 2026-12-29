@@ -467,6 +467,8 @@
   "Every hour": "Varje timme",
   "Link copied": "Länk kopierad",
   "What should change?": "Vad ska ändras?",
+  "Shorten the goal to 4,096 bytes.": "Korta ned målbeskrivningen till högst 4 096 byte.",
+  "Review the files again before starting.": "Kontrollera filerna igen innan du startar.",
   "Version history": "Versionshistorik",
   "No previous versions.": "Inga tidigare versioner.",
   "Restore": "Återställ",

@@ -102,3 +102,117 @@ export async function checkBridgePicker(page, { open, close, dialog, fits, draft
     await page.unroute(base + '/api', handler)
   }
 }
+
+// Keep the editor text when an approval expires, but never carry file
+// selections or the old token into the refreshed request.
+export async function checkMissionDraft(page, { open, close, dialog, fits, draft, typed, info, changes }) {
+  const url = page.url()
+  const id = new URL(url).hash.split('/').at(-1)
+  const lookup = { op: 'developInfo', id }
+  const expired = 'Review and confirm the current development request.'
+  const replacement = 'src/tasks/retry.rt'
+  const refreshed = { ...info, token: '9'.repeat(32), base: '8'.repeat(40), files: [info.files[1], replacement] }
+  const boundary = '雪 '.repeat(1023) + 'done'
+  const edited = '  Review the retry path 🔍\n\n  Keep </textarea><img data-fake> literal.\t  '
+  const request = ({ token, base }, files) => ({
+    op: 'developStart', id, token, base, files, input: edited.trim(), confirmed: true,
+  })
+  const first = request(info, info.files)
+  const second = request(refreshed, [replacement])
+  const calls = []
+  let current = info
+  let refusal = expired
+  const handler = async route => {
+    const req = route.request().postDataJSON()
+    if (!req.op.startsWith('develop')) return route.fallback()
+    calls.push(req)
+    if (req.op === 'developInfo') return route.fulfill({ json: { data: current } })
+    if (req.op !== 'developStart') return route.fulfill({ json: { error: 'Unexpected operation' } })
+    if (req.token !== refreshed.token) {
+      current = refreshed
+      return route.fulfill({ json: { error: refusal } })
+    }
+    return route.fulfill({ json: { data: {
+      run: req.token, base: req.base, files: req.files, goal: req.input, stage: 'starting',
+    } } })
+  }
+  const goal = dialog.locator('#develop textarea')
+  const box = name => dialog.getByRole('checkbox', { name, exact: true })
+  const start = dialog.getByRole('button', { name: 'Start mission', exact: true })
+  const limit = dialog.getByText('Shorten the goal to 4,096 bytes.', { exact: true })
+  const review = dialog.getByText('Review the files again before starting.', { exact: true })
+  await page.route(base + '/api', handler)
+  try {
+    await open()
+    assert.equal(await goal.inputValue(), typed)
+    for (const file of info.files) await box(file).check()
+    await goal.fill(' \n\t ')
+    assert.ok(await start.isDisabled())
+    assert.equal(Buffer.byteLength(boundary, 'utf8'), 4096)
+    await goal.fill(boundary)
+    assert.ok(await start.isEnabled())
+    assert.ok(await limit.isHidden())
+    await goal.fill(boundary + '!')
+    assert.equal(await goal.inputValue(), boundary + '!')
+    assert.ok(await start.isDisabled(), '4,097 UTF-8 bytes must block submission')
+    assert.ok(await limit.isVisible())
+    await fits()
+    await goal.fill(edited)
+    assert.ok(await limit.isHidden())
+    assert.ok(await start.isEnabled())
+    // Scripted clicks cannot approve sharing source. The main launch
+    // scenario separately exercises two trusted pointer clicks.
+    await start.evaluate(el => { el.click(); el.click() })
+    assert.ok(await start.isEnabled())
+    assert.deepEqual(calls, [lookup])
+    for (refusal of [expired, 'Review the current source revision and confirm again.', 'Source changed']) {
+      if (refusal !== expired) {
+        await close()
+        current = info
+        calls.length = 0
+        await open()
+        assert.equal(await goal.inputValue(), typed)
+        for (const file of info.files) await box(file).check()
+        await goal.fill(edited)
+      }
+      await start.click()
+      if (refusal === 'Source changed') {
+        await dialog.getByText(refusal, { exact: true }).waitFor()
+        assert.deepEqual(calls, [lookup, first])
+        await dialog.getByRole('button', { name: 'Check status', exact: true }).click()
+      }
+      await review.waitFor()
+      assert.deepEqual(calls, [lookup, first, lookup])
+      assert.equal(await draft.inputValue(), typed)
+      assert.equal(await goal.inputValue(), edited)
+      assert.equal(await dialog.locator('[data-fake],input:checked').count(), 0)
+      assert.equal(await dialog.locator('.develop-pin code').textContent(), refreshed.base)
+      assert.equal(await box(info.files[0]).count(), 0)
+      for (const file of refreshed.files) assert.ok(await box(file).isVisible())
+      assert.ok(await start.isDisabled())
+      await fits()
+    }
+    await box(replacement).check()
+    assert.ok(await start.isEnabled())
+    assert.deepEqual(calls, [lookup, first, lookup])
+    await start.click()
+    await dialog.getByRole('button', { name: 'Stop', exact: true }).waitFor()
+    await close()
+    assert.deepEqual(calls, [lookup, first, lookup, second])
+
+    current = info
+    await open()
+    assert.equal(await goal.inputValue(), typed)
+    assert.ok(await review.isHidden() && await limit.isHidden())
+    assert.equal(await dialog.locator('input:checked').count(), 0)
+    assert.ok(await start.isDisabled())
+    await close()
+    assert.deepEqual(calls, [lookup, first, lookup, second, lookup])
+    assert.deepEqual(changes, [])
+    assert.equal(await draft.inputValue(), typed)
+    assert.equal(page.url(), url)
+    console.log('PASS  mission editor enforces UTF-8 limits and keeps the goal without renewing consent')
+  } finally {
+    await page.unroute(base + '/api', handler)
+  }
+}

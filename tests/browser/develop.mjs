@@ -4,7 +4,7 @@ import { checkRecheck } from './develop-recheck.mjs'
 import { checkBookmark } from './develop-bookmark.mjs'
 import { checkFit, checkPanel } from './develop-panel.mjs'
 import { checkPanelActions } from './develop-interactions.mjs'
-import { checkBridgeCommand, checkBridgePicker, checkConnected } from './develop-setup.mjs'
+import { checkBridgeCommand, checkBridgePicker, checkConnected, checkMissionDraft } from './develop-setup.mjs'
 
 export async function checkDevelop(page) {
   const size = page.viewportSize()
@@ -123,6 +123,7 @@ export async function checkDevelop(page) {
     await checkBridgeCommand(page, { open, dialog, fits }, 'default')
     disconnected = false
     await checkBridgePicker(page, { open, close, dialog, fits, draft, typed, model, changes })
+    await checkMissionDraft(page, { open, close, dialog, fits, draft, typed, info, changes })
     await page.setViewportSize({ width: 1280, height: 800 })
     info.busy = true
     await open()
@@ -227,7 +228,7 @@ export async function checkDevelop(page) {
     start = 'accepted'
     await open()
     await choose()
-    await submit.evaluate(el => { el.click(); el.click() })
+    await submit.dblclick()
     const stop = button('Stop')
     await stop.waitFor()
     assert.deepEqual(changes.splice(0), [startRequest()])

@@ -467,6 +467,8 @@
   "Every hour": "毎時",
   "Link copied": "リンクをコピーしました",
   "What should change?": "何を変更しますか？",
+  "Shorten the goal to 4,096 bytes.": "目標の説明を 4,096 バイト以内に短くしてください。",
+  "Review the files again before starting.": "開始前にファイルをもう一度確認してください。",
   "Version history": "バージョン履歴",
   "No previous versions.": "以前のバージョンはありません。",
   "Restore": "復元",

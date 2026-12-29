@@ -7,6 +7,7 @@ import { icon } from '../art.js'
 import { h, ib } from '../controls.js'
 import { required, find, errorMessage } from '../dom.js'
 import { selectQuantity } from '../hex/event-result.js'
+import { missionForm, pinned } from './develop-form.js'
 import { developmentPanel } from './develop-panel.js'
 import { missionBookmark } from './develop-bookmark.js'
 import { advances, canRecheck, evidence, follows, matches, reconnect, terminal, validInfo, type Scope } from './develop-status.js'
@@ -32,10 +33,6 @@ function headline({ stage, task, checkStage, recheck }: Mission) {
   if (task.reviewState === 'repairing') return tr('Model review · Correction')
   if (task.completed === 1 && task.partner === 3) return tr('Source researcher') + ' + ' + tr('Boundary researcher')
   return [tr('Planner'), tr('Source researcher'), tr('Boundary researcher'), tr('Implementer'), tr('Preparing the patch')][task.completed]
-}
-
-function pinned(base: string) {
-  return `<div class="develop-pin">${tr('Pinned revision')}<code>${h(base)}</code></div>`
 }
 
 function tokens({ meteredCalls: measured, reportedTokens: count, callsUsed: calls }: NonNullable<Mission['task']>) {
@@ -194,20 +191,6 @@ function outcome(m: Mission, result: HTMLElement, active: () => boolean, notice:
   }
 }
 
-function choices(info: DevelopmentInfo) {
-  const files = info.files.map(path => `<label><input type="checkbox" autocomplete="off"><code>${h(path)}</code></label>`)
-  return `<label>${tr('What should change?')}<textarea rows="3" autocomplete="off"></textarea></label>
-    <fieldset><legend>${tr('Allowed files')}</legend><div>${files.join('')}</div></fieldset>
-    ${pinned(info.base)}
-    <div id="developConsent">
-      <p>${icon('send', 16)}${tr('Codex receives only your goal and the files you select. Up to 16 model calls.')}</p>
-      <p>${icon('shield', 16)}${tr('Hex runs full checks on a private draft. Your checkout stays unchanged.')}</p>
-      ${info.lowMemory === true ? `<p class="develop-memory">${tr('Docker has less than 3 GiB of memory. A Rattle proof may fail after you spend Codex calls. Consider increasing Docker memory first.')}</p>` : ''}
-    </div>
-    <div class="develop-actions"><button type="button" class="primary" aria-describedby="developConsent" disabled>
-      ${icon('play', 16)}${tr('Start mission')}</button></div>`
-}
-
 export function development(app: Workspace, readOnly: () => boolean, chooseCodex: (selected: () => void) => void,
     leaveTask: () => void) {
   const panel = developmentPanel(app.modal)
@@ -225,6 +208,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
       hash === location.hash && !!composer?.isConnected && !composer.closest('[inert]')
     if (!composer || !allowed() || modal.open || panel.focus()) return
     const draft = composer.value
+    let edited: string | undefined
     leaveTask()
     const root = document.createElement('section')
     root.id = 'develop'
@@ -242,7 +226,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
       root.innerHTML = `<div role="status">${content}</div>`
       if (retry) {
         root.insertAdjacentHTML('beforeend', `<button type="button" class="secondary">${icon('refresh')}${tr('Check status')}</button>`)
-        required('button', root).onclick = () => load()
+        required('button', root).onclick = () => load(previousRun)
       }
     }
 
@@ -280,7 +264,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
 
     async function load(previous?: string, recover?: Scope, retry = false) {
       if (!active()) return
-      message(h(tr('Checking availability…')))
+      if (!root.querySelector('[aria-busy="true"]')) message(h(tr('Checking availability…')))
       const unknown = retry ? tr('Retry unconfirmed. Check status before trying again.') : unconfirmed
       let info: DevelopmentInfo
       try {
@@ -305,23 +289,22 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
     }
 
     function edit(info: DevelopmentInfo) {
-      root.innerHTML = choices(info)
-      const goal = required<HTMLTextAreaElement>('textarea', root)
-      goal.value = draft
-      const boxes = [...root.querySelectorAll<HTMLInputElement>('input')]
-      const selected = () => info.files.filter((_, n) => boxes[n].checked)
-      const start = required<HTMLButtonElement>('.primary', root)
-      const update = () => { start.disabled = !goal.value.trim() || !selected().length }
-      goal.oninput = update
-      for (const box of boxes) box.onchange = update
-      if (!matchMedia('(pointer: coarse)').matches) goal.focus({ preventScroll: true })
-      start.onclick = async () => {
-        if (!active() || !root.contains(start) || start.disabled || sending) return
-        const scope = { run: info.token, base: info.base, goal: goal.value.trim(), files: selected() }
-        if (!scope.goal || !scope.files.length) return
+      const { start, goal, selection } = missionForm(root, info, draft, edited)
+      start.onclick = async event => {
+        if (!event.isTrusted || !active() || !root.contains(start) || start.disabled || sending) return
+        const scope = selection()
+        if (!scope) return
+        // Keep only text inside this dialog. A refresh obtains a new token,
+        // revision and file list and requires a fresh selection.
+        edited = goal.value
         if (app.state.config.provider !== 'codex') return connected()
         sending = start.disabled = true
-        message(h(tr('Preparing the mission')))
+        // Keep the dialog in place. If it shrinks on pointer-up, a second
+        // click lands on the backdrop and hides the pending mission.
+        goal.readOnly = true
+        required<HTMLFieldSetElement>('fieldset', root).disabled = true
+        start.setAttribute('aria-busy', 'true')
+        start.textContent = tr('Preparing the mission')
         try {
           const mission = await api('developStart', {
             id, token: scope.run, base: scope.base, files: scope.files, input: scope.goal, confirmed: true,
@@ -336,6 +319,10 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
           if (!active()) return
           if (!(error instanceof Refusal)) return load(undefined, scope)
           if (/bridge offline|Codex disconnected/i.test(error.reason)) return setup()
+          // Both refusals happen before a worker can start. Refresh only
+          // the available scope, never resubmit a goal or replay consent.
+          if (error.reason === 'Review and confirm the current development request.' ||
+              error.reason === 'Review the current source revision and confirm again.') return load(previousRun)
           message(h(error.message), true)
         } finally {
           sending = false

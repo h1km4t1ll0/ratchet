@@ -467,6 +467,8 @@
   "Every hour": "Her saat",
   "Link copied": "Bağlantı kopyalandı",
   "What should change?": "Ne değişsin?",
+  "Shorten the goal to 4,096 bytes.": "Hedef açıklamasını en fazla 4.096 bayt olacak şekilde kısaltın.",
+  "Review the files again before starting.": "Başlamadan önce dosyaları yeniden gözden geçirin.",
   "Version history": "Sürüm geçmişi",
   "No previous versions.": "Önceki sürüm yok.",
   "Restore": "Geri yükle",

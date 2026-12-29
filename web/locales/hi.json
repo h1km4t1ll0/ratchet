@@ -467,6 +467,8 @@
   "Every hour": "हर घंटे",
   "Link copied": "लिंक कॉपी हुआ",
   "What should change?": "क्या बदलें?",
+  "Shorten the goal to 4,096 bytes.": "लक्ष्य का विवरण छोटा करके 4,096 बाइट तक सीमित करें।",
+  "Review the files again before starting.": "शुरू करने से पहले फ़ाइलें फिर से जाँचें।",
   "Version history": "संस्करण इतिहास",
   "No previous versions.": "कोई पिछला संस्करण नहीं है।",
   "Restore": "बहाल करें",
