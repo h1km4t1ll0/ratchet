@@ -1,0 +1,130 @@
+#develop .pr-title {
+  display: block;
+  margin: 14px 0 10px;
+  font-size: 15px;
+  line-height: 1.4;
+  font-weight: 580;
+  text-wrap: pretty;
+}
+/* Let the panel handle the scroll. Raw Markdown keeps its own text view. */
+#develop .develop-pr [role=region]:has(.pr-report) {
+  max-height: none;
+  overflow: visible;
+}
+#develop .develop-pr[open]:has(.pr-report) + dl,
+#developPanel[data-expanded] #develop .pr-title { display: none }
+#developPanel[data-expanded] #develop .pr-report {
+  max-width: 80ch;
+  margin-inline: auto;
+}
+#develop .develop-pr .develop-copy button[aria-pressed] {
+  padding-inline: 8px;
+  gap: 6px;
+}
+#develop .develop-pr .develop-copy button[aria-pressed=true] {
+  color: var(--hot);
+  background: #ff95501a;
+}
+#develop .develop-pr textarea[readonly] {
+  display: block;
+  width: 100%;
+  min-height: min(30dvh, 300px);
+  margin: 0;
+  font: 13px/1.6 ui-monospace, monospace;
+}
+#develop .pr-report {
+  container-type: inline-size;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#develop .pr-report > span.pr-label {
+  font-size: 12px;
+  font-weight: 530;
+  color: var(--dim);
+}
+#develop .pr-report > span.pr-label + span.pr-label::before {
+  content: " / ";
+  opacity: .6;
+}
+#develop .pr-report h4 {
+  color: #f3f4f6;
+  margin: 7px 0 8px;
+  font-size: 1.22em;
+  letter-spacing: -.015em;
+  line-height: 1.34;
+  text-wrap: pretty;
+}
+#develop .pr-report :is(h4, .pr-description) { white-space: pre-wrap }
+#develop .pr-report h5 {
+  font-size: 1em;
+  font-weight: 600;
+  color: #f4f4f6;
+  margin: 20px 0 9px;
+  padding-top: 15px;
+  border-top: 1px solid #ffffff1a;
+}
+#develop .pr-field {
+  border-inline-start: 2px solid #ffffff20;
+  padding: 3px 0 3px 10px;
+  color: #bcc1ca;
+  font-size: .94em;
+  font-variant-numeric: tabular-nums;
+}
+#develop .pr-field code,
+#develop .pr-note code {
+  background: none;
+  padding: 0;
+  font-size: .96em;
+  white-space: normal;
+}
+#develop .pr-note { margin: 8px 0 }
+#develop .pr-note:last-child { color: var(--dim); margin-bottom: 0 }
+#develop .pr-report [role=table] {
+  margin-block: 14px;
+  border: 1px solid #ffffff1a;
+  border-radius: 9px;
+  font-size: .94em;
+  line-height: 1.36;
+  font-variant-numeric: tabular-nums;
+  --columns: 1.4fr 1fr 1fr;
+}
+#develop .pr-report [data-cols="5"] { --columns: 1.7fr .9fr .7fr 1fr 1.2fr }
+#develop .pr-report [role=row] {
+  display: grid;
+  grid-template-columns: var(--columns);
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  text-align: end;
+}
+#develop .pr-report [role=row]:first-child {
+  border-radius: 8px 8px 0 0;
+  color: #b7bdc6;
+  background: #ffffff09;
+  font-size: .94em;
+}
+#develop .pr-report [role=row]:not(:first-child) { border-top: 1px solid #ffffff10 }
+#develop .pr-report [role=row] > span:first-child { text-align: start }
+#develop .pr-report [role=rowheader] { font-weight: 550; color: #eceef2 }
+@container (max-width: 470px) {
+  #develop .pr-report [data-cols="5"] [role=row]:first-child {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    padding: 0;
+  }
+  #develop .pr-report [data-cols="5"] [role=row] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    text-align: start;
+  }
+  #develop .pr-report [data-cols="5"] [role=rowheader] { grid-column: 1 / -1 }
+  #develop .pr-report [data-cols="5"] [role=cell]::before {
+    display: block;
+    content: attr(data-label);
+    color: var(--dim);
+    font-size: 11px;
+    margin-bottom: 2px;
+  }
+}

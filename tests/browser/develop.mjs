@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { base, checkpoint, state } from './fixture.mjs'
+import { checkReview, copyDraft } from './develop-review.mjs'
 import { checkRecheck } from './develop-recheck.mjs'
 import { checkBookmark } from './develop-bookmark.mjs'
 import { checkFit, checkPanel, checkResearchers, openFromChat } from './develop-panel.mjs'
@@ -337,6 +338,7 @@ export async function checkDevelop(page) {
     await page.setViewportSize({ width: 1280, height: 800 })
     await fits()
     await close()
+    await checkReview(page, { info, result, open, close, dialog, fits })
     const multi = diff + 'diff --git a/' + second + ' b/' + second + '\nindex 12345..67890 100644\n' +
       '--- a/' + second + '\n+++ b/' + second + '\n@@ -5,3 +5,4 @@ fn run() {\n unchanged\n---\n-old\n+++\n+new\n+' +
       'long'.repeat(120) + '\n\\ No newline at end of file\n'
@@ -466,35 +468,5 @@ export async function checkDevelop(page) {
     await page.setViewportSize(size)
     await page.evaluate(lang => lang === null ? localStorage.removeItem('ratchet.language')
       : localStorage.setItem('ratchet.language', lang), language)
-  }
-}
-
-// Keep the real clipboard out of this fixture, including on failure.
-async function copyDraft(page, preview, expected) {
-  const copy = preview.getByRole('button', { name: 'Copy text', exact: true })
-  const value = preview.getByRole('region', { name: 'PR draft', exact: true })
-  await page.evaluate(() => {
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
-      writes: [], async writeText(text) { this.writes.push(text) },
-    } })
-  })
-  const writes = () => page.evaluate(() => navigator.clipboard.writes)
-  try {
-    await preview.locator('summary').press('Enter')
-    assert.equal(await value.textContent(), expected)
-    await copy.evaluate(el => el.click())
-    await value.evaluate(el => { el.textContent = 'Different text' })
-    await copy.click()
-    assert.deepEqual(await writes(), [])
-    await value.evaluate((el, text) => { el.textContent = text }, expected)
-    await copy.click()
-    assert.deepEqual(await writes(), [expected])
-    await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw Error('private clipboard error') } })
-    await copy.press('Enter')
-    await page.waitForFunction(() => getSelection()?.toString().includes('Local draft'))
-    assert.doesNotMatch(await page.locator('#toast').innerText(), /private clipboard/)
-    assert.deepEqual(await writes(), [expected])
-  } finally {
-    await page.evaluate(() => { delete navigator.clipboard })
   }
 }

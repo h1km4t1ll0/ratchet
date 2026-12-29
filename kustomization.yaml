@@ -112,6 +112,7 @@ configMapGenerator:
       - web/styles/develop.css
       - web/styles/develop-setup.css
       - web/styles/develop-panel.css
+      - web/styles/develop-review.css
       - web/styles/inside.css
       - web/styles/locale.css
       - web/styles/memory.css
