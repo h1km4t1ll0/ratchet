@@ -713,6 +713,7 @@
   "PR draft": "PR-utkast",
   "Changed files": "Ändrade filer",
   "View diff": "Visa ändringar",
+  "Download patch": "Ladda ned patch",
   "Open the private draft on the host to review the full diff.": "Öppna det privata utkastet på värddatorn för att granska alla ändringar.",
   "Hex development": "Utveckling med Hex",
   "Local viewer": "Lokal vy",

@@ -713,6 +713,7 @@
   "PR draft": "Чернетка PR",
   "Changed files": "Змінені файли",
   "View diff": "Переглянути зміни",
+  "Download patch": "Завантажити патч",
   "Open the private draft on the host to review the full diff.": "Відкрийте приватну чернетку на хості, щоб переглянути всі зміни.",
   "Hex development": "Розробка з Хексом",
   "Local viewer": "Локальна панель",

@@ -38,6 +38,8 @@ The proof row shows which part of Rattle is running. It checks the gate contract
 
 Open **View diff** or **PR draft**, then choose **Expand review** in the panel header. On wider screens, the two columns beside the patch show line numbers before and after the edit. Press **Escape** once to return to the panel and again to return to chat. Expanding a draft uses the existing result and spends no model calls.
 
+Choose **Download patch** inside **View diff** to save the complete Git patch locally. The filename includes the first 12 characters of the draft revision. Ratchet uses the verified text already in the panel, including the Git headers and original line endings. Downloading leaves the checkout unchanged. Keep the patch private if it contains sensitive source code.
+
 The panel clock shows elapsed time at the worker's last update. A worker sends an update at least every six seconds during normal operation. If the bridge receives no update for 30 seconds, the panel flags the delay and keeps checking. The worker may still be running. Reopening a saved result shows its recorded duration. Retrying verification starts a new clock.
 
 If a mission stops before verification finishes, the panel distinguishes cancellation, rejected review, setup, proof, test failures and interruption. For a failed proof, inspect the displayed `checks.log` on the host. Compiler output can include source text and stays private. The previous attempt can still count toward your Codex allowance.

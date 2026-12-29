@@ -713,6 +713,7 @@
   "PR draft": "PR taslağı",
   "Changed files": "Değiştirilen dosyalar",
   "View diff": "Farkları göster",
+  "Download patch": "Yamayı indir",
   "Open the private draft on the host to review the full diff.": "Tüm farkları incelemek için ana makinedeki özel taslağı açın.",
   "Hex development": "Hex ile geliştirme",
   "Local viewer": "Yerel görüntüleyici",

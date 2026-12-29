@@ -31,6 +31,7 @@ const paths: Record<string, string> = {
   arrow: 'M12 19V5m-6 6 6-6 6 6',
   stop: 'M6 6h12v12H6z',
   down: 'M6 9l6 6 6-6',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4',
   close: 'M6 6l12 12M6 18 18 6',
   panel: 'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM9 4v16',
   memory: 'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0',

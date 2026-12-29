@@ -1,8 +1,51 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { base } from './fixture.mjs'
 
 const key = 'ratchet.development'
 const note = 'Recovered from a previous connection. Nothing was restarted.'
+
+const patchButton = root => root.getByRole('button', { name: 'Download patch', exact: true })
+
+async function checkPatchDownload(page, panel, restored) {
+  const diff = panel.locator('.develop-diff[open]')
+  const button = patchButton(diff)
+  const requests = []
+  const listen = request => { if (/^https?:/.test(request.url())) requests.push(request.url()) }
+  const spy = await page.evaluateHandle(() => {
+    const Native = window.Blob
+    let count = 0
+    window.Blob = class extends Native {
+      constructor(...args) { super(...args); count++ }
+    }
+    return { count: () => count, restore() { window.Blob = Native } }
+  })
+  page.on('request', listen)
+  try {
+    assert.ok(await button.isVisible())
+    await button.evaluate(el => el.click())
+    assert.equal(await spy.evaluate(s => s.count()), 0, 'synthetic clicks must not create a patch')
+    // Alter the reviewed text without replacing any highlighted lines.
+    const extra = await diff.locator('pre').evaluateHandle(el => el.appendChild(document.createTextNode('+different\n')))
+    await button.click()
+    assert.equal(await spy.evaluate(s => s.count()), 0, 'changed review text must not create a patch')
+    await extra.evaluate(node => node.remove())
+    await extra.dispose()
+    const [file] = await Promise.all([page.waitForEvent('download'), button.click()])
+    try {
+      assert.equal(file.suggestedFilename(), 'ratchet-' + restored.revision.slice(0, 12) + '.patch')
+      assert.deepEqual(readFileSync(await file.path()), Buffer.from(restored.diff, 'utf8'))
+    } finally {
+      await file.delete()
+    }
+    assert.equal(await spy.evaluate(s => s.count()), 1)
+    assert.deepEqual(requests, [], 'downloading a reviewed patch must stay local')
+  } finally {
+    page.off('request', listen)
+    await spy.evaluate(s => s.restore())
+    await spy.dispose()
+  }
+}
 
 // Both disclosures have been opened from the chat. The review should
 // move the existing dialog, preserving the original content and controls.
@@ -52,6 +95,8 @@ async function checkExpandedReview(page, panel, restored, fits) {
     await normal()
     await expand.press('Enter')
     await expanded()
+    await checkPatchDownload(page, panel, restored)
+    await retained()
     await page.setViewportSize({ width: 320, height: 550 })
     await expanded()
     await page.keyboard.press('Escape')
@@ -102,6 +147,8 @@ export async function checkBookmark(page, fixture) {
     assert.deepEqual(reads.slice(before), [{ op: 'developInfo', id }])
   }
   const restored = { ...ready('d'.repeat(32)), restored: true, restoredFrom: original.run }
+  restored.revision = 'abcdef012345' + restored.revision.slice(12)
+  restored.diff = restored.diff.replace('-err\n', '-err · 雪\r\n')
   Object.assign(restored.task, { meteredCalls: 6, reportedTokens: 1234 })
   await page.goto(base + '/#/chats/' + other)
   await reloadQuietly()
@@ -112,6 +159,7 @@ export async function checkBookmark(page, fixture) {
   await dialog.getByRole('button', { name: 'Stop', exact: true }).waitFor()
   assert.equal(await dialog.getByText(note).count(), 0)
   assert.ok(await expand.isHidden())
+  assert.ok(await patchButton(panel).isHidden())
   await close()
 
   // The host changes the control ID on each connection. Only a revalidated
@@ -125,6 +173,7 @@ export async function checkBookmark(page, fixture) {
   assert.equal(await dialog.locator('.develop-pr [role=region]').textContent(), restored.pr)
   assert.equal(await read(), saved)
   const beforeLinks = reads.length
+  assert.ok(await patchButton(panel).isHidden())
   await expand.click()
   assert.ok(await panel.locator('.develop-diff[open] pre').isVisible())
   await page.keyboard.press('Escape')
@@ -162,6 +211,12 @@ export async function checkBookmark(page, fixture) {
   await dialog.getByText(note, { exact: true }).waitFor()
   assert.equal(await panel.locator('.develop-diff,.develop-pr').count(), 0)
   assert.ok(await expand.isHidden())
+  assert.equal(await patchButton(panel).count(), 0)
+  await close()
+  info.current = { ...restored, diff: undefined }
+  await open()
+  await panel.locator('.develop-pr').waitFor()
+  assert.equal(await patchButton(panel).count(), 0)
   await close()
 
   const failed = { ...original, run: 'e'.repeat(32), restored: true, restoredFrom: '9'.repeat(32), task: restored.task,
@@ -172,6 +227,7 @@ export async function checkBookmark(page, fixture) {
   assert.equal(await page.locator('#feed .greeting h1').innerText(), 'Verification failed')
   assert.equal(await page.locator('#feed [data-jump=diff], #feed [data-jump=pr]').count(), 0)
   assert.ok(await expand.isHidden())
+  assert.equal(await patchButton(panel).count(), 0)
   await close()
   await page.setViewportSize({ width: 320, height: 550 })
   await reloadQuietly()

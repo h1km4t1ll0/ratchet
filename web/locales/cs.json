@@ -713,6 +713,7 @@
   "PR draft": "Návrh PR",
   "Changed files": "Změněné soubory",
   "View diff": "Zobrazit změny",
+  "Download patch": "Stáhnout patch",
   "Open the private draft on the host to review the full diff.": "Všechny změny si můžete prohlédnout po otevření soukromého konceptu na hostiteli.",
   "Hex development": "Vývoj s Hexem",
   "Local viewer": "Místní přehled",

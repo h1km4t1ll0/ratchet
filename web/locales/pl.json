@@ -713,6 +713,7 @@
   "PR draft": "Wersja robocza PR",
   "Changed files": "Zmienione pliki",
   "View diff": "Pokaż zmiany",
+  "Download patch": "Pobierz łatkę",
   "Open the private draft on the host to review the full diff.": "Otwórz prywatny szkic na hoście, aby przejrzeć wszystkie zmiany.",
   "Hex development": "Programowanie z Hexem",
   "Local viewer": "Widok lokalny",

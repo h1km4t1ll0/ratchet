@@ -713,6 +713,7 @@
   "PR draft": "Concept-PR",
   "Changed files": "Gewijzigde bestanden",
   "View diff": "Wijzigingen bekijken",
+  "Download patch": "Patch downloaden",
   "Open the private draft on the host to review the full diff.": "Open het privéconcept op de host om alle wijzigingen te bekijken.",
   "Hex development": "Ontwikkelen met Hex",
   "Local viewer": "Lokale weergave",

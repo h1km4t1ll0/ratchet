@@ -713,6 +713,7 @@
   "PR draft": "PR の下書き",
   "Changed files": "変更したファイル",
   "View diff": "差分を表示",
+  "Download patch": "パッチをダウンロード",
   "Open the private draft on the host to review the full diff.": "差分全体を確認するには、ホストで非公開の下書きを開いてください。",
   "Hex development": "Hex での開発",
   "Local viewer": "ローカルビューア",

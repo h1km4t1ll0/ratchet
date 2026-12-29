@@ -713,6 +713,7 @@
   "PR draft": "PR 草稿",
   "Changed files": "已更改的文件",
   "View diff": "查看差异",
+  "Download patch": "下载补丁",
   "Open the private draft on the host to review the full diff.": "请在主机上打开私有草稿，查看完整差异。",
   "Hex development": "使用 Hex 开发",
   "Local viewer": "本地查看器",

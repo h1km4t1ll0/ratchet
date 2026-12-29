@@ -713,6 +713,7 @@
   "PR draft": "Черновик PR",
   "Changed files": "Изменённые файлы",
   "View diff": "Посмотреть изменения",
+  "Download patch": "Скачать патч",
   "Open the private draft on the host to review the full diff.": "Откройте приватный черновик на хосте, чтобы просмотреть все изменения.",
   "Hex development": "Разработка с Хексом",
   "Local viewer": "Локальная панель",

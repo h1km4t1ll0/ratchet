@@ -713,6 +713,7 @@
   "PR draft": "Brouillon de PR",
   "Changed files": "Fichiers modifiés",
   "View diff": "Voir les modifications",
+  "Download patch": "Télécharger le correctif",
   "Open the private draft on the host to review the full diff.": "Ouvrez le brouillon privé sur la machine hôte pour examiner toutes les modifications.",
   "Hex development": "Développement avec Hex",
   "Local viewer": "Vue locale",
