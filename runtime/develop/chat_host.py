@@ -6,9 +6,8 @@ import os
 from pathlib import Path
 import secrets
 import signal
-from subprocess import DEVNULL, Popen
+from subprocess import Popen
 import sys
-import tempfile
 import time
 from types import SimpleNamespace
 
@@ -16,10 +15,11 @@ HERE = Path(__file__).resolve().parent
 if __name__ == "__main__":
     sys.path.insert(0, str(HERE))
 
-from artifacts import DRAFT, directory, read_private
+from artifacts import directory, read_private
 import chat_journal
 import chat_retry
-from chat_scope import _ID, _KEY, _REVISION, _files, _folder, _goal, _matches, task_details, verification_details
+import chat_supervisor
+from chat_scope import _ID, _KEY, _REVISION, _files, _folder, _goal, _matches, inputs, task_details, verification_details
 from checkout import _CREDENTIAL, _FILE_BYTES, _changes, _git, _head, _text
 from progress import public_task
 from session import _unique_fields as _unique, mission_receipt
@@ -62,25 +62,10 @@ def worker(root, run, stream):
     """Fixed child entry point. The approval is data on stdin, never a command."""
     import develop
 
-    raw = stream.read(32769)
-    if len(raw) > 32768:
-        raise ValueError("Oversized development input.")
-    data = json.loads(raw, object_pairs_hook=_unique)
-    fields = {"tenant", "files", "goal", "base"}
-    options = {}
-    if isinstance(data, dict) and data.get("focused") is True:
-        fields.add("focused")
-        options["focused"] = True
-    if (not isinstance(data, dict) or set(data) not in (fields, fields | {"recheckOf", "checkpoint"})
-            or not _matches(_REVISION, data["base"]) or not _goal(data["goal"]) or not _files(data["files"])
-            or (options and len(data["files"]) != 1)
-            or not DRAFT.fullmatch(run.name) or run.parent != _folder(root, data["tenant"])):
-        raise ValueError("Invalid development input.")
-    if "recheckOf" in data:
-        saved = chat_retry.approved(root, run.parent, data["recheckOf"], data)
-        if run.name == saved.draft or data["checkpoint"] != chat_retry.fingerprint(saved):
-            raise ValueError("The reviewed checkpoint changed.")
+    data, saved = inputs(root, run, stream)
+    if saved is not None:
         return develop.recheck(root, run, saved.draft, watch=True, approved=saved)
+    options = {"focused": True} if data.get("focused") else {}
     develop.propose(root, run, data["files"], data["goal"], "full",
                     mission=True, watch=True, approved_base=data["base"], **options)
 
@@ -145,7 +130,7 @@ def _checked_draft(folder, run, snapshot, diff, checked, original=None):
 
 class Job:
     def __init__(self, root, tenant, chat, token, base, files, goal, original=None, *,
-                 previous=None, resume=None, focused=False):
+                 previous=None, resume=None, focused=False, observed=None):
         self.chat = chat
         self.request = dict(run=token, base=base, files=files.copy(), goal=goal)
         if original is not None:
@@ -166,29 +151,31 @@ class Job:
             else:
                 self.original = None
             return
-        self.run = Path(tempfile.mkdtemp(dir=_folder(root, tenant), prefix="draft-"))
-        self.ticket = chat_journal.Ticket.claim(self.run, tenant, chat, token, original, previous)
+        if observed is not None:
+            self.ticket, self.child = observed
+            self.run = self.ticket.parent / self.ticket.record["draft"]
+            if original is not None:
+                self.request["recheck"] = True
+            return
         payload = dict(tenant=tenant, goal=goal, files=files, base=base)
         if focused:
             payload["focused"] = True
         if original is not None:
             self.request["recheck"] = True
             payload.update(recheckOf=original.draft, checkpoint=chat_retry.fingerprint(original))
-        env = {k: os.environ[k] for k in ("PATH", "HOME", "USER", "TMPDIR", "LANG", "CODEX_HOME") if k in os.environ}
-        with tempfile.TemporaryFile(dir=self.run.parent) as source:
-            source.write(json.dumps(payload, ensure_ascii=False).encode())
-            source.seek(0)
-            self.child = Popen([sys.executable, "-I", "-B", str(Path(__file__).resolve())],
-                               stdin=source, cwd=self.run, stdout=DEVNULL, stderr=DEVNULL,
-                               env=env, start_new_session=True)
+        self.run, self.ticket, self.child = chat_supervisor.launch(
+            Popen, _folder(root, tenant), tenant, chat, token, original, previous, payload)
 
     def poll(self):
         return self.child.poll() if self.child is not None else self.ticket.record["exit"]
 
     def stop(self):
         if not self.stopping and self.poll() is None:
-            self.child.terminate()
-            self.stopping = True
+            try:
+                self.ticket.cancel()
+            finally:
+                self.stopping = True
+                self.child.terminate()
 
     def disconnect(self):
         # A user cancellation is final. A bridge shutdown can only hand off
@@ -297,22 +284,23 @@ class Host:
     def _info(self, chat):
         base, limits = _base(self.root, self.files)
         current = None
+        occupied = False
         if self.job is not None and self.job.child is not None:
             if self.job.chat == chat:
                 current = self._status()
         else:
             try:
-                if self.job is None and (self.root / "build/chat-develop" / self.tenant).exists():
-                    ticket, saved = chat_journal.latest(_folder(self.root, self.tenant), self.tenant, chat)
-                    if (_files(saved.files) and _goal(saved.goal) and saved.base == base
-                            and set(saved.files).issubset(self.files)):
-                        self.job = Job(self.root, self.tenant, chat, secrets.token_hex(16),
-                                       base, saved.files, saved.goal, original=saved, resume=ticket)
+                parent = self.root / "build/chat-develop" / self.tenant
+                if self.job is None and parent.exists():
+                    parent = _folder(self.root, self.tenant)
+                    occupied = chat_journal.busy(parent)
+                    if not occupied:
+                        self._restore(parent, chat, base)
                 if self.job and self.job.chat == chat:
                     current = self._status()
             except (ValueError, RuntimeError, OSError):
                 self.job = None
-        busy = (current["stage"] not in ("ready", "stopped") if current
+        busy = occupied or (current["stage"] not in ("ready", "stopped") if current
                 else self.job is not None and self.job.poll() is None)
         now = time.monotonic()
         self.pending = {key: item for key, item in self.pending.items() if item[2] > now}
@@ -324,6 +312,13 @@ class Host:
         if self.low_memory:
             info["lowMemory"] = True
         return info
+
+    def _restore(self, parent, chat, base):
+        ticket, saved = chat_journal.latest(parent, self.tenant, chat)
+        if (_files(saved.files) and _goal(saved.goal) and saved.base == base
+                and set(saved.files).issubset(self.files)):
+            self.job = Job(self.root, self.tenant, chat, secrets.token_hex(16),
+                           base, saved.files, saved.goal, original=saved, resume=ticket)
 
     def _status(self):
         job = self.job
@@ -482,6 +477,13 @@ class Host:
 
 if __name__ == "__main__":
     os.umask(0o077)
+    if len(sys.argv) == 1:
+        try:
+            sys.exit(chat_supervisor.supervise(Host, Job, HERE.parents[1], Path.cwd(), sys.stdin.buffer))
+        except Exception:
+            sys.exit(2)
+    if sys.argv[1:] != ["--worker"]:
+        sys.exit(2)
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         worker(HERE.parents[1], Path.cwd(), sys.stdin.buffer)

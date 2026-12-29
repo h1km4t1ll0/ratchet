@@ -74,11 +74,11 @@ The bridge accepts one mission at a time. Each new mission's start confirmation 
 
 ### Return to a reviewed change
 
-You can close the tab during verification. Leave the Codex bridge running. Its heartbeat checks for a finished worker every second and saves a validated result for the original chat. If the bridge crashes before it confirms the exit, a draft on disk alone cannot restore the result.
+You can close the tab during verification. If the Codex bridge crashes, a separate local process can still observe the worker's exit and validate the result for the original chat. While the worker is running, a new bridge reports the workspace as busy and blocks a second launch. Reconnect and check again after the worker finishes.
 
 Reconnect the bridge in the original repository with the same tenant and permission for all previously selected files. In the original chat, open **Develop with Hex**. If the host confirmed a completed draft or saved the reviewed change for another verification attempt, you can inspect it again. Reopening spends no Codex calls and starts no checks. Choose **Retry verification** explicitly to run them again.
 
-If the bridge shuts down during setup, proof or offline tests, it asks the worker to stop and waits for cleanup. **Retry verification** is available only if the worker confirmed the interruption and the host validated the original review and exact patch. The next verification starts in a fresh checkout. An explicit **Stop** cancels the mission. A crash that leaves no confirmed exit, an interrupted model request or a missing approval record cannot enable a retry.
+A normal bridge shutdown during setup, proof or offline tests asks the worker to stop and waits for cleanup. **Retry verification** requires a confirmed failure or interruption and a validated review of the exact patch. The next verification starts in a fresh checkout. An explicit **Stop** cancels the mission. If both the bridge and its supervisor die before they can confirm the outcome, a draft on disk alone cannot restore it. An interrupted model request or missing approval record cannot enable a retry.
 
 Each tenant keeps a private reference to its latest attempt in `build/chat-develop/<tenant>/last-mission.json`. Starting a new attempt replaces that reference before the worker starts. The host checks the original approval, source revision and result again before showing it. A new connection issues fresh controls. Older drafts remain on disk.
 

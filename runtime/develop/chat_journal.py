@@ -1,5 +1,6 @@
 """One private handoff per tenant. A handoff never launches a worker."""
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 import fcntl
 import hashlib
@@ -7,12 +8,39 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 
 from artifacts import DRAFT, directory, read_private, save_private
 import chat_retry
 import recovery
 
 _NAME = "last-mission.json"
+
+
+@contextmanager
+def lease(parent):
+    """Keep one open file description across launch, supervision and worker cleanup."""
+    with directory(parent) as folder:
+        fd = os.open("worker.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
+                     0o600, dir_fd=folder)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600):
+            raise ValueError("Expected a private worker lock.")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield fd
+    finally:
+        # Never unlock explicitly. A child may still hold the inherited descriptor.
+        os.close(fd)
+
+
+def busy(parent):
+    try:
+        with lease(parent):
+            return False
+    except BlockingIOError:
+        return True
 
 
 def _encode(data):
@@ -23,12 +51,16 @@ def _read(folder):
     return read_private(folder, _NAME, 2048)
 
 
-def _replace(parent, value, previous=None):
+def _replace(parent, value, previous=None, *, confirmation=False):
     """Serialize claims across host processes. Never reuse a consumed retry."""
     with directory(parent) as folder:
         fcntl.flock(folder, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if previous is not None and _read(folder) != previous:
-            raise ValueError("A newer mission has replaced this one.")
+        if previous is not None:
+            current = _read(folder)
+            if confirmation and current == value:
+                return  # The supervisor and bridge independently saw the same result.
+            if current != previous:
+                raise ValueError("A newer mission has replaced this one.")
         save_private(parent / _NAME, value)
 
 
@@ -47,6 +79,27 @@ class Ticket:
         _replace(run.parent, raw, previous.raw if previous else None)
         return cls(run.parent, record, raw)
 
+    @classmethod
+    def pending(cls, run, digest):
+        """Only the exact unsealed claim supplied at launch may be handed off."""
+        with directory(run.parent) as folder:
+            raw = _read(folder)
+        if hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError("The launch ticket changed.")
+        record = json.loads(raw)
+        if (not isinstance(record, dict) or set(record) != {"version", "tenant", "chat", "run", "draft", "original"}
+                or record["draft"] != run.name or record["tenant"] != run.parent.name):
+            raise ValueError("Different launch ticket.")
+        return cls(run.parent, record, raw)
+
+    def cancel(self):
+        """Make Stop durable before signalling, even if a confirmation races it."""
+        with directory(self.parent) as folder:
+            fcntl.flock(folder, fcntl.LOCK_EX)
+            current = json.loads(_read(folder))
+            if isinstance(current, dict) and all(current.get(k) == v for k, v in self.record.items()):
+                save_private(self.parent / _NAME, _encode(dict(self.record, cancelled=True)))
+
     def confirm(self, state, saved, code):
         """Seal only a checked terminal result observed by the parent process."""
         if "exit" in self.record:
@@ -58,7 +111,7 @@ class Ticket:
             raise ValueError("The worker exit does not match the confirmed outcome.")
         record = dict(self.record, exit=code)
         raw = _seal(record, state, saved)
-        _replace(self.parent, raw, self.raw)
+        _replace(self.parent, raw, self.raw, confirmation=True)
         self.record, self.raw = record, raw
 
     def validate(self, state, saved):

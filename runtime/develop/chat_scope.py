@@ -1,8 +1,12 @@
 """The file allowlist and private directory shared by the chat host and its child."""
 
+import json
 import os
 import re
 
+from artifacts import DRAFT
+import chat_retry
+from session import _unique_fields
 from checkout import _FILE_BYTES, _PRIVATE, _SOURCE
 from progress import PROOF_STEPS, public_task
 
@@ -73,3 +77,25 @@ def _folder(root, tenant):
         if folder != root / "build" and (info.st_uid != os.getuid() or info.st_mode & 0o077):
             raise ValueError("Expected a private development directory.")
     return folder
+
+
+def inputs(root, run, stream):
+    raw = stream.read(32769)
+    if len(raw) > 32768:
+        raise ValueError("Oversized development input.")
+    data = json.loads(raw, object_pairs_hook=_unique_fields)
+    fields = {"tenant", "files", "goal", "base"}
+    focused = isinstance(data, dict) and data.get("focused") is True
+    if focused:
+        fields.add("focused")
+    if (not isinstance(data, dict) or set(data) not in (fields, fields | {"recheckOf", "checkpoint"})
+            or not _matches(_REVISION, data["base"]) or not _goal(data["goal"]) or not _files(data["files"])
+            or (focused and len(data["files"]) != 1)
+            or not DRAFT.fullmatch(run.name) or run.parent != _folder(root, data["tenant"])):
+        raise ValueError("Invalid development input.")
+    if "recheckOf" in data:
+        saved = chat_retry.approved(root, run.parent, data["recheckOf"], data)
+        if run.name == saved.draft or data["checkpoint"] != chat_retry.fingerprint(saved):
+            raise ValueError("The reviewed checkpoint changed.")
+        return data, saved
+    return data, None
