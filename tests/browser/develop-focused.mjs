@@ -29,6 +29,11 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
   const usage = { callsUsed: 2, meteredCalls: 2, reportedTokens: 1234 }
   const task = { ...usage, phases: 1, callLimit: 4, completed: 1, reviewState: 'approved',
     workerCalls: [0, 0, 0, 1, 1], phaseUsage: [usage] }
+  const row = (callsUsed, meteredCalls, reportedTokens) => ({ callsUsed, meteredCalls, reportedTokens })
+  const idle = row(0, 0, 0)
+  const split = (impl, review) => [idle, idle, idle, impl, review]
+  const costs = split(row(1, 1, 1000), row(1, 1, 234))
+  const measured = { ...task, workerUsage: costs }
   const checking = { ...scope, focused: true, stage: 'verifying', checkStage: 'proof', task }
   const ready = { ...scope, focused: true, task, stage: 'ready', branch: 'hex/draft-focused',
     revision: 'f'.repeat(40), pr: 'Verified change' }
@@ -170,6 +175,8 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
       el.getBoundingClientRect().bottom <= document.querySelector('#develop .develop-actions').getBoundingClientRect().top))
     const spend = dialog.locator('.hex-usage')
     await spend.locator('summary').click()
+    // Older engines supply only the aggregate. Never apportion it by call count.
+    assert.equal(await spend.locator('summary').innerText(), 'Usage by phase')
     assert.equal(await spend.locator('.hex-cost').count(), 1)
     assert.match(await spend.innerText(), /Implementer.*Reviewer.*1,234/s)
     await fits()
@@ -267,6 +274,70 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
     await dialog.getByText('The proposal did not pass review.').waitFor()
     await milestones(dialog, ['Error', 'Not confirmed', 'Not confirmed', 'Not confirmed'], ['2 / 2', '0 / 2'])
     await close()
+
+    // A correction contributes to the same worker's counters. A new
+    // measurement keeps the disclosure open and the summary focused.
+    const showCosts = async (totals, coverage = []) => {
+      assert.equal(await spend.locator('summary').innerText(), 'Reported tokens')
+      assert.ok(await spend.evaluate(el => el.open))
+      assert.deepEqual(await spend.locator('.hex-cost > span').allInnerTexts(), ['Implementer', 'Reviewer'])
+      assert.deepEqual(await spend.locator('.hex-cost b').allInnerTexts(), totals)
+      assert.deepEqual(await spend.locator('.hex-cost small').allInnerTexts(), coverage)
+      assert.equal(await spend.locator('progress').count(), totals.filter(value => value !== '—').length)
+    }
+    const liveCorrection = (impl, review) => {
+      const total = row(4, impl.meteredCalls + review.meteredCalls, impl.reportedTokens + review.reportedTokens)
+      return { ...ordinary, stage: 'mission', focused: true, task: { ...correction('checking', 2),
+        ...total, phaseUsage: [total], workerUsage: split(impl, review) } }
+    }
+    current = status = liveCorrection(row(2, 1, 1400), row(2, 0, 0))
+    await open()
+    await spend.locator('summary').press('Enter')
+    const summary = await spend.locator('summary').elementHandle()
+    await showCosts(['1,400', '—'], ['(1 / 2)', '(0 / 2)'])
+    status = liveCorrection(row(2, 1, 1400), row(2, 1, 540))
+    await spend.getByText('540', { exact: true }).waitFor()
+    assert.ok(await summary.evaluate(el => el.isConnected && document.activeElement === el))
+    await showCosts(['1,400', '540'], ['(1 / 2)', '(1 / 2)'])
+    assert.match(await header.innerText(), /4 \/ 4.*1,940.*2 \/ 4/s)
+    // Even an increasing overall figure cannot hide a regressing role.
+    status = liveCorrection(row(2, 1, 1399), row(2, 2, 700))
+    await dialog.getByText(/Mission details changed/).waitFor()
+    assert.equal(await dialog.locator('.hex-usage,.develop-actions,.develop-pr').count(), 0)
+    await close()
+    current = status = liveCorrection(row(2, 0, 0), row(2, 0, 0))
+    await open()
+    await spend.locator('summary').press('Enter')
+    await showCosts(['—', '—'], ['(0 / 2)', '(0 / 2)'])
+    assert.doesNotMatch(await header.innerText(), /Reported tokens/)
+    await close()
+
+    // The full profile also reconciles each research phase independently,
+    // even if the totals still agree after two rows are swapped.
+    const research = [row(1, 1, 100), row(1, 1, 200), row(1, 1, 300)]
+    const fullTask = { completed: 4, reviewState: 'approved', callLimit: 16, ...row(5, 5, 1834),
+      workerCalls: [1, 1, 1, 1, 1], phaseUsage: [...research, usage], workerUsage: [...research, ...costs.slice(3)] }
+    for (const change of [{ workerCalls: undefined }, { workerCalls: [1, 1, 1, 2, 0] },
+      { reportedTokens: 1835 }, { phaseUsage: [research[1], research[0], research[2], usage] },
+      { phaseUsage: [...research, { ...usage, extra: true }] }]) {
+      current = { ...ready, focused: undefined, task: { ...fullTask, ...change } }
+      await rejected()
+    }
+    for (const workerUsage of [null, [], costs.slice(1), [...costs, idle], [null, ...costs.slice(1)],
+      [row(1, 0, 0), ...costs.slice(1)], split({ ...costs[3], unknown: true }, costs[4]),
+      split(row(2, 1, 1000), costs[4]), split(row(1, 1, 999), costs[4]),
+      split(row(1, 1, -1), row(1, 1, 1235)), split(row(1, 1, 0.5), row(1, 1, 1233.5)),
+      split(row(1, true, 1000), costs[4]), split(row(1, 0, 1000), row(1, 2, 234)),
+      split(row(1, 0, 0), row(1, 1, 1234))]) {
+      current = { ...ready, task: { ...task, workerUsage } }
+      await rejected()
+    }
+    const huge = row(2, 2, 2 ** 32)
+    for (const change of [{ phaseUsage: undefined }, { ...huge, phaseUsage: [huge],
+      workerUsage: split(row(1, 1, 2 ** 32), row(1, 1, 0)) }]) {
+      current = { ...ready, task: { ...measured, ...change } }
+      await rejected()
+    }
     current = null
     for (limits of [null, [], { [other]: '5' }, { [file]: 0 }, { [file]: 1.5 },
       { [file]: 4097 }, { 'src/unlisted.rt': 5 }]) await rejected()
@@ -285,7 +356,7 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
       current = { ...failed, proofMemory: true, ...invalid }
       await rejected()
     }
-    current = { ...failed, proofMemory: true, restored: true, restoredFrom: '5'.repeat(32) }
+    current = { ...failed, task: measured, proofMemory: true, restored: true, restoredFrom: '5'.repeat(32) }
     const request = { op: 'developRecheck', id, run: current.run, confirmed: true }
     const retryRun = '6'.repeat(32)
     answer = { ...ordinary, run: retryRun, recheck: true }
@@ -298,14 +369,19 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
     await dialog.getByText(/Retry unconfirmed/).waitFor()
     assert.deepEqual(writes.splice(0), [request])
     await close()
-    answer = { ...ready, run: retryRun, recheck: true }
+    answer = { ...ready, task: measured, run: retryRun, recheck: true }
     await open()
     await retry.waitFor()
     await milestones(dialog, ['Saved', 'Approved', 'Error', 'Not confirmed'], pair)
+    await spend.locator('summary').click()
+    await showCosts(['1,000', '234'])
     await retry.click()
     await dialog.getByText('Rattle checks passed', { exact: true }).first().waitFor()
     await milestones(dialog, passed, pair)
     assert.ok(await dialog.getByText('Usage is from the original mission.', { exact: true }).isVisible())
+    await spend.locator('summary').click()
+    await showCosts(['1,000', '234'])
+    assert.match(await header.innerText(), /2 \/ 4.*1,234/s)
     assert.deepEqual(writes.splice(0), [request])
     await close()
     current = null

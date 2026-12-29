@@ -1,5 +1,5 @@
 import type { Workspace } from './workspace.js'
-import type { BackgroundTask, Mission } from '../types.js'
+import type { BackgroundTask, Mission, UsageRow } from '../types.js'
 import { phaseCounters } from '../chat/mission.js'
 import { required } from '../dom.js'
 import { h } from '../controls.js'
@@ -100,11 +100,13 @@ function roleStatus(p: Progress, i: number) {
   return ['queued', tr('Queued')]
 }
 
-function phaseSpend(p: Progress, roles: string[], focused = false) {
-  if (!p.usage || !p.metered) return ''
-  const rows = p.usage.map(({ callsUsed, meteredCalls, reportedTokens }, i) => {
+function phaseSpend(p: Progress, roles: string[], focused = false, workers?: UsageRow[]) {
+  const usage = workers ?? p.usage
+  if (!usage || !(workers ? p.calls : p.metered)) return ''
+  const rows = usage.map(({ callsUsed, meteredCalls, reportedTokens }, i) => {
     if (!callsUsed) return ''
-    const label = h(focused || i === 3 ? roles[3] + ' + ' + roles[4] : roles[i])
+    const shared = !workers && (focused || i === 3)
+    const label = h(shared ? roles[3] + ' + ' + roles[4] : roles[i])
     const amount = meteredCalls ? reportedTokens.toLocaleString(locale) : '—'
     const coverage = meteredCalls < callsUsed ? ' (' + meteredCalls + ' / ' + callsUsed + ')' : ''
     const bar = meteredCalls && p.tokens ? `<progress max="${p.tokens}" value="${reportedTokens}" aria-hidden="true"></progress>` : ''
@@ -172,7 +174,13 @@ export function showMissionProgress(root: HTMLElement, mission?: Pick<Mission, '
   // Focused chat puts role attempts alongside verification in a single list.
   const list = root.querySelector<HTMLElement>('.hex-roles')
   if (list) disclosure(list, tr('Phases'), p ? agents(p, roles) : '', root)
-  disclosure(required('.hex-usage', root), tr('Usage by phase'), p ? phaseSpend(p, roles, mission?.focused) : '',
+  // Only the chat status validator accepts a reconciled worker breakdown.
+  // Older receipts and viewer packets retain their aggregate final phase.
+  const workers = mission?.task?.workerUsage
+  const panel = required('.hex-usage', root)
+  panel.toggleAttribute('data-workers', !!workers)
+  disclosure(panel, workers ? tr('Reported tokens') : tr('Usage by phase'),
+    p ? phaseSpend(p, roles, mission?.focused, workers) : '',
     p && list ? required('summary', list) : root)
 }
 

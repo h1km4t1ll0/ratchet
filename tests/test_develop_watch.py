@@ -122,6 +122,21 @@ class Watch(unittest.TestCase):
                 self.assertNotIn("workerCalls", latest["task"])
                 self.assertNotIn("private", json.dumps(latest))
 
+    def test_worker_rows_are_detached_and_do_not_leak_unvalidated_fields(self):
+        view = self.progress(False)
+        rows = [dict(callsUsed=n, meteredCalls=n, reportedTokens=10 * n) for n in (1, 0, 1, 0, 0)]
+        status = task(1, staged=3, workerCalls=[1, 0, 1, 0, 0], workerUsage=rows,
+                      phaseUsage=[r.copy() for r in rows[:4]], callsUsed=2, meteredCalls=2, reportedTokens=20)
+        self.sample(view, status)
+        public = watch.latest(self.folder)["task"]
+        self.assertEqual(public["workerUsage"], rows)
+        rows[0]["note"] = "private"
+        view.update()
+        self.assertEqual(watch.latest(self.folder)["task"], public)
+        self.sample(view, status)
+        self.assertNotIn("workerUsage", watch.latest(self.folder)["task"])
+        self.assertNotIn("private", json.dumps(watch.latest(self.folder)))
+
     def test_duplicate_phase_fields_cannot_overwrite_a_live_snapshot(self):
         view = self.progress(False)
         view.update("mission", task=task(1))

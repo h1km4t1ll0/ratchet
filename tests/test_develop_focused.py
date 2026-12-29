@@ -37,6 +37,23 @@ def raw(payload):
 
 
 class Focused(unittest.TestCase):
+    def test_worker_usage_splits_the_one_phase_between_active_roles_only(self):
+        empty = dict(callsUsed=0, meteredCalls=0, reportedTokens=0)
+        for repairs, local in ((0, False), (1, True), (1, False)):
+            body = receipt(GOAL, repairs, local)
+            task = body["task"]
+            impl, review = task["workerCalls"][-2:]
+            task["workerUsage"] = [empty.copy() for _ in range(3)] + [
+                dict(callsUsed=impl, meteredCalls=1, reportedTokens=21), dict(empty, callsUsed=review)]
+            self.assertEqual(mission_receipt(raw(body), GOAL, impl + review, focused=True), body)
+            self.assertEqual(public_task(task)["workerUsage"], task["workerUsage"])
+            table = develop._worker_usage(task)
+            self.assertIn(f"| Implementer | {impl} | 2 | 1 / {impl} | 21 |", table)
+            self.assertNotIn("Planner", table)
+            task["workerUsage"][0]["callsUsed"] = 1
+            with self.assertRaises(RuntimeError):
+                mission_receipt(raw(body), GOAL, impl + review, focused=True)
+
     def test_exact_utf8_scope_without_any_truncation(self):
         source = "雪" * 2000 + "\n"
         limit = develop.focus_bytes(FILE, len(source.encode()))

@@ -58,6 +58,16 @@ pub fn task_usage(eligible: bool, saved: bool, used: u64, metered: u64, tokens: 
         used <= 480 && metered <= used && tokens <= metered * 4294967295
 }
 
+/// Reconcile a phase counter with the worker that owns it and, in the
+/// final phase, its reviewer. Each input fits 480 maximal provider reports.
+#[total]
+pub fn mission_charge(phase: u64, author: u64, reviewer: u64) -> bool
+    ensures { result ≡ ((not (ltb 2061584301600 author) && not (ltb 2061584301600 reviewer)) && eqb phase (author + reviewer)) }
+    ensures exact { result ≡ true → phase ≡ (author + reviewer) }
+{
+    author <= 2061584301600 && reviewer <= 2061584301600 && phase == author + reviewer
+}
+
 /// Only an approved, complete mission can leave the task worker. The
 /// caller compares the published edits with the locations seen at review.
 #[total]

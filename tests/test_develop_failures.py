@@ -67,6 +67,16 @@ class Failures(unittest.TestCase):
         self.assertEqual(list(run.iterdir()), [])
         self.assert_metadata(run, task, self.record(run, task))
 
+    def test_rejection_checks_worker_usage_without_copying_it_into_failure_metadata(self):
+        run = self.draft("workers")
+        rows = [dict(callsUsed=n, meteredCalls=n, reportedTokens=n * 6) for n in (1, 1, 1, 2, 2)]
+        phases = [*rows[:3], dict(callsUsed=4, meteredCalls=4, reportedTokens=24)]
+        task = dict(rejection("a", 2), phaseUsage=phases, workerUsage=rows, reviewNote=FEEDBACK)
+        bad = dict(task, workerUsage=[*rows[:4], dict(rows[-1], reportedTokens=11)])
+        self.assertIsNone(self.record(run, bad, save_feedback=True))
+        self.assertEqual(list(run.iterdir()), [])
+        self.assert_metadata(run, task, self.record(run, task))
+
     def test_opt_in_retains_only_the_final_note_and_identity_in_a_private_file(self):
         for i, note in enumerate((FEEDBACK, "é" * 256)):
             with self.subTest(size=len(note.encode())):

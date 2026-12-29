@@ -270,7 +270,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
       if (recover && (retry ? !follows(m, recover) : !m || !matches(m, recover))) return message(h(unknown), true)
       if (expected && (m?.restoredFrom ?? m?.run) !== expected) return changed()
       if (!m) bookmark.forget(id)
-      if (m && (m.run !== previous || !terminal(m))) return watch(m)
+      if (m && (m.run !== previous || !terminal(m))) return watch(m, retry ? recover : undefined)
       if (sending) return message(h(unconfirmed), true)
       if (info.busy) return message(h(tr('Another mission is running.')), true)
       if (app.state.config.provider !== 'codex') return connected(previous)
@@ -338,7 +338,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
             if (user === app.user) bookmark.remember(id, next.run, m.restoredFrom ?? m.run)
             return
           }
-          watch(next)
+          watch(next, m)
         } catch (error) {
           if (!active()) return
           if (!(error instanceof Refusal)) return load(undefined, m, true)
@@ -349,7 +349,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
       }
     }
 
-    function watch(first: Mission) {
+    function watch(first: Mission, original?: Scope) {
       expected = undefined
       panel.dock(root)
       root.scrollTop = 0
@@ -367,6 +367,9 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
       const stop = required<HTMLButtonElement>('button', root)
       const stopLabel = stop.innerHTML
       let sample = first, epoch = 0, timer: number, failures = 0, paused = false
+      // The retry can start before its first receipt arrives. Retain the
+      // reviewed snapshot for validation only, without inventing a report.
+      const previous = () => !sample.task && original?.task?.workerUsage ? { ...sample, task: original.task } : sample
       // Reading innerHTML back normalizes SVG tags. Compare the original
       // markup so a poll with no changes keeps the live region intact.
       let rendered = ''
@@ -415,7 +418,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
         try {
           const next = await api(cancel ? 'developStop' : 'developStatus', { id, run: first.run })
           if (!current()) return
-          if (!advances(next, sample)) return changed()
+          if (!advances(next, previous())) return changed()
           show(next)
         } catch {
           if (!current()) return
@@ -454,7 +457,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
           return
         }
         if (!active() || !root.contains(stop)) return
-        const next = reconnect(info, sample)
+        const next = reconnect(info, previous())
         if (!next) return changed()
         show(next)
       }

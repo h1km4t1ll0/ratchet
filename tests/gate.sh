@@ -50,6 +50,8 @@ expect_rejection mission_worker 's/worker <= 5/worker <= 6/' 'an unknown develop
 expect_rejection mission_worker 's/spent < 4/spent <= 4/' 'a fifth research call'
 expect_rejection mission_worker 's/worker < 4/worker <= 4/' 'a third implementation pass'
 expect_rejection mission_worker 's/spent < 2/spent <= 2/' 'a third review pass'
+expect_rejection mission_charge 's/phase == author + reviewer/phase == author/' 'dropping reviewer usage'
+expect_rejection mission_charge 's/phase == author + reviewer/phase >= author + reviewer/' 'unattributed phase usage'
 expect_rejection focused_phase 's/^    development && same && running/    same \&\& running/' 'a public single-phase task'
 expect_rejection focused_phase 's/running && completed == 0 && phases == 1/running \&\& completed <= 1 \&\& phases == 1/' 'another focused dispatch after completion'
 expect_rejection focused_release 's/approved && matched && completed == 1/matched \&\& completed == 1/' 'an unreviewed focused proposal'

@@ -101,7 +101,14 @@ export async function checkPanel(page, fixture) {
     await assert.rejects(page.waitForRequest(polling, { timeout: 1500 }), { name: 'TimeoutError' })
     assert.deepEqual(reads.slice(before), [lookup, status])
     assert.deepEqual(changes, [startRequest()])
-    info.current = { ...original, stage: 'verifying', checkStage: 'proof' }
+    // Two review passes share the final phase with implementation. Zero
+    // reported tokens and an unmetered attempt must be distinguishable.
+    const row = (callsUsed, meteredCalls, reportedTokens) => ({ callsUsed, meteredCalls, reportedTokens })
+    const research = [row(1, 1, 0), row(2, 1, 125), row(1, 0, 0)]
+    info.current = { ...original, stage: 'verifying', checkStage: 'proof',
+      task: { completed: 4, callLimit: 16, reviewState: 'approved', ...row(8, 5, 9125),
+        workerCalls: [1, 2, 1, 2, 2], phaseUsage: [...research, row(4, 3, 9000)],
+        workerUsage: [...research, row(2, 2, 7654), row(2, 1, 1346)] } }
     release()
     await (await request.response()).finished()
     await panel.getByText('Rattle proof and verdict', { exact: true }).first().waitFor()
@@ -122,6 +129,17 @@ export async function checkPanel(page, fixture) {
     await page.locator('#developPanel:modal').waitFor()
     await stop.waitFor()
     assert.deepEqual(reads.slice(count), [lookup])
+    const spend = panel.locator('.hex-usage')
+    await spend.locator('summary').click()
+    assert.match(await spend.locator('summary').innerText(), /Reported tokens/)
+    assert.deepEqual(await spend.locator('.hex-cost > span').allInnerTexts(),
+      ['Planner', 'Source researcher', 'Boundary researcher', 'Implementer', 'Reviewer'])
+    assert.deepEqual(await spend.locator('.hex-cost b').allInnerTexts(), ['0', '125', '—', '7,654', '1,346'])
+    assert.deepEqual(await spend.locator('.hex-cost small').allInnerTexts(), ['(1 / 2)', '(0 / 1)', '(1 / 2)'])
+    assert.match(await spend.innerText(), /Fractions show how many attempts reported tokens/)
+    assert.deepEqual(await spend.locator('.hex-cost progress').evaluateAll(nodes =>
+      nodes.map(el => [el.value, el.max])), [[0, 9125], [125, 9125], [7654, 9125], [1346, 9125]])
+    assert.match(await panel.locator('.develop-head').innerText(), /8 \/ 16.*9,125.*5 \/ 8/s)
     await fits()
     await panel.getByRole('button', { name: 'Close', exact: true }).click()
     await panel.waitFor({ state: 'hidden' })

@@ -128,20 +128,28 @@ def _match_locations(sources, edits, locations):
             raise ValueError("The reviewed edit location differs from the selected revision.")
 
 
+def _usage_cells(row):
+    metered = row["meteredCalls"]
+    tokens = f'{row["reportedTokens"]:,}' if metered else "Unreported"
+    return f' {metered} / {row["callsUsed"]} | {tokens} |'
+
+
 def _worker_usage(task):
     if not valid_worker_calls(task):
         return "The engine did not report calls by role for this run."
     start = 3 if task.get("phases") == 1 else 0
-    rows = (f"| {role} | {used} | {limit} |"
-            for (role, limit), used in zip(MISSION_WORKERS[start:], task["workerCalls"][start:]))
-    lines = ["| Role | Calls used | Limit |", "| --- | ---: | ---: |", *rows]
+    lines = ["| Role | Calls used | Limit |", "| --- | ---: | ---: |"]
+    if "workerUsage" in task:
+        lines[0] += " Metered calls | Reported tokens |"
+        lines[1] += " ---: | ---: |"
+    for i, (role, limit) in enumerate(MISSION_WORKERS[start:], start):
+        cells = _usage_cells(task["workerUsage"][i]) if "workerUsage" in task else ""
+        lines.append(f'| {role} | {task["workerCalls"][i]} | {limit} |{cells}')
     if "phaseUsage" in task:
         lines.extend(["", "| Phase | Metered calls | Reported tokens |", "| --- | ---: | ---: |"])
         labels = ("Planning", "Source research", "Boundary research", "Implementation + review", "Total")
         for label, row in zip(labels[start:], [*task["phaseUsage"], task]):
-            metered = row["meteredCalls"]
-            tokens = f'{row["reportedTokens"]:,}' if metered else "Unreported"
-            lines.append(f'| {label} | {metered} / {row["callsUsed"]} | {tokens} |')
+            lines.append(f'| {label} |{_usage_cells(row)}')
     return "\n".join(lines)
 
 

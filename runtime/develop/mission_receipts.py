@@ -53,24 +53,36 @@ def profile(focused):
     return dict(phases=4, parallelism=2, callLimit=16)
 
 
-def _phase_usage(task, workers, focused):
-    """The last phase owns every implementation, repair and review request."""
-    if "phaseUsage" not in task:
-        return not focused
-    usage = task["phaseUsage"]
-    fields = {"callsUsed", "meteredCalls", "reportedTokens"}
-    if (type(task.get("phases")) is not int or task["phases"] != (1 if focused else 4)
-            or not isinstance(usage, list) or len(usage) != task["phases"]
-            or any(type(task.get(key)) is not int for key in fields)):
+_USAGE_FIELDS = {"callsUsed", "meteredCalls", "reportedTokens"}
+
+
+def _usage_rows(rows, expected):
+    if not isinstance(rows, list) or len(rows) != len(expected):
         return False
-    expected = [sum(workers[3:])] if focused else workers[:3] + [sum(workers[3:])]
-    for row, calls in zip(usage, expected):
-        if (not isinstance(row, dict) or row.keys() != fields
-                or any(type(row[key]) is not int for key in fields)
+    for row, calls in zip(rows, expected):
+        if (not isinstance(row, dict) or row.keys() != _USAGE_FIELDS
+                or any(type(row[key]) is not int for key in _USAGE_FIELDS)
                 or row["callsUsed"] != calls or not 0 <= row["meteredCalls"] <= calls
                 or not 0 <= row["reportedTokens"] <= row["meteredCalls"] * (2**32 - 1)):
             return False
-    return all(sum(row[key] for row in usage) == task[key] for key in fields)
+    return True
+
+
+def _phase_usage(task, workers, focused):
+    """The last phase owns every implementation, repair and review request."""
+    if "phaseUsage" not in task:
+        return not focused and "workerUsage" not in task
+    usage = task["phaseUsage"]
+    expected = [sum(workers[3:])] if focused else workers[:3] + [sum(workers[3:])]
+    if (type(task.get("phases")) is not int or task["phases"] != len(expected)
+            or not _usage_rows(usage, expected)
+            or any(type(task.get(k)) is not int or sum(row[k] for row in usage) != task[k] for k in _USAGE_FIELDS)):
+        return False
+    if "workerUsage" not in task:
+        return True
+    rows = task["workerUsage"]
+    return (_usage_rows(rows, workers) and (focused or rows[:3] == usage[:3])
+            and all(rows[3][k] + rows[4][k] == usage[-1][k] for k in _USAGE_FIELDS))
 
 
 def worker_totals(task):
@@ -91,7 +103,7 @@ def valid_worker_calls(task):
 def _finished_workers(task, repairs, source_repaired):
     # Earlier checked engines recorded only the total. Never infer a split.
     if "workerCalls" not in task:
-        return task["phases"] == 4 and "phaseUsage" not in task
+        return task["phases"] == 4 and "phaseUsage" not in task and "workerUsage" not in task
     if not valid_worker_calls(task):
         return False
     planner, source, boundary, implementer, reviewer = task["workerCalls"]
@@ -104,7 +116,7 @@ def _approved(task, prompt, calls, source_repaired, focused):
     required.update(id="mission", prompt=prompt, completed=required["phases"], status="completed",
                     reviewState="approved", callsUsed=calls)
     extra = {"runId", "repairs", "reviewNote", "reviewKey", "updated", "error",
-             "meteredCalls", "reportedTokens", "dependencies", "outline", "workerCalls", "phaseUsage"}
+             "meteredCalls", "reportedTokens", "dependencies", "outline", "workerCalls", "phaseUsage", "workerUsage"}
     if not isinstance(task, dict) or set(task) - required.keys() - extra:
         return False
     for key, value in required.items():

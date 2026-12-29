@@ -21,6 +21,7 @@ UNMETERED = usage(1)
 
 class UsageChecks:
     def assert_breakdown(self, task, *phases):
+        self.assertNotIn("workerUsage", task)
         self.assertEqual(task["phases"], len(phases))
         self.assertEqual(task["phaseUsage"], list(phases))
         for key in EMPTY:
@@ -230,6 +231,14 @@ class TaskUsage(UsageChecks, restart.RestartFixture):
         self.api("taskResume", runId=record["runId"], completed=record["completed"], reject=True)
         self.assertEqual(self.rows, before)
         self.assertEqual(len(self.db.requests), calls)
+
+    def test_only_development_missions_can_own_worker_usage(self):
+        self.db.tokens = {1: 41}
+        saved = self.checkpoint(opt_in=False)
+        self.assert_idle_restart()
+        for rows in ([usage(1, 1, 41)] + [EMPTY] * 4, [], None):
+            with self.subTest(rows=rows):
+                self.assert_rejected(dict(saved, workerUsage=rows))
 
     def test_partial_or_malformed_usage_cannot_fall_back_to_aggregate_accounting(self):
         self.db.tokens = {1: 41}

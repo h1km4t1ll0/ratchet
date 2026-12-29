@@ -1,4 +1,4 @@
-import type { State, BackgroundTask } from '../types.js'
+import type { State, BackgroundTask, Mission, UsageRow } from '../types.js'
 import { locale, tr } from '../i18n.js'
 import { button, h } from '../controls.js'
 import { required } from '../dom.js'
@@ -87,6 +87,32 @@ export function taskDependencies(rows: BackgroundTask['dependencies'], phases: n
   return rows[phases - 1].length === phases - 1 ? rows : undefined
 }
 
+function validUsageRow(row: UsageRow, limit: number) {
+  return !!row && Object.keys(row).length === 3 && Number.isSafeInteger(row.callsUsed) &&
+    row.callsUsed >= 0 && row.callsUsed <= limit &&
+    Number.isSafeInteger(row.meteredCalls) && row.meteredCalls >= 0 && row.meteredCalls <= row.callsUsed &&
+    Number.isSafeInteger(row.reportedTokens) && row.reportedTokens >= 0 && row.reportedTokens <= row.meteredCalls * 0xffffffff
+}
+
+// Each research role has its own phase. Implementation and review share
+// the last phase, so its aggregate alone cannot establish their split.
+export function validWorkerUsage(task: NonNullable<Mission['task']>, focused = false) {
+  const { workerUsage: workers, workerCalls: calls, phaseUsage: phases } = task
+  if (!Array.isArray(workers) || workers.length !== limits.length ||
+      !Array.isArray(calls) || calls.length !== limits.length ||
+      !Array.isArray(phases) || phases.length !== (focused ? 1 : 4) ||
+      !limits.every((limit, i) => validUsageRow(workers[i], focused && i < 3 ? 0 : limit) &&
+        workers[i].callsUsed === calls[i]) ||
+      calls[4] > calls[3] || (task.reviewState === 'approved' && !calls[4])) return false
+  const fields = ['callsUsed', 'meteredCalls', 'reportedTokens'] as const
+  for (const [i, phase] of phases.entries()) {
+    if (!validUsageRow(phase, 4) || (!phase.callsUsed && (i < task.completed || task.staged === i + 1))) return false
+    const final = i === phases.length - 1
+    if (!fields.every(key => phase[key] === (final ? workers[3][key] + workers[4][key] : workers[i][key]))) return false
+  }
+  return fields.every(key => task[key] === workers.reduce((sum, row) => sum + row[key], 0))
+}
+
 // A phase can spend attempts before it publishes or even before an earlier
 // phase has finished. Trust only a complete breakdown of the current totals.
 export function phaseCounters(task: Pick<BackgroundTask,
@@ -96,11 +122,7 @@ export function phaseCounters(task: Pick<BackgroundTask,
       callLimit == null || !Number.isInteger(callLimit) || callLimit > 40 * phases) return
   let used = 0, metered = 0, tokens = 0
   for (const [index, row] of phaseUsage.entries()) {
-    if (!row || Object.keys(row).length !== 3 || !Number.isInteger(row.callsUsed) || row.callsUsed < 0 || row.callsUsed > callLimit ||
-        (!row.callsUsed && (index < task.completed || task.staged === index + 1)) ||
-        !Number.isInteger(row.meteredCalls) || row.meteredCalls < 0 || row.meteredCalls > row.callsUsed ||
-        !Number.isSafeInteger(row.reportedTokens) || row.reportedTokens < 0 ||
-        row.reportedTokens > row.meteredCalls * 0xffffffff) return
+    if (!validUsageRow(row, callLimit) || (!row.callsUsed && (index < task.completed || task.staged === index + 1))) return
     used += row.callsUsed
     metered += row.meteredCalls
     tokens += row.reportedTokens

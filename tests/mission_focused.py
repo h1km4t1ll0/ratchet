@@ -25,33 +25,38 @@ class FocusedChecks:
         self.assertEqual(receipt["reports"], [ANSWER])
         self.assertEqual(receipt["sourceCheck"]["edits"], [
             dict(path=PATCH["path"], line=1, start=20, end=25)])
-        calls = len(self.host.requests)
-        self.assertEqual(task["phaseUsage"], [dict(callsUsed=calls, meteredCalls=calls, reportedTokens=calls * 17)])
-        self.assertEqual(task["reportedTokens"], calls * 17)
+        self.assertEqual(task["callsUsed"], len(self.host.requests))
+        self.assert_worker_usage(task)
         self.assertEqual(task["workerCalls"], json.loads(self.rows["task"])["workerCalls"])
         messages = [json.loads(row) for row in self.rows["sessions/mission"].splitlines()]
         self.assertEqual([msg["role"] for msg in messages], ["user", "assistant"])
         self.assertEqual(messages[0]["content"], "Phase 1 of 1")
         self.assertEqual(messages[1]["content"], ANSWER)
 
-    def focused_run(self, *answers, reject=False):
+    def focused_run(self, *answers, reject=False, tokens=None):
         self.rows.clear()
         self.host.requests.clear()
         self.host.script = Queue()
-        for answer in answers:
-            self.host.script.put((dict(ok=True, answer=answer, tokens=17), False))
+        if tokens is None:
+            tokens = [17] * len(answers)
+        self.assertEqual(len(tokens), len(answers))
+        for answer, count in zip(answers, tokens):
+            self.host.script.put((dict(ok=True, answer=answer, tokens=count), False))
         return self.invoke(request=REQUEST, reject=reject)
 
     def test_focused_keeps_source_match_and_independent_review(self):
         self.pair()
-        for values, roles, local in (
-            ((ANSWER, PASS), [3, 4], False),
-            ((BAD, ANSWER, PASS), [3, 3, 4], True),
-            ((ANSWER.replace("Return seven.", "Edit."), REVISE, ANSWER, PASS), [3, 4, 3, 4], False),
+        for values, roles, local, tokens, totals in (
+            ((ANSWER, PASS), [3, 4], False, [11, 23], [(1, 11), (1, 23)]),
+            ((BAD, ANSWER, PASS), [3, 3, 4], True, [7, 13, 31], [(2, 20), (1, 31)]),
+            ((ANSWER.replace("Return seven.", "Edit."), REVISE, ANSWER, PASS), [3, 4, 3, 4], False,
+             [5, 11, 17, 35], [(2, 22), (2, 46)]),
         ):
             with self.subTest(roles=roles):
-                receipt = self.focused_run(*values)
-                self.assert_workers(roles)
+                receipt = self.focused_run(*values, tokens=tokens)
+                self.assert_workers(roles, measurements=[(0, 0)] * 3 + totals)
+                self.assertEqual(receipt["task"]["phaseUsage"], [
+                    dict(callsUsed=len(roles), meteredCalls=len(roles), reportedTokens=sum(tokens))])
                 self.assertEqual(receipt["sourceCheck"]["repaired"], local)
                 for frame in self.host.requests:
                     system, message = frame["messages"]
@@ -63,6 +68,32 @@ class FocusedChecks:
                 self.assertIn("Source matches", verdict[1]["content"])
                 self.assertNotIn("Clarify the summary.", verdict[1]["content"])
                 self.assertNotIn("Edit.", verdict[1]["content"])
+
+    def test_worker_reservations_distinguish_missing_and_invalid_usage_from_zero(self):
+        self.pair()
+        snapshots = []
+
+        def respond(answer, **usage):
+            def reply(frame):
+                snapshots.append(json.loads(self.rows["task"]))
+                return dict(ok=True, answer=answer, **usage)
+            self.host.script.put((reply, False))
+
+        respond(ANSWER.replace("Return seven.", "Edit."))
+        respond(REVISE, tokens=0)
+        respond(ANSWER, tokens=2**32)
+        respond(PASS, tokens=23)
+        task = self.invoke(request=REQUEST)["task"]
+        self.assert_workers([3, 4, 3, 4], measurements=[(0, 0)] * 4 + [(2, 23)])
+        self.assertEqual(task["phaseUsage"], [dict(callsUsed=4, meteredCalls=2, reportedTokens=23)])
+        # Each reserved call is durable before dispatch. Only the explicit
+        # zero has a valid measurement before the last response arrives.
+        self.assertEqual(len(snapshots), 4)
+        for state, counts, metered in zip(snapshots, ([1, 0], [1, 1], [2, 1], [2, 2]), (0, 0, 1, 1)):
+            self.assertEqual(state["workerCalls"], [0, 0, 0, *counts])
+            self.assertEqual([r["meteredCalls"] for r in state["workerUsage"]], [0, 0, 0, 0, metered])
+            self.assertEqual(state["reportedTokens"], 0)
+            self.assert_worker_usage(state, current=False)
 
     def test_focused_checks_profile_before_review(self):
         class DamagedCheckpoint(self.db.RequestHandlerClass):
@@ -79,7 +110,14 @@ class FocusedChecks:
 
         self.pair()
         self.db.RequestHandlerClass = DamagedCheckpoint
+        empty = dict(callsUsed=0, meteredCalls=0, reportedTokens=0)
+        first = dict(callsUsed=1, meteredCalls=1, reportedTokens=17)
         for field, replacement in (("workerCalls", [1, 0, 0, 0, 0]), ("workerCalls", [0, 0, 0, 0, 1]),
+                                   ("workerUsage", [empty] * 4),
+                                   ("workerUsage", [empty] * 4 + [first]),
+                                   ("workerUsage", [empty] * 3 + [dict(first, reportedTokens=18), empty]),
+                                   ("workerUsage", [empty] * 3 + [dict(first, meteredCalls=0), empty]),
+                                   ("workerUsage", [empty] * 3 + [dict(first, meteredCalls=2), empty]),
                                    ("workerCalls", None), ("phaseUsage", None), ("callLimit", 3),
                                    ("parallelism", 2), ("outline", ["Research"]), ("phases", 4)):
             with self.subTest(field=field, replacement=replacement):

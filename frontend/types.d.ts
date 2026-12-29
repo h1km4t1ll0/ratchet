@@ -114,6 +114,11 @@ export interface ToolPlan extends Review {
 }
 export interface Patch { module: string; id: string; status: 'ready' | 'present' | 'stale' }
 export interface Change { id: string; module: string; task?: string; old: string; input: string; test: string }
+export interface UsageRow {
+  callsUsed: number
+  meteredCalls: number
+  reportedTokens: number
+}
 export interface BackgroundTask {
   id: string
   runId: string
@@ -141,7 +146,7 @@ export interface BackgroundTask {
   callLimit?: number
   callsUsed?: number
   workerCalls?: number[]
-  phaseUsage?: { callsUsed: number; meteredCalls: number; reportedTokens: number }[]
+  phaseUsage?: UsageRow[]
   meteredCalls?: number
   reportedTokens?: number
   status: 'running' | 'stopping' | 'stopped' | 'failed' | 'interrupted' | 'completed'
@@ -215,7 +220,7 @@ export interface Mission {
   restored?: true
   restoredFrom?: string
   task?: Pick<BackgroundTask, 'completed' | 'reviewState' | 'partner' | 'callsUsed' | 'callLimit' |
-    'meteredCalls' | 'reportedTokens' | 'workerCalls' | 'staged' | 'phaseUsage'> & { phases?: number }
+    'meteredCalls' | 'reportedTokens' | 'workerCalls' | 'staged' | 'phaseUsage'> & { phases?: number; workerUsage?: UsageRow[] }
   checkStage?: 'prepare' | 'setup' | 'interface' | 'proof' | 'tests'
   revision?: string
   branch?: string

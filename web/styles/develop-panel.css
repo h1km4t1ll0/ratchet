@@ -280,6 +280,17 @@
   padding-top: 12px;
   border-top: 1px solid #ffffff12;
 }
+/* Keep the coverage fraction beside its total, even on a narrow phone. */
+#developPanel .hex-usage[data-workers] .hex-cost {
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
+  column-gap: 8px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+#developPanel .hex-usage[data-workers] .hex-cost small { grid-area: 1 / 2 }
+#developPanel .hex-usage[data-workers] .hex-cost b { grid-area: 1 / 3 }
+#developPanel .hex-usage[data-workers] .hex-cost progress { height: 4px }
+#developPanel .hex-usage[data-workers] > div > small { line-height: 1.45 }
 #developPanel .hex-roles li { gap: 9px; font-size: 13px }
 #developPanel .hex-roles li b { white-space: nowrap }
 #developPanel #develop dl {

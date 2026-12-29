@@ -1,7 +1,8 @@
 import type { DevelopmentInfo, Mission } from '../types.js'
 import { runId } from './develop-bookmark.js'
+import { validWorkerUsage } from './mission.js'
 
-export type Scope = Pick<Mission, 'base' | 'files' | 'goal' | 'run' | 'recheck' | 'focused'>
+export type Scope = Pick<Mission, 'base' | 'files' | 'goal' | 'run' | 'recheck' | 'focused' | 'task'>
 const revision = (id?: string) => typeof id === 'string' && /^[a-f0-9]{40}$/.test(id)
 const stages = ['starting', 'mission', 'applying', 'verifying', 'stopping', 'stopped', 'ready']
 export const terminal = (m: Mission) => m.stage === 'ready' || m.stage === 'stopped'
@@ -88,6 +89,22 @@ function focusedTask(t: NonNullable<Mission['task']>) {
     row.callsUsed === callsUsed && row.meteredCalls === meteredCalls && row.reportedTokens === reportedTokens
 }
 
+// Worker counters are cumulative. A later receipt can meter an in-flight
+// call, but cannot move previous usage to another role or add calls on retry.
+function usageContinues(m: Mission, previous: Scope) {
+  const prior = previous.task?.workerUsage
+  const rows = m.task?.workerUsage
+  if (rows === undefined) return !prior || (m.recheck === true && m.stage === 'starting' && !m.task)
+  if (!m.task || !validWorkerUsage(m.task, m.focused)) return false
+  return !prior || rows.every((row, i) => {
+    const calls = row.callsUsed - prior[i].callsUsed
+    const measured = row.meteredCalls - prior[i].meteredCalls
+    const tokens = row.reportedTokens - prior[i].reportedTokens
+    if (m.recheck) return calls === 0 && measured === 0 && tokens === 0
+    return calls >= 0 && measured >= 0 && tokens >= 0 && tokens <= measured * 0xffffffff
+  })
+}
+
 // A progress sample is display data. Only a completed review on the pinned
 // sources with its own draft commit can be presented as a verified result.
 export function matches(m: Mission, scope: Scope, fromInfo = false) {
@@ -97,6 +114,7 @@ export function matches(m: Mission, scope: Scope, fromInfo = false) {
       !filesValid(m.files) || m.files.length !== scope.files.length || m.files.some(path => !scope.files.includes(path)) ||
       typeof m.goal !== 'string' || !m.goal.trim() || m.goal !== scope.goal || !stages.includes(m.stage)) return false
   const t = m.task
+  if (!usageContinues(m, scope)) return false
   if (m.focused && (m.files.length !== 1 || (t !== undefined && (!t || !focusedTask(t))) ||
       (m.canRecheck === true && !reviewed(m)))) return false
   // Only an explicit lookup can recover reviewed work. A restored ID

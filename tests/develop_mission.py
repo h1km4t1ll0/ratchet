@@ -100,6 +100,7 @@ class DevelopMission(FocusedChecks, WorkerChecks, EngineFixture):
         self.host.script.put((dict(ok=False), False))
         for fields in ({}, dict(checkEdits=0), dict(checkEdits="1"), dict(checkEdits=True),
                        dict(checkEdits=1, workerCalls=[0, 0, 0, 0, 0]),
+                       dict(checkEdits=1, workerUsage=[dict(callsUsed=0, meteredCalls=0, reportedTokens=0)] * 5),
                        dict(checkEdits=1, sourceCheck={"repaired": False, "edits": []})):
             with self.subTest(fields=fields):
                 self.invoke(request=dict(prompt=PROMPT, **fields), reject=True)
@@ -148,6 +149,7 @@ class DevelopMission(FocusedChecks, WorkerChecks, EngineFixture):
         task = json.loads(self.rows["task"])
         self.assertEqual((task["callsUsed"], task["meteredCalls"], task["reportedTokens"]), (1, 1, 17))
         self.assertEqual(task["workerCalls"], [1, 0, 0, 0, 0])
+        self.assert_worker_usage(task)
         self.assertEqual(task["completed"], 0)
 
     def test_only_the_scoped_configuration_can_start(self):
@@ -187,14 +189,15 @@ class DevelopMission(FocusedChecks, WorkerChecks, EngineFixture):
                 return None
             if phase == 2 and json.loads(self.rows["task"]).get("staged") != 3:
                 return None
-            return dict(ok=True, answer=CODE if phase == 2 else LIMITS, tokens=17)
+            return dict(ok=True, answer=CODE if phase == 2 else LIMITS, tokens=19 if phase == 2 else 23)
 
         read = json.dumps(dict(tool="read", path="src/example.rt"))
-        for answer in (read, PLAN, middle, middle, DRAFT, REVISE, FIXED, verdict):
+        for answer, tokens in ((read, 7), (PLAN, 11), (middle, None), (middle, None),
+                               (DRAFT, 13), (REVISE, 17), (FIXED, 29), (verdict, 17)):
             if callable(answer):
                 host.script.put((answer, True))
             else:
-                host.script.put((dict(ok=True, answer=answer, tokens=17), False))
+                host.script.put((dict(ok=True, answer=answer, tokens=tokens), False))
 
     def assert_reviewed(self):
         requests = self.host.requests
@@ -203,7 +206,8 @@ class DevelopMission(FocusedChecks, WorkerChecks, EngineFixture):
         self.assertEqual({frame["slot"] for frame in requests[2:4]}, {0, 1})
         middle = [1 if "phase 2 of 4" in frame["messages"][-1]["content"] else 2 for frame in requests[2:4]]
         self.assertCountEqual(middle, [1, 2])
-        self.assert_workers([0, 0, *middle, 3, 4, 3, 4])
+        self.assert_workers([0, 0, *middle, 3, 4, 3, 4],
+                            measurements=[(2, 18), (1, 19), (1, 23), (2, 42), (2, 34)])
         for frame in requests[2:4]:
             self.assertNotIn(SOURCE.strip(), str(frame["messages"]))
             self.assertNotIn(CODE, str(frame["messages"]))
@@ -270,6 +274,7 @@ class DevelopMission(FocusedChecks, WorkerChecks, EngineFixture):
         public = json.loads(subprocess.check_output(
             ["/engine", "api", '{"op":"taskStatus"}'], cwd=self.root, env=self.env, timeout=5))
         self.assertNotIn("reviewDraft", public)
+        self.assert_worker_usage(public)
         run = self.root / "draft-reviewed"
         run.mkdir(mode=0o700)
         message = record_rejection(run, "a" * 40, ["src/example.rt"], public, PROMPT,
@@ -309,6 +314,9 @@ class DevelopMission(FocusedChecks, WorkerChecks, EngineFixture):
 
     def test_corrupt_worker_counts_stop_before_the_next_reservation(self):
         self.assert_corrupt_workers_rejected(DRAFT, PASS)
+
+    def test_worker_tokens_must_match_each_phase_before_another_call(self):
+        self.assert_moved_worker_tokens_rejected(DRAFT, PASS)
 
     def test_public_resume_cannot_adopt_or_publish_a_private_worker_checkpoint(self):
         self.assert_public_resume_rejected(PASS)

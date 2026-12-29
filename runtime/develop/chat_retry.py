@@ -60,7 +60,7 @@ def _failed(path, saved, task, proposal):
         progress = json.loads(read_private(folder, "progress.json", 2 * 1024 * 1024),
                               object_pairs_hook=_unique_fields)
     expected = dict(branch="hex/" + path.name, mode="full", stage="stopped", base=saved.base, goal=saved.goal,
-                    files=saved.files, diff=saved.diff.decode(), retryDraft=saved.draft, task=public_task(task),
+                    files=saved.files, diff=saved.diff.decode(), retryDraft=saved.draft,
                     title=proposal["title"], summary=proposal["summary"])
     if path.name != saved.draft:
         expected["recheckOf"] = saved.draft
@@ -68,6 +68,8 @@ def _failed(path, saved, task, proposal):
         raise ValueError("Expected the original mission.")
     if (not isinstance(progress, dict) or progress.get("checkStage") not in STAGES or "revision" in progress
             or progress.get("focused", False) is not saved.focused
+            # Dict equality treats True, 1 and 1.0 as interchangeable counters.
+            or json.dumps(progress.get("task"), sort_keys=True) != json.dumps(public_task(task), sort_keys=True)
             or any(progress.get(key) != value for key, value in expected.items())):
         raise ValueError("Not a failed verification of this mission.")
     return progress["checkStage"]

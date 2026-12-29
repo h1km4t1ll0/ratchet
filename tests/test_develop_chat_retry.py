@@ -14,7 +14,8 @@ import checkout
 import develop
 import recovery
 from artifacts import save_private
-from progress import Progress
+from progress import Progress, public_task
+from session import mission_receipt
 
 BASE = "c" * 40
 TIP = "b" * 40
@@ -29,10 +30,18 @@ PROPOSAL = dict(title="Change sample ✓", summary="For review.",
                 edits=[dict(path=FILE, old="one", input="two")])
 
 
-def approved():
+def usage(calls, metered, tokens):
+    return dict(callsUsed=calls, meteredCalls=metered, reportedTokens=tokens)
+
+
+def approved(*, workers=False):
     task = dict(id="mission", runId="a1" * 16, prompt=develop.request(GOAL, {FILE: SOURCE}, True),
                 status="completed", phases=4, completed=4, callLimit=16, callsUsed=5, workerCalls=[1] * 5,
                 parallelism=2, reviewState="approved", reviewNote="private", repairs=0)
+    if workers:
+        rows = [usage(1, 1, 20), usage(1, 0, 0), usage(1, 1, 0), usage(1, 1, 1234), usage(1, 0, 0)]
+        task.update(workerUsage=rows, phaseUsage=[*rows[:3], usage(2, 1, 1234)],
+                    meteredCalls=3, reportedTokens=1254)
     return dict(task=task, reports=["private"] * 3 + [json.dumps(PROPOSAL)],
                 sourceCheck=dict(repaired=False, edits=[dict(path=FILE, start=0, end=3, line=1)]))
 
@@ -130,8 +139,8 @@ class Retry(unittest.TestCase):
     def status(self, stop=False):
         return self.ask(dict(op="developStop" if stop else "developStatus", id=CHAT, run=self.current["run"]))
 
-    def fail_original(self, stage="proof"):
-        receipt = approved()
+    def fail_original(self, stage="proof", *, workers=False):
+        receipt = approved(workers=workers)
         evidence = recovery.Evidence(self.run, receipt, receipt["reports"][-1], 5)
         evidence.checkpoint(Candidate(self.root, self.run, [FILE]), GOAL, DIFF)
         with Progress(self.run, GOAL, [FILE], BASE, "full") as progress:
@@ -169,6 +178,96 @@ class Retry(unittest.TestCase):
 
     def worker(self):
         chat_host.worker(self.root, self.run, io.BytesIO(self.payload))
+
+    def test_worker_usage_survives_retry_and_is_shown_only_for_reported_roles(self):
+        self.fail_original(workers=True)
+        task = self.status()["task"]
+        self.assertEqual(task["workerUsage"], approved(workers=True)["task"]["workerUsage"])
+        self.retry()
+        self.worker()
+        self.proc.poll.return_value = 0
+        ready = self.status()
+        self.assertEqual(ready["stage"], "ready")
+        self.assertEqual(ready["task"], task)
+        self.assertIn("| Implementer | 1 | 2 | 1 / 1 | 1,234 |", ready["pr"])
+        self.assertIn("| Reviewer | 1 | 2 | 0 / 1 | Unreported |", ready["pr"])
+        self.assertIn("| Boundary researcher | 1 | 4 | 1 / 1 | 0 |", ready["pr"])
+        self.assertIn("| Implementation + review | 1 / 2 | 1,234 |", ready["pr"])
+        self.host = chat_host.Host(self.root, TENANT, [FILE])
+        self.host.bind("b" * 32)
+        restored = self.host.handle(dict(pair="b" * 32, tenant=TENANT, seq="c" * 32,
+                                         expires=9_000_000_000_000, request=dict(op="developInfo", id=CHAT)))
+        self.assertEqual(restored["data"]["current"]["task"], task)
+        self.assertEqual(restored["data"]["current"]["pr"], ready["pr"])
+
+    def test_worker_token_limit_applies_per_metered_call_even_if_the_phase_total_fits(self):
+        body = approved(workers=True)
+        task = body["task"]
+        maximum = 2**32 - 1
+        task.update(meteredCalls=4, reportedTokens=maximum + 21)
+        task["phaseUsage"][-1] = usage(2, 2, maximum + 1)
+        task["workerUsage"][-2:] = [usage(1, 1, maximum), usage(1, 1, 1)]
+        self.assertEqual(mission_receipt(json.dumps(body).encode(), task["prompt"], 5), body)
+        task["workerUsage"][-2:] = [usage(1, 1, maximum + 1), usage(1, 1, 0)]
+        with self.assertRaises(RuntimeError):
+            mission_receipt(json.dumps(body).encode(), task["prompt"], 5)
+
+    def test_older_receipts_keep_the_original_tables_without_inventing_worker_tokens(self):
+        body = approved(workers=True)
+        task = body["task"]
+        del task["workerUsage"]
+        self.assertEqual(mission_receipt(json.dumps(body).encode(), task["prompt"], 5), body)
+        self.assertNotIn("workerUsage", public_task(task))
+        self.assertEqual(develop._worker_usage(task), """| Role | Calls used | Limit |
+| --- | ---: | ---: |
+| Planner | 1 | 4 |
+| Source researcher | 1 | 4 |
+| Boundary researcher | 1 | 4 |
+| Implementer | 1 | 2 |
+| Reviewer | 1 | 2 |
+
+| Phase | Metered calls | Reported tokens |
+| --- | ---: | ---: |
+| Planning | 1 / 1 | 20 |
+| Source research | 0 / 1 | Unreported |
+| Boundary research | 1 / 1 | 0 |
+| Implementation + review | 1 / 2 | 1,234 |
+| Total | 3 / 5 | 1,254 |""")
+
+    def test_retry_rejects_even_numerically_equal_boolean_worker_counters(self):
+        self.fail_original(workers=True)
+        path = self.run / "progress.json"
+        data = json.loads(path.read_text())
+        data["task"]["workerUsage"][0]["callsUsed"] = True
+        save_private(path, json.dumps(data).encode())
+        state = self.status()
+        self.assertNotIn("workerUsage", state["task"])
+        self.assertNotIn("canRecheck", state)
+        self.ask(self.request(), fail=True)
+        self.verify.assert_not_called()
+
+    def test_worker_rows_must_match_each_phase_and_the_final_pair(self):
+        body = approved(workers=True)
+        task = body["task"]
+        rows = task["workerUsage"]
+        for invalid in (
+            None, {}, rows[:4], [*rows, rows[0]], [None, *rows[1:]], [dict(rows[0], note="private"), *rows[1:]],
+            [{"callsUsed": 1, "meteredCalls": 1}, *rows[1:]], [dict(rows[0], callsUsed=True), *rows[1:]],
+            [dict(rows[0], meteredCalls=1.0), *rows[1:]], [dict(rows[0], reportedTokens=20.0), *rows[1:]],
+            [rows[1], rows[0], *rows[2:]], [rows[2], rows[1], rows[0], *rows[3:]],
+            [*rows[:3], usage(2, 1, 1234), usage(0, 0, 0)], [*rows[:3], usage(1, 1, 1233), rows[4]],
+            [*rows[:3], usage(1, 1, 1234), usage(1, 1, 0)], [*rows[:3], usage(1, 1, 1233), usage(1, 0, 1)],
+            [*rows[:3], usage(1, 2, 1234), usage(1, -1, 0)],
+        ):
+            bad = dict(task, workerUsage=invalid)
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(RuntimeError):
+                    mission_receipt(json.dumps(dict(body, task=bad)).encode(), task["prompt"], 5)
+                self.assertFalse({"workerCalls", "workerUsage", "phaseUsage"} & public_task(bad).keys())
+        for missing in ({"workerCalls"}, {"phaseUsage"}, {"workerCalls", "phaseUsage"}):
+            bad = {k: v for k, v in task.items() if k not in missing}
+            with self.subTest(missing=missing), self.assertRaises(RuntimeError):
+                mission_receipt(json.dumps(dict(body, task=bad)).encode(), task["prompt"], 5)
 
     def test_confirmed_proof_memory_failure_keeps_the_review_and_never_resubmits(self):
         self.fail_original()

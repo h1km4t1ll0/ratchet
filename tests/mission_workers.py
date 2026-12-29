@@ -7,11 +7,32 @@ from background_tasks import EngineFixture
 
 
 ROLES = ("Planner", "Source researcher", "Boundary researcher", "Implementer", "Reviewer")
+COUNTERS = ("callsUsed", "meteredCalls", "reportedTokens")
 
 
 class WorkerChecks:
+    def assert_worker_usage(self, task, *, current=True):
+        workers = task["workerUsage"]
+        if current:
+            self.assertEqual(workers, json.loads(self.rows["task"])["workerUsage"])
+        self.assertEqual(len(workers), len(ROLES))
+        self.assertEqual(len(task["workerCalls"]), len(ROLES))
+        for role, row, calls in zip(ROLES, workers, task["workerCalls"]):
+            self.assertEqual(set(row), set(COUNTERS), role)
+            self.assertTrue(all(type(value) is int for value in row.values()), role)
+            self.assertEqual(row["callsUsed"], calls, role)
+            self.assertTrue(0 <= row["meteredCalls"] <= calls, role)
+            self.assertTrue(0 <= row["reportedTokens"] <= row["meteredCalls"] * (2**32 - 1), role)
+        # Implementation and review share the last phase, including corrections.
+        final = {key: workers[3][key] + workers[4][key] for key in COUNTERS}
+        research = workers[:3] if task["phases"] == 4 else []
+        self.assertEqual(task["phaseUsage"], [*research, final])
+        for key in COUNTERS:
+            self.assertEqual(sum(row[key] for row in workers), task[key], key)
+
     def assert_worker_receipt(self, receipt):
         task = receipt["task"]
+        self.assert_worker_usage(task)
         counts = task["workerCalls"]
         self.assertEqual(counts, json.loads(self.rows["task"])["workerCalls"])
         self.assertEqual(len(counts), len(ROLES))
@@ -25,7 +46,7 @@ class WorkerChecks:
         for key in ("callsUsed", "meteredCalls", "reportedTokens"):
             self.assertEqual(sum(row[key] for row in usage), task[key])
 
-    def assert_workers(self, expected):
+    def assert_workers(self, expected, *, measurements=None):
         requests = self.host.requests
         self.assertEqual(len(requests), len(expected))
         for role, frame in zip(expected, requests):
@@ -45,6 +66,35 @@ class WorkerChecks:
         task = json.loads(self.rows["task"])
         self.assertEqual(task["workerCalls"], [expected.count(i) for i in range(len(ROLES))])
         self.assertEqual(task["callsUsed"], len(requests))
+        self.assert_worker_usage(task)
+        if measurements is None:
+            # The serial read and edit fixtures report 17 tokens for every call.
+            measurements = [(calls, calls * 17) for calls in task["workerCalls"]]
+        self.assertEqual([(row["meteredCalls"], row["reportedTokens"]) for row in task["workerUsage"]],
+                         measurements)
+
+    def assert_moved_worker_tokens_rejected(self, draft, verdict):
+        damaged = Event()
+
+        class SwappedUsage(self.db.RequestHandlerClass):
+            def task_write(peer, rows, data):
+                result = super().task_write(rows, data)
+                task = json.loads(rows["task"])
+                if (result == "saved" and task["completed"] == 2 and task["status"] == "running"
+                        and not task["active"] and not damaged.is_set()):
+                    # Preserve the totals while moving a token across phases.
+                    task["workerUsage"][0]["reportedTokens"] -= 1
+                    task["workerUsage"][1]["reportedTokens"] += 1
+                    rows["task"] = json.dumps(task)
+                    damaged.set()
+                return result
+
+        self.pair()
+        self.db.RequestHandlerClass = SwappedUsage
+        self.run_serial(draft, verdict, reject=True)
+        self.assertTrue(damaged.is_set())
+        self.assertEqual(len(self.host.requests), 2)
+        self.assertEqual(json.loads(self.rows["task"])["completed"], 2)
 
     def assert_corrupt_workers_rejected(self, draft, verdict):
         class DamagedCheckpoint(self.db.RequestHandlerClass):
@@ -125,6 +175,10 @@ class WorkerChecks:
         self.script(verdict)
         receipt = self.invoke()
         self.assertEqual(set(checkpoints), {"planned", "staged", "approved"})
+        # Older records only know a combined implementation and review total.
+        legacy = json.loads(checkpoints["approved"]["task"])
+        del legacy["workerUsage"]
+        checkpoints["legacy"] = dict(checkpoints["approved"], task=json.dumps(legacy))
         # Keep the pairing online. The public route must reject a private
         # checkpoint even when the ordinary model and review guards pass.
         self.host.script.put((dict(ok=False), False))
@@ -136,6 +190,10 @@ class WorkerChecks:
                 task = self.api("taskStatus")
                 self.assertEqual(task["runId"], receipt["task"]["runId"])
                 self.assertEqual(task["status"], "interrupted")
+                if name == "legacy":
+                    self.assertNotIn("workerUsage", task)
+                else:
+                    self.assert_worker_usage(task)
                 self.api("taskResume", runId=task["runId"], completed=task["completed"],
                          reviewKey=task["reviewKey"], reject=True)
                 self.assertEqual(self.rows, saved)

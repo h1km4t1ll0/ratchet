@@ -100,6 +100,11 @@ impl Workers {
         Ok(())
     }
 
+    pub(super) fn check_charge(&self, index: usize, calls: usize) -> Res<()> {
+        if index >= self.calls.len() || self.calls[index] != calls { return Err(CHANGED.to_string()); }
+        Ok(())
+    }
+
     pub(super) fn check_phase_usage(&self, phase: usize, calls: usize) -> Res<()> {
         if self.calls.is_empty() { return Ok(()); }
         if self.calls.len() != 5 || phase < 1 || phase > 4 {

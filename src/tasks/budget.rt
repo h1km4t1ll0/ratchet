@@ -26,6 +26,25 @@ impl Usage {
         })
     }
 
+    fn rows(value: &Value, field: &str, count: usize) -> Res<Vec<Usage>> {
+        let mut rows = Vec::new();
+        if let Ok(raw) = value.get(field) {
+            let Value::Array(items) = raw else { return Err(INVALID.to_string()); };
+            if items.len() != count { return Err(INVALID.to_string()); }
+            for row in items {
+                if !matches!(row, Value::Object(fields) if fields.len() == 3) { return Err(INVALID.to_string()); }
+                rows.push(Usage::load(row)?);
+            }
+        }
+        Ok(rows)
+    }
+
+    fn matches_roles(&self, author: &Usage, reviewer: &Usage) -> bool {
+        gate::tasks::mission_charge(self.used as u64, author.used as u64, reviewer.used as u64)
+            && gate::tasks::mission_charge(self.metered as u64, author.metered as u64, reviewer.metered as u64)
+            && gate::tasks::mission_charge(self.tokens, author.tokens, reviewer.tokens)
+    }
+
     fn valid(&self, eligible: bool, saved: bool) -> bool {
         gate::tasks::task_usage(eligible, saved, self.used as u64, self.metered as u64, self.tokens)
     }
@@ -48,6 +67,7 @@ pub(super) struct Budget {
     total: Usage,
     // Older runs have no reliable distribution, even after a manual resume.
     by_phase: Vec<Usage>,
+    by_worker: Vec<Usage>,
 }
 
 impl Budget {
@@ -77,7 +97,7 @@ impl Budget {
     // The caller has already checked the phase range. Only a new task
     // accepts a requested limit. Existing tasks keep their original cap.
     #[unconfined]
-    pub(super) fn new(phases: usize, requested: Option<&Value>, detailed: bool) -> Res<Budget> {
+    pub(super) fn new(phases: usize, requested: Option<&Value>, detailed: bool, development: bool) -> Res<Budget> {
         let steps = config::get()?.steps;
         if steps == 0 || steps > 40 || phases == 0 || phases > 12 {
             return Err(INVALID.to_string());
@@ -92,13 +112,18 @@ impl Budget {
         if detailed {
             for _ in 0..phases { by_phase.push(Usage::empty()); }
         }
-        Ok(Budget { limit, total: Usage::empty(), by_phase })
+        let mut by_worker = Vec::new();
+        if development {
+            for _ in 0..5 { by_worker.push(Usage::empty()); }
+        }
+        Ok(Budget { limit, total: Usage::empty(), by_phase, by_worker })
     }
 
     pub(super) fn load(value: &Value, phases: usize) -> Res<Option<Budget>> {
         // A pre-budget record has none of the four fields. A partial write
         // must never be treated as permission to start with a fresh budget.
-        if value.get("phaseUsage").is_err() && value.get("callLimit").is_err() && value.get("callsUsed").is_err()
+        if value.get("phaseUsage").is_err() && value.get("workerUsage").is_err()
+            && value.get("callLimit").is_err() && value.get("callsUsed").is_err()
             && value.get("meteredCalls").is_err() && value.get("reportedTokens").is_err() {
             return Ok(None);
         }
@@ -111,16 +136,10 @@ impl Budget {
         if completed > phases as u64 || limit < phases - (completed as usize) {
             return Err(INVALID.to_string());
         }
-        let mut by_phase = Vec::new();
-        if let Ok(raw) = value.get("phaseUsage") {
-            let Value::Array(rows) = raw else { return Err(INVALID.to_string()); };
-            if rows.len() != phases { return Err(INVALID.to_string()); }
-            for row in rows {
-                if !matches!(row, Value::Object(fields) if fields.len() == 3) { return Err(INVALID.to_string()); }
-                by_phase.push(Usage::load(row)?);
-            }
-        }
-        Ok(Some(Budget { limit, total, by_phase }))
+        let by_phase = Usage::rows(value, "phaseUsage", phases)?;
+        let by_worker = Usage::rows(value, "workerUsage", 5)?;
+        if !by_worker.is_empty() && by_phase.is_empty() { return Err(INVALID.to_string()); }
+        Ok(Some(Budget { limit, total, by_phase, by_worker }))
     }
 
     pub(super) fn render(&self) -> String {
@@ -128,6 +147,10 @@ impl Budget {
         if !self.by_phase.is_empty() {
             let rows: Vec<String> = self.by_phase.iter().map(|u| format!("{{{}}}", u.fields())).collect();
             fields.push_str(&format!(",\"phaseUsage\":[{}]", rows.join(",")));
+        }
+        if !self.by_worker.is_empty() {
+            let rows: Vec<String> = self.by_worker.iter().map(|u| format!("{{{}}}", u.fields())).collect();
+            fields.push_str(&format!(",\"workerUsage\":[{}]", rows.join(",")));
         }
         fields
     }
@@ -155,6 +178,12 @@ impl Task {
     pub(super) fn validate_usage(&self) -> Res<()> {
         let Some(budget) = &self.budget else { return Ok(()); };
         if budget.by_phase.is_empty() { return Ok(()); }
+        let roles = &budget.by_worker;
+        for (index, row) in roles.iter().enumerate() {
+            self.workers.check_charge(index, row.used)?;
+            if !row.valid(true, false) { return Err(INVALID.to_string()); }
+        }
+        let empty = Usage::empty();
         let mut sum = Usage::empty();
         let first = self.completed + 1;
         for (index, row) in budget.by_phase.iter().enumerate() {
@@ -163,6 +192,16 @@ impl Task {
             let saved = phase <= self.completed || phase == self.parallel.staged();
             if !row.valid(eligible, saved) { return Err(INVALID.to_string()); }
             self.workers.check_phase_usage(phase, row.used)?;
+            if !roles.is_empty() {
+                // Focused work skips planning and both researchers. The
+                // final phase always includes implementation and review.
+                let matched = if phase == self.phases {
+                    row.matches_roles(&roles[3], &roles[4])
+                } else {
+                    row.matches_roles(&roles[index], &empty)
+                };
+                if !matched { return Err(INVALID.to_string()); }
+            }
             // Each validated row has at most 480 bounded measurements.
             sum.used += row.used;
             sum.metered += row.metered;
@@ -251,6 +290,7 @@ impl Attempt {
         }
         budget.total.used += 1;
         if !budget.by_phase.is_empty() { budget.by_phase[self.phase - 1].used += 1; }
+        if !budget.by_worker.is_empty() { budget.by_worker[worker - 1].used += 1; }
         task.persist()
     }
 
@@ -265,6 +305,7 @@ impl Attempt {
         let budget = task.budget.as_mut().ok_or_else(|| INVALID.to_string())?;
         budget.total.record(tokens)?;
         if !budget.by_phase.is_empty() { budget.by_phase[self.phase - 1].record(tokens)?; }
+        if !budget.by_worker.is_empty() { budget.by_worker[self.worker - 1].record(tokens)?; }
         task.persist()
     }
 }
