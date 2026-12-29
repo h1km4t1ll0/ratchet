@@ -220,6 +220,7 @@ export interface DevelopmentInfo {
   token: string
   files: string[]
   busy: boolean
+  lowMemory?: boolean
   current: Mission | null
 }
 export interface Results {

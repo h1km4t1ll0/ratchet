@@ -669,6 +669,7 @@
   "Pinned revision": "Vastgezette revisie",
   "Allowed files": "Toegestane bestanden",
   "Codex receives only your goal and the files you select. Up to 16 model calls.": "Codex ontvangt alleen je doel en de bestanden die je selecteert. Het model wordt maximaal 16 keer aangeroepen.",
+  "Docker has less than 3 GiB of memory. A Rattle proof may fail after you spend Codex calls. Consider increasing Docker memory first.": "Docker heeft minder dan 3 GiB geheugen. Het Rattle-bewijs kan mislukken nadat je al Codex-aanroepen hebt verbruikt. Overweeg eerst meer geheugen aan Docker toe te wijzen.",
   "Hex runs full checks on a private draft. Your checkout stays unchanged.": "Hex voert alle controles uit op een privéconcept. Je werkkopie blijft ongewijzigd.",
   "Connect the development bridge": "Verbinding maken met de ontwikkelbridge",
   "Run this example on the host. Replace the path with the Rattle files you want to share and leave the bridge running.": "Voer dit voorbeeld uit op de host. Vervang het pad door de paden naar de Rattle-bestanden die je wilt delen en laat de bridge draaien.",

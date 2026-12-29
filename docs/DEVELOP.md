@@ -32,6 +32,12 @@ On the Compose host, start Ratchet and choose which committed Rattle files this 
 
 If a mission stops before verification finishes, the dialog distinguishes cancellation, rejected review, setup, proof, test failures and interruption. For a failed proof, inspect the displayed `checks.log` on the host. Compiler output can include source text and stays private. The previous attempt can still count toward your Codex allowance.
 
+### Check Docker memory before spending calls
+
+The development bridge reads Docker's total memory once when it starts. With less than 3 GiB, the mission form warns you before you send the goal to Codex. We saw a proof run out of memory on a Docker VM with 2.35 GiB. The threshold is an advisory based on that run. Required memory varies with the source, compiler and other workloads. An unavailable memory reading or a higher limit can still lead to a failed proof.
+
+The warning leaves your settings and approval rules unchanged. To change Docker memory, do so before starting a mission and reconnect the bridge afterward. Restarting Docker during a mission interrupts the worker.
+
 ### Retry verification without spending more calls
 
 After fixing a setup, proof environment or test infrastructure issue, choose **Retry verification** in the original chat. Hex reconstructs the reviewed change in a fresh checkout, checks the exact diff, then runs the full Rattle theorem, executable verdict and offline tests again. The displayed model usage belongs to the original mission. A retry uses local resources and makes no new Codex calls.

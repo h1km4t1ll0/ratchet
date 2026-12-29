@@ -100,6 +100,15 @@ class Host(unittest.TestCase):
     def info(self, chat=CHAT):
         return self.ask(dict(op="developInfo", id=chat))
 
+    def test_memory_warning_is_advisory_and_part_of_the_catalog_only(self):
+        self.assertNotIn("lowMemory", self.info())
+        self.host = chat_host.Host(self.root, TENANT, FILES.copy(), low_memory=True)
+        self.host.bind(PAIR)
+        self.assertIs(self.info()["lowMemory"], True)
+        self.launch.assert_not_called()
+        self.assertNotIn("lowMemory", self.begin())
+        self.assertNotIn("lowMemory", self.payload)
+
     def begin(self):
         self.approval = self.info()
         self.mission = self.ask(start(self.approval))
@@ -420,6 +429,7 @@ class Pair(unittest.IsolatedAsyncioTestCase):
             with self.subTest(args=args), patch.object(sys, "argv", ["bridge.py", *args]), \
                     patch.dict(os.environ, {"RATCHET_TENANT": TENANT}), \
                     patch.object(bridge.shutil, "which", return_value="fake-codex"), \
+                    patch.object(bridge, "low_docker_memory", return_value=True) as memory, \
                     patch.object(bridge, "session", AsyncMock(return_value="fake")), \
                     patch.object(bridge.asyncio, "create_subprocess_exec", AsyncMock()) as spawn, \
                     patch.object(bridge, "close", AsyncMock()), patch.object(bridge, "pair", AsyncMock()) as pair, \
@@ -432,13 +442,15 @@ class Pair(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("RATCHET_TENANT=" + TENANT, command)
                 callback = pair.await_args.args[2]
                 if args:
-                    host.assert_called_once_with(bridge.ROOT, TENANT, FILES)
+                    memory.assert_called_once_with()
+                    host.assert_called_once_with(bridge.ROOT, TENANT, FILES, low_memory=True)
                     await callback(PAIR)
                     self.assertEqual(spawn.await_args.args, (*command[:-1], "develop-bridge", PAIR))
                     host.return_value.bind.assert_called_once_with(PAIR)
                     host.return_value.serve.assert_awaited_once()
                     host.return_value.close.assert_called_once()
                 else:
+                    memory.assert_not_called()
                     self.assertIsNone(callback)
                     host.assert_not_called()
 

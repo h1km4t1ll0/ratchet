@@ -669,6 +669,7 @@
   "Pinned revision": "固定版本",
   "Allowed files": "允许使用的文件",
   "Codex receives only your goal and the files you select. Up to 16 model calls.": "Codex 只会收到你的目标和所选文件。最多调用模型 16 次。",
+  "Docker has less than 3 GiB of memory. A Rattle proof may fail after you spend Codex calls. Consider increasing Docker memory first.": "Docker 的内存不足 3 GiB。消耗 Codex 调用次数后，Rattle 证明仍可能失败。建议先增加分配给 Docker 的内存。",
   "Hex runs full checks on a private draft. Your checkout stays unchanged.": "Hex 会对私有草稿执行全部检查。你的工作副本不会被修改。",
   "Connect the development bridge": "连接开发桥接器",
   "Run this example on the host. Replace the path with the Rattle files you want to share and leave the bridge running.": "在主机上运行此示例。请将示例中的路径替换为要共享的 Rattle 文件的路径，并保持桥接器运行。",

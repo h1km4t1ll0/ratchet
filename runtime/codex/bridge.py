@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import signal
+import subprocess
 import sys
 import tempfile
 
@@ -284,6 +285,17 @@ async def develop_bridge(docker, host, pairing):
             await close(peer)
 
 
+def low_docker_memory():
+    """Advisory only. Docker's VM limit is not the memory available to a proof."""
+    try:
+        raw = subprocess.check_output(
+            ["docker", "info", "--format", "{{.MemTotal}}"], cwd=ROOT, timeout=3,
+            stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL).strip()
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return bool(re.fullmatch(rb"[0-9]{1,20}", raw)) and 0 < int(raw) < 3 * 1024**3
+
+
 async def main():
     args = sys.argv[1:]
     opt_in = args[:1] == ["--develop"] and 2 <= len(args) <= 9
@@ -304,7 +316,7 @@ async def main():
         from chat_host import Host
 
         try:
-            host = Host(ROOT, tenant, args[1:])
+            host = Host(ROOT, tenant, args[1:], low_memory=await asyncio.to_thread(low_docker_memory))
         except (ValueError, OSError):
             sys.exit("Select one to eight distinct, committed public src/*.rt files in a SHA-1 checkout.")
 

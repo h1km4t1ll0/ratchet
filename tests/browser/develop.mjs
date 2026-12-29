@@ -130,8 +130,21 @@ export async function checkDevelop(page) {
     assert.equal(await submit.count(), 0)
     await close()
     info.busy = false
+    info.lowMemory = true
+    await page.setViewportSize({ width: 320, height: 550 })
+    await open()
+    await text.waitFor()
+    assert.match(await dialog.innerText(), /Docker has less than 3 GiB.*Codex calls/)
+    assert.ok(await submit.isDisabled())
+    await choose()
+    await fits()
+    await close()
+    info.lowMemory = 'true'
+    await page.setViewportSize({ width: 1280, height: 800 })
     await open()
     assert.equal(await text.inputValue(), typed)
+    assert.doesNotMatch(await dialog.innerText(), /3 GiB/)
+    delete info.lowMemory
     assert.equal(await dialog.locator('input:checked,[data-fake]').count(), 0)
     assert.ok(await submit.isDisabled())
     assert.ok((await dialog.innerText()).includes(pin))

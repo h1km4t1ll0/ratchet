@@ -292,12 +292,13 @@ class Refused(Exception):
 
 
 class Host:
-    def __init__(self, root, tenant, files):
+    def __init__(self, root, tenant, files, *, low_memory=False):
         if not _matches(_ID, tenant) or not _files(files):
             raise ValueError("Choose one to eight distinct public src/*.rt files.")
         self.root = root.resolve(strict=True)
         self.tenant = tenant
         self.files = tuple(files)
+        self.low_memory = low_memory
         _base(self.root, self.files)
         self.pair = self.job = None
         self.pending = {}
@@ -317,7 +318,10 @@ class Host:
         self.pending = {key: item for key, item in self.pending.items() if item[2] > now}
         token = secrets.token_hex(16)
         self.pending[chat] = token, base, now + 120
-        return dict(base=base, files=list(self.files), busy=busy, token=token, current=current)
+        info = dict(base=base, files=list(self.files), busy=busy, token=token, current=current)
+        if self.low_memory:
+            info["lowMemory"] = True
+        return info
 
     def _status(self):
         job = self.job

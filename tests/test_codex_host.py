@@ -395,5 +395,21 @@ class Pairing(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.started.empty())
 
 
+class DockerMemory(unittest.TestCase):
+    def test_only_a_positive_total_below_three_gib_triggers_a_warning(self):
+        boundary = 3 * 1024**3
+        for value, expected in [(b'2520000000\n', True), (str(boundary - 1).encode(), True),
+                                (str(boundary).encode(), False), (b'0', False), (b'-1', False),
+                                (b'1\n2', False), (b'unavailable', False), (b'', False)]:
+            with self.subTest(value=value), patch.object(bridge.subprocess, 'check_output', return_value=value) as read:
+                self.assertIs(bridge.low_docker_memory(), expected)
+                self.assertEqual(read.call_args.args[0], ['docker', 'info', '--format', '{{.MemTotal}}'])
+                self.assertLessEqual(read.call_args.kwargs['timeout'], 3)
+        for error in [OSError(), bridge.subprocess.TimeoutExpired('docker', 3),
+                      bridge.subprocess.CalledProcessError(1, 'docker')]:
+            with patch.object(bridge.subprocess, 'check_output', side_effect=error):
+                self.assertFalse(bridge.low_docker_memory())
+
+
 if __name__ == '__main__':
     unittest.main()

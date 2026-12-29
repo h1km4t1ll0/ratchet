@@ -121,6 +121,14 @@ dialog:has(#develop) > .row:first-child {
   gap: 9px;
 }
 #developConsent svg { margin-top: 2px; color: #ffab7b }
+#developConsent .develop-memory {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-inline-start: 3px solid #ecae64;
+  border-radius: 3px 8px 8px 3px;
+  background: #e6a75911;
+  color: #ffd3a3;
+}
 .develop-actions {
   display: flex;
   flex-wrap: wrap;

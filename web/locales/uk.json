@@ -669,6 +669,7 @@
   "Pinned revision": "Зафіксована версія",
   "Allowed files": "Дозволені файли",
   "Codex receives only your goal and the files you select. Up to 16 model calls.": "Codex отримає лише вашу мету та вибрані файли. До 16 звернень до моделі.",
+  "Docker has less than 3 GiB of memory. A Rattle proof may fail after you spend Codex calls. Consider increasing Docker memory first.": "Для Docker виділено менше ніж 3 GiB пам’яті. Доведення Rattle може не вдатися, коли частину ліміту звернень до Codex уже використано. Варто спочатку виділити Docker більше пам’яті.",
   "Hex runs full checks on a private draft. Your checkout stays unchanged.": "Хекс виконає всі перевірки на приватній чернетці. Ваша робоча копія залишиться без змін.",
   "Connect the development bridge": "Підключити міст для розробки",
   "Run this example on the host. Replace the path with the Rattle files you want to share and leave the bridge running.": "Запустіть цей приклад на хості. Замість указаного шляху вкажіть шляхи до файлів Rattle, якими хочете поділитися, і залиште міст працювати.",

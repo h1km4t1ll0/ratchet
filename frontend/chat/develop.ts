@@ -212,6 +212,7 @@ function choices(info: DevelopmentInfo) {
     <div id="developConsent">
       <p>${icon('send', 16)}${tr('Codex receives only your goal and the files you select. Up to 16 model calls.')}</p>
       <p>${icon('shield', 16)}${tr('Hex runs full checks on a private draft. Your checkout stays unchanged.')}</p>
+      ${info.lowMemory === true ? `<p class="develop-memory">${tr('Docker has less than 3 GiB of memory. A Rattle proof may fail after you spend Codex calls. Consider increasing Docker memory first.')}</p>` : ''}
     </div>
     <div class="develop-actions"><button type="button" class="primary" aria-describedby="developConsent" disabled>
       ${icon('play', 16)}${tr('Start mission')}</button></div>`

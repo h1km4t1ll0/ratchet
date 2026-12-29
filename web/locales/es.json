@@ -669,6 +669,7 @@
   "Pinned revision": "Revisión fijada",
   "Allowed files": "Archivos permitidos",
   "Codex receives only your goal and the files you select. Up to 16 model calls.": "Codex solo recibe tu objetivo y los archivos que elijas. Hasta 16 llamadas al modelo.",
+  "Docker has less than 3 GiB of memory. A Rattle proof may fail after you spend Codex calls. Consider increasing Docker memory first.": "Docker tiene menos de 3 GiB de memoria. La prueba formal de Rattle puede fallar después de consumir llamadas a Codex. Considera asignar más memoria a Docker antes de empezar.",
   "Hex runs full checks on a private draft. Your checkout stays unchanged.": "Hex ejecuta todas las comprobaciones en un borrador privado. Tu copia de trabajo no se modifica.",
   "Connect the development bridge": "Conectar el puente de desarrollo",
   "Run this example on the host. Replace the path with the Rattle files you want to share and leave the bridge running.": "Ejecuta este ejemplo en el host. Sustituye la ruta por las de los archivos de Rattle que quieras compartir y deja el puente en ejecución.",
