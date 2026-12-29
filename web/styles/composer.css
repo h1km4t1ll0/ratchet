@@ -2,6 +2,33 @@
   padding-top: 8px;
   padding-bottom: max(18px, env(safe-area-inset-bottom));
 }
+#compose .develop-return {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 42px;
+  margin: 0 auto 8px;
+  padding: 4px 12px;
+  border: 1px solid #ffac782e;
+  border-radius: 22px;
+  background: #ff965810;
+  color: #ffb387;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.develop-return .hex { height: 29px }
+.develop-return span + span {
+  padding-inline-end: 8px;
+  border-inline-end: 1px solid #ffffff30;
+  color: #f6f1ec;
+}
+#compose .develop-return:is(:hover, :focus-visible) {
+  background: #ff96581c;
+  border-color: #ffac7870;
+}
 #compose .box {
   border-radius: 24px;
   padding: 8px 12px 12px;

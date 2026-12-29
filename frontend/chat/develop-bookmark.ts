@@ -64,14 +64,32 @@ export function missionBookmark(app: Workspace, readOnly: () => boolean, open: (
     }
   }
 
+  function threadEntry(available: boolean) {
+    const button = find('#compose .develop-return')
+    const feed = find('#feed')
+    if (!available || !feed?.querySelector('.thread') || find('#developPanel[open]')) {
+      button?.remove()
+      return
+    }
+    if (button) return
+    const pinned = feed.scrollHeight - feed.clientHeight - feed.scrollTop <= 2
+    find('#compose')?.insertAdjacentHTML('afterbegin',
+      `<button class="develop-return" type="button" data-act="showDevelopment" aria-haspopup="dialog">
+        <span class="hex" aria-hidden="true" data-pose="ready"></span>
+        <span>Hex</span>${h(tr('Show progress'))}${icon('right', 16)}
+      </button>`)
+    if (pinned) feed.scrollTop = feed.scrollHeight
+  }
+
   // Only an open panel has live information. A bookmark can offer a
   // status lookup, never restore a phase or assume a run is still active.
   function entry() {
-    const actions = find('#feed .code-actions')
-    if (!actions) return
+    const actions = find('#feed .suggestions .code-actions')
     const allowed = owner && owner === app.user && owner.authenticated && owner.role === 'admin' &&
       app.page === 'chat' && !readOnly()
     const resume = allowed && latest?.id === app.chatId ? latest : undefined
+    threadEntry(!!resume && !actions)
+    if (!actions) return
     const current = resume && live?.id === resume.id && live.run === resume.run ? live : undefined
     const title = required('#feed .greeting h1')
     const subtitle = required('#feed .greeting p')

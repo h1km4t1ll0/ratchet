@@ -131,6 +131,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
     if (expected) {
       modal.querySelector('#develop')?.remove()
       panel.dock(root)
+      bookmark.entry()
     } else {
       app.dialog(tr('Develop with Hex'), '')
       modal.append(root)

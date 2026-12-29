@@ -116,6 +116,66 @@ async function checkExpandedReview(page, panel, restored, fits) {
   }
 }
 
+// A chat with a history has no welcome tiles. It still needs a direct way
+// back to the same run after dismissing the overlay to type a message.
+async function checkThreadReturn(page, { id, other, draft, reads, changes, dialog, close, reload }) {
+  const size = page.viewportSize()
+  const resume = page.locator('#compose [data-act=showDevelopment]')
+  const history = Array.from({ length: 20 }, (_, i) =>
+    ({ role: 'user', content: 'Check the plan reader ' + i, time: i + 1 }))
+  const messages = route => route.request().postDataJSON().op === 'messages'
+    ? route.fulfill({ json: { data: history } }) : route.fallback()
+  const writes = changes.length, before = reads.length
+  await page.route(base + '/api', messages)
+  try {
+    assert.equal(await resume.count(), 0, 'the welcome screen already has a shortcut')
+    await reload()
+    await page.locator('#feed .thread').waitFor()
+    assert.equal(reads.length, before)
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 640 })
+      const typed = 'What did the reviewer find? ' + width
+      await draft.fill(typed)
+      assert.ok(await resume.isVisible(), 'return to Hex from a nonempty chat without opening the drawer')
+      assert.match(await resume.innerText(), /Show progress/)
+      assert.ok(await resume.evaluate(el => {
+        const box = el.getBoundingClientRect()
+        return el.type === 'button' && box.width > 0 && box.left >= 0 && box.right <= innerWidth &&
+          box.height >= 40 && box.bottom <= document.querySelector('#compose textarea').getBoundingClientRect().top
+      }))
+      const count = reads.length
+      if (width === 320) await resume.click()
+      else await resume.press('Enter')
+      await dialog.getByRole('button', { name: 'Stop', exact: true }).waitFor()
+      assert.deepEqual(reads.slice(count), [{ op: 'developInfo', id }])
+      assert.ok(await resume.isHidden())
+      await close()
+      assert.ok(await resume.isVisible())
+      assert.equal(await draft.inputValue(), typed)
+    }
+    await draft.fill('')
+    const count = reads.length
+    const feed = page.locator('#feed')
+    await feed.evaluate(el => { el.scrollTop = 90 })
+    for (const mode of ['read', 'ask']) {
+      await page.locator('.mode-btn').click()
+      await page.locator('#quick [data-id=' + mode + ']').click()
+      assert.equal(await resume.isVisible(), mode === 'ask')
+      assert.equal(await feed.evaluate(el => el.scrollTop), 90, 'keep the visible messages when switching access')
+    }
+    await page.goto(base + '/#/chats/' + other)
+    await reload()
+    await page.locator('#feed .thread').waitFor()
+    assert.equal(await resume.count(), 0)
+    assert.equal(reads.length, count)
+    assert.equal(changes.length, writes)
+    console.log('PASS  return to the same Hex mission from a conversation without losing the draft or restarting work')
+  } finally {
+    await page.unroute(base + '/api', messages)
+    await page.setViewportSize(size)
+  }
+}
+
 export async function checkBookmark(page, fixture) {
   const { id, other, info, user, reads, changes, ready, open, close, reload, draft, shortcut, dialog, fits } = fixture
   const original = info.current, account = { ...user }, writes = changes.length
@@ -147,6 +207,7 @@ export async function checkBookmark(page, fixture) {
     assert.deepEqual(reads.slice(before), [{ op: 'developInfo', id }])
   }
   const restored = { ...ready('d'.repeat(32)), restored: true, restoredFrom: original.run }
+  await checkThreadReturn(page, fixture)
   restored.revision = 'abcdef012345' + restored.revision.slice(12)
   restored.diff = restored.diff.replace('-err\n', '-err · 雪\r\n')
   Object.assign(restored.task, { meteredCalls: 6, reportedTokens: 1234 })
