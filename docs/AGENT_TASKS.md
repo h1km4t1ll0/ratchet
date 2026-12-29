@@ -46,6 +46,14 @@ The repository links point to the revisions after a Git author correction. We co
 * The [reference agent](../tests/live/reference.json) (v7.13.3) uses its Python 3.12 `make_agent` and `handle_task` direct-chat path. Files are in its active task drive. We used nano context and light runtime, no fallback providers and a six-round setting. The host can make a seventh call for finalization. Each case runs in a new container with read-only code, temporary home and no external network. There is a 30-minute wall-clock safety limit per container. The desktop launcher is outside the measurement.
 * Both call llama.cpp b13517 with the same Qwen3.5-0.8B Q4_K_M weights, 65,536 tokens of context, reasoning off, temperature zero, seed 42 and at most 512 output tokens per completion. The [local bridge](../tests/live/model.mjs) forwards each agent's messages, function schemas and streaming choice. A Unix socket reaches the loopback model server. The comparison used separate local instances with four CPU threads for the reference agent and baseline Ratchet, one thread for updated Ratchet. Hardware, batching, host state and model builds can affect reproduction.
 
+### Frozen 30-input comparison plan
+
+Run `python3 -B tests/live/comparison.py` from the checkout to print the [schedule](../tests/live/comparison.py) as JSON. This offline command checks the exact prompt, starting file bytes, Ratchet file access and agent order against a fixed digest. It does not start a model. The [fixture tests](../tests/live/test_comparison.py) recreate every workspace and check the bytes on disk.
+
+The schedule includes all 15 single-turn file tasks that run without the Rattle program runner. Each prompt runs on the original and changed files, giving 30 distinct prompt–workspace pairs. Some prompts share files, so there are 22 distinct starting workspaces. Each agent goes first once per prompt. Use a fresh workspace for every run. Twelve inputs are read-only and eighteen allow writes.
+
+This plan has no published scores yet. The older runs above cover a different protocol. Before comparing agents, match model weights, generation settings, call limits and deadlines. The current drivers have different timeout policies. Report missing evidence separately and retain every scheduled input in the denominator. The plan covers file tasks only. Recovery and self-improvement need separate trials.
+
 ### Record token usage on new runs
 
 Set `BENCH_USAGE=1` for the [model relay](../tests/live/model.mjs). Run one case per invocation and keep standard error separate from the score transcript. Each accepted chat request retains its existing `MODEL` line on standard output. On standard error the relay writes a `USAGE` line with a one-based call number and the provider's `reported_tokens` total, without prompts, responses or tool arguments. Match calls by number because responses can arrive out of order.
