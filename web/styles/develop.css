@@ -264,8 +264,14 @@ dialog:has(#develop) > .row:first-child {
   margin: 0 0 8px;
 }
 .develop-setup .snippet { margin: 14px 0 }
-#develop .develop-setup .row { flex-wrap: nowrap }
+#develop .develop-setup .row { flex-wrap: nowrap; gap: 8px }
+#develop .develop-setup .row small { white-space: nowrap }
+#develop .develop-setup textarea { font: 13px/1.5 ui-monospace, monospace; height: 78px }
+#develop .develop-setup textarea[aria-invalid=true] { border-color: #ff9a94 }
+#develop .develop-setup:has([aria-invalid=true]) #bridgePaths { color: #ffafa8 }
+#develop .develop-setup pre:empty { display: none }
 #develop .develop-setup pre {
+  margin: 0;
   white-space: pre-wrap;
   text-wrap: balance;
   overflow-wrap: anywhere;
@@ -273,9 +279,10 @@ dialog:has(#develop) > .row:first-child {
   padding: 12px;
   user-select: all;
 }
-#develop .develop-setup .icon {
-  width: 38px;
-  min-width: 38px;
+#develop .develop-setup .snippet .quiet {
+  width: auto;
+  min-width: 0;
+  white-space: normal;
   padding: 6px;
 }
 .develop-setup > button {

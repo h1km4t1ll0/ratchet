@@ -4,10 +4,10 @@ import { Refusal } from '../app/client.js'
 import { showMissionProgress } from '../app/hex-viewer.js'
 import { locale, tr } from '../i18n.js'
 import { icon } from '../art.js'
-import { h, ib } from '../controls.js'
+import { h } from '../controls.js'
 import { required, find, errorMessage } from '../dom.js'
 import { selectQuantity } from '../hex/event-result.js'
-import { missionForm, pinned } from './develop-form.js'
+import { bridgeSetup, missionForm, pinned } from './develop-form.js'
 import { developmentPanel, headline } from './develop-panel.js'
 import { missionBookmark } from './develop-bookmark.js'
 import { advances, callLimit, canRecheck, evidence, focusedSteps, follows, matches, phases, reconnect, terminal,
@@ -229,19 +229,9 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
       }
     }
 
+    const configure = bridgeSetup(root, user.tenant, active, app.notice)
     function setup() {
-      // The example runs on the host. Only a tenant accepted by the bridge
-      // may become part of a command, even when copying it as plain text.
-      const tenant = user.tenant
-      const valid = typeof tenant === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(tenant)
-      const prefix = tenant === 'default' ? '' : 'RATCHET_TENANT=' + tenant + ' '
-      const example = valid ? `<p>${tr('Run this example on the host. Replace the path with the Rattle files you want to share and leave the bridge running.')}</p>
-        <section class="snippet"><div class="row"><small class="grow">${tr('Terminal')}</small>
-        ${ib('snippet', 'copy', tr('Copy command'))}</div><pre>${h(prefix)}./ratchet codex --develop src/tasks/restart.rt</pre></section>`
-        : `<p>${h(unavailable())}</p>`
-      root.innerHTML = `<div class="develop-setup"><h3>${icon('terminal')}${tr('Connect the development bridge')}</h3>
-        ${example}<button type="button" class="secondary">${icon('refresh', 16)}${tr('Check status')}</button></div>`
-      required('.secondary', root).onclick = () => load(previousRun)
+      configure(unavailable(), () => load(previousRun))
     }
 
     function connected(previous?: string) {

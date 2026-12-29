@@ -27,11 +27,49 @@ export async function checkBridgeCommand(page, { open, dialog, fits }, tenant) {
       assert.doesNotMatch(await dialog.innerText(), /RATCHET_TENANT|wrong-tenant|\.\/ratchet codex/)
       return
     }
-    const expected = tenant === 'default' ? command : 'RATCHET_TENANT=' + tenant + ' ' + command
+    const expected = 'RATCHET_TENANT=' + tenant + ' ' + command
     assert.equal(await pre.textContent(), expected)
     assert.ok(await pre.evaluate(el => el.scrollWidth <= el.clientWidth))
+    const singleLine = await dialog.locator('.snippet small').evaluate(el =>
+      el.getBoundingClientRect().height <= parseFloat(getComputedStyle(el).fontSize) * 2)
+    assert.ok(singleLine, 'the terminal label must stay on one line on phones')
     await copy.click()
     assert.deepEqual(await writes(), [expected])
+    const files = dialog.getByRole('textbox', { name: 'Allowed files', exact: true })
+    assert.ok(await files.isVisible(), 'Choose host files before copying the command')
+    const pair = 'src/tasks/outline.rt\nsrc/tasks/review.rt'
+    const selected = expected.replace('src/tasks/restart.rt', pair.replace('\n', ' '))
+    await files.fill(pair + '\n')
+    assert.equal(await pre.textContent(), selected)
+    await copy.evaluate(el => el.click())
+    assert.deepEqual(await writes(), [expected])
+    await copy.click()
+    assert.deepEqual(await writes(), [expected, selected])
+    await fits()
+    // A disconnected refresh must not silently restore the example path.
+    await dialog.getByRole('button', { name: 'Check status' }).click()
+    await files.waitFor()
+    assert.equal(await files.inputValue(), pair + '\n')
+    assert.equal(await pre.textContent(), selected)
+    const eight = Array.from({ length: 8 }, (_, i) => 'src/example_' + i + '.rt').join('\n')
+    await files.fill(eight)
+    assert.ok(await copy.isEnabled())
+    for (const bad of ['', eight + '\nsrc/extra.rt', 'src/main.rt\nsrc/main.rt', 'src/../main.rt',
+      'src/credentials.rt', 'src/tasks/secret-key.rt', 'src/a file.rt', 'src/a.rt; echo', 'src/a.rt\n--help',
+      'src/' + 'x'.repeat(506) + '.rt', 'src/a.rt\n\nsrc/b.rt', 'src/a.rt\n<svg data-fake>']) {
+      await files.fill(bad)
+      assert.equal(await pre.textContent(), '')
+      assert.ok(await copy.isDisabled())
+      assert.equal(await files.getAttribute('aria-invalid'), 'true')
+    }
+    await files.fill(pair)
+    await files.evaluate(el => { el.value = 'src/other.rt' })
+    await copy.click()
+    assert.deepEqual(await writes(), [expected, selected])
+    assert.equal(await dialog.locator('[data-fake]').count(), 0)
+    await files.fill(pair)
+    assert.equal(await pre.textContent(), selected)
+    await fits()
   } finally {
     await page.evaluate(() => { delete navigator.clipboard })
   }
