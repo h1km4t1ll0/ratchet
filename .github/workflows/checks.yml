@@ -11,6 +11,15 @@ jobs:
         with:
           persist-credentials: false
       - run: node tests/checks.mjs
+      - run: kubectl kustomize . > /dev/null
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: scripts/web
       - run: npm install --prefix .toolchain/ui --ignore-scripts --no-audit --no-fund playwright@1.56.1
       - run: node tests/browser.mjs
-      - run: kubectl kustomize . > /dev/null
