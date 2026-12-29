@@ -82,7 +82,7 @@ execFileSync('python3', ['-B', '-m', 'unittest', 'discover', '-s', 'tests/live']
 execFileSync('python3', ['-I', '-B', 'tests/test_codex_host.py'], { stdio: 'inherit' })
 for (const name of ['develop_checkout', 'develop_session', 'develop_verify', 'develop', 'develop_recheck',
   'develop_watch', 'develop_chat', 'develop_chat_retry', 'develop_chat_restart', 'develop_chat_shutdown',
-  'develop_focused', 'develop_failures'])
+  'develop_chat_heartbeat', 'develop_focused', 'develop_failures'])
   execFileSync('python3', ['-I', '-B', 'tests/test_' + name + '.py'], { stdio: 'inherit' })
 // Some integration modules load only after several cold proofs. Reject
 // syntax errors before bringing up any containers or waiting for the runner.

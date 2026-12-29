@@ -4,7 +4,7 @@ import os
 import re
 
 from checkout import _FILE_BYTES, _PRIVATE, _SOURCE
-from progress import PROOF_STEPS
+from progress import PROOF_STEPS, public_task
 
 
 _ID = re.compile(r"[a-zA-Z0-9_-]{1,64}")
@@ -20,6 +20,21 @@ def _files(files):
     return (isinstance(files, list) and 1 <= len(files) <= 8
             and all(_matches(_SOURCE, f) and len(f) <= 512 and not _PRIVATE.search(f) for f in files)
             and len(set(files)) == len(files))
+
+
+def task_details(snapshot, phases):
+    details = {}
+    elapsed = snapshot.get("elapsedSeconds")
+    if type(elapsed) is int and 0 <= elapsed <= 0xFFFF_FFFF:
+        details["elapsedSeconds"] = elapsed
+    # Full snapshots omit phases for compatibility. Focused snapshots retain the single phase.
+    task = snapshot.get("task")
+    if isinstance(task, dict):
+        if type(task.get("phases", 4)) is not int or task.get("phases", 4) != phases:
+            raise ValueError("Different mission profile.")
+        details["task"] = public_task(dict(task, phases=phases))
+        details["task"].pop("outline", None)
+    return details
 
 
 def verification_details(snapshot, details, phases):

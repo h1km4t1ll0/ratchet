@@ -19,22 +19,15 @@ if __name__ == "__main__":
 from artifacts import DRAFT, directory, read_private
 import chat_journal
 import chat_retry
-from chat_scope import _ID, _KEY, _REVISION, _files, _folder, _goal, _matches, verification_details
+from chat_scope import _ID, _KEY, _REVISION, _files, _folder, _goal, _matches, task_details, verification_details
 from checkout import _CREDENTIAL, _FILE_BYTES, _changes, _git, _head, _text
 from progress import public_task
-from session import mission_receipt
+from session import _unique_fields as _unique, mission_receipt
 
 
 _CHECKS = ("prepare", "setup", "interface", "proof", "tests")
 _DIFF_LIMIT = 128 * 1024
 _PR_LIMIT = 32 * 1024
-
-
-def _unique(items):
-    result = dict(items)
-    if len(result) != len(items):
-        raise ValueError("Duplicate field.")
-    return result
 
 
 def _line(reply):
@@ -218,18 +211,8 @@ class Job:
                 or (snapshot.get("recheckOf") != self.original.draft if self.original else "recheckOf" in snapshot)
                 or any(snapshot.get(key) != self.request[key] for key in ("base", "files", "goal"))):
             raise ValueError("Different draft.")
-        details = {}
-        elapsed = snapshot.get("elapsedSeconds")
-        if type(elapsed) is int and 0 <= elapsed <= 0xFFFF_FFFF:
-            details["elapsedSeconds"] = elapsed
-        # Full snapshots omit phases for compatibility. Focused snapshots retain the single phase.
         phases = 1 if self.request.get("focused") else 4
-        task = snapshot.get("task")
-        if isinstance(task, dict):
-            if type(task.get("phases", 4)) is not int or task.get("phases", 4) != phases:
-                raise ValueError("Different mission profile.")
-            details["task"] = public_task(dict(task, phases=phases))
-            details["task"].pop("outline", None)
+        details = task_details(snapshot, phases)
         stage = snapshot.get("stage")
         check = snapshot.get("checkStage")
         if check in _CHECKS:
@@ -437,6 +420,12 @@ class Host:
                 or frame.get("pair") != self.pair or frame.get("tenant") != self.tenant):
             raise ValueError("Unexpected development pairing.")
         if frame.get("ping") is True and set(frame) == {"ping", "pair", "tenant"}:
+            # A closed tab sends no status requests. Observe a finished child
+            # once on the paired bridge, without sending its data in the ping.
+            job = self.job
+            if (job and job.child is not None and not job.stopping and not job.consumed
+                    and job.result is None and job.poll() in (0, 1)):
+                self._observe_exit()
             return dict(pair=self.pair, ok=True)
         seq = frame.get("seq")
         if not _matches(_KEY, seq):
@@ -456,12 +445,15 @@ class Host:
         except (ValueError, OSError, RuntimeError):
             return dict(route, error="Could not confirm the development request.")
 
+    def _observe_exit(self):
+        try:
+            self._status()
+        except (ValueError, RuntimeError, OSError):
+            pass  # Never overwrite a newer host's claim or offer unconfirmed evidence.
+
     def close(self):
         if self.job and self.job.disconnect():
-            try:
-                self._status()
-            except (ValueError, RuntimeError, OSError):
-                pass  # Never overwrite a newer host's claim or offer unconfirmed evidence.
+            self._observe_exit()
 
     async def serve(self, peer):
         while True:
