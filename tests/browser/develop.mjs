@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { base, checkpoint, state } from './fixture.mjs'
 import { checkRecheck } from './develop-recheck.mjs'
+import { checkBookmark } from './develop-bookmark.mjs'
 import { checkBridgeCommand, checkBridgePicker, checkConnected } from './develop-setup.mjs'
 
 export async function checkDevelop(page) {
@@ -178,6 +179,7 @@ export async function checkDevelop(page) {
     await submit.click()
     await button('Stop').waitFor()
     await close()
+    await checkBookmark(page, { id, other, info, user, reads, changes, ready, open, close, reload, draft, shortcut, dialog, fits })
     for (const width of [1280, 320]) {
       await page.setViewportSize({ width, height: 680 })
       await page.goto(base + '/#/chats/' + other)

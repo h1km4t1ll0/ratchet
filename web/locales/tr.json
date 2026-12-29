@@ -685,6 +685,7 @@
   "The offline engine tests failed.": "Çevrimdışı motor testleri başarısız oldu.",
   "The proposal did not pass review.": "Öneri incelemeden geçemedi.",
   "The mission was interrupted.": "Görev kesintiye uğradı.",
+  "Recovered from a previous connection. Nothing was restarted.": "Görev önceki bir bağlantıdan kurtarıldı. Hiçbir şey yeniden başlatılmadı.",
   "Retry verification": "Doğrulamayı yeniden dene",
   "Reuse the reviewed change. No new Codex calls.": "İncelenen değişikliği yeniden kullanın. Codex’e yeni çağrı yapılmaz.",
   "Rechecking a saved change. Usage is from the original mission.": "Kaydedilen değişiklik yeniden doğrulanıyor. Gösterilen kullanım ilk göreve aittir.",

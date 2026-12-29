@@ -7,9 +7,9 @@ import { icon } from '../art.js'
 import { h, ib } from '../controls.js'
 import { required, find, errorMessage } from '../dom.js'
 import { selectQuantity } from '../hex/event-result.js'
+import { missionBookmark, runId } from './develop-bookmark.js'
 
 type Scope = Pick<Mission, 'base' | 'files' | 'goal' | 'run' | 'recheck'>
-const runId = (id: string) => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id)
 const revision = (id?: string) => typeof id === 'string' && /^[a-f0-9]{40}$/.test(id)
 const stages = ['starting', 'mission', 'applying', 'verifying', 'stopping', 'stopped', 'ready']
 const terminal = (m: Mission) => m.stage === 'ready' || m.stage === 'stopped'
@@ -22,12 +22,22 @@ function filesValid(files: string[]) {
 
 // A progress sample is display data. Only a completed review on the pinned
 // sources with its own draft commit can be presented as a verified result.
-function matches(m: Mission, scope: Scope) {
+function matches(m: Mission, scope: Scope, fromInfo = false) {
   if (!m || !runId(m.run) || m.run !== scope.run || !revision(m.base) || m.base !== scope.base ||
       (m.recheck !== undefined && typeof m.recheck !== 'boolean') || (m.recheck === true) !== (scope.recheck === true) ||
       !filesValid(m.files) || m.files.length !== scope.files.length || m.files.some(path => !scope.files.includes(path)) ||
       typeof m.goal !== 'string' || !m.goal.trim() || m.goal !== scope.goal || !stages.includes(m.stage)) return false
   const t = m.task
+  // Only an explicit lookup can recover reviewed work. A restored ID
+  // never authorizes a live status, stop or retry response.
+  if (m.restored !== undefined || m.restoredFrom !== undefined) {
+    if (!fromInfo || m.restored !== true || !m.restoredFrom || !runId(m.restoredFrom) || m.restoredFrom === m.run ||
+        t?.completed !== 4 || t.reviewState !== 'approved') return false
+    if (m.stage === 'ready') {
+      if (m.reason !== undefined || m.log !== undefined || (m.canRecheck !== undefined && m.canRecheck !== false)) return false
+    } else if (!canRecheck(m) || m.branch !== undefined || m.revision !== undefined || m.diff !== undefined ||
+        m.pr !== undefined) return false
+  }
   if (t && (!Number.isInteger(t.completed) || t.completed < 0 || t.completed > 4 ||
       (t.callLimit != null && t.callLimit !== 16) ||
       (t.callsUsed != null && (!Number.isInteger(t.callsUsed) || t.callsUsed < t.completed || t.callsUsed > 16)))) return false
@@ -103,7 +113,8 @@ function stopped({ reason, log }: Mission, tenant: string) {
 function progress(m: Mission, tenant: string) {
   const count = m.task?.completed ?? 0
   const calls = m.task?.callsUsed
-  return `<div class="develop-head">
+  const restored = m.restored ? `<p class="develop-restored">${icon('history', 15)}${h(tr('Recovered from a previous connection. Nothing was restarted.'))}</p>` : ''
+  return `${restored}<div class="develop-head">
     <span class="hex" aria-hidden="true" data-pose="${m.stage === 'ready' ? 'found' : 'ready'}"></span>
     <div><h3${m.stage === 'ready' ? ' class="good"' : ''}>${h(headline(m))}</h3>
       <span>${tr('Phases completed')} · ${count} / 4</span>
@@ -219,36 +230,7 @@ function choices(info: DevelopmentInfo) {
 }
 
 export function development(app: Workspace, readOnly: () => boolean, chooseCodex: (selected: () => void) => void) {
-  // Dialog-only missions need a way back even when the conversation has
-  // no saved messages. Keep the handle in this login, never the goal or diff.
-  let latest: { user: Workspace['user']; id: string; run: string } | undefined
-  function paint() {
-    find('#rail [data-act=showDevelopment]')?.remove()
-    if (!latest || latest.user !== app.user || !app.user.authenticated || app.user.role !== 'admin') {
-      latest = undefined
-      return
-    }
-    required('#rail .navtitle').insertAdjacentHTML('beforebegin',
-      `<button type="button" class="develop-link" data-act="showDevelopment">
-        <span class="hex" aria-hidden="true" data-pose="ready"></span>
-        <span class="grow">${h(tr('Hex development'))}<small>${h(tr('Show progress'))}</small></span>
-        ${icon('right', 16)}</button>`)
-  }
-
-  async function showDevelopment() {
-    const target = latest
-    if (!target || target.user !== app.user || !app.user.authenticated || app.user.role !== 'admin' ||
-        app.modal.open || document.body.classList.contains('locked')) return
-    if (readOnly()) return app.notice(tr('Read only'))
-    if (app.pending) return app.notice(tr('Finish the current task first'))
-    if (app.page !== 'chat' || app.chatId !== target.id) await app.render('chat', true, target.id)
-    if (latest !== target || target.user !== app.user || app.chatId !== target.id || app.page !== 'chat') return
-    document.body.classList.remove('open')
-    // Let the mobile drawer release the inert composer first.
-    await Promise.resolve()
-    if (latest !== target || app.chatId !== target.id || target.user !== app.user) return
-    open(target.run)
-  }
+  const bookmark = missionBookmark(app, readOnly, open)
 
   // Dismissing a dialog cannot withdraw an already sent start. Reopening
   // while it is in flight offers a status read, never a second submission.
@@ -302,6 +284,11 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
       }
     }
 
+    function changed() {
+      bookmark.forget(id, expected)
+      message(h(unavailable()))
+    }
+
     async function load(previous?: string, recover?: Scope, retry = false) {
       if (!active()) return
       message(h(tr('Checking availability…')))
@@ -317,20 +304,15 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
       }
       if (!active()) return
       if (!info || !revision(info.base) || !runId(info.token) || !filesValid(info.files) ||
-          typeof info.busy !== 'boolean' || info.current === undefined) return message(h(unavailable()))
+          typeof info.busy !== 'boolean' || info.current === undefined) return changed()
       const m = info.current
-      if (expected && m?.run !== expected) {
-        if (latest?.run === expected) {
-          latest = undefined
-          paint()
-        }
-        return message(h(unavailable()))
-      }
       if (recover && (retry ? !follows(m, recover) : !m || !matches(m, recover))) return message(h(unknown), true)
       // An existing job keeps its own pinned revision across Git pulls.
       // Only a new approval belongs to the current checkout.
-      if (m !== null && (!m || !matches(m, m) || m.files.some(path => !info.files.includes(path))))
-        return message(h(unavailable()))
+      if (m !== null && (!m || !matches(m, m, true) || m.files.some(path => !info.files.includes(path)))) return changed()
+      if (m?.restored && (info.busy || m.base !== info.base)) return changed()
+      if (expected && (m?.restoredFrom ?? m?.run) !== expected) return changed()
+      if (!m) bookmark.forget(id)
       if (m && (m.run !== previous || !terminal(m))) return watch(m)
       if (sending) return message(h(unconfirmed), true)
       if (info.busy) return message(h(tr('Another mission is running.')), true)
@@ -362,7 +344,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
           })
           if (!matches(mission, scope)) return load(undefined, scope)
           if (!active()) {
-            if (user === app.user) remember(mission)
+            if (user === app.user) bookmark.remember(id, mission.run)
             return
           }
           watch(mission)
@@ -375,11 +357,6 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
           sending = false
         }
       }
-    }
-
-    function remember(m: Mission) {
-      latest = { user, id, run: m.run }
-      paint()
     }
 
     function offerRecheck(m: Mission, result: HTMLElement) {
@@ -397,7 +374,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
           const next = await api('developRecheck', { id, run: m.run, confirmed: true })
           if (!follows(next, m)) return load(undefined, m, true)
           if (!active()) {
-            if (user === app.user && latest?.id === id && latest.run === m.run) remember(next)
+            if (user === app.user) bookmark.remember(id, next.run, m.restoredFrom ?? m.run)
             return
           }
           watch(next)
@@ -413,7 +390,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
 
     function watch(first: Mission) {
       expected = undefined
-      remember(first)
+      bookmark.remember(id, first.restoredFrom ?? first.run)
       root.innerHTML = `<div role="status"></div><div class="develop-warning" role="alert"></div>
         <div class="hex-progress"></div>
         <div class="develop-result"></div>
@@ -453,7 +430,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
         try {
           const next = await api(cancel ? 'developStop' : 'developStatus', { id, run: first.run })
           if (!current()) return
-          if (!matches(next, first) || stages.indexOf(next.stage) < stages.indexOf(sample.stage)) return message(h(unavailable()))
+          if (!matches(next, first) || stages.indexOf(next.stage) < stages.indexOf(sample.stage)) return changed()
           show(next)
         } catch {
           if (!current()) return
@@ -469,5 +446,6 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
 
     void load(previousRun)
   }
-  return { open: () => open(), showDevelopment, paint }
+  const { session, paint, showDevelopment } = bookmark
+  return { open: () => open(), session, paint, showDevelopment }
 }

@@ -26,7 +26,7 @@ On the Compose host, start Ratchet and choose which committed Rattle files this 
 1. Type a goal in the composer, such as “Make the missing-review error explain how to retry.” Open **+ → Develop with Hex**. If the bridge is offline, copy the example command, adjust the file paths on the host and choose **Check status**. For a named tenant, the example includes its `RATCHET_TENANT` value.
 2. If the bridge is connected and another provider is active, **Select model** opens the [model picker](CODEX.md#connect) with Codex selected. Confirm the change only if all chats and scheduled tasks in this workspace should use Codex. The dialog returns to the goal, the pinned Git revision and the available files. Select only the files needed for this change.
 3. Choose **Start mission**. Hex has up to 16 Codex calls, including independent review. The development session gets copies of the selected files and the goal. It has a separate database and no access to the tenant’s chat history.
-4. Close the dialog to keep chatting while Hex works. Choose **Hex development → Show progress** in the sidebar to return from another conversation, even if the original chat was empty. This shortcut lasts for the current page session. After a reload, reopen **Develop with Hex** in the original chat. Choose **Stop** to cancel. A stop cannot undo a model call already sent.
+4. Close the dialog to keep chatting while Hex works. Choose **Hex development → Show progress** in the sidebar to return from another conversation, even if the original chat was empty. The shortcut survives a reload in the same tab. In a new tab, reopen **Develop with Hex** in the original chat. Choose **Stop** to cancel. A stop cannot undo a model call already sent.
 5. Open **Usage by phase** for the reported token breakdown and **Phases** for the five roles. The final phase includes implementation and review.
 6. After review, Rattle proof, executable verdict and offline tests, open **View diff** to compare the changed lines. Use **PR draft** to read or copy the local description and verification notes. The host checks these against the saved proposal and committed changes. Diffs larger than 128 KiB, drafts larger than 32 KiB and drafts with recognized credential patterns stay on the host. Review the generated `PR.md` and `change.diff` in `build/chat-develop/<tenant>/<draft-ID>/`. The branch name after `hex/` gives the draft ID. Publishing and installation require separate decisions.
 
@@ -42,9 +42,17 @@ The warning leaves your settings and approval rules unchanged. To change Docker 
 
 After fixing a setup, proof environment or test infrastructure issue, choose **Retry verification** in the original chat. Hex reconstructs the reviewed change in a fresh checkout, checks the exact diff, then runs the full Rattle theorem, executable verdict and offline tests again. The displayed model usage belongs to the original mission. A retry uses local resources and makes no new Codex calls.
 
-The button requires the same active host pairing, tenant, chat, source revision and intact approval records. It applies only to the latest eligible failure. A cancelled mission or a rejected review needs a new decision. If the reply is lost, choose **Check status** before trying again. A new verification has its own run ID. The host rejects a second request for the previous ID.
+The button requires a connected host, the original tenant, chat and source revision, and intact approval records. It applies only to the latest eligible failure. A cancelled mission or a rejected review needs a new decision. If the reply is lost, choose **Check status** before trying again. A new verification has its own run ID. The host rejects a second request for the previous ID.
 
-The bridge accepts one mission at a time. Each new mission's start confirmation expires after two minutes or a change of revision. If a start reply is lost, check status in the original chat before starting another mission. Only the latest run is available through that pairing. Disconnecting the bridge stops an active worker. Private draft files remain on the host.
+The bridge accepts one mission at a time. Each new mission's start confirmation expires after two minutes or a change of revision. If a start reply is lost, check status in the original chat before starting another mission. Disconnecting the bridge stops an active worker. Private draft files remain on the host.
+
+### Return to a reviewed change
+
+Reconnect the bridge in the original repository with the same tenant and permission for all previously selected files. In the original chat, open **Develop with Hex**. If the host confirmed a completed draft or a retryable verification failure, you can inspect the result again. Reopening spends no Codex calls and starts no checks. Choose **Retry verification** explicitly to run them again.
+
+Each tenant keeps a private reference to its latest attempt in `build/chat-develop/<tenant>/last-mission.json`. Starting a new attempt replaces that reference before the worker starts. The host checks the original approval, source revision and result again before showing it. A new connection issues fresh controls. A cancelled, interrupted or unconfirmed run cannot be recovered this way. Older drafts remain on disk.
+
+The tab remembers the account, tenant, chat ID and original run ID for the shortcut. It fetches the result only when you open it. Signing out clears the shortcut.
 
 ## Give the change a research and review pass
 

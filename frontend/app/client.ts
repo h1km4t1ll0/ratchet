@@ -4,6 +4,7 @@ import { readReasoning } from '../chat/reasoning.js'
 import type { Api } from '../types.js'
 interface ClientHooks {
   authenticated(): boolean
+  onSessionEnd(): void
   onProgress(chat: unknown): void
   onRefusal(op: string, args: Record<string, unknown>, error: string): void
 }
@@ -28,6 +29,7 @@ export function client(hooks: ClientHooks): Api {
         })
       : await res.json().catch(() => { throw Error(tr('Ratchet server unavailable')) })
     if (result?.error === 'AUTH' && hooks.authenticated()) {
+      hooks.onSessionEnd()
       location.reload()
       throw Error(tr('Session expired'))
     }
@@ -39,6 +41,7 @@ export function client(hooks: ClientHooks): Api {
     // Missing data and an explicit, successful null have different meanings.
     if (!res.ok || !result || result.error || !Object.hasOwn(result, 'data'))
       throw Error(tr('Ratchet server unavailable'))
+    if (op === 'logout' || op === 'password') hooks.onSessionEnd()
     return result.data
   }
 }

@@ -43,6 +43,7 @@ const drafts = new Map<string, string>()
 
 const api = client({
   authenticated: () => !!me?.authenticated,
+  onSessionEnd: () => missions.session(),
   onProgress(chat) {
     if (page === 'chat' && chat === id) thread()
   },
@@ -436,6 +437,7 @@ function redrawLanguage() {
 
 async function init() {
   const session = await api('me')
+  missions.session(session.authenticated ? session : undefined)
   if (!session.authenticated) {
     setup = session.setup
     document.body.classList.add('locked')

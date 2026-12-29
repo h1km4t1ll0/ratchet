@@ -685,6 +685,7 @@
   "The offline engine tests failed.": "Die Offline-Tests der Engine sind fehlgeschlagen.",
   "The proposal did not pass review.": "Der Vorschlag wurde bei der Prüfung abgelehnt.",
   "The mission was interrupted.": "Die Mission wurde unterbrochen.",
+  "Recovered from a previous connection. Nothing was restarted.": "Mission aus einer früheren Verbindung wiederhergestellt. Es wurde nichts neu gestartet.",
   "Retry verification": "Prüfung wiederholen",
   "Reuse the reviewed change. No new Codex calls.": "Die begutachtete Änderung erneut verwenden. Es erfolgen keine weiteren Codex-Aufrufe.",
   "Rechecking a saved change. Usage is from the original mission.": "Die gespeicherte Änderung wird erneut geprüft. Der angezeigte Verbrauch stammt aus der ursprünglichen Mission.",

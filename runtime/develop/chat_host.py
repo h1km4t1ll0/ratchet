@@ -19,6 +19,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(HERE))
 
 from artifacts import DRAFT, directory, read_private
+import chat_journal
 import chat_retry
 from checkout import _CREDENTIAL, _FILE_BYTES, _PRIVATE, _SOURCE, _changes, _git, _head, _text
 from progress import public_task
@@ -196,14 +197,24 @@ def _failure(folder, run, task, check):
 
 
 class Job:
-    def __init__(self, root, tenant, chat, token, base, files, goal, original=None):
+    def __init__(self, root, tenant, chat, token, base, files, goal, original=None, *, previous=None, resume=None):
         self.chat = chat
         self.request = dict(run=token, base=base, files=files.copy(), goal=goal)
         self.stopping = False
         self.result = None
         self.original = self.checkpoint = original
         self.consumed = False
+        if resume is not None:
+            self.ticket, self.child = resume, None
+            self.run = resume.parent / resume.record["draft"]
+            self.request.update(restored=True, restoredFrom=resume.record["run"])
+            if self.run.name != original.draft:
+                self.request["recheck"] = True
+            else:
+                self.original = None
+            return
         self.run = Path(tempfile.mkdtemp(dir=_folder(root, tenant), prefix="draft-"))
+        self.ticket = chat_journal.Ticket.claim(self.run, tenant, chat, token, original, previous)
         payload = dict(tenant=tenant, goal=goal, files=files, base=base)
         if original is not None:
             self.request["recheck"] = True
@@ -216,8 +227,11 @@ class Job:
                                stdin=source, cwd=self.run, stdout=DEVNULL, stderr=DEVNULL,
                                env=env, start_new_session=True)
 
+    def poll(self):
+        return self.child.poll() if self.child is not None else self.ticket.record["exit"]
+
     def stop(self):
-        if not self.stopping and self.child.poll() is None:
+        if not self.stopping and self.poll() is None:
             self.child.terminate()
             self.stopping = True
 
@@ -272,7 +286,7 @@ class Job:
     def status(self):
         if self.result is not None:
             return self.result
-        exit_code = self.child.poll()
+        exit_code = self.poll()
         try:
             with directory(self.run) as folder:
                 progress = self._progress(folder, exit_code)
@@ -282,7 +296,7 @@ class Job:
         if progress["stage"] == "stopped":
             progress.setdefault("reason", "cancelled" if self.stopping else "interrupted")
         status = {**self.request, **progress}
-        if exit_code is not None:
+        if self.child is not None and exit_code is not None:
             self.result = status
         return status
 
@@ -311,9 +325,24 @@ class Host:
 
     def _info(self, chat):
         base = _base(self.root, self.files)
-        current = self._status() if self.job and self.job.chat == chat else None
+        current = None
+        if self.job is not None and self.job.child is not None:
+            if self.job.chat == chat:
+                current = self._status()
+        else:
+            try:
+                if self.job is None and (self.root / "build/chat-develop" / self.tenant).exists():
+                    ticket, saved = chat_journal.latest(_folder(self.root, self.tenant), self.tenant, chat)
+                    if (_files(saved.files) and _goal(saved.goal) and saved.base == base
+                            and set(saved.files).issubset(self.files)):
+                        self.job = Job(self.root, self.tenant, chat, secrets.token_hex(16),
+                                       base, saved.files, saved.goal, original=saved, resume=ticket)
+                if self.job and self.job.chat == chat:
+                    current = self._status()
+            except (ValueError, RuntimeError, OSError):
+                self.job = None
         busy = (current["stage"] not in ("ready", "stopped") if current
-                else self.job is not None and self.job.child.poll() is None)
+                else self.job is not None and self.job.poll() is None)
         now = time.monotonic()
         self.pending = {key: item for key, item in self.pending.items() if item[2] > now}
         token = secrets.token_hex(16)
@@ -325,9 +354,19 @@ class Host:
 
     def _status(self):
         job = self.job
+        state = self._inspect(job)
+        if job.child is None:
+            if _head(self.root) != state["base"] or not set(state["files"]).issubset(self.files):
+                raise ValueError("The mission scope changed.")
+            job.ticket.validate(state, job.checkpoint)
+        elif state["stage"] == "ready" or state.get("canRecheck"):
+            job.ticket.confirm(state, job.checkpoint)
+        return state
+
+    def _inspect(self, job):
         state = job.status()
         if (state["stage"] != "stopped" or state["reason"] not in chat_retry.STAGES
-                or job.stopping or job.consumed or job.child.poll() != 1
+                or job.stopping or job.consumed or job.poll() != 1
                 or not set(job.request["files"]).issubset(self.files)):
             return state
         try:
@@ -354,7 +393,7 @@ class Host:
         self.pending.pop(chat, None)
         saved = job.checkpoint
         self.job = Job(self.root, self.tenant, chat, secrets.token_hex(16),
-                       saved.base, saved.files, saved.goal, original=saved)
+                       saved.base, saved.files, saved.goal, original=saved, previous=job.ticket)
         return self._status()
 
     def _start(self, chat, request, expires):
@@ -367,7 +406,7 @@ class Host:
         files = request["files"]
         if not _files(files) or not set(files).issubset(self.files) or not _goal(request["input"]):
             raise Refused("Choose approved files and enter a goal up to 4096 bytes.")
-        if self.job and self.job.child.poll() is None:
+        if self.job and self.job.poll() is None:
             raise Refused("A development mission is already running.")
         if (_head(self.root) != approval[1] or time.monotonic() >= approval[2]
                 or time.time_ns() // 1_000_000 >= expires):
@@ -417,9 +456,14 @@ class Host:
             return dict(route, error="Could not confirm the development request.")
 
     def close(self):
-        if self.job:
+        if self.job and self.job.child is not None:
             self.job.stop()
             self.job.child.wait()
+            if not self.job.stopping:
+                try:
+                    self._status()
+                except (ValueError, RuntimeError, OSError):
+                    pass  # A newer host may have taken over. Never overwrite its claim.
 
     async def serve(self, peer):
         while True:

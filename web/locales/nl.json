@@ -685,6 +685,7 @@
   "The offline engine tests failed.": "De offlinetests van de engine zijn mislukt.",
   "The proposal did not pass review.": "Het voorstel is bij de beoordeling niet goedgekeurd.",
   "The mission was interrupted.": "De missie is onderbroken.",
+  "Recovered from a previous connection. Nothing was restarted.": "Missie uit een eerdere verbinding hersteld. Er is niets opnieuw gestart.",
   "Retry verification": "Verificatie opnieuw uitvoeren",
   "Reuse the reviewed change. No new Codex calls.": "Gebruik de beoordeelde wijziging opnieuw. Codex wordt niet opnieuw aangeroepen.",
   "Rechecking a saved change. Usage is from the original mission.": "De opgeslagen wijziging wordt opnieuw gecontroleerd. Het getoonde verbruik hoort bij de oorspronkelijke missie.",

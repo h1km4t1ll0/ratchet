@@ -115,6 +115,14 @@ dialog:has(#develop) > .row:first-child {
   font-size: 13px;
   line-height: 1.45;
 }
+#develop p.develop-restored {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 12px;
+  text-wrap: pretty;
+}
+.develop-restored svg { flex: none; margin-top: 2px }
 #developConsent p {
   display: flex;
   align-items: start;

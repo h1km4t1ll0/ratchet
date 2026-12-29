@@ -207,6 +207,8 @@ export interface Mission {
   log?: string
   canRecheck?: boolean
   recheck?: boolean
+  restored?: true
+  restoredFrom?: string
   task?: Pick<BackgroundTask, 'completed' | 'reviewState' | 'partner' | 'callsUsed' | 'callLimit' |
     'meteredCalls' | 'reportedTokens' | 'workerCalls' | 'staged' | 'phaseUsage'>
   checkStage?: 'prepare' | 'setup' | 'interface' | 'proof' | 'tests'

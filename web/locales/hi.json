@@ -685,6 +685,7 @@
   "The offline engine tests failed.": "इंजन के ऑफ़लाइन टेस्ट विफल रहे।",
   "The proposal did not pass review.": "समीक्षा में प्रस्ताव को मंज़ूरी नहीं मिली।",
   "The mission was interrupted.": "मिशन बीच में रुक गया।",
+  "Recovered from a previous connection. Nothing was restarted.": "पिछले कनेक्शन से मिशन बहाल किया गया। कुछ भी दोबारा शुरू नहीं हुआ।",
   "Retry verification": "फिर से जाँचें",
   "Reuse the reviewed change. No new Codex calls.": "समीक्षा किए गए बदलाव का फिर से इस्तेमाल करें। Codex को कोई नई कॉल नहीं की जाएगी।",
   "Rechecking a saved change. Usage is from the original mission.": "सहेजे गए बदलाव की दोबारा जाँच हो रही है। दिखाया गया उपयोग मूल मिशन का है।",

@@ -685,6 +685,7 @@
   "The offline engine tests failed.": "Тесты движка без доступа к сети не пройдены.",
   "The proposal did not pass review.": "Предложение не прошло ревью.",
   "The mission was interrupted.": "Миссия прервана.",
+  "Recovered from a previous connection. Nothing was restarted.": "Миссия восстановлена из предыдущего подключения. Повторного запуска не было.",
   "Retry verification": "Повторить проверку",
   "Reuse the reviewed change. No new Codex calls.": "Использовать то же изменение, которое прошло ревью. Новых обращений к Codex не будет.",
   "Rechecking a saved change. Usage is from the original mission.": "Идёт повторная проверка сохранённого изменения. Показан расход ресурсов исходной миссии.",

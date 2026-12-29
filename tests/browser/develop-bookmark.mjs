@@ -1,0 +1,176 @@
+import assert from 'node:assert/strict'
+import { base } from './fixture.mjs'
+
+const key = 'ratchet.development'
+const note = 'Recovered from a previous connection. Nothing was restarted.'
+
+export async function checkBookmark(page, fixture) {
+  const { id, other, info, user, reads, changes, ready, open, close, reload, draft, shortcut, dialog, fits } = fixture
+  const original = info.current, account = { ...user }, writes = changes.length
+  const read = () => page.evaluate(k => sessionStorage.getItem(k), key)
+  const set = value => page.evaluate(([k, v]) => sessionStorage.setItem(k, v), [key, value])
+  const bookmark = { id, run: original.run, tenant: user.tenant, username: user.username }
+  const saved = await read()
+  assert.deepEqual(JSON.parse(saved), bookmark, 'only a chat locator, public run and account binding may persist')
+  assert.equal(await page.evaluate(k => localStorage.getItem(k), key), null)
+  const reloadQuietly = async () => {
+    const count = reads.length
+    await reload()
+    assert.equal(reads.length, count, 'a page load must not query the development bridge')
+    assert.equal(await dialog.count(), 0)
+  }
+  const cleared = async () => {
+    assert.equal(await read(), null)
+    assert.equal(await shortcut.count(), 0)
+  }
+  const click = async () => {
+    const before = reads.length
+    const lookup = page.waitForResponse(res =>
+      res.url() === base + '/api' && res.request().postDataJSON().op === 'developInfo')
+    await Promise.all([lookup, shortcut.click()])
+    assert.ok(page.url().endsWith('/chats/' + id))
+    assert.deepEqual(reads.slice(before), [{ op: 'developInfo', id }])
+  }
+  const restored = { ...ready('d'.repeat(32)), restored: true, restoredFrom: original.run }
+  Object.assign(restored.task, { meteredCalls: 6, reportedTokens: 1234 })
+  await page.goto(base + '/#/chats/' + other)
+  await reloadQuietly()
+  assert.ok(await shortcut.isVisible())
+  await click()
+  await dialog.getByRole('button', { name: 'Stop', exact: true }).waitFor()
+  assert.equal(await dialog.getByText(note).count(), 0)
+  await close()
+
+  // The host changes the control ID on each connection. Only a revalidated
+  // result whose original ID matches the bookmark may inherit the shortcut.
+  info.current = restored
+  await page.goto(base + '/#/chats/' + other)
+  await reloadQuietly()
+  await click()
+  await dialog.getByText(note, { exact: true }).waitFor()
+  assert.match(await dialog.innerText(), /Recovered from.*Rattle checks passed.*Reported tokens.*1,234/s)
+  assert.equal(await dialog.locator('.develop-pr [role=region]').textContent(), restored.pr)
+  assert.equal(await read(), saved)
+  await close()
+  info.current = { ...restored, run: '8'.repeat(32) }
+  await reloadQuietly()
+  await click()
+  await dialog.getByText(note, { exact: true }).waitFor()
+  assert.equal(await dialog.locator('.develop-pr [role=region]').textContent(), restored.pr)
+  assert.equal(await read(), saved)
+  await close()
+
+  const failed = { ...original, run: 'e'.repeat(32), restored: true, restoredFrom: '9'.repeat(32), task: restored.task,
+    stage: 'stopped', reason: 'proof', canRecheck: true }
+  info.current = failed
+  await open()
+  await dialog.getByText(note, { exact: true }).waitFor()
+  await close()
+  await page.setViewportSize({ width: 320, height: 550 })
+  await reloadQuietly()
+  await page.locator('#top [data-act=menu]').click()
+  await click()
+  const retry = dialog.getByRole('button', { name: 'Retry verification' })
+  await retry.waitFor()
+  assert.match(await dialog.innerText(), /Recovered from.*Stopped.*Reported tokens.*1,234.*Rattle verification failed/s)
+  assert.deepEqual(JSON.parse(await read()), { ...bookmark, run: failed.restoredFrom })
+  await fits()
+  assert.equal(changes.length, writes)
+  const retries = []
+  const intercept = async route => {
+    const req = route.request().postDataJSON()
+    if (req.op !== 'developRecheck') return route.fallback()
+    retries.push(req)
+    info.current = { ...original, run: 'a'.repeat(32), recheck: true }
+    return route.fulfill({ json: { data: info.current } })
+  }
+  await page.route(base + '/api', intercept)
+  try {
+    await retry.click()
+    await dialog.getByRole('button', { name: 'Stop', exact: true }).waitFor()
+    assert.deepEqual(retries, [{ op: 'developRecheck', id, run: failed.run, confirmed: true }])
+    assert.equal(await dialog.getByText(note).count(), 0)
+    assert.equal(JSON.parse(await read()).run, info.current.run)
+    await close()
+  } finally {
+    await page.unroute(base + '/api', intercept)
+  }
+
+  await page.setViewportSize({ width: 1280, height: 800 })
+  info.current = restored
+  await reloadQuietly()
+  await click()
+  await dialog.getByText(/Mission details changed/).waitFor()
+  assert.equal(await dialog.locator('.develop-actions,.develop-pr,.develop-recheck').count(), 0)
+  await close()
+  await cleared()
+  for (const invalid of [
+    { ...restored, stage: 'verifying' }, { ...restored, restored: 'true' }, { ...restored, restored: undefined },
+    { ...restored, restoredFrom: undefined }, { ...restored, restoredFrom: 'X'.repeat(32) },
+    { ...restored, restoredFrom: restored.run }, { ...failed, canRecheck: false },
+    { ...failed, reason: 'cancelled' }, { ...failed, task: { completed: 3 } },
+    { ...restored, reason: 'proof' }, { ...failed, pr: restored.pr }, { ...restored, base: 'f'.repeat(40) },
+  ]) {
+    info.current = invalid
+    await open()
+    await dialog.getByText(/Mission details changed/).waitFor()
+    assert.equal(await dialog.locator('.develop-actions,.develop-pr,.develop-recheck').count(), 0)
+    await close()
+    await cleared()
+  }
+  for (const value of ['{', { ...bookmark, id: '../other' }, { ...bookmark, id: 'a'.repeat(65) },
+    { ...bookmark, run: ['a'.repeat(32)] }, { ...bookmark, goal: 'not permitted' }]) {
+    await set(typeof value === 'string' ? value : JSON.stringify(value))
+    await reloadQuietly()
+    await cleared()
+  }
+  for (const changed of [{ role: 'operator' }, { tenant: 'other' }, { username: 'other' }]) {
+    Object.assign(user, account, changed)
+    await set(saved)
+    await reloadQuietly()
+    await cleared()
+  }
+  Object.assign(user, account, { authenticated: false })
+  await set(saved)
+  await page.reload()
+  await page.locator('#login').waitFor()
+  await cleared()
+  Object.assign(user, account)
+  await reloadQuietly()
+  await cleared()
+  info.current = original
+
+  // Return the same admin after forced reloads. A successful logout or
+  // expired session must have discarded the previous login's bookmark.
+  const session = async route => {
+    const { op } = route.request().postDataJSON()
+    if (op === 'members') return route.fulfill({ json: { data: { members: [] } } })
+    if (op === 'logout') return route.fulfill({ json: { data: true } })
+    if (op === 'developInfo') return route.fulfill({ json: { error: 'AUTH' } })
+    return route.fallback()
+  }
+  await page.route(base + '/api', session)
+  try {
+    await set(saved)
+    await reloadQuietly()
+    await Promise.all([page.waitForEvent('load'), shortcut.click()])
+    await draft.waitFor()
+    await cleared()
+    await set(saved)
+    await reloadQuietly()
+    await page.locator('#rail .account').click()
+    const logout = page.locator('[data-act=logout]')
+    await Promise.all([page.waitForEvent('load'), logout.click()])
+    await logout.waitFor()
+    await cleared()
+  } finally {
+    await page.unroute(base + '/api', session)
+  }
+  await page.goto(base + '/#/chats/' + id)
+  await draft.waitFor()
+  await open()
+  await dialog.getByRole('button', { name: 'Stop', exact: true }).waitFor()
+  await close()
+  assert.equal(changes.length, writes)
+  console.log('PASS  tab-local mission bookmarks revalidate terminal recoveries and expire with the login')
+}
