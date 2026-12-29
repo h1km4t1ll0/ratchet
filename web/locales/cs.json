@@ -723,6 +723,8 @@
   "Queued": "Ve frontě",
   "Background task": "Úloha na pozadí",
   "Task updates unavailable. Retrying…": "Stav úlohy se nepodařilo aktualizovat. Zkoušíme to znovu…",
+  "Live updates paused. Check the connection to resume.": "Živé aktualizace jsou pozastavené. Pro obnovení zkontrolujte připojení.",
+  "Stop unconfirmed. Check the mission status before trying again.": "Zastavení se nepodařilo potvrdit. Než to zkusíte znovu, zkontrolujte stav mise.",
   "Retrying…": "Další pokus…",
   "Phases": "Fáze",
   "Phases completed": "Dokončené fáze",

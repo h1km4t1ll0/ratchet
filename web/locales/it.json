@@ -723,6 +723,8 @@
   "Queued": "In coda",
   "Background task": "Attività in background",
   "Task updates unavailable. Retrying…": "Impossibile aggiornare lo stato dell’attività. Nuovo tentativo…",
+  "Live updates paused. Check the connection to resume.": "Aggiornamenti in tempo reale in pausa. Controlla la connessione per riprenderli.",
+  "Stop unconfirmed. Check the mission status before trying again.": "Arresto non confermato. Controlla lo stato della missione prima di riprovare.",
   "Retrying…": "Nuovo tentativo…",
   "Phases": "Fasi",
   "Phases completed": "Fasi completate",

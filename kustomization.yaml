@@ -51,6 +51,7 @@ configMapGenerator:
       - web/chat/mission.js
       - web/chat/develop.js
       - web/chat/develop-panel.js
+      - web/chat/develop-status.js
       - web/chat/develop-bookmark.js
       - web/chat/reasoning.js
       - web/chat/run.js

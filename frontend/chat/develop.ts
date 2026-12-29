@@ -8,54 +8,10 @@ import { h, ib } from '../controls.js'
 import { required, find, errorMessage } from '../dom.js'
 import { selectQuantity } from '../hex/event-result.js'
 import { developmentPanel } from './develop-panel.js'
-import { missionBookmark, runId } from './develop-bookmark.js'
+import { missionBookmark } from './develop-bookmark.js'
+import { advances, canRecheck, follows, matches, reconnect, terminal, validInfo, type Scope } from './develop-status.js'
 
-type Scope = Pick<Mission, 'base' | 'files' | 'goal' | 'run' | 'recheck'>
-const revision = (id?: string) => typeof id === 'string' && /^[a-f0-9]{40}$/.test(id)
-const stages = ['starting', 'mission', 'applying', 'verifying', 'stopping', 'stopped', 'ready']
-const terminal = (m: Mission) => m.stage === 'ready' || m.stage === 'stopped'
 const unavailable = () => tr('Mission details changed. Reopen to check the latest status.')
-
-function filesValid(files: string[]) {
-  return Array.isArray(files) && files.length > 0 && files.length <= 8 && new Set(files).size === files.length &&
-    files.every(path => typeof path === 'string' && /^src\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.rt$/.test(path))
-}
-
-// A progress sample is display data. Only a completed review on the pinned
-// sources with its own draft commit can be presented as a verified result.
-function matches(m: Mission, scope: Scope, fromInfo = false) {
-  if (!m || !runId(m.run) || m.run !== scope.run || !revision(m.base) || m.base !== scope.base ||
-      (m.recheck !== undefined && typeof m.recheck !== 'boolean') || (m.recheck === true) !== (scope.recheck === true) ||
-      !filesValid(m.files) || m.files.length !== scope.files.length || m.files.some(path => !scope.files.includes(path)) ||
-      typeof m.goal !== 'string' || !m.goal.trim() || m.goal !== scope.goal || !stages.includes(m.stage)) return false
-  const t = m.task
-  // Only an explicit lookup can recover reviewed work. A restored ID
-  // never authorizes a live status, stop or retry response.
-  if (m.restored !== undefined || m.restoredFrom !== undefined) {
-    if (!fromInfo || m.restored !== true || !m.restoredFrom || !runId(m.restoredFrom) || m.restoredFrom === m.run ||
-        t?.completed !== 4 || t.reviewState !== 'approved') return false
-    if (m.stage === 'ready') {
-      if (m.reason !== undefined || m.log !== undefined || (m.canRecheck !== undefined && m.canRecheck !== false)) return false
-    } else if (!canRecheck(m) || m.branch !== undefined || m.revision !== undefined || m.diff !== undefined ||
-        m.pr !== undefined) return false
-  }
-  if (t && (!Number.isInteger(t.completed) || t.completed < 0 || t.completed > 4 ||
-      (t.callLimit != null && t.callLimit !== 16) ||
-      (t.callsUsed != null && (!Number.isInteger(t.callsUsed) || t.callsUsed < t.completed || t.callsUsed > 16)))) return false
-  return m.stage !== 'ready' || (t?.completed === 4 && t.reviewState === 'approved' && revision(m.revision) &&
-    m.revision !== m.base && typeof m.branch === 'string' && /^hex\/[A-Za-z0-9_-]+$/.test(m.branch) &&
-    (m.diff === undefined || typeof m.diff === 'string'))
-}
-
-function canRecheck(m: Mission) {
-  return m.stage === 'stopped' && m.canRecheck === true &&
-    (m.reason === 'setup' || m.reason === 'proof' || m.reason === 'tests')
-}
-
-// A retry gets a fresh host ID, never a new goal or wider source scope.
-function follows(m: Mission | null, previous: Scope): m is Mission {
-  return !!m && m.run !== previous.run && matches(m, { ...previous, run: m.run, recheck: true })
-}
 
 function headline({ stage, task, checkStage, recheck }: Mission) {
   if (stage === 'ready') return tr('Rattle checks passed')
@@ -314,14 +270,9 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
         return message(h(errorMessage(error)), true)
       }
       if (!active()) return
-      if (!info || !revision(info.base) || !runId(info.token) || !filesValid(info.files) ||
-          typeof info.busy !== 'boolean' || info.current === undefined) return changed()
+      if (!validInfo(info)) return changed()
       const m = info.current
       if (recover && (retry ? !follows(m, recover) : !m || !matches(m, recover))) return message(h(unknown), true)
-      // An existing job keeps its own pinned revision across Git pulls.
-      // Only a new approval belongs to the current checkout.
-      if (m !== null && (!m || !matches(m, m, true) || m.files.some(path => !info.files.includes(path)))) return changed()
-      if (m?.restored && (info.busy || m.base !== info.base)) return changed()
       if (expected && (m?.restoredFrom ?? m?.run) !== expected) return changed()
       if (!m) bookmark.forget(id)
       if (m && (m.run !== previous || !terminal(m))) return watch(m)
@@ -415,9 +366,13 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
       const phases = required('.hex-progress', root)
       const warning = required('[role=alert]', root)
       const stop = required<HTMLButtonElement>('button', root)
-      let sample = first, epoch = 0, timer: number
+      const stopLabel = stop.innerHTML
+      let sample = first, epoch = 0, timer: number, failures = 0, paused = false
       function show(m: Mission) {
         sample = m
+        failures = 0
+        if (paused) stop.innerHTML = stopLabel
+        paused = false
         showMissionProgress(phases, m)
         const html = progress(m, user.tenant)
         if (status.innerHTML !== html) status.innerHTML = html
@@ -447,17 +402,47 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
         try {
           const next = await api(cancel ? 'developStop' : 'developStatus', { id, run: first.run })
           if (!current()) return
-          if (!matches(next, first) || stages.indexOf(next.stage) < stages.indexOf(sample.stage)) return changed()
+          if (!advances(next, sample)) return changed()
           show(next)
         } catch {
           if (!current()) return
-          showMissionProgress(phases)
+          if (cancel || ++failures >= 2) {
+            // A missing Stop response is ambiguous. Only an explicit status
+            // lookup can enable another control, never a delayed timer.
+            paused = true
+            warning.textContent = cancel ? tr('Stop unconfirmed. Check the mission status before trying again.')
+              : tr('Live updates paused. Check the connection to resume.')
+            stop.innerHTML = icon('refresh', 16) + h(tr('Check status'))
+            stop.disabled = false
+            return
+          }
+          // Preserve the last confirmed counters and expanded phases while offline.
           warning.textContent = tr('Task updates unavailable. Retrying…')
           stop.disabled = sample.stage === 'stopping'
           timer = window.setTimeout(() => refresh(false), 2000)
         }
       }
-      stop.onclick = () => refresh(true)
+      stop.onclick = async event => {
+        if (!event.isTrusted || !active() || !root.contains(stop) || stop.disabled) return
+        if (!paused) return refresh(true)
+        stop.disabled = true
+        const checkLabel = stop.innerHTML
+        stop.textContent = tr('Checking availability…')
+        let info: DevelopmentInfo
+        try {
+          info = await api('developInfo', { id })
+        } catch {
+          if (active() && root.contains(stop)) {
+            stop.innerHTML = checkLabel
+            stop.disabled = false
+          }
+          return
+        }
+        if (!active() || !root.contains(stop)) return
+        const next = reconnect(info, sample)
+        if (!next) return changed()
+        show(next)
+      }
       show(first)
     }
 

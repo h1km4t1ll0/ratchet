@@ -723,6 +723,8 @@
   "Queued": "Na fila",
   "Background task": "Tarefa em segundo plano",
   "Task updates unavailable. Retrying…": "Não foi possível atualizar o status da tarefa. Tentando novamente…",
+  "Live updates paused. Check the connection to resume.": "Atualizações em tempo real pausadas. Verifique a conexão para retomá-las.",
+  "Stop unconfirmed. Check the mission status before trying again.": "A interrupção não foi confirmada. Confira o status da missão antes de tentar novamente.",
   "Retrying…": "Nova tentativa…",
   "Phases": "Fases",
   "Phases completed": "Fases concluídas",

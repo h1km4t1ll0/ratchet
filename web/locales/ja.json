@@ -723,6 +723,8 @@
   "Queued": "順番待ち",
   "Background task": "バックグラウンドタスク",
   "Task updates unavailable. Retrying…": "タスクの状態を更新できませんでした。再試行中…",
+  "Live updates paused. Check the connection to resume.": "リアルタイム更新を一時停止しています。再開するには接続を確認してください。",
+  "Stop unconfirmed. Check the mission status before trying again.": "停止を確認できませんでした。再試行する前にミッションの状態を確認してください。",
   "Retrying…": "再試行中…",
   "Phases": "フェーズ数",
   "Phases completed": "完了したフェーズ",

@@ -723,6 +723,8 @@
   "Queued": "I kö",
   "Background task": "Bakgrundsuppgift",
   "Task updates unavailable. Retrying…": "Det gick inte att uppdatera uppgiftens status. Försöker igen…",
+  "Live updates paused. Check the connection to resume.": "Liveuppdateringarna är pausade. Kontrollera anslutningen för att återuppta dem.",
+  "Stop unconfirmed. Check the mission status before trying again.": "Stoppet har inte bekräftats. Kontrollera uppdragets status innan du försöker igen.",
   "Retrying…": "Försöker igen…",
   "Phases": "Faser",
   "Phases completed": "Slutförda faser",

@@ -723,6 +723,8 @@
   "Queued": "In de wachtrij",
   "Background task": "Achtergrondtaak",
   "Task updates unavailable. Retrying…": "De taakstatus kon niet worden bijgewerkt. Nieuwe poging…",
+  "Live updates paused. Check the connection to resume.": "Live-updates zijn gepauzeerd. Controleer de verbinding om ze te hervatten.",
+  "Stop unconfirmed. Check the mission status before trying again.": "Het stoppen is niet bevestigd. Controleer de status van de missie voordat je het opnieuw probeert.",
   "Retrying…": "Nieuwe poging…",
   "Phases": "Fasen",
   "Phases completed": "Voltooide fasen",

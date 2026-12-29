@@ -723,6 +723,8 @@
   "Queued": "У черзі",
   "Background task": "Фонове завдання",
   "Task updates unavailable. Retrying…": "Не вдалося оновити стан завдання. Повторюємо спробу…",
+  "Live updates paused. Check the connection to resume.": "Оновлення в реальному часі призупинено. Перевірте підключення, щоб відновити їх.",
+  "Stop unconfirmed. Check the mission status before trying again.": "Зупинку не підтверджено. Перед повторною спробою перевірте статус місії.",
   "Retrying…": "Повторюємо…",
   "Phases": "Етапи",
   "Phases completed": "Завершено етапів",

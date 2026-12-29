@@ -723,6 +723,8 @@
   "Queued": "排队中",
   "Background task": "后台任务",
   "Task updates unavailable. Retrying…": "无法更新任务状态。正在重试…",
+  "Live updates paused. Check the connection to resume.": "实时更新已暂停。请检查连接以恢复更新。",
+  "Stop unconfirmed. Check the mission status before trying again.": "尚未确认任务是否已停止。请先查看任务状态，再重试。",
   "Retrying…": "正在重试…",
   "Phases": "阶段",
   "Phases completed": "已完成阶段",

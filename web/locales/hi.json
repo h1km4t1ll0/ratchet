@@ -723,6 +723,8 @@
   "Queued": "कतार में",
   "Background task": "बैकग्राउंड टास्क",
   "Task updates unavailable. Retrying…": "टास्क की स्थिति अपडेट नहीं हो सकी। फिर से कोशिश कर रहे हैं…",
+  "Live updates paused. Check the connection to resume.": "लाइव अपडेट रुके हुए हैं। इन्हें फिर से शुरू करने के लिए कनेक्शन जाँचें।",
+  "Stop unconfirmed. Check the mission status before trying again.": "मिशन रुकने की पुष्टि नहीं हुई। दोबारा कोशिश करने से पहले मिशन की स्थिति जाँचें।",
   "Retrying…": "फिर से कोशिश…",
   "Phases": "चरण",
   "Phases completed": "पूरे हुए चरण",

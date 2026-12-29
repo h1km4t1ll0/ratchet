@@ -32,6 +32,8 @@ On the Compose host, start Ratchet and choose which committed Rattle files this 
 
 If a mission stops before verification finishes, the panel distinguishes cancellation, rejected review, setup, proof, test failures and interruption. For a failed proof, inspect the displayed `checks.log` on the host. Compiler output can include source text and stays private. The previous attempt can still count toward your Codex allowance.
 
+If two consecutive updates fail, live updates pause. If a **Stop** request loses its reply, updates pause immediately. Choose **Check status** to look up that specific run. Ratchet never resends the stop request on your behalf. If the bridge has reconnected, only a confirmed result for the original mission can appear in its place.
+
 ### Check Docker memory before spending calls
 
 The development bridge reads Docker's total memory once when it starts. With less than 3 GiB, the mission form warns you before you send the goal to Codex. We saw a proof run out of memory on a Docker VM with 2.35 GiB. The threshold is an advisory based on that run. Required memory varies with the source, compiler and other workloads. An unavailable memory reading or a higher limit can still lead to a failed proof.

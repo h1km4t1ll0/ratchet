@@ -723,6 +723,8 @@
   "Queued": "Sırada",
   "Background task": "Arka plan görevi",
   "Task updates unavailable. Retrying…": "Görev durumu güncellenemedi. Yeniden deneniyor…",
+  "Live updates paused. Check the connection to resume.": "Canlı güncellemeler duraklatıldı. Devam etmek için bağlantıyı kontrol edin.",
+  "Stop unconfirmed. Check the mission status before trying again.": "Görevin durduğu doğrulanamadı. Yeniden denemeden önce görev durumunu kontrol edin.",
   "Retrying…": "Deneniyor…",
   "Phases": "Aşamalar",
   "Phases completed": "Tamamlanan aşamalar",
