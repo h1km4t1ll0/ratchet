@@ -140,69 +140,55 @@ export async function checkBridgeCommand(page, { open, dialog, fits }, tenant) {
 
 export async function checkConnected(dialog) {
   await dialog.getByText('The development bridge is connected.', { exact: true }).waitFor()
-  await dialog.getByText('Select Codex for this workspace. The change also applies to other chats and scheduled tasks.',
-    { exact: true }).waitFor()
-  assert.equal(await dialog.locator('#develop pre,#develop textarea,#picker').count(), 0)
+  await dialog.getByText('This mission uses Codex. Chats and scheduled tasks keep their current model.',
+    { exact: true }).waitFor({ timeout: 5000 })
+  assert.equal(await dialog.locator('#develop pre,#picker').count(), 0)
   assert.doesNotMatch(await dialog.innerText(), /\.\/ratchet codex/)
-  assert.equal(await dialog.getByRole('button', { name: /Copy command|Start mission/ }).count(), 0)
-  assert.ok(await dialog.getByRole('button', { name: 'Select model', exact: true }).isVisible())
+  assert.equal(await dialog.getByRole('button', { name: /Copy command|Select model/ }).count(), 0)
+  assert.ok(await dialog.getByRole('button', { name: 'Start mission', exact: true }).isDisabled())
 }
 
-export async function checkBridgePicker(page, { open, close, dialog, fits, draft, typed, model, changes }) {
+export async function checkMissionOnly(page, { open, close, dialog, fits, draft, typed, model, changes, info, reload }) {
   const url = page.url()
+  const id = new URL(url).hash.split('/').at(-1)
   const calls = []
-  const lookup = { op: 'models', provider: 'codex', token: '' }
-  const save = { op: 'connection', provider: 'codex', model: 'Codex', token: '' }
+  const current = { run: info.token, base: info.base, goal: typed, files: info.files.slice(0, 1), stage: 'starting' }
   const handler = route => {
     const req = route.request().postDataJSON()
-    if (req.op !== 'models' && req.op !== 'connection') return route.fallback()
-    calls.push(req)
-    if (req.op === 'models') return route.fulfill({ json: { data: ['Codex'] } })
-    model.config.provider = req.provider
-    model.config.model = req.model
-    return route.fulfill({ json: { data: true } })
+    if (!['models', 'connection', 'developStart', 'developStatus'].includes(req.op)) return route.fallback()
+    if (req.op !== 'developStatus') calls.push(req)
+    return route.fulfill({ json: { data: current } })
   }
-  const picker = dialog.locator('#picker')
-  const select = picker.locator('button[type=submit]:enabled')
   await page.route(base + '/api', handler)
   try {
     await dialog.getByRole('button', { name: 'Check status' }).click()
     await checkConnected(dialog)
     await fits()
-    assert.deepEqual(calls, [])
-    for (const cancel of [true, false]) {
-      await dialog.getByRole('button', { name: 'Select model', exact: true }).click()
-      await select.waitFor()
-      assert.equal(await picker.locator('[name=provider]').inputValue(), 'codex')
-      assert.equal(await picker.locator('[name=model]').inputValue(), 'Codex')
-      assert.ok(await picker.locator('[name=token]').isDisabled())
-      assert.equal(await draft.inputValue(), typed)
-      assert.equal(page.url(), url)
-      assert.deepEqual(calls.splice(0), [lookup])
-      assert.deepEqual(changes, [])
-      if (cancel) {
-        await picker.getByRole('button', { name: 'Cancel' }).click()
-        await picker.waitFor({ state: 'hidden' })
-        if (!(await dialog.isVisible())) await open()
-        await checkConnected(dialog)
-        assert.deepEqual(calls, [])
-        assert.equal(model.config.provider, 'offline')
-      }
-    }
-    await select.click()
-    const goal = dialog.locator('#develop textarea')
-    assert.equal(await goal.inputValue(), typed)
-    assert.deepEqual(calls, [save])
+    assert.equal(await dialog.locator('#develop textarea').inputValue(), typed)
     assert.equal(await dialog.locator('#develop input:checked').count(), 0)
-    assert.ok(await dialog.getByRole('button', { name: 'Start mission' }).isDisabled())
+    await close()
+    assert.deepEqual(calls, [])
+    await open()
+    await checkConnected(dialog)
+    await dialog.getByRole('checkbox', { name: info.files[0], exact: true }).check()
+    assert.deepEqual(calls, [])
+    await dialog.getByRole('button', { name: 'Start mission' }).click()
+    await dialog.getByRole('button', { name: 'Stop', exact: true }).waitFor()
+    assert.deepEqual(calls, [{ op: 'developStart', id, token: info.token, base: info.base,
+      files: current.files, input: typed, confirmed: true, provider: 'codex' }])
+    await close()
+    assert.equal(model.config.provider, 'offline')
     assert.equal(await draft.inputValue(), typed)
     assert.equal(page.url(), url)
-    await fits()
-    await close()
     assert.deepEqual(changes, [])
   } finally {
     await page.unroute(base + '/api', handler)
   }
+  // Existing workspaces that use Codex still send the original request shape.
+  model.config.provider = 'codex'
+  model.config.model = 'Codex'
+  await reload()
+  await draft.fill(typed)
 }
 
 // Keep the editor text when an approval expires, but never carry file

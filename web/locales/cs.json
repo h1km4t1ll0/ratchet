@@ -689,7 +689,7 @@
   "Use distinct Rattle paths without spaces or private filenames.": "Zadejte různé cesty k souborům Rattle bez mezer a názvů soukromých souborů.",
   "Run this command from the Ratchet checkout and leave it running.": "Spusťte tento příkaz v místní kopii repozitáře Ratchet a nechte ho běžet.",
   "The development bridge is connected.": "Vývojový most je připojený.",
-  "Select Codex for this workspace. The change also applies to other chats and scheduled tasks.": "Vyberte Codex pro tento pracovní prostor. Změna se projeví i v ostatních chatech a naplánovaných úlohách.",
+  "This mission uses Codex. Chats and scheduled tasks keep their current model.": "Tato mise používá Codex. Chaty a naplánované úlohy budou dál používat stávající model.",
   "Another mission is running.": "Už běží jiná mise.",
   "Start unconfirmed. Check status before trying again.": "Spuštění se nepodařilo potvrdit. Než to zkusíte znovu, zkontrolujte stav.",
   "Mission details changed. Reopen to check the latest status.": "Údaje o misi se změnily. Znovu ji otevřete a zkontrolujte aktuální stav.",

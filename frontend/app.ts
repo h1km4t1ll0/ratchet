@@ -98,11 +98,10 @@ const reviews = reviewPlans(workspace, hex.wait, async () => {
   await render()
   thread(true)
 })
-const missions = development(workspace, quick.readOnly, selected =>
-  settings.openPicker(dialog, () => modal.close(), { provider: 'codex', selected }), () => {
-    quick.close()
-    closeTaskPanel()
-  })
+const missions = development(workspace, quick.readOnly, () => {
+  quick.close()
+  closeTaskPanel()
+})
 const { thread, chrome: paintChrome, restrict, holdEditor, togglePanel, syncPanel, closeTaskPanel } = workspaceView(workspace, {
   drafts, isChecking: () => run.checkingScript, bind: hex.bind,
   repaint() { reviews.repaint(); missions.entry() },

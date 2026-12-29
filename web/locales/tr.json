@@ -689,7 +689,7 @@
   "Use distinct Rattle paths without spaces or private filenames.": "Farklı Rattle dosya yolları kullanın. Boşluk veya gizli dosya adı kullanmayın.",
   "Run this command from the Ratchet checkout and leave it running.": "Bu komutu Ratchet’in yerel kopyasının bulunduğu dizinde çalıştırın ve çalışır durumda bırakın.",
   "The development bridge is connected.": "Geliştirme köprüsü bağlı.",
-  "Select Codex for this workspace. The change also applies to other chats and scheduled tasks.": "Bu çalışma alanı için Codex’i seçin. Değişiklik diğer sohbetler ve zamanlanmış görevler için de geçerlidir.",
+  "This mission uses Codex. Chats and scheduled tasks keep their current model.": "Bu görevde Codex kullanılır. Sohbetler ve zamanlanmış görevler mevcut modeli kullanmaya devam eder.",
   "Another mission is running.": "Başka bir görev zaten çalışıyor.",
   "Start unconfirmed. Check status before trying again.": "Görevin başladığı doğrulanamadı. Yeniden denemeden önce durumu kontrol edin.",
   "Mission details changed. Reopen to check the latest status.": "Görev ayrıntıları değişti. Güncel durumu kontrol etmek için görevi yeniden açın.",

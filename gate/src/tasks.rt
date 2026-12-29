@@ -8,6 +8,17 @@ pub fn mission_contact(pinned: bool, profile: bool, same: bool) -> bool
     !pinned || (profile && same)
 }
 
+/// A named mission provider takes precedence over the workspace setting.
+/// Legacy requests without a name require Codex as the workspace default.
+#[total]
+pub fn development_provider(named: bool, mission_codex: bool, default_codex: bool) -> bool
+    ensures { result ≡ ((named && mission_codex) || (not named && default_codex)) }
+    ensures explicit { result ≡ true → named ≡ true → mission_codex ≡ true }
+    ensures legacy { result ≡ true → named ≡ false → default_codex ≡ true }
+{
+    (named && mission_codex) || (!named && default_codex)
+}
+
 /// A provider change requires a new worker admission. A Codex request
 /// must also target the exact host attached to this worker.
 #[total]

@@ -689,7 +689,7 @@
   "Use distinct Rattle paths without spaces or private filenames.": "Gebruik verschillende Rattle-paden zonder spaties of namen van privébestanden.",
   "Run this command from the Ratchet checkout and leave it running.": "Voer deze opdracht uit vanuit je lokale kopie van Ratchet en laat hem draaien.",
   "The development bridge is connected.": "De ontwikkelbridge is verbonden.",
-  "Select Codex for this workspace. The change also applies to other chats and scheduled tasks.": "Kies Codex voor deze workspace. De wijziging geldt ook voor andere chats en geplande taken.",
+  "This mission uses Codex. Chats and scheduled tasks keep their current model.": "Deze missie gebruikt Codex. Chats en geplande taken blijven hun huidige model gebruiken.",
   "Another mission is running.": "Er loopt al een andere missie.",
   "Start unconfirmed. Check status before trying again.": "De start is niet bevestigd. Controleer de status voordat je het opnieuw probeert.",
   "Mission details changed. Reopen to check the latest status.": "De missiegegevens zijn gewijzigd. Open de missie opnieuw om de actuele status te bekijken.",

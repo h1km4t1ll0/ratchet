@@ -219,7 +219,7 @@ dialog:has(#develop) > .row:first-child {
   font-size: 13px;
   line-height: 1.45;
 }
-#develop p.develop-restored {
+#develop p.develop-restored, #develop p.develop-paired {
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -227,6 +227,8 @@ dialog:has(#develop) > .row:first-child {
   text-wrap: pretty;
 }
 .develop-restored svg { flex: none; margin-top: 2px }
+#develop p.develop-paired { color: var(--green); align-items: center }
+.develop-paired svg { flex: none }
 #developConsent p {
   display: flex;
   align-items: start;

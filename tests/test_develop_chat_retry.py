@@ -327,6 +327,29 @@ class Retry(unittest.TestCase):
         with self.assertRaises(ValueError):
             recovery.load(self.root, self.original.name)
 
+    def test_only_a_new_start_accepts_explicit_codex_without_forwarding_it(self):
+        self.fail_original()
+        self.ask(dict(op="developInfo", id=CHAT, provider="codex"), fail=True)
+        for op in ("developStatus", "developStop"):
+            self.ask(dict(op=op, id=CHAT, run=self.current["run"], provider="codex"), fail=True)
+        self.ask(self.request(provider="codex"), fail=True)
+        self.assertTrue(self.status()["canRecheck"])
+        for mode in ({}, dict(focused=True)):
+            info = self.ask(dict(op="developInfo", id=CHAT))
+            start = dict(op="developStart", id=CHAT, input=GOAL, files=[FILE],
+                         token=info["token"], base=BASE, confirmed=True, **mode)
+            for value in ("local", "Codex", "", None, True, 1, ["codex"], {"id": "codex"}):
+                self.ask(dict(start, provider=value), fail=True)
+            request = dict(start, provider="codex")
+            self.ask(dict(request, extra=True), fail=True)
+            mission = self.ask(request)
+            self.assertEqual(mission, dict(run=info["token"], base=BASE, files=[FILE],
+                                           goal=GOAL, stage="starting", **mode))
+            self.assertEqual(json.loads(self.payload), dict(tenant=TENANT, goal=GOAL, files=[FILE], base=BASE, **mode))
+            self.proc.poll.return_value = 1
+            self.ask(request, fail=True)
+        self.assertEqual(self.launch.call_count, 3)
+
     def test_requires_current_chat_run_explicit_confirmation_and_no_extras(self):
         self.ask(self.request(), fail=True)
         self.fail_original()

@@ -689,7 +689,7 @@
   "Use distinct Rattle paths without spaces or private filenames.": "Użyj różnych ścieżek do plików Rattle bez spacji i nazw prywatnych plików.",
   "Run this command from the Ratchet checkout and leave it running.": "Uruchom to polecenie w lokalnej kopii repozytorium Ratchet i pozostaw je uruchomione.",
   "The development bridge is connected.": "Most programistyczny jest połączony.",
-  "Select Codex for this workspace. The change also applies to other chats and scheduled tasks.": "Wybierz Codex dla tej przestrzeni roboczej. Zmiana dotyczy też innych czatów i zaplanowanych zadań.",
+  "This mission uses Codex. Chats and scheduled tasks keep their current model.": "Ta misja korzysta z Codex. Czaty i zaplanowane zadania nadal korzystają z obecnego modelu.",
   "Another mission is running.": "Trwa już inna misja.",
   "Start unconfirmed. Check status before trying again.": "Nie udało się potwierdzić rozpoczęcia misji. Sprawdź stan przed ponowną próbą.",
   "Mission details changed. Reopen to check the latest status.": "Szczegóły misji się zmieniły. Otwórz ją ponownie, aby sprawdzić aktualny stan.",

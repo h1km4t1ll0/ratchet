@@ -689,7 +689,7 @@
   "Use distinct Rattle paths without spaces or private filenames.": "请使用不同的 Rattle 文件路径，不要包含空格或私有文件名。",
   "Run this command from the Ratchet checkout and leave it running.": "在 Ratchet 本地仓库目录中执行此命令并保持运行。",
   "The development bridge is connected.": "开发桥接器已连接。",
-  "Select Codex for this workspace. The change also applies to other chats and scheduled tasks.": "请为此工作区选择 Codex。此更改也适用于其他聊天和定时任务。",
+  "This mission uses Codex. Chats and scheduled tasks keep their current model.": "本次任务使用 Codex。聊天和定时任务继续使用当前模型。",
   "Another mission is running.": "已有其他任务正在运行。",
   "Start unconfirmed. Check status before trying again.": "尚未确认任务是否已启动。请先查看状态，再重试。",
   "Mission details changed. Reopen to check the latest status.": "任务详情已更改。请重新打开任务，查看最新状态。",

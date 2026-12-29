@@ -161,6 +161,30 @@ class DevelopBridge(EngineFixture):
         self.assertNotIn(self.pair_id, str(self.db.records))
         self.assertNotIn(TOKEN, str(self.db.records))
 
+    def test_one_mission_can_use_codex_without_changing_the_workspace_model(self):
+        explicit = dict(START, provider="codex")
+        focused = dict(explicit, focused=True, files=FILES[:1])
+        self.api(**explicit, reject=True)
+        self.connect()
+        before = self.api("state")["config"]
+        self.assertEqual(before["provider"], "local")
+        settings = self.db.saved.copy()
+        for ticket in (VIEWER, OPERATOR, OTHER, ""):
+            self.api(**explicit, ticket=ticket, reject=True)
+        for bad in (START, dict(explicit, confirmed=False), dict(explicit, focused=True),
+                    dict(explicit, token=""), dict(explicit, key="unexpected"), dict(focused, path=FILES[1]),
+                    dict(RECHECK, provider="codex"), dict(INFO, provider="codex"),
+                    *(dict(explicit, provider=value) for value in ("local", "Codex", "", None, True, 1))):
+            self.api(**bad, reject=True)
+        self.assertEqual(self.frames, [])
+        self.exchange(explicit, dict(data=MISSION))
+        self.exchange(focused, dict(data=dict(MISSION, files=FILES[:1], focused=True)))
+        self.assertEqual(self.db.saved, settings)
+        self.assertEqual(self.api("state")["config"], before)
+        self.api("connection", provider="codex", model="", token="")
+        self.api(**dict(explicit, provider="local"), reject=True)
+        self.assertEqual(len(self.frames), 2)
+
     def test_focused_start_must_be_explicit_and_limited_to_one_file(self):
         self.connect()
         start = dict(START, focused=True, files=FILES[:1])

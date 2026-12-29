@@ -15,7 +15,7 @@ function option(value: string, label: string, budget: string, symbol: 'bolt' | '
     ${icon(symbol, 17)}<span>${h(label)}<small id="budget-${value}">${h(budget)}</small></span></label>`
 }
 
-function choices(info: DevelopmentInfo, restored: boolean) {
+function choices(info: DevelopmentInfo, restored: boolean, missionOnly: boolean) {
   const files = info.files.map(path => `<label><input type="checkbox" autocomplete="off"><code>${h(path)}</code></label>`)
   const modes = info.focusBytes && Object.keys(info.focusBytes).length ? `
     <fieldset class="develop-mode" aria-label="${h(tr('Task options'))}">
@@ -26,7 +26,8 @@ function choices(info: DevelopmentInfo, restored: boolean) {
     <span data-share="empty">${h(tr('Select files to see what Codex will receive.'))}</span>
     <span data-share="focused">${h(tr('Codex receives your goal and the entire selected file. Up to 4 model calls, including independent review.'))}</span>
     <span data-share="blocked" class="develop-confirm">${h(tr('Focused mode needs one file and a goal that fit together. Choose Full research to continue with this selection.'))}</span>` : ''
-  return `<label>${tr('What should change?')}<textarea rows="3" autocomplete="off" aria-describedby="goalSize goalError"></textarea></label>
+  return `${missionOnly ? `<p class="develop-paired">${icon('check', 16)}${h(tr('The development bridge is connected.'))}</p>` : ''}
+    <label>${tr('What should change?')}<textarea rows="3" autocomplete="off" aria-describedby="goalSize goalError"></textarea></label>
     <div class="develop-size">
       <span id="goalError" role="alert"></span><span id="goalSize"></span>
     </div>
@@ -35,6 +36,7 @@ function choices(info: DevelopmentInfo, restored: boolean) {
     ${modes}
     ${pinned(info.base)}
     <div id="developConsent">
+      ${missionOnly ? `<p>${icon('model', 16)}${h(tr('This mission uses Codex. Chats and scheduled tasks keep their current model.'))}</p>` : ''}
       <p>${icon('send', 16)}<span id="developShare" aria-live="polite">
         ${consent}
         <span data-share="full">${h(tr('Codex receives only your goal and the files you select. Up to 16 model calls.'))}</span>
@@ -48,8 +50,8 @@ function choices(info: DevelopmentInfo, restored: boolean) {
 
 // Measure the trimmed goal sent to the Rattle engine, including multibyte
 // characters. Re-read all fields on submit, even after a valid input event.
-export function missionForm(root: HTMLElement, info: DevelopmentInfo, draft: string, edited?: string) {
-  root.innerHTML = choices(info, edited !== undefined)
+export function missionForm(root: HTMLElement, info: DevelopmentInfo, missionOnly: boolean, draft: string, edited?: string) {
+  root.innerHTML = choices(info, edited !== undefined, missionOnly)
   const goal = required<HTMLTextAreaElement>('textarea', root)
   const boxes = [...root.querySelectorAll<HTMLInputElement>('input[type=checkbox]')]
   const mode = root.querySelector<HTMLFieldSetElement>('.develop-mode')

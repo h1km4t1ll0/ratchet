@@ -4,7 +4,7 @@ import { checkRecheck } from './develop-recheck.mjs'
 import { checkBookmark } from './develop-bookmark.mjs'
 import { checkFit, checkPanel, checkResearchers, openFromChat } from './develop-panel.mjs'
 import { checkPanelActions } from './develop-interactions.mjs'
-import { checkBridgeCommand, checkBridgePicker, checkConnected, checkMissionDraft } from './develop-setup.mjs'
+import { checkBridgeCommand, checkMissionOnly, checkConnected, checkMissionDraft } from './develop-setup.mjs'
 
 export async function checkDevelop(page) {
   const size = page.viewportSize()
@@ -122,7 +122,7 @@ export async function checkDevelop(page) {
     await page.setViewportSize({ width: 320, height: 550 })
     await checkBridgeCommand(page, { open: () => openFromChat(page), dialog, fits }, 'default')
     disconnected = false
-    await checkBridgePicker(page, { open, close, dialog, fits, draft, typed, model, changes })
+    await checkMissionOnly(page, { open, close, dialog, fits, draft, typed, model, changes, info, reload })
     await checkMissionDraft(page, { open, close, dialog, fits, draft, typed, info, changes })
     await page.setViewportSize({ width: 1280, height: 800 })
     info.busy = true

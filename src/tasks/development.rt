@@ -19,6 +19,12 @@ fn confirmed(v: &Value, field: &str) -> bool {
     matches!(v.get(field), Ok(Value::Scalar(s)) if s == "true")
 }
 
+// A one-mission choice is valid only on a confirmed start. The paired
+// development host always uses Codex inside its own disposable workspace.
+fn mission_codex(v: &Value) -> bool {
+    matches!(v.field("provider"), Ok(name) if name == "codex")
+}
+
 fn selection(v: &Value) -> bool {
     let Value::Array(files) = v else { return false; };
     if files.is_empty() || files.len() > 8 { return false; }
@@ -45,7 +51,8 @@ fn validate(v: &Value) -> Res<()> {
         "developStart" => {
             let goal = v.field("input")?;
             let files = v.get("files")?;
-            let profile = fields.len() == 7 || (fields.len() == 8 && confirmed(v, "focused")
+            let required = if mission_codex(v) { 8usize } else { 7usize };
+            let profile = fields.len() == required || (fields.len() == required + 1 && confirmed(v, "focused")
                 && matches!(files, Value::Array(items) if items.len() == 1));
             profile && confirmed(v, "confirmed") && !goal.trim().is_empty()
                 && goal.len() <= 4096 && !goal.contains('\0')
@@ -110,8 +117,12 @@ pub fn request(v: &Value) -> Res<String> {
     } else {
         (store::lock_named("developCall")?, live()?)
     };
-    if v.field("op")? == "developStart" && config::get()?.provider != "codex" {
-        return Err("Select Codex before starting a development mission.".to_string());
+    if v.field("op")? == "developStart" {
+        let named = v.get("provider").is_ok();
+        let default_codex = !named && config::get()?.provider == "codex";
+        if !gate::tasks::development_provider(named, mission_codex(v), default_codex) {
+            return Err("Select Codex before starting a development mission.".to_string());
+        }
     }
     let seq = fresh_id()?;
     let expires = now_ms() + CALL_MS;

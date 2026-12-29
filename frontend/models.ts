@@ -58,10 +58,9 @@ function preferred(p: string, ids: string[]) {
 
 // One dialog for the composer and settings. The saved model stays active until
 // the user commits a valid selection. Ignore late replies from previous keys.
-export function pick(c: Config, api: Api, dialog: Dialog, save: (values: Record<string, string>) => Promise<void>,
-                     initial = c.provider) {
+export function pick(c: Config, api: Api, dialog: Dialog, save: (values: Record<string, string>) => Promise<void>) {
   const options = Object.entries(providers)
-    .map(([v, n]) => `<option value="${v}" ${v === initial ? 'selected' : ''}>${n}</option>`)
+    .map(([v, n]) => `<option value="${v}" ${v === c.provider ? 'selected' : ''}>${n}</option>`)
     .join('')
   dialog(
     tr('Model selection'),

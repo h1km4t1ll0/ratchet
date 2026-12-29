@@ -689,7 +689,7 @@
   "Use distinct Rattle paths without spaces or private filenames.": "Usa percorsi Rattle distinti, senza spazi né nomi di file privati.",
   "Run this command from the Ratchet checkout and leave it running.": "Esegui questo comando dalla copia locale di Ratchet e lascialo in esecuzione.",
   "The development bridge is connected.": "Il bridge di sviluppo è connesso.",
-  "Select Codex for this workspace. The change also applies to other chats and scheduled tasks.": "Seleziona Codex per questo spazio di lavoro. La modifica si applica anche alle altre chat e alle attività pianificate.",
+  "This mission uses Codex. Chats and scheduled tasks keep their current model.": "Questa missione usa Codex. Le chat e le attività pianificate mantengono il modello attuale.",
   "Another mission is running.": "È già in corso un’altra missione.",
   "Start unconfirmed. Check status before trying again.": "Avvio non confermato. Controlla lo stato prima di riprovare.",
   "Mission details changed. Reopen to check the latest status.": "I dettagli della missione sono cambiati. Riaprila per controllare lo stato attuale.",

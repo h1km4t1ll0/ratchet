@@ -107,8 +107,7 @@ function progress(m: Mission, tenant: string, paused = false) {
     ${m.stage === 'stopped' ? stopped(m, tenant) : ''}`
 }
 
-export function development(app: Workspace, readOnly: () => boolean, chooseCodex: (selected: () => void) => void,
-    leaveTask: () => void) {
+export function development(app: Workspace, readOnly: () => boolean, leaveTask: () => void) {
   const bookmark = missionBookmark(app, readOnly, open)
   const panel = developmentPanel(app.modal, () => bookmark.present())
 
@@ -154,18 +153,6 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
       configure(unavailable(), () => load(previousRun))
     }
 
-    function connected(previous?: string) {
-      root.innerHTML = `<div class="develop-setup">
-        <h3 class="good">${icon('check')}${tr('The development bridge is connected.')}</h3>
-        <p>${tr('Select Codex for this workspace. The change also applies to other chats and scheduled tasks.')}</p>
-        <button type="button" class="primary">${icon('model', 16)}${tr('Select model')}</button></div>`
-      const select = required('.primary', root)
-      select.onclick = event => {
-        if (!event.isTrusted || !active() || !root.contains(select)) return
-        chooseCodex(() => { if (allowed()) open(undefined, previous) })
-      }
-    }
-
     function changed() {
       bookmark.forget(id, expected)
       message(h(unavailable()))
@@ -193,12 +180,12 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
       if (m && (m.run !== previous || !terminal(m))) return watch(m, retry ? recover : undefined)
       if (sending) return message(h(unconfirmed), true)
       if (info.busy) return message(h(tr('Another mission is running.')), true)
-      if (app.state.config.provider !== 'codex') return connected(previous)
       edit(info)
     }
 
     function edit(info: DevelopmentInfo) {
-      const { start, goal, selection } = missionForm(root, info, draft, edited)
+      const missionOnly = app.state.config.provider !== 'codex'
+      const { start, goal, selection } = missionForm(root, info, missionOnly, draft, edited)
       start.onclick = async event => {
         if (!event.isTrusted || !active() || !root.contains(start) || start.disabled || sending) return
         const scope = selection()
@@ -206,7 +193,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
         // Keep only text inside this dialog. A refresh obtains a new token,
         // revision and file list and requires a fresh selection.
         edited = goal.value
-        if (app.state.config.provider !== 'codex') return connected()
+        if (missionOnly !== (app.state.config.provider !== 'codex')) return load(previousRun)
         sending = start.disabled = true
         // Keep the dialog in place. If it shrinks on pointer-up, a second
         // click lands on the backdrop and hides the pending mission.
@@ -217,6 +204,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
         try {
           const mission = await api('developStart', {
             id, token: scope.run, base: scope.base, files: scope.files, input: scope.goal, confirmed: true,
+            ...(missionOnly ? { provider: 'codex' } : {}),
             ...(scope.focused ? { focused: true } : {}),
           })
           if (!matches(mission, scope)) return load(undefined, scope)

@@ -395,6 +395,8 @@ class Host:
         fields = {"op", "id", "base", "token", "files", "input", "confirmed"}
         if focused:
             fields.add("focused")
+        if request.get("provider") == "codex":
+            fields.add("provider")
         if (set(request) != fields
                 or request["confirmed"] is not True or not approval or request["token"] != approval[0]
                 or request["base"] != approval[1] or time.monotonic() >= approval[2]):
