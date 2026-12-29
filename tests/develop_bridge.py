@@ -7,6 +7,7 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from queue import Empty, Queue
+from threading import Event
 
 import codex_bridge
 from background_tasks import OPERATOR, OTHER, VIEWER, EngineFixture, SETTINGS
@@ -225,6 +226,53 @@ class DevelopBridge(EngineFixture):
             replay(seq="e" * 32, tenant="other")
         # A process killed between publishing and cleanup leaves no lock.
         replay(seq="f" * 32)
+        self.exchange(INFO, dict(data=CATALOG))
+
+    def test_stop_waits_for_a_status_read_and_never_resubmits(self):
+        self.connect()
+        started, release = Event(), Event()
+
+        def pending(_frame):
+            started.set()
+            self.assertTrue(release.wait(4), "Status request was not released")
+            return dict(data=dict(MISSION, stage="mission"))
+
+        self.script.put((STATUS, pending))
+        self.script.put((STOP, dict(data=dict(MISSION, stage="stopping"))))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            status = pool.submit(self.api, **STATUS, timeout=9)
+            try:
+                self.assertTrue(started.wait(3))
+                stop = pool.submit(self.api, **STOP, timeout=9)
+                self.assertFalse(stop.done())
+                # Keep the first exchange in flight across the second HTTP
+                # dispatch. The host can only service one envelope at a time.
+                time.sleep(0.35)
+            finally:
+                release.set()
+            self.assertEqual(status.result()["stage"], "mission")
+            self.assertEqual(stop.result()["stage"], "stopping")
+        self.assertEqual([frame["request"] for frame in self.frames], [STATUS, STOP])
+
+    def test_stop_expires_without_publishing_if_the_channel_stays_busy(self):
+        self.connect()
+        with self.mailbox.with_name("default-developCall").open("a") as caller:
+            fcntl.flock(caller, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            before = time.monotonic()
+            error = self.api(**STOP, reject=True, timeout=5)
+            self.assertGreaterEqual(time.monotonic() - before, 0.9)
+            self.assertIn("Reopen", error)
+            self.assertFalse(self.mailbox.exists())
+        self.exchange(INFO, dict(data=CATALOG))
+        self.assertEqual(len(self.frames), 1)
+
+    def test_busy_channel_does_not_queue_another_start(self):
+        self.connect()
+        self.api("connection", provider="codex", model="", token="")
+        with self.mailbox.with_name("default-developCall").open("a") as caller:
+            fcntl.flock(caller, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertIn("operation", self.api(**START, reject=True))
+            self.assertFalse(self.mailbox.exists())
         self.exchange(INFO, dict(data=CATALOG))
 
     def test_previous_response_cannot_complete_a_different_request(self):

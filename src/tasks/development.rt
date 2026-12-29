@@ -90,8 +90,20 @@ fn wait(pair: &str, seq: &str, expires: u64) -> Res<String> {
 pub fn request(v: &Value) -> Res<String> {
     if !scope::admin() { return Err("Insufficient permissions".to_string()); }
     validate(v)?;
-    let _call = store::lock_named("developCall")?;
-    let pair = live()?;
+    let (_call, pair) = if v.field("op")? == "developStop" {
+        let pair = live()?;
+        let mut retries = 40;
+        let call = loop {
+            if let Some(call) = store::try_lock_named("developCall")? { break call; }
+            if retries == 0 { return Err(CHANGED.to_string()); }
+            retries -= 1;
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        };
+        if live()? != pair { return Err(CHANGED.to_string()); }
+        (call, pair)
+    } else {
+        (store::lock_named("developCall")?, live()?)
+    };
     if v.field("op")? == "developStart" && config::get()?.provider != "codex" {
         return Err("Select Codex before starting a development mission.".to_string());
     }
