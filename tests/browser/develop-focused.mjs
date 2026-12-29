@@ -37,6 +37,7 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
   const checking = { ...scope, focused: true, stage: 'verifying', checkStage: 'proof', task }
   const patchStats = [[3, 2]]
   const stats = dialog.locator('.develop-stats')
+  const proof = dialog.locator('[data-check=proof] .develop-proof-step')
   const label = '<img data-fake>Untrusted patch label'
   const noPreview = async () => {
     assert.equal(await dialog.locator('.develop-pr,.develop-diff,[data-fake]').count(), 0)
@@ -190,16 +191,17 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
     await fits()
     // A worker can stop sending updates even while the bridge responds.
     // Freeze the last sample without marking a check passed or replaying a command.
-    status = { ...checking, workerDelayed: true, elapsedSeconds: 3661 }
+    status = { ...checking, proofStep: 'gate', workerDelayed: true, elapsedSeconds: 3661 }
     await dialog.getByText('No update from the worker for 30 seconds. The mission may still be running.').waitFor()
     await milestones(dialog, ['Saved', 'Approved', 'Not confirmed', 'Not confirmed'], pair)
     assert.equal(await elapsed.innerText(), '1:01:01')
+    assert.ok(await proof.isHidden())
     assert.ok(await stop.isEnabled())
     assert.ok(await spend.evaluate(el => el.open))
     await fits()
     // Display validated counts during verification. Even a parseable diff
     // and PR in the same response are private until the ready receipt.
-    const preview = { ...checking, patchStats, label, pr: 'Unreleased PR',
+    const preview = { ...checking, proofStep: 'gate', patchStats, label, pr: 'Unreleased PR',
       diff: 'diff --git a/' + file + ' b/' + file + '\n--- a/' + file + '\n+++ b/' + file +
         '\n@@ -1,2 +1,3 @@\n-a\n-b\n+Unreleased source\n+b\n+c\n' }
     status = { ...preview, elapsedSeconds: 3669 }
@@ -207,6 +209,8 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
     assert.equal(await elapsed.innerText(), '1:01:09')
     assert.equal(await dialog.locator('[role=alert]').innerText(), '')
     await milestones(dialog, ['Saved', 'Approved', 'Working', 'Pending'], pair)
+    assert.equal(await proof.innerText(), '1 / 3 · Checking gate contracts')
+    const control = await stop.elementHandle()
     assert.ok(await stats.isVisible())
     assert.match(await stats.innerText(), /Changed files · 1.*\+3.*−2/s)
     await noPreview()
@@ -215,12 +219,22 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
     status = { ...preview, elapsedSeconds: 3670 }
     await dialog.getByText('1:01:10', { exact: true }).waitFor()
     assert.ok(await counts.evaluate(node => node.isConnected), 'An elapsed-time poll replaced unchanged patch counts')
+    for (const [proofStep, text] of [['theorem', '2 / 3 · Proving the engine'], ['verdict', '3 / 3 · Checking the executable']]) {
+      status = { ...preview, proofStep, elapsedSeconds: 3671 }
+      await proof.filter({ hasText: text }).waitFor()
+      assert.equal(await proof.innerText(), text)
+      assert.ok(await control.evaluate(el => el.isConnected && !el.disabled))
+      assert.equal(await header.locator('h3').innerText(), 'Checking the change')
+      assert.doesNotMatch(await dialog.locator('.develop-steps').innerText(), /Passed/)
+      await fits()
+    }
     assert.ok(await spend.evaluate(el => el.open))
     status = { ...preview, checkStage: 'tests', elapsedSeconds: '<img data-fake>' }
     await dialog.locator('[data-check=tests][aria-current=step]').waitFor()
     assert.ok(await elapsed.isHidden())
     assert.equal(await dialog.locator('[data-fake]').count(), 0)
     await milestones(dialog, ['Saved', 'Approved', 'Not confirmed', 'Working'], pair)
+    assert.ok(await proof.isHidden())
     assert.match(await stats.innerText(), /Changed files · 1.*\+3.*−2/s)
     await noPreview()
     status = { ...ready, elapsedSeconds: 90000, patchStats }
@@ -237,8 +251,9 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
     await open()
     await stats.waitFor()
     await noPreview()
-    status = { ...failed, patchStats }
+    status = { ...failed, proofStep: 'theorem', patchStats }
     await retry.waitFor()
+    assert.ok(await proof.isHidden())
     assert.ok(await stats.isHidden())
     assert.doesNotMatch(await dialog.innerText(), /Changed files/)
     await noPreview()
@@ -263,18 +278,29 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
       await close()
     }
     assert.deepEqual(writes, [])
+    for (const change of [{ task: undefined }, { task: { ...task, completed: 0 } }, { stage: 'applying' },
+      { proofStep: label }, { proofStep: 'constructor' }, { proofStep: ['gate'] }]) {
+      current = status = { ...preview, ...change }
+      await open()
+      await stop.waitFor()
+      assert.ok(await proof.isHidden() && await stop.isEnabled())
+      await noPreview()
+      await close()
+    }
     // A selection is not a change. Use only the affected file from the
     // original allowlist and keep the disclosure open through a phase change.
     current = status = { ...scope, stage: 'verifying', checkStage: 'proof', files: info.files,
       task: { completed: 4, callLimit: 16, reviewState: 'approved', ...row(5, 5, 111), workerCalls: [1, 1, 1, 1, 1] },
-      patchStats: [[0, 0], [9, 3]] }
+      proofStep: 'theorem', patchStats: [[0, 0], [9, 3]] }
     await open()
     await stats.locator('summary').click()
+    assert.equal(await proof.innerText(), '2 / 3 · Proving the engine')
     assert.deepEqual(await stats.locator('code').allTextContents(), [info.files[1]])
     assert.match(await stats.locator('summary').innerText(), /Changed files · 1.*\+9.*−3/s)
     await fits()
     status = { ...current, checkStage: 'tests' }
     await dialog.getByRole('heading', { name: 'Offline engine tests', exact: true }).waitFor()
+    assert.ok(await proof.isHidden())
     assert.ok(await stats.evaluate(el => el.open))
     await close()
     // Review can finish just before the worker publishes its one report.

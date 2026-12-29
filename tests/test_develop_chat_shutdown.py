@@ -35,6 +35,7 @@ class Shutdown(unittest.TestCase):
             original = fx.original.name
             evidence.match_diff(DIFF, recovery.load_at(fx.original.parent, original))
         progress = Progress(fx.run, GOAL, [FILE], BASE, "full", recheck_of=original)
+        self.progress = progress
         progress.approved(receipt)
         progress.update("verifying", title=PROPOSAL["title"], summary=PROPOSAL["summary"], diff=DIFF)
         progress.checking(stage)
@@ -99,6 +100,44 @@ class Shutdown(unittest.TestCase):
         fx.ask(fx.request(id="another-chat"), fail=True)
         fx.ask(fx.request(confirmed=False), fail=True)
         fx.verify.assert_not_called()
+
+    def test_proof_steps_are_live_status_only_and_never_approve_a_draft(self):
+        self.running()
+        path = self.fx.run / "progress.json"
+        self.assertNotIn("proofStep", self.fx.status())
+        for step in ("gate", "theorem", "verdict"):
+            self.progress.checking(step)
+            self.progress.update()  # worker heartbeat
+            state = self.fx.status()
+            self.assertEqual((state["stage"], state["checkStage"], state.get("proofStep")),
+                             ("verifying", "proof", step))
+            self.assertFalse({"diff", "pr", "revision", "canRecheck"} & state.keys())
+        self.progress.checking("tests")
+        self.progress.checking("verdict")  # a late observer cannot resurrect proof status
+        self.assertNotIn("proofStep", self.fx.status())
+        self.assertNotIn("proofStep", json.loads(path.read_bytes()))
+        self.progress.update("stopped")
+        self.assertNotIn("proofStep", self.fx.status())
+
+    def test_proof_steps_require_live_reviewed_evidence(self):
+        self.running()
+        path = self.fx.run / "progress.json"
+        original = json.loads(path.read_bytes())
+        original.update(proofStep="verdict", patchStats=[[2, 1]])
+        task = original["task"]
+        for invalid in (
+                {"proofStep": "private compiler output"}, {"proofStep": ["verdict"]}, {"proofStep": 1},
+                {"proofStep": None}, {"checkStage": "setup"}, {"checkStage": "tests"}, {"updated": 1},
+                {"stage": "ready"}, {"stage": "stopped"}, {"stage": "applying"},
+                {"task": dict(task, reviewState="checking")}, {"task": dict(task, completed=3)}):
+            with self.subTest(invalid=invalid):
+                save_private(path, json.dumps(dict(original, **invalid)).encode())
+                state = self.fx.status()
+                self.assertNotIn("proofStep", state)
+                self.assertFalse({"diff", "pr", "revision"} & state.keys())
+        self.progress.checking("verdict")
+        self.restore("proof")
+        self.assertNotIn("proofStep", self.fx.status())
 
     def test_only_numeric_patch_counts_can_cross_during_verification(self):
         self.running()

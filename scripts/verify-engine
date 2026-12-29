@@ -11,10 +11,19 @@ for name in core os access heap global alloc std; do
     theorems="$theorems $base.theorem"
 done
 
+# Optional, private progress signals. Never overwrite an existing path or
+# let a failed notification change a compiler command's exit status.
+mark() (
+    umask 077
+    set -C
+    [ ! -e "$1" ] && [ ! -L "$1" ] && : > "$1"
+)
+
 # Export the contract records that the application theorem consumes. The gate
 # typing step and the final link must refer to these same records.
 core="--interface /proof/core.rti --codegen-interface /proof/core.rtc"
 gate="--crate-name gate --library-crates core --contracts /proof/library/core/core.contracts"
+mark /work/.proof-gate 2>/dev/null || :
 /rattle interface --crate-name gate --output gate.rti --codegen-output gate.rtc \
     --library-crates core $core /gate/src/lib.rt
 /rattle contracts $gate $core $logic --output gate.contracts /gate/src/lib.rt
@@ -22,11 +31,13 @@ gate="--crate-name gate --library-crates core --contracts /proof/library/core/co
     --antt Lib.antt=/gate/proofs/Lib.antt /gate/src/lib.rt
 /rattle typing $gate $logic --output gate.typing gate.theorem
 echo "Rattle gate contracts checked. Proving the engine..."
+mark /work/.proof-theorem 2>/dev/null || :
 /rattle theorem --crate-name ratchet --output ratchet.theorem --library-crates "$libs" \
     $core --interface /proof/std.rti --codegen-interface /proof/std.rtc \
     --interface gate.rti --codegen-interface gate.rtc $contracts --contracts gate.contracts \
     $logic --antt Lib.antt=/gate/proofs/Lib.antt /src/main.rt
 echo "Checking the executable verdict..."
+mark /work/.proof-verdict 2>/dev/null || :
 /rattle verdict --crate-name ratchet --output ratchet --library-crates "$libs" \
     $logic $theorems gate.typing ratchet.theorem
 test -s ratchet

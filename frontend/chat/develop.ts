@@ -11,7 +11,7 @@ import { bridgeSetup, missionForm, pinned } from './develop-form.js'
 import { developmentPanel, headline, patchSummary } from './develop-panel.js'
 import { missionBookmark } from './develop-bookmark.js'
 import { advances, callLimit, canRecheck, evidence, focusedSteps, follows, matches, phases, reconnect, terminal,
-  validInfo, type Scope } from './develop-status.js'
+  proofLabel, validInfo, type Scope } from './develop-status.js'
 
 const unavailable = () => tr('Mission details changed. Reopen to check the latest status.')
 
@@ -57,6 +57,8 @@ function stopped({ reason, log, verificationInterrupted, proofMemory }: Mission,
 function checks(m: Mission, paused: boolean) {
   const states = m.focused ? focusedSteps(m, paused) : evidence(m, paused)
   if (!states) return ''
+  const proof = !paused && proofLabel(m)
+  const detail = (key: string) => key === 'proof' && proof ? `<div class="develop-proof-step">${h(proof)}</div>` : ''
   const labels = { implement: tr('Implementer'), review: m.focused ? tr('Reviewer') : tr('Model review'),
     proof: tr('Rattle proof and verdict'), tests: tr('Offline engine tests') }
   const results = {
@@ -71,7 +73,7 @@ function checks(m: Mission, paused: boolean) {
       const attempts = calls === undefined ? '' : `<small title="${h(tr('Model attempts'))}">${calls} / 2</small>`
       const current = state === 'working' ? ' aria-current="step"' : ''
       return `<li data-check="${key}" data-state="${state}"${current}>${icon(symbol, 15)}
-        <span>${h(labels[key])}</span>${attempts}<b>${h(results[state])}</b></li>`
+        <span>${h(labels[key])}</span>${attempts}<b>${h(results[state])}</b>${detail(key)}</li>`
     }
     const workers = m.task?.workerCalls
     return `<ol class="develop-steps">${step('implement', 'edit', workers?.[3])}${step('review', 'eye', workers?.[4])}
@@ -80,7 +82,7 @@ function checks(m: Mission, paused: boolean) {
   const row = (key: keyof typeof states, glyph: string) => {
     const state = states[key]
     return `<li data-check="${key}" data-state="${state}">${icon(glyph, 15)}
-      <span>${h(labels[key])}</span><b>${h(results[state])}</b></li>`
+      <span>${h(labels[key])}</span><b>${h(results[state])}</b>${detail(key)}</li>`
   }
   return `<ul class="develop-checks">${row('review', 'model')}${row('proof', 'shield')}${row('tests', 'terminal')}</ul>`
 }
@@ -454,7 +456,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
             return
           }
           // Preserve the last confirmed counters and expanded phases while offline.
-          if (sample.focused) updateStatus(true)
+          if (sample.focused || proofLabel(sample)) updateStatus(true)
           warning.textContent = tr('Task updates unavailable. Retrying…')
           stop.disabled = sample.stage === 'stopping'
           timer = window.setTimeout(() => refresh(false), 2000)

@@ -1,4 +1,5 @@
 import type { DevelopmentInfo, Mission } from '../types.js'
+import { tr } from '../i18n.js'
 import { runId } from './develop-bookmark.js'
 import { validWorkerUsage } from './mission.js'
 
@@ -42,6 +43,18 @@ export function evidence(m: Mission, paused: boolean) {
     return 'unknown'
   }
   return { review: rejected ? 'rejected' : 'approved', proof: check('proof'), tests: check('tests') } as const
+}
+
+// Only the active proof of a reviewed change has a substep. This label
+// describes the running command and never counts as a successful check.
+export function proofLabel(m: Mission) {
+  if (!m.proofStep || m.workerDelayed || evidence(m, false)?.proof !== 'working') return ''
+  switch (m.proofStep) {
+    case 'gate': return '1 / 3 · ' + tr('Checking gate contracts')
+    case 'theorem': return '2 / 3 · ' + tr('Proving the engine')
+    case 'verdict': return '3 / 3 · ' + tr('Checking the executable')
+    default: return ''
+  }
 }
 
 // Approval can precede publication of the single report. A correction

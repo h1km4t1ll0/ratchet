@@ -7,6 +7,7 @@ import secrets
 import signal
 import subprocess
 import tempfile
+from threading import Event, current_thread
 import time
 import unittest
 from unittest.mock import Mock, call, patch
@@ -39,6 +40,7 @@ class Verification(unittest.TestCase):
         self.output = None
         self.artifact = "executable"
         self.failure = None
+        self.during_proof = None
         self.children = []
         self.spawn = self.mock(verifier.subprocess, "Popen", side_effect=self.invoke)
         self.events = self.mock(verifier.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b""))
@@ -74,6 +76,8 @@ class Verification(unittest.TestCase):
         def wait(*, timeout):
             if child.wait.call_count == 1:
                 self.commands.append((argv, timeout))
+                if argv[-1] == "/verify" and self.during_proof:
+                    self.during_proof(self.output.parent)
                 if isinstance(error, subprocess.CalledProcessError):
                     child.returncode = error.returncode
                     return child.returncode
@@ -153,6 +157,108 @@ class Verification(unittest.TestCase):
                 self.events.assert_not_called()
                 self.log.unlink()
                 self.commands.clear()
+
+    def test_trusted_script_marks_starts_in_order_without_changing_proof_commands(self):
+        script = (MODULE.parents[2] / "scripts/verify-engine").read_text()
+        self.assertIn("umask 077", script)
+        self.assertIn("set -C", script)
+        self.assertEqual(script.count("mark /work/.proof-"), 3)
+        for name, command in (("gate", "interface --crate-name gate"), ("theorem", "theorem --crate-name ratchet"),
+                              ("verdict", "verdict --crate-name ratchet")):
+            self.assertIn(f"mark /work/.proof-{name} 2>/dev/null || :\n/rattle {command}", script)
+
+    def test_only_ordered_private_markers_advance_the_live_proof(self):
+        stages, observers = [], []
+        seen = {name: Event() for name in ("gate", "theorem", "verdict")}
+
+        def observe(name):
+            stages.append(name)
+            if name in seen:
+                observers.append(current_thread())
+                seen[name].set()
+            elif name == "tests":
+                self.assertFalse(any(t.is_alive() for t in observers))
+
+        def milestones(work):
+            for name in seen:
+                (work / f".proof-{name}").touch(mode=0o600)
+                self.assertTrue(seen[name].wait(2), name)
+
+        self.during_proof = milestones
+        self.verify(on_stage=observe)
+        self.assertEqual(stages, ["setup", "proof", "gate", "theorem", "verdict", "tests"])
+        self.assertEqual(len(set(observers)), 1)
+        self.children[1].wait.assert_called_once_with(timeout=2700)
+        self.assertFalse(self.output.parent.exists())
+
+    def test_invalid_missing_linked_and_out_of_order_markers_fail_closed(self):
+        work = self.run_dir
+        gate, theorem, verdict = (work / f".proof-{s}" for s in ("gate", "theorem", "verdict"))
+        self.assertEqual(verifier._proof_markers(work), [])
+        gate.write_text("not a marker")
+        gate.chmod(0o600)
+        self.assertIsNone(verifier._proof_markers(work))
+        gate.write_bytes(b"")
+        gate.chmod(0o644)
+        self.assertIsNone(verifier._proof_markers(work))
+        gate.chmod(0o600)
+        self.assertEqual(len(verifier._proof_markers(work)), 1)
+        theorem.symlink_to(gate)
+        self.assertIsNone(verifier._proof_markers(work))
+        theorem.unlink()
+        os.link(gate, theorem)
+        self.assertIsNone(verifier._proof_markers(work))
+        theorem.unlink()
+        theorem.mkdir()
+        self.assertIsNone(verifier._proof_markers(work))
+        theorem.rmdir()
+        verdict.touch(mode=0o600)
+        self.assertIsNone(verifier._proof_markers(work))
+        theorem.touch(mode=0o600)
+        os.utime(theorem, (1, 1))
+        self.assertIsNone(verifier._proof_markers(work))
+
+    def test_no_observer_without_a_fresh_watched_proof(self):
+        with patch.object(verifier, "Thread") as thread, patch.object(verifier, "_proof_markers", return_value=[1]):
+            self.verify(on_stage=Mock())
+            thread.assert_not_called()
+        self.log.unlink()
+        self.commands.clear()
+        with patch.object(verifier, "Thread") as thread:
+            self.verify()
+            thread.assert_not_called()
+
+    def test_observer_joins_before_cancellation_and_cannot_report_later_steps(self):
+        for error in (KeyboardInterrupt(), subprocess.TimeoutExpired(["proof"], 2700)):
+            stages, observers = [], []
+            started = Event()
+
+            def observe(stage):
+                stages.append(stage)
+                if stage == "gate":
+                    observers.append(current_thread())
+                    started.set()
+
+            def during(work):
+                (work / ".proof-gate").touch(mode=0o600)
+                self.assertTrue(started.wait(2))
+
+            def cancelled(pid, sig):
+                self.assertFalse(observers[0].is_alive())
+                (self.output.parent / ".proof-theorem").touch(mode=0o600)
+
+            self.during_proof = during
+            self.failure = (2, error)
+            self.kill.side_effect = cancelled
+            with self.assertRaises(KeyboardInterrupt if isinstance(error, KeyboardInterrupt) else RuntimeError):
+                self.verify(on_stage=observe)
+            self.assertEqual(stages, ["setup", "proof", "gate"])
+            self.assertEqual(self.children[-1].wait.call_args_list, [call(timeout=2700), call(timeout=5)])
+            self.assertEqual(self.kill.call_count, 2)
+            self.assertFalse(self.output.parent.exists())
+            self.kill.reset_mock()
+            self.log.unlink()
+            self.commands.clear()
 
     def test_failure_stops_immediately_even_if_a_binary_was_written(self):
         cases = [

@@ -19,7 +19,7 @@ if __name__ == "__main__":
 from artifacts import DRAFT, directory, read_private
 import chat_journal
 import chat_retry
-from chat_scope import _ID, _KEY, _REVISION, _files, _folder, _goal, _matches, patch_counts
+from chat_scope import _ID, _KEY, _REVISION, _files, _folder, _goal, _matches, verification_details
 from checkout import _CREDENTIAL, _FILE_BYTES, _changes, _git, _head, _text
 from progress import public_task
 from session import mission_receipt
@@ -245,7 +245,7 @@ class Job:
             if stage not in ("starting", "mission", "applying", "verifying", "stopping"):
                 raise ValueError("Unknown draft stage.")
             if stage == "verifying":
-                details.update(patch_counts(snapshot, details.get("task", {}), phases))
+                details.update(verification_details(snapshot, details, phases))
             return dict(details, stage=stage)
 
         # The trusted worker emits ready only after full verification and commit.

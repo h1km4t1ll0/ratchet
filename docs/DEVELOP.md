@@ -34,6 +34,10 @@ On the Compose host, start Ratchet and choose which committed Rattle files this 
 
 During verification, **Changed files** shows added and removed line counts for the reviewed patch. If you shared several files, expand the row to see which ones changed. The host compares Git's patch with the reviewed bytes before reporting the counts. Source lines and the PR description stay on the host until all checks pass.
 
+The proof row shows which part of Rattle is running. It checks the gate contracts, proves the engine theorem, then checks the executable verdict. **3 / 3** means the last step has started. Wait for **Passed** before reviewing a draft. Fast steps can finish between updates.
+
+Open **View diff** or **PR draft**, then choose **Expand review** in the panel header. On wider screens, the two columns beside the patch show line numbers before and after the edit. Press **Escape** once to return to the panel and again to return to chat. Expanding a draft uses the existing result and spends no model calls.
+
 The panel clock shows elapsed time at the worker's last update. A worker sends an update at least every six seconds during normal operation. If the bridge receives no update for 30 seconds, the panel flags the delay and keeps checking. The worker may still be running. Reopening a saved result shows its recorded duration. Retrying verification starts a new clock.
 
 If a mission stops before verification finishes, the panel distinguishes cancellation, rejected review, setup, proof, test failures and interruption. For a failed proof, inspect the displayed `checks.log` on the host. Compiler output can include source text and stays private. The previous attempt can still count toward your Codex allowance.

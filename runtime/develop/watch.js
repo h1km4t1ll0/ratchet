@@ -209,11 +209,18 @@ function retryCommand({ stage, mode, checkStage, retryDraft, recheckOf, branch }
   return interrupted || partial ? './ratchet develop --recheck ' + retryDraft : ''
 }
 
-function showProof({ stage, mode, checkStage }, live) {
+const proofActivity = new Map([
+  ['gate', '1 / 3 · Checking gate contracts'],
+  ['theorem', '2 / 3 · Proving the engine'],
+  ['verdict', '3 / 3 · Checking the executable'],
+])
+
+function showProof({ stage, mode, checkStage, proofStep }, live) {
   const ready = stage === 'ready'
   const full = mode === 'full'
   const verifying = live && stage === 'verifying'
   const message = stage === 'stopped' ? 'Stopped without a verified draft.'
+    : verifying && full && checkStage === 'proof' && proofActivity.has(proofStep) ? proofActivity.get(proofStep)
     : verifying && checks.has(checkStage) ? checks.get(checkStage) + ' in progress.'
     : !full ? (ready ? 'Interfaces checked. ' : verifying ? 'Checking interfaces. ' : 'Interface only. ') +
       'Engine proof, verdict and offline tests pending.'

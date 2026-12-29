@@ -223,6 +223,7 @@ export interface Mission {
   task?: Pick<BackgroundTask, 'completed' | 'reviewState' | 'partner' | 'callsUsed' | 'callLimit' |
     'meteredCalls' | 'reportedTokens' | 'workerCalls' | 'staged' | 'phaseUsage'> & { phases?: number; workerUsage?: UsageRow[] }
   checkStage?: 'prepare' | 'setup' | 'interface' | 'proof' | 'tests'
+  proofStep?: 'gate' | 'theorem' | 'verdict'
   revision?: string
   branch?: string
   diff?: string

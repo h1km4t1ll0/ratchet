@@ -4,12 +4,15 @@ import os
 from pathlib import Path
 import secrets
 import signal
+import stat
 import subprocess
 import tempfile
+from threading import Event, Thread
 import time
 
 
 _PROOF_LABEL = "org.ratchet.proof"
+_PROOF_STEPS = ("gate", "theorem", "verdict")
 _STEPS = {
     "setup": "Proof kit setup",
     "interface": "Interface export",
@@ -32,6 +35,63 @@ test -s ratchet.rti && test -s ratchet.rtc
 
 class ProofMemoryError(RuntimeError):
     """Docker confirmed an out-of-memory event for this failed engine proof."""
+
+
+def _proof_markers(work):
+    """Return the identity of each marker in the uninterrupted prefix, or None on uncertainty."""
+    markers = []
+    try:
+        if work.is_symlink():
+            return None
+        # New markers can arrive during a scan. Check the latest step first
+        # so a normal transition cannot produce an apparent gap.
+        for step in reversed(_PROOF_STEPS):
+            try:
+                info = (work / f".proof-{step}").lstat()
+            except FileNotFoundError:
+                if markers:
+                    return None
+                continue
+            if (not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600
+                    or info.st_uid != os.getuid() or info.st_nlink != 1 or info.st_size != 0
+                    or (markers and info.st_mtime_ns >= markers[-1][1])):
+                return None
+            markers.append((info.st_ino, info.st_mtime_ns))
+    except OSError:
+        return None
+    return markers[::-1]
+
+
+def _wait_proof(child, timeout, work, on_stage):
+    """Observe starts only. The existing child wait decides success, failure and timeout."""
+    done = Event()
+
+    def observe():
+        seen = []
+        while len(seen) < len(_PROOF_STEPS) and not done.wait(0.25):
+            markers = _proof_markers(work)
+            if markers is None or markers[:len(seen)] != seen:
+                return
+            for step in _PROOF_STEPS[len(seen):len(markers)]:
+                if done.is_set():
+                    return
+                try:
+                    on_stage(step)
+                except Exception:
+                    return  # A display failure cannot change the verification result.
+            seen = markers
+
+    observer = Thread(target=observe, daemon=True)
+    try:
+        try:
+            observer.start()
+        except RuntimeError:
+            pass  # The proof still runs if a thread cannot be started.
+        return child.wait(timeout=timeout)
+    finally:
+        done.set()
+        if observer.ident is not None:
+            observer.join()
 
 
 def _proof_oom(root, env, since, nonce):
@@ -83,11 +143,15 @@ def verify(root: Path, checkout: Path, run: Path, mode: str, *, on_stage=None):
             if on_stage is not None:
                 on_stage(stage)
             try:
+                watch = proof_id and on_stage is not None and _proof_markers(work) == []
                 since = int(time.time()) if proof_id else None
                 child = subprocess.Popen(argv, cwd=root, env=env, stdin=subprocess.DEVNULL,
                                          stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
                 try:
-                    status = child.wait(timeout=timeout)
+                    if watch:
+                        status = _wait_proof(child, timeout, work, on_stage)
+                    else:
+                        status = child.wait(timeout=timeout)
                 except BaseException:
                     _cancel(child)
                     raise

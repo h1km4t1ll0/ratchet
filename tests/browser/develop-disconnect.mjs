@@ -9,7 +9,7 @@ export async function checkDisconnect(page, { id, info, changes, draft, open, cl
   const old = '1'.repeat(32), fresh = '2'.repeat(32)
   const restored = { ...ready(fresh), restored: true, restoredFrom: old }
   const { files, goal, task } = restored
-  const watching = { run: old, base: info.base, goal, files, task, stage: 'verifying', checkStage: 'proof' }
+  const watching = { run: old, base: info.base, goal, files, task, stage: 'verifying', checkStage: 'proof', proofStep: 'verdict' }
   const failed = { ...watching, run: fresh, stage: 'stopped', reason: 'proof', canRecheck: true,
     restored: true, restoredFrom: old }
   const interrupted = { ...failed, reason: 'interrupted', verificationInterrupted: true }
@@ -49,6 +49,7 @@ export async function checkDisconnect(page, { id, info, changes, draft, open, cl
   const expectPaused = async (label, expected) => {
     await dialog.getByText(label, { exact: true }).waitFor({ timeout: 2000 })
     await assertChecks(dialog, 'paused')
+    assert.ok(await dialog.locator('.develop-proof-step').isHidden())
     assert.ok(await check.isVisible() && await check.isEnabled())
     await page.clock.fastForward(60000)
     assert.deepEqual(calls, expected, 'a paused panel must not poll, discover another host or repeat a write')
@@ -61,6 +62,7 @@ export async function checkDisconnect(page, { id, info, changes, draft, open, cl
     await open()
     await stop.waitFor()
     await assertChecks(dialog, 'verifying')
+    assert.equal(await dialog.locator('.develop-proof-step').innerText(), '3 / 3 · Checking the executable')
     assert.deepEqual(calls, [lookup])
   }
 
@@ -88,6 +90,7 @@ export async function checkDisconnect(page, { id, info, changes, draft, open, cl
       await watch()
       await page.clock.fastForward(2500)
       await dialog.getByText(/Task updates unavailable/).waitFor()
+      assert.ok(await dialog.locator('.develop-proof-step').isHidden())
       assert.doesNotMatch(await dialog.locator('.develop-checks').innerText(), /Passed/)
       assert.equal(await check.count(), 0)
       assert.deepEqual(calls, [lookup, poll])

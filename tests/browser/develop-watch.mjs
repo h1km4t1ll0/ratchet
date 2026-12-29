@@ -159,7 +159,7 @@ async function checkRecheck(page, poll, visible, fits) {
 
 async function checkVerification(page, poll, visible, fits) {
   const retryDraft = 'draft-watch'
-  const current = { ...patch, updated: now + 150000, retryDraft }
+  const current = { ...patch, updated: now + 150000, retryDraft, proofStep: 'theorem' }
   const stopped = { ...current, stage: 'stopped', checkStage: 'proof' }
   const command = page.locator('#retryCommand')
   const hidden = async () => {
@@ -177,6 +177,8 @@ async function checkVerification(page, poll, visible, fits) {
   ]) {
     await poll({ ...current, checkStage, mode: checkStage === 'interface' ? 'interface' : 'full' })
     await visible('#stage', 'Verifying · ' + name)
+    if (checkStage === 'proof') await visible('#proof', '2 / 3 · Proving the engine')
+    else await visible('#proof', name + ' in progress.')
     await hidden()
     assert.equal(await page.locator('#proof[data-passed]').count(), 0)
   }

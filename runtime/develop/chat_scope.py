@@ -4,6 +4,7 @@ import os
 import re
 
 from checkout import _FILE_BYTES, _PRIVATE, _SOURCE
+from progress import PROOF_STEPS
 
 
 _ID = re.compile(r"[a-zA-Z0-9_-]{1,64}")
@@ -21,16 +22,23 @@ def _files(files):
             and len(set(files)) == len(files))
 
 
-def patch_counts(snapshot, task, phases):
+def verification_details(snapshot, details, phases):
     """The host exposes no source, names or proposal text during checks."""
-    rows = snapshot.get("patchStats")
+    task = details.get("task", {})
     if (snapshot.get("stage") != "verifying" or task.get("reviewState") != "approved"
-            or task.get("completed") != phases or not isinstance(rows, list) or len(rows) != len(snapshot["files"])
-            or any(not isinstance(row, list) or len(row) != 2 or
-                   any(type(n) is not int or not 0 <= n <= _FILE_BYTES for n in row) for row in rows)
-            or not any(a or b for a, b in rows)):
+            or task.get("completed") != phases):
         return {}
-    return {"patchStats": rows}
+    result = {}
+    step = snapshot.get("proofStep")
+    if details.get("checkStage") == "proof" and not details.get("workerDelayed") and step in PROOF_STEPS:
+        result["proofStep"] = step
+    rows = snapshot.get("patchStats")
+    if (isinstance(rows, list) and len(rows) == len(snapshot["files"])
+            and all(isinstance(row, list) and len(row) == 2 and
+                    all(type(n) is int and 0 <= n <= _FILE_BYTES for n in row) for row in rows)
+            and any(a or b for a, b in rows)):
+        result["patchStats"] = rows
+    return result
 
 
 def _goal(text):

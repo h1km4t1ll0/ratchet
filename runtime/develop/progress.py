@@ -22,6 +22,7 @@ def _now():
 _ID = re.compile(r"[a-f0-9]{32}")
 _READ_ERRORS = (OSError, RuntimeError, ValueError)
 _REPORT_BYTES = 16 * 1024
+PROOF_STEPS = ("gate", "theorem", "verdict")
 
 
 def _text(value, limit):
@@ -166,6 +167,8 @@ class Progress:
         # Never pass commands, compiler output or exceptions to the viewer.
         if stage in ("setup", "interface", "proof", "tests"):
             self.update(checkStage=stage)
+        elif stage in PROOF_STEPS:
+            self.update(proofStep=stage)
 
     def update(self, stage=None, *, task=None, reports=None, **fields):
         with self.lock:
@@ -186,6 +189,8 @@ class Progress:
             # Freeze the worker's own duration in the same snapshot as its heartbeat.
             elapsed = (time.monotonic_ns() - self.started_ns) // 1_000_000_000
             self.data.update(fields, updated=_now(), elapsedSeconds=elapsed)
+            if self.data.get("stage") != "verifying" or self.data.get("checkStage") != "proof":
+                self.data.pop("proofStep", None)
             try:
                 # The viewer can never read half a checkpoint. Do not retry
                 # or cancel a provider request when the display is unavailable.

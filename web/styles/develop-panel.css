@@ -91,6 +91,15 @@
 #developPanel :is([data-dismiss], [data-expand]):hover { color: white; background: #ffffff10 }
 #developPanel [data-expand]:not([hidden]) { margin-inline-end: -8px; color: #ffad82 }
 #developPanel [data-expand][hidden] { display: none }
+#developPanel .develop-proof-step {
+  grid-column: 2 / -1;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #ffbd90;
+  text-wrap: pretty;
+}
+#developPanel .develop-checks li:has(.develop-proof-step) { row-gap: 3px }
 #developPanel #develop {
   flex: 1;
   display: flex;
