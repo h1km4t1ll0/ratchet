@@ -683,6 +683,8 @@
   "Hex runs full checks on a private draft. Your checkout stays unchanged.": "Hex 会对私有草稿执行全部检查。你的工作副本不会被修改。",
   "Connect the development bridge": "连接开发桥接器",
   "Choose which files this workspace can share with Codex.": "选择此工作区可以与 Codex 共享的文件。",
+  "From your message": "来自你的消息",
+  "Example file": "示例文件",
   "Enter up to 8 paths under src/, one .rt file per line.": "输入 src/ 下的文件路径，最多 8 个，每行一个 .rt 文件。",
   "Use distinct Rattle paths without spaces or private filenames.": "请使用不同的 Rattle 文件路径，不要包含空格或私有文件名。",
   "Run this command from the Ratchet checkout and leave it running.": "在 Ratchet 本地仓库目录中执行此命令并保持运行。",

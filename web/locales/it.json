@@ -683,6 +683,8 @@
   "Hex runs full checks on a private draft. Your checkout stays unchanged.": "Hex esegue tutte le verifiche su una bozza privata. La tua copia di lavoro rimane invariata.",
   "Connect the development bridge": "Connetti il bridge di sviluppo",
   "Choose which files this workspace can share with Codex.": "Scegli quali file questo spazio di lavoro può condividere con Codex.",
+  "From your message": "Dal tuo messaggio",
+  "Example file": "File di esempio",
   "Enter up to 8 paths under src/, one .rt file per line.": "Inserisci fino a 8 percorsi in src/, un file .rt per riga.",
   "Use distinct Rattle paths without spaces or private filenames.": "Usa percorsi Rattle distinti, senza spazi né nomi di file privati.",
   "Run this command from the Ratchet checkout and leave it running.": "Esegui questo comando dalla copia locale di Ratchet e lascialo in esecuzione.",

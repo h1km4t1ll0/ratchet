@@ -683,6 +683,8 @@
   "Hex runs full checks on a private draft. Your checkout stays unchanged.": "Hex は非公開の下書きに対してすべてのチェックを実行します。お使いの作業ツリーは変更されません。",
   "Connect the development bridge": "開発用ブリッジに接続",
   "Choose which files this workspace can share with Codex.": "このワークスペースから Codex と共有できるファイルを選択してください。",
+  "From your message": "メッセージ内のファイル",
+  "Example file": "サンプルファイル",
   "Enter up to 8 paths under src/, one .rt file per line.": "src/ 配下の .rt ファイルのパスを 1 行に 1 件、最大 8 件まで入力してください。",
   "Use distinct Rattle paths without spaces or private filenames.": "Rattle ファイルのパスは重複させず、空白や非公開ファイルの名前は含めないでください。",
   "Run this command from the Ratchet checkout and leave it running.": "Ratchet をチェックアウトしたディレクトリでこのコマンドを実行し、そのまま稼働させてください。",

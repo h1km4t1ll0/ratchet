@@ -110,6 +110,7 @@ configMapGenerator:
       - web/styles/forms.css
       - web/styles/hex-viewer.css
       - web/styles/develop.css
+      - web/styles/develop-setup.css
       - web/styles/develop-panel.css
       - web/styles/inside.css
       - web/styles/locale.css

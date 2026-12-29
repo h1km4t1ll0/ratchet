@@ -5,7 +5,11 @@ import { checkFocused } from './develop-focused.mjs'
 // Stub the clipboard before opening the dialog. Never read or replace
 // anything on the real clipboard, including when a check fails.
 export async function checkBridgeCommand(page, { open, dialog, fits }, tenant) {
-  const command = './ratchet codex --develop src/tasks/restart.rt'
+  const command = 'RATCHET_TENANT=' + tenant + ' ./ratchet codex --develop '
+  const example = 'src/tasks/restart.rt'
+  const files = dialog.getByRole('textbox', { name: 'Allowed files', exact: true })
+  const examples = dialog.getByRole('group', { name: 'Example file', exact: true })
+  const mentions = dialog.getByRole('group', { name: 'From your message', exact: true })
   const copy = dialog.getByRole('button', { name: 'Copy command', exact: true })
   const pre = dialog.locator('#develop pre')
   await page.evaluate(() => {
@@ -14,7 +18,56 @@ export async function checkBridgeCommand(page, { open, dialog, fits }, tenant) {
     } })
   })
   const writes = () => page.evaluate(() => navigator.clipboard.writes)
+  async function empty() {
+    assert.equal(await files.inputValue(), '')
+    assert.equal(await files.getAttribute('aria-invalid'), 'false')
+    assert.equal(await pre.textContent(), '')
+    assert.ok(await copy.isDisabled())
+    assert.deepEqual(await writes(), [])
+  }
   try {
+    if (tenant === 'default') {
+      const draft = page.locator('#compose textarea')
+      const typed = await draft.inputValue()
+      const message = 'Compare `src/tasks/outline.rt` with src/x.rt, then (src/main.rt). Recheck src/x.rt.\n' +
+        'Ignore src/credentials.rt src/tasks/secret-key.rt /tmp/src/abs.rt ../src/up.rt src/../src/back.rt ' +
+        'https://example.invalid/src/url.rt src/inject.rt;echo $(src/shell.rt) src/other.rt.bak'
+      await draft.fill(message)
+      await open()
+      await mentions.waitFor()
+      assert.equal(await examples.count(), 0)
+      assert.equal(await mentions.getByRole('button').count(), 3)
+      assert.ok(await mentions.getByRole('button', { name: 'src/main.rt', exact: true }).isVisible())
+      const first = mentions.getByRole('button', { name: 'src/tasks/outline.rt', exact: true })
+      const second = mentions.getByRole('button', { name: 'src/x.rt', exact: true })
+      await empty()
+      assert.equal(await first.getAttribute('aria-pressed'), 'false')
+      await first.evaluate(el => el.click())
+      await empty()
+      assert.equal(await first.getAttribute('aria-pressed'), 'false')
+      await first.click()
+      assert.equal(await first.getAttribute('aria-pressed'), 'true')
+      assert.equal(await pre.textContent(), command + 'src/tasks/outline.rt')
+      await second.click()
+      assert.equal(await second.getAttribute('aria-pressed'), 'true')
+      assert.equal(await files.inputValue(), 'src/tasks/outline.rt\nsrc/x.rt')
+      assert.equal(await pre.textContent(), command + 'src/tasks/outline.rt src/x.rt')
+      await first.click()
+      assert.equal(await first.getAttribute('aria-pressed'), 'false')
+      assert.equal(await files.inputValue(), 'src/x.rt')
+      assert.equal(await pre.textContent(), command + 'src/x.rt')
+      await fits()
+      await dialog.getByRole('button', { name: 'Check status' }).click()
+      await mentions.waitFor()
+      assert.equal(await second.getAttribute('aria-pressed'), 'true')
+      assert.equal(await files.inputValue(), 'src/x.rt')
+      assert.equal(await pre.textContent(), command + 'src/x.rt')
+      assert.deepEqual(await writes(), [])
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+      assert.equal(await draft.inputValue(), message)
+      await draft.fill(typed)
+    }
     await open()
     await dialog.getByText('Connect the development bridge', { exact: true }).waitFor()
     assert.ok(await dialog.getByRole('button', { name: 'Check status' }).isVisible())
@@ -27,7 +80,16 @@ export async function checkBridgeCommand(page, { open, dialog, fits }, tenant) {
       assert.doesNotMatch(await dialog.innerText(), /RATCHET_TENANT|wrong-tenant|\.\/ratchet codex/)
       return
     }
-    const expected = 'RATCHET_TENANT=' + tenant + ' ' + command
+    assert.ok(await files.isVisible(), 'Choose host files before copying the command')
+    await empty()
+    assert.equal(await mentions.count(), 0)
+    const choice = examples.getByRole('button', { name: example, exact: true })
+    assert.equal(await choice.getAttribute('aria-pressed'), 'false')
+    await choice.click()
+    assert.equal(await choice.getAttribute('aria-pressed'), 'true')
+    assert.equal(await files.inputValue(), example)
+    assert.deepEqual(await writes(), [])
+    const expected = command + example
     assert.equal(await pre.textContent(), expected)
     assert.ok(await pre.evaluate(el => el.scrollWidth <= el.clientWidth))
     const singleLine = await dialog.locator('.snippet small').evaluate(el =>
@@ -35,11 +97,10 @@ export async function checkBridgeCommand(page, { open, dialog, fits }, tenant) {
     assert.ok(singleLine, 'the terminal label must stay on one line on phones')
     await copy.click()
     assert.deepEqual(await writes(), [expected])
-    const files = dialog.getByRole('textbox', { name: 'Allowed files', exact: true })
-    assert.ok(await files.isVisible(), 'Choose host files before copying the command')
     const pair = 'src/tasks/outline.rt\nsrc/tasks/review.rt'
-    const selected = expected.replace('src/tasks/restart.rt', pair.replace('\n', ' '))
+    const selected = command + pair.replace('\n', ' ')
     await files.fill(pair + '\n')
+    assert.equal(await choice.getAttribute('aria-pressed'), 'false')
     assert.equal(await pre.textContent(), selected)
     await copy.evaluate(el => el.click())
     assert.deepEqual(await writes(), [expected])
@@ -54,13 +115,15 @@ export async function checkBridgeCommand(page, { open, dialog, fits }, tenant) {
     const eight = Array.from({ length: 8 }, (_, i) => 'src/example_' + i + '.rt').join('\n')
     await files.fill(eight)
     assert.ok(await copy.isEnabled())
+    assert.ok(await choice.isDisabled())
     for (const bad of ['', eight + '\nsrc/extra.rt', 'src/main.rt\nsrc/main.rt', 'src/../main.rt',
       'src/credentials.rt', 'src/tasks/secret-key.rt', 'src/a file.rt', 'src/a.rt; echo', 'src/a.rt\n--help',
       'src/' + 'x'.repeat(506) + '.rt', 'src/a.rt\n\nsrc/b.rt', 'src/a.rt\n<svg data-fake>']) {
       await files.fill(bad)
       assert.equal(await pre.textContent(), '')
       assert.ok(await copy.isDisabled())
-      assert.equal(await files.getAttribute('aria-invalid'), 'true')
+      assert.equal(await files.getAttribute('aria-invalid'), String(!!bad))
+      assert.equal(await choice.isDisabled(), !!bad)
     }
     await files.fill(pair)
     await files.evaluate(el => { el.value = 'src/other.rt' })

@@ -110,22 +110,44 @@ export function missionForm(root: HTMLElement, info: DevelopmentInfo, draft: str
 
 // Keep file names inside the dialog. Only the operator can start a bridge,
 // which checks the proposed scope against the committed checkout on the host.
+function allowedSource(path: string) {
+  return path.length <= 512 && /^src\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.rt$/.test(path) &&
+    !/(?:^|[/_-])(?:secrets?|credentials?|passwords?|keys?|tokens?)(?:[/_.-]|$)/i.test(path)
+}
+
 function bridgeCommand(tenant: string, value: string) {
   const paths = value.replace(/\n$/, '').split('\n')
-  if (!paths.length || paths.length > 8 || new Set(paths).size !== paths.length ||
-      paths.some(path => path.length > 512 || !/^src\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.rt$/.test(path) ||
-        /(?:^|[/_-])(?:secrets?|credentials?|passwords?|keys?|tokens?)(?:[/_.-]|$)/i.test(path))) return ''
+  if (paths.length > 8 || new Set(paths).size !== paths.length || !paths.every(allowedSource)) return ''
   // Pin even the default tenant. The host shell may export a different one.
   return 'RATCHET_TENANT=' + tenant + ' ./ratchet codex --develop ' + paths.join(' ')
 }
 
-export function bridgeSetup(root: HTMLElement, tenant: string, active: () => boolean, notice: Notice) {
-  let draft = 'src/tasks/restart.rt'
+// Suggestions come only from the unsent draft. Never turn a substring of
+// an absolute path, URL, traversal or longer filename into a file grant.
+function mentions(message: string) {
+  const found = new Set<string>()
+  const names = /(?:^|\s)[`"'(\[«]?(src\/[A-Za-z0-9_/-]{1,505}\.rt)[`"'\])»]?[.,!?]?(?=\s|$)/g
+  for (const [, path] of message.matchAll(names)) {
+    if (allowedSource(path)) found.add(path)
+    if (found.size === 8) break
+  }
+  return Array.from(found)
+}
+
+export function bridgeSetup(root: HTMLElement, tenant: string, message: string, active: () => boolean, notice: Notice) {
+  let draft = ''
+  const found = mentions(message)
+  const options = found.length ? found : ['src/tasks/restart.rt']
+  const label = found.length ? tr('From your message') : tr('Example file')
   return (unavailable: string, refresh: () => void) => {
     const valid = typeof tenant === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(tenant)
     const fields = valid ? `<p>${h(tr('Choose which files this workspace can share with Codex.'))}</p>
+      <div class="bridge-sources" role="group" aria-label="${h(label)}">
+        <small>${h(label)}</small>
+        ${options.map(path => `<button type="button" aria-pressed="false">${icon('plus', 15)}<code>${h(path)}</code></button>`).join('')}
+      </div>
       <label>${h(tr('Allowed files'))}
-        <textarea autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+        <textarea placeholder="src/…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
           aria-describedby="bridgePaths" rows="2"></textarea></label>
       <p id="bridgePaths" aria-live="polite"></p>
       <section class="snippet"><div class="row"><small class="grow">${h(tr('Terminal'))}</small>
@@ -141,12 +163,22 @@ export function bridgeSetup(root: HTMLElement, tenant: string, active: () => boo
     const hint = required('#bridgePaths', root)
     const output = required('pre', root)
     const copy = required<HTMLButtonElement>('.snippet button', root)
+    const choices = root.querySelectorAll<HTMLButtonElement>('.bridge-sources button')
     const current = () => active() && root.contains(paths)
+    const selected = () => paths.value ? paths.value.replace(/\n$/, '').split('\n') : []
     function update() {
       if (!current()) return
       draft = paths.value
       const command = bridgeCommand(tenant, draft)
-      paths.setAttribute('aria-invalid', String(!command))
+      const files = selected()
+      choices.forEach((button, i) => {
+        const pressed = files.includes(options[i])
+        button.disabled = !!draft && (!command || (!pressed && files.length >= 8))
+        if (button.getAttribute('aria-pressed') === String(pressed)) return
+        button.setAttribute('aria-pressed', String(pressed))
+        required('svg', button).outerHTML = icon(pressed ? 'check' : 'plus', 15)
+      })
+      paths.setAttribute('aria-invalid', String(!!draft && !command))
       copy.disabled = !command
       output.textContent = command
       const message = !draft || command ? tr('Enter up to 8 paths under src/, one .rt file per line.')
@@ -155,6 +187,15 @@ export function bridgeSetup(root: HTMLElement, tenant: string, active: () => boo
     }
     paths.value = draft
     paths.oninput = update
+    choices.forEach((button, i) => {
+      button.onclick = event => {
+        if (!event.isTrusted || !current() || !root.contains(button) || button.disabled) return
+        if (paths.value !== draft || button.textContent !== options[i]) return update()
+        const files = selected(), path = options[i]
+        paths.value = (files.includes(path) ? files.filter(item => item !== path) : [...files, path]).join('\n')
+        update()
+      }
+    })
     update()
     copy.onclick = async event => {
       if (!event.isTrusted || !current() || copy.disabled) return

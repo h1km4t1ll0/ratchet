@@ -148,7 +148,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
       }
     }
 
-    const configure = bridgeSetup(root, user.tenant, active, app.notice)
+    const configure = bridgeSetup(root, user.tenant, draft, active, app.notice)
     function setup() {
       configure(unavailable(), () => load(previousRun))
     }

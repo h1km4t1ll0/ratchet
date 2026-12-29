@@ -683,6 +683,8 @@
   "Hex runs full checks on a private draft. Your checkout stays unchanged.": "Hex voert alle controles uit op een privéconcept. Je werkkopie blijft ongewijzigd.",
   "Connect the development bridge": "Verbinding maken met de ontwikkelbridge",
   "Choose which files this workspace can share with Codex.": "Kies welke bestanden deze workspace met Codex mag delen.",
+  "From your message": "Uit je bericht",
+  "Example file": "Voorbeeldbestand",
   "Enter up to 8 paths under src/, one .rt file per line.": "Voer maximaal 8 paden onder src/ in, één .rt-bestand per regel.",
   "Use distinct Rattle paths without spaces or private filenames.": "Gebruik verschillende Rattle-paden zonder spaties of namen van privébestanden.",
   "Run this command from the Ratchet checkout and leave it running.": "Voer deze opdracht uit vanuit je lokale kopie van Ratchet en laat hem draaien.",
