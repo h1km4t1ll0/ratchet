@@ -25,11 +25,40 @@ export function evidence(m: Mission, paused: boolean) {
       return 'unknown'
     }
     if (stage === 'verifying' && checkStage === step) return 'working'
-    if (stage === 'applying' || (stage === 'verifying' && (checkStage === 'setup' ||
+    if ((m.focused && stage === 'mission') || stage === 'applying' || (stage === 'verifying' && (checkStage === 'setup' ||
         (step === 'tests' && checkStage === 'proof')))) return 'pending'
     return 'unknown'
   }
   return { review: rejected ? 'rejected' : 'approved', proof: check('proof'), tests: check('tests') } as const
+}
+
+// Approval can precede publication of the single report. A correction
+// reopens implementation while the independent reviewer waits for it.
+export function focusedSteps(m: Mission, paused: boolean) {
+  const { task, stage } = m
+  const receipt = evidence(m, paused)
+  const state = task?.reviewState
+  const uncertain = paused || stage === 'stopping' || stage === 'stopped'
+  const upcoming = !uncertain && (stage === 'starting' || stage === 'mission') ? 'pending' : 'unknown'
+  const waiting = m.recheck ? 'unknown' : upcoming
+  const active = paused ? 'unknown' : stage === 'stopped' ? 'stopped' : stage === 'mission' ? 'working' : waiting
+  const agentSteps = () => {
+    if (receipt?.review === 'rejected') {
+      // Local source checks can reject both attempts without a reviewer call.
+      // With a mixed receipt we don't know which attempt failed locally.
+      const reviews = task?.workerCalls?.[4]
+      if (reviews === 0) return { implement: 'failed', review: 'unknown' } as const
+      if (reviews === 2) return { implement: 'saved', review: 'rejected' } as const
+      return { implement: 'unknown', review: 'unknown' } as const
+    }
+    if (state === 'approved') return { implement: 'saved', review: 'approved' } as const
+    if (state === 'checking' && task?.workerCalls?.[3]) {
+      return { implement: 'saved', review: task.workerCalls[4] ? active : waiting } as const
+    }
+    const drafting = state === 'requested' || state === 'repairing'
+    return { implement: drafting ? active : waiting, review: waiting } as const
+  }
+  return { ...agentSteps(), proof: receipt?.proof ?? upcoming, tests: receipt?.tests ?? upcoming } as const
 }
 
 function filesValid(files: string[]) {

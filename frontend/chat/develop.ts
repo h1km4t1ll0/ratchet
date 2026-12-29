@@ -10,7 +10,8 @@ import { selectQuantity } from '../hex/event-result.js'
 import { missionForm, pinned } from './develop-form.js'
 import { developmentPanel } from './develop-panel.js'
 import { missionBookmark } from './develop-bookmark.js'
-import { advances, callLimit, canRecheck, evidence, follows, matches, phases, reconnect, terminal, validInfo, type Scope } from './develop-status.js'
+import { advances, callLimit, canRecheck, evidence, focusedSteps, follows, matches, phases, reconnect, terminal,
+  validInfo, type Scope } from './develop-status.js'
 
 const unavailable = () => tr('Mission details changed. Reopen to check the latest status.')
 
@@ -21,6 +22,7 @@ function headline({ stage, task, checkStage, recheck, focused }: Mission) {
   if (stage === 'starting' && recheck) return tr('Verifying…')
   if (stage === 'applying') return tr('Preparing the patch')
   if (stage === 'verifying') {
+    if (focused && (checkStage === 'proof' || checkStage === 'tests')) return tr('Checking the change')
     if (checkStage === 'proof') return tr('Rattle proof and verdict')
     if (checkStage === 'tests') return tr('Offline engine tests')
     if (checkStage === 'interface') return tr('Exporting Rattle interfaces')
@@ -29,9 +31,10 @@ function headline({ stage, task, checkStage, recheck, focused }: Mission) {
     return tr('Checking the change')
   }
   if (stage === 'starting' || !task) return tr('Preparing the mission')
+  if (focused && task.reviewState === 'checking' && !task.workerCalls?.[4]) return tr('Checking the change')
   if (task.reviewState === 'checking') return tr('Reviewing the change')
   if (task.reviewState === 'repairing') return tr('Model review · Correction')
-  if (focused) return task.reviewState === 'approved' ? tr('Preparing the patch') : tr('Implementer')
+  if (focused) return tr('Preparing the patch')
   if (task.completed === 1 && task.partner === 3) return tr('Source researcher') + ' + ' + tr('Boundary researcher')
   return [tr('Planner'), tr('Source researcher'), tr('Boundary researcher'), tr('Implementer'), tr('Preparing the patch')][task.completed]
 }
@@ -68,12 +71,27 @@ function stopped({ reason, log, verificationInterrupted }: Mission, tenant: stri
 }
 
 function checks(m: Mission, paused: boolean) {
-  const states = evidence(m, paused)
+  const states = m.focused ? focusedSteps(m, paused) : evidence(m, paused)
   if (!states) return ''
-  const labels = { review: tr('Model review'), proof: tr('Rattle proof and verdict'), tests: tr('Offline engine tests') }
+  const labels = { implement: tr('Implementer'), review: m.focused ? tr('Reviewer') : tr('Model review'),
+    proof: tr('Rattle proof and verdict'), tests: tr('Offline engine tests') }
   const results = {
-    approved: tr('Approved'), rejected: tr('Rejected'), passed: tr('Passed'), working: tr('Working'),
+    saved: tr('Saved'), approved: tr('Approved'), rejected: tr('Rejected'), passed: tr('Passed'), working: tr('Working'),
     failed: tr('Error'), stopped: tr('Stopped'), pending: tr('Pending'), unknown: tr('Not confirmed'),
+  }
+  if ('implement' in states) {
+    const step = (key: keyof typeof labels, glyph: string, calls?: number) => {
+      const state = states[key]
+      const symbol = { saved: 'check', approved: 'check', passed: 'check', rejected: 'close', failed: 'close',
+        stopped: 'stop', unknown: 'minus', pending: glyph, working: glyph }[state]
+      const attempts = calls === undefined ? '' : `<small title="${h(tr('Model attempts'))}">${calls} / 2</small>`
+      const current = state === 'working' ? ' aria-current="step"' : ''
+      return `<li data-check="${key}" data-state="${state}"${current}>${icon(symbol, 15)}
+        <span>${h(labels[key])}</span>${attempts}<b>${h(results[state])}</b></li>`
+    }
+    const workers = m.task?.workerCalls
+    return `<ol class="develop-steps">${step('implement', 'edit', workers?.[3])}${step('review', 'eye', workers?.[4])}
+      ${step('proof', 'shield')}${step('tests', 'terminal')}</ol>`
   }
   const row = (key: keyof typeof states, glyph: string) => {
     const state = states[key]
@@ -94,8 +112,8 @@ function progress(m: Mission, tenant: string, paused = false) {
   return `${restored}<div class="develop-head">
     <span class="hex" aria-hidden="true" data-pose="${m.stage === 'ready' ? 'found' : 'ready'}"></span>
     <div><h3${m.stage === 'ready' ? ' class="good"' : ''}>${h(paused ? tr('Waiting for an update') : headline(m))}</h3>
-      ${m.focused ? `<span class="develop-focused">${h(tr('Focused'))}</span>` : ''}
-      <span>${label} · ${count} / ${phases(m)}</span>
+      ${m.focused ? `<span class="develop-focused">${h(tr('Focused'))}</span>` :
+        `<span>${label} · ${count} / ${phases(m)}</span>`}
       ${calls == null ? '' : `<span>${tr('Model attempts')} · ${calls} / ${callLimit(m)}</span>`}
       ${m.task ? tokens(m.task) : ''}</div>
     </div>${results || `<progress aria-label="${label}" max="${phases(m)}" value="${count}"></progress>`}
@@ -380,14 +398,22 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
       const stop = required<HTMLButtonElement>('button', root)
       const stopLabel = stop.innerHTML
       let sample = first, epoch = 0, timer: number, failures = 0, paused = false
+      // Reading innerHTML back normalizes SVG tags. Compare the original
+      // markup so a poll with no changes keeps the live region intact.
+      let rendered = ''
+      function updateStatus(waiting: boolean) {
+        const html = progress(sample, user.tenant, waiting)
+        if (rendered === html) return
+        rendered = html
+        status.innerHTML = html
+      }
       function show(m: Mission) {
         sample = m
         failures = 0
         if (paused) stop.innerHTML = stopLabel
         paused = false
         showMissionProgress(phases, m)
-        const html = progress(m, user.tenant)
-        if (status.innerHTML !== html) status.innerHTML = html
+        updateStatus(false)
         warning.textContent = ''
         if (terminal(m)) {
           const result = required('.develop-result', root)
@@ -422,7 +448,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
             // A missing Stop response is ambiguous. Only an explicit status
             // lookup can enable another control, never a delayed timer.
             paused = true
-            status.innerHTML = progress(sample, user.tenant, true)
+            updateStatus(true)
             warning.textContent = cancel ? tr('Stop unconfirmed. Check the mission status before trying again.')
               : tr('Live updates paused. Check the connection to resume.')
             stop.innerHTML = icon('refresh', 16) + h(tr('Check status'))
@@ -430,6 +456,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
             return
           }
           // Preserve the last confirmed counters and expanded phases while offline.
+          if (sample.focused) updateStatus(true)
           warning.textContent = tr('Task updates unavailable. Retrying…')
           stop.disabled = sample.stage === 'stopping'
           timer = window.setTimeout(() => refresh(false), 2000)

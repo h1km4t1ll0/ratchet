@@ -132,9 +132,86 @@
   background: #36373d;
   mask: linear-gradient(to right, #000 calc(100% - 3px), transparent 0) 0 0 / calc(25% + .75px) 100% repeat-x;
 }
-#developPanel #develop > [role=status] > progress[max="1"] { mask: none }
 #developPanel #develop > [role=status] > progress::-webkit-progress-value { background: var(--signal) }
 #developPanel #develop > [role=status] > progress::-moz-progress-bar { background: var(--signal) }
+
+/* Each connector meets the centre of its marker, even when translated
+   labels wrap to different heights. Colour and an icon reinforce the text. */
+#developPanel .develop-steps {
+  --marker: 26px;
+  margin: 14px 0 0;
+  padding: 10px 0;
+  list-style: none;
+  border-top: 1px solid #ffffff14;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #e4e6eb;
+}
+#developPanel .develop-steps li {
+  --step: #a7acb6;
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--marker) auto minmax(max-content, 1fr) fit-content(40%);
+  align-items: center;
+  min-height: 42px;
+  padding-block: 5px;
+  column-gap: 9px;
+}
+#developPanel .develop-steps li::before {
+  content: '';
+  position: absolute;
+  width: 1px;
+  inset-inline-start: calc(var(--marker) / 2);
+  inset-block: 0;
+  background: #42444b;
+}
+#developPanel .develop-steps li:first-child::before { top: 50% }
+#developPanel .develop-steps li:last-child::before { bottom: 50% }
+#developPanel .develop-steps svg {
+  position: relative;
+  width: var(--marker);
+  height: var(--marker);
+  padding: 5px;
+  border-radius: 50%;
+  color: var(--step);
+  border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
+  background: color-mix(in srgb, currentColor 8%, var(--surface));
+}
+#developPanel .develop-steps span { min-width: 0; text-wrap: pretty; font-weight: 500 }
+#developPanel .develop-steps span:has(+ b) { grid-column: 2 / 4 }
+#developPanel .develop-steps small {
+  font-size: 11.5px;
+  color: #aeb3be;
+  white-space: nowrap;
+}
+#developPanel .develop-steps b {
+  color: var(--step);
+  font-size: 12px;
+  font-weight: 550;
+  text-align: end;
+}
+#developPanel .develop-steps :is([data-state="saved"], [data-state="approved"], [data-state="passed"]) { --step: var(--green) }
+#developPanel .develop-steps :is([data-state="failed"], [data-state="rejected"]) { --step: #ff9a94 }
+#developPanel .develop-steps [data-state="pending"] { color: #b6bbc3 }
+#developPanel .develop-steps [data-state="pending"] svg { background: var(--surface) }
+#developPanel .develop-steps [data-state="stopped"] { --step: #ffbd90 }
+#developPanel .develop-steps [aria-current] { --step: #ffa46e }
+#developPanel .develop-steps [aria-current] span { color: #fff; font-weight: 600 }
+#developPanel .develop-steps [aria-current] svg {
+  background: #3a281f;
+  box-shadow: 0 0 0 3px #ff884d14;
+}
+#developPanel .develop-steps:has(+ p, + .develop-stop) { border-bottom: 1px solid #ffffff14; margin-bottom: 12px }
+@media (max-width: 360px), (max-height: 600px) {
+  #developPanel .develop-steps { --marker: 24px; padding-block: 7px; margin-top: 10px }
+  #developPanel .develop-steps li { min-height: 36px; column-gap: 7px }
+  #developPanel .develop-steps svg { padding: 4px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #developPanel .develop-steps [aria-current] svg { animation: step-halo 2.2s ease-in-out infinite }
+  @keyframes step-halo { 50% { box-shadow: 0 0 0 4px #ff884d31 } }
+}
+
 #developPanel .develop-checks {
   display: grid;
   gap: 8px;

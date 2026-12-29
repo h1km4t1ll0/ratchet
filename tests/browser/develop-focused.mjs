@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict'
 import { base } from './fixture.mjs'
-import { assertChecks } from './develop-recheck.mjs'
+
+// Each line pairs one real role or verification step with its own status.
+// The combined usage chart belongs to the disclosure below this list.
+async function milestones(dialog, states, attempts) {
+  const root = dialog.locator('#develop > [role=status]')
+  const steps = root.locator('.develop-steps')
+  const labels = ['Implementer', 'Reviewer', 'Rattle proof and verdict', 'Offline engine tests']
+  assert.equal(await dialog.locator('.hex-roles,.develop-checks').count(), 0)
+  assert.equal(await root.locator('progress').count(), 0)
+  assert.doesNotMatch(await root.innerText(), /Agent phases|[01] \/ 1|Planner|researcher/)
+  assert.ok(await steps.isVisible())
+  assert.deepEqual(await steps.locator('li > span').allInnerTexts(), labels)
+  assert.deepEqual(await steps.locator('li > b').allInnerTexts(), states)
+  assert.deepEqual(await steps.locator('li > small').allInnerTexts(), attempts)
+  assert.equal(await steps.locator('li > svg:visible').count(), 4)
+  assert.equal(await steps.locator('[aria-current=step]').count(), states.includes('Working') ? 1 : 0)
+}
 
 export async function checkFocused(page, { open, close, dialog, fits, draft, typed, info, changes }) {
   const size = page.viewportSize()
@@ -34,6 +50,7 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
     if (req.op === 'developInfo') return reply({ ...info, focusBytes: limits, current })
     if (req.op === 'developStatus') return reply(status)
     writes.push(req)
+    if (req.op === 'developStop') return route.fulfill({ status: 503, json: {} })
     return reply(answer)
   }
   const choose = async () => {
@@ -48,7 +65,7 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
   const rejected = async () => {
     await open()
     await dialog.getByText(/Mission details changed/).waitFor()
-    assert.equal(await dialog.locator('.develop-pr,.develop-checks,.develop-actions,.develop-recheck,textarea').count(), 0)
+    assert.equal(await dialog.locator('.develop-pr,.develop-steps,.develop-actions,.develop-recheck,textarea').count(), 0)
     await close()
   }
   await page.route(base + '/api', handler)
@@ -94,38 +111,102 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
     assert.deepEqual(writes.splice(0), [{ ...start, focused: true }])
     const header = dialog.locator('.develop-head')
     assert.match(await header.innerText(), /Focused/)
-    assert.match(await header.innerText(), /0 \/ 1.*2 \/ 4.*1,234/s)
-    assert.equal(await dialog.locator('.develop-checks').count(), 0)
-    const roles = dialog.locator('.hex-roles')
-    await roles.locator('summary').click()
-    assert.equal(await roles.locator('li').count(), 2)
-    assert.match(await roles.innerText(), /Implementer.*1 \/ 2.*Reviewer.*Working.*1 \/ 2/s)
-    assert.doesNotMatch(await roles.innerText(), /Planner|researcher/)
+    assert.match(await header.innerText(), /2 \/ 4.*1,234/s)
+    const pair = ['1 / 2', '1 / 2']
+    const passed = ['Saved', 'Approved', 'Passed', 'Passed']
+    await milestones(dialog, ['Saved', 'Working', 'Pending', 'Pending'], pair)
+    const activeStep = await dialog.locator('[aria-current=step]').elementHandle()
+    await page.waitForResponse(response => response.url() === base + '/api' &&
+      response.request().postDataJSON().op === 'developStatus')
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    assert.ok(await activeStep.evaluate(el => el.isConnected), 'An unchanged poll replaced the active step')
+    await fits()
+    assert.ok(await dialog.locator('.develop-steps').evaluate(el =>
+      el.getBoundingClientRect().bottom <= document.querySelector('#develop .develop-actions').getBoundingClientRect().top))
     const spend = dialog.locator('.hex-usage')
     await spend.locator('summary').click()
     assert.equal(await spend.locator('.hex-cost').count(), 1)
     assert.match(await spend.innerText(), /Implementer.*Reviewer.*1,234/s)
     await fits()
     status = checking
-    await dialog.locator('.develop-checks').waitFor()
-    await assertChecks(dialog, 'verifying')
+    await dialog.locator('[data-check=proof][aria-current=step]').waitFor()
+    await milestones(dialog, ['Saved', 'Approved', 'Working', 'Pending'], pair)
+    assert.ok(await spend.evaluate(el => el.open))
+    status = { ...checking, checkStage: 'tests' }
+    await dialog.locator('[data-check=tests][aria-current=step]').waitFor()
+    await milestones(dialog, ['Saved', 'Approved', 'Not confirmed', 'Working'], pair)
     status = ready
     await dialog.getByText('Rattle checks passed', { exact: true }).first().waitFor()
-    await assertChecks(dialog, 'ready')
-    assert.match(await header.innerText(), /1 \/ 1.*2 \/ 4/s)
+    await milestones(dialog, passed, pair)
+    assert.match(await header.innerText(), /2 \/ 4/)
     assert.equal(await dialog.locator('.develop-pr [role=region]').textContent(), ready.pr)
     await close()
 
     await page.setViewportSize({ width: 1280, height: 800 })
     // Review can finish just before the worker publishes its one report.
     // Surface approval without issuing a verdict or inventing a second phase.
-    current = { ...checking, stage: 'mission', task: { ...task, completed: 0 } }
+    current = status = { ...checking, stage: 'mission', task: { ...task, completed: 0 } }
     await open()
     await stop.waitFor()
-    await roles.locator('summary').click()
-    assert.match(await roles.innerText(), /Reviewer.*Approved/s)
-    assert.match(await header.innerText(), /0 \/ 1/)
-    assert.equal(await dialog.locator('.develop-checks,.develop-pr,.develop-diff').count(), 0)
+    await milestones(dialog, ['Saved', 'Approved', 'Pending', 'Pending'], pair)
+    assert.equal(await dialog.locator('.develop-pr,.develop-diff').count(), 0)
+    await close()
+    current = status = { ...checking, stage: 'mission' }
+    await open()
+    await stop.waitFor()
+    await milestones(dialog, ['Saved', 'Approved', 'Pending', 'Pending'], pair)
+    await close()
+    current = status = { ...ordinary, focused: true }
+    await open()
+    await stop.waitFor()
+    await milestones(dialog, Array(4).fill('Pending'), [])
+    await close()
+
+    // A proposed draft can await local source checks before the reviewer
+    // is called. The review state alone cannot establish that call.
+    const first = { callsUsed: 1, meteredCalls: 1, reportedTokens: 515 }
+    const writing = { ...task, ...first, phaseUsage: [first], completed: 0,
+      workerCalls: [0, 0, 0, 1, 0], reviewState: 'requested' }
+    current = status = { ...ordinary, focused: true, stage: 'mission', task: writing }
+    await open()
+    await stop.waitFor()
+    await milestones(dialog, ['Working', 'Pending', 'Pending', 'Pending'], ['1 / 2', '0 / 2'])
+    await close()
+    current = status = { ...current, task: { ...writing, reviewState: 'checking' } }
+    await open()
+    await stop.waitFor()
+    await milestones(dialog, ['Saved', 'Pending', 'Pending', 'Pending'], ['1 / 2', '0 / 2'])
+    assert.match(await header.innerText(), /Checking the change/)
+    await close()
+
+    // A correction returns to the implementer without inventing a new role.
+    const correction = (reviewState, reviews) => {
+      const spent = { ...usage, callsUsed: 2 + reviews }
+      return { ...task, ...spent, completed: 0, reviewState, phaseUsage: [spent], workerCalls: [0, 0, 0, 2, reviews] }
+    }
+    current = status = { ...ordinary, focused: true, stage: 'mission', task: correction('repairing', 1) }
+    await open()
+    await stop.waitFor()
+    await milestones(dialog, ['Working', 'Pending', 'Pending', 'Pending'], ['2 / 2', '1 / 2'])
+    await stop.click()
+    await dialog.getByText(/Stop unconfirmed/).waitFor()
+    await milestones(dialog, Array(4).fill('Not confirmed'), ['2 / 2', '1 / 2'])
+    assert.deepEqual(writes.splice(0), [{ op: 'developStop', id, run: scope.run }])
+    await close()
+    current = status = { ...ordinary, focused: true, stage: 'mission', task: correction('checking', 2) }
+    await open()
+    await stop.waitFor()
+    await milestones(dialog, ['Saved', 'Working', 'Pending', 'Pending'], ['2 / 2', '2 / 2'])
+    await close()
+    current = { ...current, stage: 'stopped', reason: 'review', task: correction('rejected', 2) }
+    await open()
+    await dialog.getByText('The proposal did not pass review.').waitFor()
+    await milestones(dialog, ['Saved', 'Rejected', 'Not confirmed', 'Not confirmed'], ['2 / 2', '2 / 2'])
+    await close()
+    current = { ...current, task: correction('rejected', 0) }
+    await open()
+    await dialog.getByText('The proposal did not pass review.').waitFor()
+    await milestones(dialog, ['Error', 'Not confirmed', 'Not confirmed', 'Not confirmed'], ['2 / 2', '0 / 2'])
     await close()
     current = null
     for (limits of [null, [], { [other]: '5' }, { [file]: 0 }, { [file]: 1.5 },
@@ -153,10 +234,10 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
     answer = { ...ready, run: retryRun, recheck: true }
     await open()
     await retry.waitFor()
-    await assertChecks(dialog, 'stopped')
+    await milestones(dialog, ['Saved', 'Approved', 'Error', 'Not confirmed'], pair)
     await retry.click()
     await dialog.getByText('Rattle checks passed', { exact: true }).first().waitFor()
-    await assertChecks(dialog, 'ready')
+    await milestones(dialog, passed, pair)
     assert.ok(await dialog.getByText('Usage is from the original mission.', { exact: true }).isVisible())
     assert.deepEqual(writes.splice(0), [request])
     await close()

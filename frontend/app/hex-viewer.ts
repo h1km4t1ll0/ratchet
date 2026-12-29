@@ -85,11 +85,10 @@ function checkLabel(p: Progress) {
   return p.stage === 'stopped' ? tr('Stopped') : tr('Checks pending')
 }
 
-function roleStatus(p: Progress, i: number, focused: boolean) {
-  const phase = focused && i === 3 ? 1 : i + 1
+function roleStatus(p: Progress, i: number) {
+  const phase = i + 1
   if (i === 4 && p.review === 'approved') return ['saved', tr('Approved')]
   if (i === 4 && p.review === 'rejected') return ['stopped', tr('Rejected')]
-  if (focused && i === 3 && ['checking', 'approved'].includes(p.review)) return ['saved', tr('Saved')]
   if (phase <= p.completed) return ['saved', tr('Saved')]
   if (p.stage === 'stopped') return ['stopped', tr('Stopped')]
   if (p.stage === 'stopping') return ['stopping', tr('Stopping…')]
@@ -114,11 +113,9 @@ function phaseSpend(p: Progress, roles: string[], focused = false) {
   return rows + (p.metered < p.calls ? `<small>${tr('Fractions show how many attempts reported tokens.')}</small>` : '')
 }
 
-function agents(p: Progress, roles: string[], focused = false) {
-  const offset = focused ? 3 : 0
-  const rows = roles.slice(offset).map((name, index) => {
-    const i = index + offset
-    const [state, label] = roleStatus(p, i, focused)
+function agents(p: Progress, roles: string[]) {
+  const rows = roles.map((name, i) => {
+    const [state, label] = roleStatus(p, i)
     const calls = p.workers ? `<b>${p.workers[i]} / ${limits[i]}</b>` : ''
     return `<li data-state="${state}">
       <span class="hex-node">${state === 'saved' ? icon('check', 14) : icon(['route', 'search', 'shield', 'edit', 'eye'][i], 15)}</span>
@@ -168,13 +165,15 @@ export function showMissionProgress(root: HTMLElement, mission?: Pick<Mission, '
   if (!root.firstElementChild) {
     if (!p) return
     root.tabIndex = -1
-    root.innerHTML = usagePanel + '<details class="hex-roles" hidden><summary></summary><div></div></details>'
+    root.innerHTML = mission?.focused ? usagePanel :
+      usagePanel + '<details class="hex-roles" hidden><summary></summary><div></div></details>'
   }
   const roles = roleNames()
-  const list = required('.hex-roles', root)
-  disclosure(list, tr('Phases'), p ? agents(p, roles, mission?.focused) : '', root)
+  // Focused chat puts role attempts alongside verification in a single list.
+  const list = root.querySelector<HTMLElement>('.hex-roles')
+  if (list) disclosure(list, tr('Phases'), p ? agents(p, roles) : '', root)
   disclosure(required('.hex-usage', root), tr('Usage by phase'), p ? phaseSpend(p, roles, mission?.focused) : '',
-    p ? required('summary', list) : root)
+    p && list ? required('summary', list) : root)
 }
 
 function details(p: Progress) {
