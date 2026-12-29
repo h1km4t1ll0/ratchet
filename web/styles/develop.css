@@ -96,12 +96,35 @@ dialog:has(#develop) > .row:first-child {
 #develop [type=checkbox] {
   flex: none;
   cursor: pointer;
-  accent-color: var(--hot);
-  width: 17px;
-  height: 17px;
+  appearance: none;
+  display: grid;
+  place-content: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid #686d76;
+  border-radius: 5px;
+  padding: 0;
   margin: 0;
 }
-#develop .develop-mode:not([hidden]) {
+#develop [type=checkbox]:checked {
+  border-color: var(--hot);
+  background: var(--hot);
+}
+#develop [type=checkbox]:checked::after {
+  content: '';
+  width: 9px;
+  height: 5px;
+  border: solid #291306;
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+@media (forced-colors: active) {
+  #develop [type=checkbox] { appearance: auto }
+  #develop [type=checkbox]:checked::after { content: none }
+  #develop fieldset.develop-mode label:has(input:checked) { border-color: Highlight }
+  #develop fieldset.develop-mode label:has(input:focus-visible) { outline: 2px solid ButtonText }
+}
+#develop .develop-mode {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin-top: 12px;
@@ -112,6 +135,7 @@ dialog:has(#develop) > .row:first-child {
   border-radius: 12px;
 }
 #develop fieldset.develop-mode label {
+  position: relative;
   gap: 7px;
   padding: 7px 8px;
   border: 1px solid transparent;
@@ -121,13 +145,26 @@ dialog:has(#develop) > .row:first-child {
   overflow-wrap: anywhere;
 }
 #develop .develop-mode input {
-  flex: none;
-  width: 15px;
-  height: 15px;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
   padding: 0;
   margin: 0;
   accent-color: var(--hot);
   cursor: inherit;
+}
+#develop .develop-mode small {
+  display: block;
+  margin-top: 2px;
+  color: #b7bac2;
+  font-weight: 400;
+  font-size: 12px;
+}
+#develop .develop-mode label:has(:checked) small { color: inherit }
+@media (prefers-reduced-motion: no-preference) {
+  #develop fieldset label { transition: background-color .15s, border-color .15s, color .15s }
 }
 #develop .develop-mode label:has(:checked) {
   background: #ff884d15;
@@ -139,7 +176,11 @@ dialog:has(#develop) > .row:first-child {
   color: var(--dim);
   cursor: default;
 }
-#develop #developShare.develop-confirm { margin: 0 }
+/* Allow all four localized explanations to size a single cell. Only
+   the active one is visible or included in the accessible description. */
+#developShare { display: grid; min-width: 0 }
+#develop #developShare > span { grid-area: 1 / 1; margin: 0 }
+#developShare [aria-hidden=true] { visibility: hidden }
 #develop code { font-size: 12px }
 #develop [role=status] > code,
 #develop details,
@@ -158,7 +199,16 @@ dialog:has(#develop) > .row:first-child {
 #develop .develop-pin code {
   display: block;
   color: #d4d7de;
+  word-break: break-all;
+  text-wrap: balance;
   user-select: all;
+}
+#develop:has(.develop-mode) .develop-pin {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin-block: 10px;
 }
 #developConsent {
   border-top: 1px solid #ffffff12;

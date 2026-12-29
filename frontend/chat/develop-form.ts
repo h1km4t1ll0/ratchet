@@ -8,13 +8,23 @@ export function pinned(base: string) {
   return `<div class="develop-pin">${tr('Pinned revision')}<code>${h(base)}</code></div>`
 }
 
+function option(value: string, label: string, budget: string, symbol: 'bolt' | 'route') {
+  return `<label><input type="radio" name="developMode" value="${value}" autocomplete="off"
+      aria-label="${h(label)}" aria-describedby="budget-${value}">
+    ${icon(symbol, 17)}<span>${h(label)}<small id="budget-${value}">${h(budget)}</small></span></label>`
+}
+
 function choices(info: DevelopmentInfo, restored: boolean) {
   const files = info.files.map(path => `<label><input type="checkbox" autocomplete="off"><code>${h(path)}</code></label>`)
   const modes = info.focusBytes && Object.keys(info.focusBytes).length ? `
-    <fieldset class="develop-mode" aria-label="${h(tr('Task options'))}" hidden>
-      <label><input type="radio" name="developMode" value="focused" autocomplete="off">${h(tr('Focused'))}</label>
-      <label><input type="radio" name="developMode" value="full" autocomplete="off">${h(tr('Full research'))}</label>
+    <fieldset class="develop-mode" aria-label="${h(tr('Task options'))}">
+      ${option('focused', tr('Focused'), tr('Up to 4 calls'), 'bolt')}
+      ${option('full', tr('Full research'), tr('Up to 16 calls'), 'route')}
     </fieldset>` : ''
+  const consent = modes ? `
+    <span data-share="empty">${h(tr('Select files to see what Codex will receive.'))}</span>
+    <span data-share="focused">${h(tr('Codex receives your goal and the entire selected file. Up to 4 model calls, including independent review.'))}</span>
+    <span data-share="blocked" class="develop-confirm">${h(tr('Focused mode needs one file and a goal that fit together. Choose Full research to continue with this selection.'))}</span>` : ''
   return `<label>${tr('What should change?')}<textarea rows="3" autocomplete="off" aria-describedby="goalSize goalError"></textarea></label>
     <div class="develop-size">
       <span id="goalError" role="alert"></span><span id="goalSize"></span>
@@ -24,7 +34,10 @@ function choices(info: DevelopmentInfo, restored: boolean) {
     ${modes}
     ${pinned(info.base)}
     <div id="developConsent">
-      <p>${icon('send', 16)}<span id="developShare" aria-live="polite"></span></p>
+      <p>${icon('send', 16)}<span id="developShare" aria-live="polite">
+        ${consent}
+        <span data-share="full">${h(tr('Codex receives only your goal and the files you select. Up to 16 model calls.'))}</span>
+      </span></p>
       <p>${icon('shield', 16)}${tr('Hex runs full checks on a private draft. Your checkout stays unchanged.')}</p>
       ${info.lowMemory === true ? `<p class="develop-memory">${tr('Docker has less than 3 GiB of memory. A Rattle proof may fail after you spend Codex calls. Consider increasing Docker memory first.')}</p>` : ''}
     </div>
@@ -39,7 +52,7 @@ export function missionForm(root: HTMLElement, info: DevelopmentInfo, draft: str
   const goal = required<HTMLTextAreaElement>('textarea', root)
   const boxes = [...root.querySelectorAll<HTMLInputElement>('input[type=checkbox]')]
   const mode = root.querySelector<HTMLFieldSetElement>('.develop-mode')
-  const share = required('#developShare', root)
+  const notices = root.querySelectorAll<HTMLElement>('#developShare [data-share]')
   let preference: 'focused' | 'full' | undefined
   const start = required<HTMLButtonElement>('.primary', root)
   const size = required('#goalSize', root)
@@ -56,10 +69,11 @@ export function missionForm(root: HTMLElement, info: DevelopmentInfo, draft: str
     const full = required<HTMLInputElement>('[value=full]', mode)
     const allowed = files.length === 1 && bytes <= (info.focusBytes?.[files[0]] ?? -1)
     if (allowed && !preference) preference = 'focused'
-    mode.hidden = !files.length
     focus.disabled = !allowed
-    focus.checked = !mode.hidden && preference === 'focused'
-    full.checked = !mode.hidden && !focus.checked
+    full.disabled = !files.length
+    focus.checked = !!files.length && preference === 'focused'
+    full.checked = !!files.length && !focus.checked
+    if (!files.length) return 'empty'
     if (!focus.checked) return 'full'
     return allowed ? 'focused' : 'blocked'
   }
@@ -70,13 +84,10 @@ export function missionForm(root: HTMLElement, info: DevelopmentInfo, draft: str
     const excess = bytes > limit
     const files = info.files.filter((_, n) => boxes[n].checked)
     const choice = route(files, bytes)
-    const consent = choice === 'blocked'
-      ? tr('Focused mode needs one file and a goal that fit together. Choose Full research to continue with this selection.')
-      : choice === 'focused'
-        ? tr('Codex receives your goal and the entire selected file. Up to 4 model calls, including independent review.')
-        : tr('Codex receives only your goal and the files you select. Up to 16 model calls.')
-    if (share.textContent !== consent) share.textContent = consent
-    share.classList.toggle('develop-confirm', choice === 'blocked')
+    for (const note of notices) {
+      const hidden = String(note.dataset.share !== choice)
+      if (note.ariaHidden !== hidden) note.ariaHidden = hidden
+    }
     size.textContent = bytes.toLocaleString(locale) + ' / ' + limit.toLocaleString(locale) + ' ' + tr('UTF-8 bytes')
     goal.setAttribute('aria-invalid', String(excess))
     const message = excess ? tr('Shorten the goal to 4,096 bytes.') : ''
