@@ -235,11 +235,14 @@ export async function checkTaskDependencies(page) {
     // Report 3 appears in several rows and in the footer. Follow the same
     // button through both the status render and an insert above the card.
     const reading = inputs(12).locator('button[data-id="3"]')
-    await reading.evaluate(el => {
+    // Measure both updates against the settled page. Its entrance moves
+    // the whole feed by six pixels without scrolling the focused row.
+    const top = await reading.evaluate(async el => {
+      await Promise.all(el.closest('#feed').getAnimations().map(animation => animation.finished))
       el.scrollIntoView({ block: 'center' })
       el.focus({ preventScroll: true })
+      return el.getBoundingClientRect().top
     })
-    const top = await reading.evaluate(el => el.getBoundingClientRect().top)
     const checkPosition = async () => {
       assert.ok(await reading.evaluate(el => el === document.activeElement), 'phase 12 lost report 3')
       assert.ok(Math.abs(await reading.evaluate(el => el.getBoundingClientRect().top) - top) <= 1,
