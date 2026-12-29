@@ -339,17 +339,35 @@
   font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   overflow-wrap: anywhere;
 }
-#developPanel .develop-goal {
-  margin: 20px 0 12px;
-  padding: 0 0 0 12px;
-  max-height: none;
-  border: none;
-  border-left: 2px solid #63666e;
-  border-radius: 0;
-  background: none;
-  color: #e8e9ed;
-  font-size: 14px;
-  line-height: 1.5;
+#developPanel #develop .develop-scope {
+  margin-bottom: 16px;
+  background: #ffffff04;
+}
+#developPanel #develop .develop-scope summary { flex-wrap: nowrap }
+#developPanel #develop .develop-scope svg { flex: none; color: var(--hot) }
+#developPanel #develop .develop-goal {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: 1.45;
+}
+#developPanel #develop .develop-scope[open] .develop-goal {
+  display: block;
+  white-space: pre-wrap;
+}
+@media (max-height: 680px) {
+  #developPanel #develop { padding-top: 6px }
+  #developPanel #develop .develop-scope { margin-bottom: 10px }
+  #developPanel #develop .develop-goal { -webkit-line-clamp: 1 }
+  #developPanel #develop > [role=status] > progress { margin-block: 9px 5px }
+}
+#developPanel .develop-files {
+  margin: 0 13px;
+  padding-top: 10px;
+  border-top: 1px solid #ffffff14;
+  color: var(--dim);
+  font-size: 12px;
 }
 #developPanel .develop-files code {
   position: relative;
@@ -368,7 +386,7 @@
   clip-path: polygon(0 0, 60% 0, 100% 32%, 100% 100%, 0 100%);
   background: linear-gradient(#9397a0 0 0) right top / 4px 4px no-repeat;
 }
-#developPanel .develop-pin { margin: 16px 0 20px }
+#developPanel .develop-pin { margin: 10px 13px 14px }
 #developPanel #develop .develop-pin code { margin-top: 3px; color: #b7bbc5 }
 
 /* The button keeps its place in the tab order and never covers the last

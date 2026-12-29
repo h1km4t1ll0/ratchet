@@ -363,11 +363,11 @@ export async function checkDevelop(page) {
       await close()
     }
     info.current = result
-    // A newer repository commit must not hide the old pinned draft or
-    // prevent the admin from starting on the current revision.
+    // The recovered scope stays pinned. A new mission uses the current revision.
     info.base = 'e'.repeat(40)
     await open()
     await dialog.getByText('Rattle checks passed').first().waitFor()
+    await dialog.locator('.develop-scope summary').click()
     assert.ok((await dialog.innerText()).includes(pin))
     await button('New mission').click()
     await text.waitFor()

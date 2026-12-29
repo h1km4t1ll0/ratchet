@@ -46,8 +46,28 @@ export async function checkResearchers(page, { info, result, dialog, stop, fits 
   assert.deepEqual(await rows.locator('b').allInnerTexts(), ['1 / 4', '1 / 4', '1 / 4', '0 / 2', '0 / 2'])
   assert.ok(await working.first().isVisible() && await working.last().isVisible())
   await fits()
+  const goal = dialog.locator('.develop-goal')
+  assert.ok(await roles.evaluate(el => el.nextElementSibling?.classList.contains('hex-usage')),
+    'show the active roles before the token breakdown')
+  assert.ok(await goal.evaluate(el => {
+    const pane = el.closest('#develop')
+    return el.getBoundingClientRect().top >= pane.getBoundingClientRect().top &&
+      el.getBoundingClientRect().bottom <= pane.querySelector('[role=status]').getBoundingClientRect().top
+  }), 'show the mission goal before the live steps without scrolling')
+  const scope = dialog.locator('details.develop-scope')
+  assert.equal(await goal.textContent(), result.goal)
+  assert.ok(await scope.evaluate(el => !el.open))
+  const toggle = scope.locator('summary')
+  await toggle.press('Enter')
+  assert.deepEqual(await scope.locator('.develop-files code').allTextContents(), result.files)
+  assert.equal(await scope.locator('.develop-pin code').innerText(), result.base)
+  assert.equal(await scope.locator('[data-fake]').count(), 0)
+  await fits()
   info.current = { ...sample, workerDelayed: true }
   await dialog.getByRole('heading', { name: 'Waiting for an update', exact: true }).waitFor()
+  assert.ok(await toggle.evaluate(el => el.parentElement.open && document.activeElement === el))
+  await toggle.press('Space')
+  assert.ok(await scope.evaluate(el => !el.open))
   assert.deepEqual(await states(), ['saved', 'unknown', 'unknown', 'queued', 'queued'])
   assert.deepEqual(await rows.locator('b').allInnerTexts(), ['1 / 4', '1 / 4', '1 / 4', '0 / 2', '0 / 2'])
   assert.ok(await stop.isEnabled())

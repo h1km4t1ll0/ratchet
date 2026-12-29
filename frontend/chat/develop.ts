@@ -279,12 +279,15 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
       panel.dock(root)
       root.scrollTop = 0
       bookmark.remember(id, first.restoredFrom ?? first.run)
-      root.innerHTML = `<div role="status"></div><div class="develop-warning" role="alert"></div>
+      root.innerHTML = `<details class="develop-scope">
+          <summary>${icon('route', 16)}<span class="develop-goal" dir="auto">${h(first.goal)}</span></summary>
+          <div class="develop-files">${h(tr('Allowed files'))}
+            ${first.files.map(path => `<code>${h(path)}</code>`).join('')}</div>
+          ${pinned(first.base)}
+        </details>
+        <div role="status"></div><div class="develop-warning" role="alert"></div>
         <div data-patch></div><div class="hex-progress"></div>
         <div class="develop-result"></div>
-        <div class="develop-goal">${h(first.goal)}</div>
-        <div class="develop-files">${first.files.map(path => `<code>${h(path)}</code>`).join('')}</div>
-        ${pinned(first.base)}
         <div class="develop-actions"><button type="button" class="secondary">${icon('stop', 16)}${tr('Stop')}</button></div>`
       const status = required('[role=status]', root)
       const patch = required('[data-patch]', root)

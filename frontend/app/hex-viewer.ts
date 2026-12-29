@@ -173,7 +173,7 @@ export function showMissionProgress(root: HTMLElement, mission: Mission, waiting
     if (!p) return
     root.tabIndex = -1
     root.innerHTML = mission.focused ? usagePanel :
-      usagePanel + '<details class="hex-roles" hidden><summary></summary><div></div></details>'
+      '<details class="hex-roles" hidden><summary></summary><div></div></details>' + usagePanel
     // Choose the initial layout once. Polling must respect a manual collapse.
     if (!mission.focused && p.stage === 'mission' && p.completed < 4)
       required<HTMLDetailsElement>('.hex-roles', root).open = true

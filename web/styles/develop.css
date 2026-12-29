@@ -183,8 +183,7 @@ dialog:has(#develop) > .row:first-child {
 #developShare [aria-hidden=true] { visibility: hidden }
 #develop code { font-size: 12px }
 #develop [role=status] > code,
-#develop details,
-.develop-goal {
+#develop details {
   display: block;
   background: #17181b;
   border: 1px solid #ffffff14;
@@ -313,13 +312,6 @@ dialog:has(#develop) > .row:first-child {
   margin: 12px 0;
   font-size: 13px;
   color: #ffbe98;
-}
-.develop-goal {
-  margin: 14px 0 8px;
-  font-size: 13px;
-  white-space: pre-wrap;
-  max-height: 20dvh;
-  overflow: auto;
 }
 .develop-files code {
   display: block;
