@@ -219,6 +219,9 @@ class Job:
                 or any(snapshot.get(key) != self.request[key] for key in ("base", "files", "goal"))):
             raise ValueError("Different draft.")
         details = {}
+        elapsed = snapshot.get("elapsedSeconds")
+        if type(elapsed) is int and 0 <= elapsed <= 0xFFFF_FFFF:
+            details["elapsedSeconds"] = elapsed
         # Full snapshots omit phases for compatibility. Focused snapshots retain the single phase.
         phases = 1 if self.request.get("focused") else 4
         task = snapshot.get("task")
@@ -232,6 +235,9 @@ class Job:
         if check in _CHECKS:
             details["checkStage"] = check
         if exit_code is None:
+            updated = snapshot.get("updated")
+            if type(updated) is int and 0 < updated <= time.time_ns() // 1_000_000 - 30_000:
+                details["workerDelayed"] = True
             if stage == "ready":
                 stage = "verifying"
             if self.stopping or stage == "stopped":

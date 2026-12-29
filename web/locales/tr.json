@@ -761,6 +761,8 @@
   "Phase": "Aşama",
   "Attempts": "Denemeler",
   "Reported tokens": "Bildirilen jetonlar",
+  "Elapsed time": "Geçen süre",
+  "No update from the worker for 30 seconds. The mission may still be running.": "İşlemden 30 saniyedir güncelleme gelmedi. Görev hâlâ çalışıyor olabilir.",
   "Fractions show how many attempts reported tokens.": "Parantez içindeki sayılar, sağlayıcının kaç deneme için jeton sayısını bildirdiğini gösterir.",
   "Review and correction attempts count toward the final phase.": "İnceleme ve düzeltme denemeleri son aşamaya dâhildir.",
   "Planner": "Planlayıcı",

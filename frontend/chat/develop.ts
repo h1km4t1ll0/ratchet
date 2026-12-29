@@ -8,36 +8,12 @@ import { h, ib } from '../controls.js'
 import { required, find, errorMessage } from '../dom.js'
 import { selectQuantity } from '../hex/event-result.js'
 import { missionForm, pinned } from './develop-form.js'
-import { developmentPanel } from './develop-panel.js'
+import { developmentPanel, headline } from './develop-panel.js'
 import { missionBookmark } from './develop-bookmark.js'
 import { advances, callLimit, canRecheck, evidence, focusedSteps, follows, matches, phases, reconnect, terminal,
   validInfo, type Scope } from './develop-status.js'
 
 const unavailable = () => tr('Mission details changed. Reopen to check the latest status.')
-
-function headline({ stage, task, checkStage, recheck, focused }: Mission) {
-  if (stage === 'ready') return tr('Rattle checks passed')
-  if (stage === 'stopped') return tr('Stopped')
-  if (stage === 'stopping') return tr('Stopping…')
-  if (stage === 'starting' && recheck) return tr('Verifying…')
-  if (stage === 'applying') return tr('Preparing the patch')
-  if (stage === 'verifying') {
-    if (focused && (checkStage === 'proof' || checkStage === 'tests')) return tr('Checking the change')
-    if (checkStage === 'proof') return tr('Rattle proof and verdict')
-    if (checkStage === 'tests') return tr('Offline engine tests')
-    if (checkStage === 'interface') return tr('Exporting Rattle interfaces')
-    if (checkStage === 'setup') return tr('Preparing Rattle inputs')
-    if (checkStage === 'prepare') return tr('Preparing the patch')
-    return tr('Checking the change')
-  }
-  if (stage === 'starting' || !task) return tr('Preparing the mission')
-  if (focused && task.reviewState === 'checking' && !task.workerCalls?.[4]) return tr('Checking the change')
-  if (task.reviewState === 'checking') return tr('Reviewing the change')
-  if (task.reviewState === 'repairing') return tr('Model review · Correction')
-  if (focused) return tr('Preparing the patch')
-  if (task.completed === 1 && task.partner === 3) return tr('Source researcher') + ' + ' + tr('Boundary researcher')
-  return [tr('Planner'), tr('Source researcher'), tr('Boundary researcher'), tr('Implementer'), tr('Preparing the patch')][task.completed]
-}
 
 function tokens({ meteredCalls: measured, reportedTokens: count, callsUsed: calls }: NonNullable<Mission['task']>) {
   if (!measured || !calls || !Number.isInteger(measured) || measured < 1 || measured > calls ||
@@ -245,6 +221,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
 
     function message(content: string, retry = false) {
       bookmark.present()
+      panel.elapsed()
       root.innerHTML = `<div role="status">${content}</div>`
       if (retry) {
         root.insertAdjacentHTML('beforeend', `<button type="button" class="secondary">${icon('refresh')}${tr('Check status')}</button>`)
@@ -418,8 +395,11 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
         if (paused) stop.innerHTML = stopLabel
         paused = false
         showMissionProgress(phases, m)
-        updateStatus(false)
-        warning.textContent = ''
+        panel.elapsed(m.elapsedSeconds)
+        const late = m.workerDelayed === true && !terminal(m) && m.stage !== 'stopping'
+        updateStatus(late)
+        const note = late ? tr('No update from the worker for 30 seconds. The mission may still be running.') : ''
+        if (warning.textContent !== note) warning.textContent = note
         if (terminal(m)) {
           const result = required('.develop-result', root)
           outcome(m, result, active, app.notice)

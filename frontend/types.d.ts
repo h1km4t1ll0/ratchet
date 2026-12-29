@@ -208,6 +208,8 @@ export interface Mission {
   canRecheck?: boolean
   verificationInterrupted?: true
   proofMemory?: true
+  elapsedSeconds?: number
+  workerDelayed?: true
   focused?: true
   recheck?: boolean
   restored?: true

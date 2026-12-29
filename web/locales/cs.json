@@ -761,6 +761,8 @@
   "Phase": "Fáze",
   "Attempts": "Pokusy",
   "Reported tokens": "Nahlášené tokeny",
+  "Elapsed time": "Uplynulý čas",
+  "No update from the worker for 30 seconds. The mission may still be running.": "Proces už 30 sekund neposlal žádnou aktualizaci. Mise možná stále běží.",
   "Fractions show how many attempts reported tokens.": "Údaje v závorkách ukazují, u kolika pokusů poskytovatel uvedl počet tokenů.",
   "Review and correction attempts count toward the final phase.": "Pokusy o kontrolu a opravu se započítávají do poslední fáze.",
   "Planner": "Plánovač",

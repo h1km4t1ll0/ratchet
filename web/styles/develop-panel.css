@@ -67,6 +67,12 @@
   background: linear-gradient(110deg, #ff884d0b, transparent 70%);
 }
 #developPanel .develop-bar .hex { height: 36px }
+#developPanel .develop-bar time {
+  color: #b7bbc4;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 #developPanel .develop-bar h2 {
   flex: 1;
   margin: 0;

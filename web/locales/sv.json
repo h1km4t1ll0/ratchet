@@ -761,6 +761,8 @@
   "Phase": "Fas",
   "Attempts": "Försök",
   "Reported tokens": "Rapporterade token",
+  "Elapsed time": "Förfluten tid",
+  "No update from the worker for 30 seconds. The mission may still be running.": "Ingen uppdatering från processen på 30 sekunder. Uppdraget kan fortfarande pågå.",
   "Fractions show how many attempts reported tokens.": "Siffrorna inom parentes visar hur många försök leverantören har rapporterat antalet token för.",
   "Review and correction attempts count toward the final phase.": "Försök att granska och rätta svaret räknas till den sista fasen.",
   "Planner": "Planerare",

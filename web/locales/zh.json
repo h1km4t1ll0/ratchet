@@ -761,6 +761,8 @@
   "Phase": "阶段",
   "Attempts": "尝试次数",
   "Reported tokens": "已报告的令牌数",
+  "Elapsed time": "已用时间",
+  "No update from the worker for 30 seconds. The mission may still be running.": "工作进程已连续 30 秒未发送更新。任务可能仍在运行。",
   "Fractions show how many attempts reported tokens.": "括号内的数字表示在所有尝试中，有多少次由提供商报告了令牌数。",
   "Review and correction attempts count toward the final phase.": "复核和修正回答的尝试次数计入最后一个阶段。",
   "Planner": "任务规划员",

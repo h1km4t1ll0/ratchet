@@ -104,7 +104,8 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
     await dialog.getByText(/Start unconfirmed/).waitFor()
     assert.deepEqual(writes.splice(0), [{ ...start, focused: true }])
     await close()
-    answer = status = { ...checking, stage: 'mission', task: { ...task, completed: 0, reviewState: 'checking' } }
+    answer = status = { ...checking, stage: 'mission', elapsedSeconds: 58,
+      task: { ...task, completed: 0, reviewState: 'checking' } }
     await choose()
     await submit.click()
     await stop.waitFor()
@@ -116,10 +117,15 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
     const passed = ['Saved', 'Approved', 'Passed', 'Passed']
     await milestones(dialog, ['Saved', 'Working', 'Pending', 'Pending'], pair)
     const activeStep = await dialog.locator('[aria-current=step]').elementHandle()
+    const elapsed = dialog.locator('time')
+    assert.equal(await elapsed.innerText(), '00:58')
+    assert.equal(await elapsed.getAttribute('datetime'), 'PT58S')
+    status = { ...status, elapsedSeconds: 61 }
     await page.waitForResponse(response => response.url() === base + '/api' &&
       response.request().postDataJSON().op === 'developStatus')
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     assert.ok(await activeStep.evaluate(el => el.isConnected), 'An unchanged poll replaced the active step')
+    assert.equal(await elapsed.innerText(), '01:01')
     await fits()
     assert.ok(await dialog.locator('.develop-steps').evaluate(el =>
       el.getBoundingClientRect().bottom <= document.querySelector('#develop .develop-actions').getBoundingClientRect().top))
@@ -128,15 +134,29 @@ export async function checkFocused(page, { open, close, dialog, fits, draft, typ
     assert.equal(await spend.locator('.hex-cost').count(), 1)
     assert.match(await spend.innerText(), /Implementer.*Reviewer.*1,234/s)
     await fits()
-    status = checking
+    // A worker can stop sending updates even while the bridge responds.
+    // Freeze the last sample without marking a check passed or replaying a command.
+    status = { ...checking, workerDelayed: true, elapsedSeconds: 3661 }
+    await dialog.getByText('No update from the worker for 30 seconds. The mission may still be running.').waitFor()
+    await milestones(dialog, ['Saved', 'Approved', 'Not confirmed', 'Not confirmed'], pair)
+    assert.equal(await elapsed.innerText(), '1:01:01')
+    assert.ok(await stop.isEnabled())
+    assert.ok(await spend.evaluate(el => el.open))
+    await fits()
+    status = { ...checking, elapsedSeconds: 3669 }
     await dialog.locator('[data-check=proof][aria-current=step]').waitFor()
+    assert.equal(await elapsed.innerText(), '1:01:09')
+    assert.equal(await dialog.locator('[role=alert]').innerText(), '')
     await milestones(dialog, ['Saved', 'Approved', 'Working', 'Pending'], pair)
     assert.ok(await spend.evaluate(el => el.open))
-    status = { ...checking, checkStage: 'tests' }
+    status = { ...checking, checkStage: 'tests', elapsedSeconds: '<img data-fake>' }
     await dialog.locator('[data-check=tests][aria-current=step]').waitFor()
+    assert.ok(await elapsed.isHidden())
+    assert.equal(await dialog.locator('[data-fake]').count(), 0)
     await milestones(dialog, ['Saved', 'Approved', 'Not confirmed', 'Working'], pair)
-    status = ready
+    status = { ...ready, elapsedSeconds: 90000 }
     await dialog.getByText('Rattle checks passed', { exact: true }).first().waitFor()
+    assert.equal(await elapsed.innerText(), '25:00:00')
     await milestones(dialog, passed, pair)
     assert.match(await header.innerText(), /2 \/ 4/)
     assert.equal(await dialog.locator('.develop-pr [role=region]').textContent(), ready.pr)

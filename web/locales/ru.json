@@ -761,6 +761,8 @@
   "Phase": "Этап",
   "Attempts": "Попытки",
   "Reported tokens": "Токены по данным провайдера",
+  "Elapsed time": "Прошло",
+  "No update from the worker for 30 seconds. The mission may still be running.": "От исполнителя нет обновлений уже 30 секунд. Возможно, миссия ещё выполняется.",
   "Fractions show how many attempts reported tokens.": "В скобках указано, для скольких попыток провайдер сообщил число токенов.",
   "Review and correction attempts count toward the final phase.": "Попытки проверки и исправления ответа учитываются на последнем этапе.",
   "Planner": "Планировщик",

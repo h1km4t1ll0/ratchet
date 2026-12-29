@@ -761,6 +761,8 @@
   "Phase": "Fase",
   "Attempts": "Tentativas",
   "Reported tokens": "Tokens informados",
+  "Elapsed time": "Tempo decorrido",
+  "No update from the worker for 30 seconds. The mission may still be running.": "O processo não envia atualizações há 30 segundos. A missão ainda pode estar em andamento.",
   "Fractions show how many attempts reported tokens.": "Os números entre parênteses mostram em quantas tentativas o fornecedor informou a quantidade de tokens.",
   "Review and correction attempts count toward the final phase.": "As tentativas de revisão e correção são contabilizadas na fase final.",
   "Planner": "Planejador",

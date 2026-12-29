@@ -85,6 +85,89 @@ class Restart(unittest.TestCase):
         self.assertEqual(result["pr"], (fx.run / "PR.md").read_text())
         return result
 
+    def test_worker_elapsed_advances_only_on_snapshots_and_delay_uses_host_time(self):
+        fx = self.fx
+        now = 1_800_000_000_000
+        start = 10_500_000_000
+        with patch("time.monotonic_ns", return_value=start) as elapsed, \
+                patch("time.time_ns", return_value=now * 1_000_000) as wall:
+            worker = fixtures.Progress(fx.run, GOAL, [FILE], BASE, "full")
+            elapsed.return_value = start + 999_999_999
+            worker.update("mission")
+            self.assertEqual(fx.status()["elapsedSeconds"], 0)
+            elapsed.return_value = start + 31_000_000_000
+            wall.return_value = (now + 29_999) * 1_000_000
+            self.assertNotIn("workerDelayed", fx.status())
+            wall.return_value += 1_000_000
+            late = fx.status()
+            self.assertIs(late["workerDelayed"], True)
+            self.assertEqual(late["elapsedSeconds"], 0)
+            self.assertFalse({"started", "updated"} & late.keys())
+            wall.return_value = (now - 1000) * 1_000_000
+            worker.update()
+            fresh = fx.status()
+            self.assertNotIn("workerDelayed", fresh)
+            self.assertEqual(fresh["elapsedSeconds"], 31)
+            wall.return_value += 31_000_000_000
+            fx.proc.poll.return_value = 1
+            stopped = fx.status()
+            self.assertEqual(stopped["stage"], "stopped")
+            self.assertNotIn("workerDelayed", stopped)
+
+    def test_only_bounded_worker_elapsed_and_valid_heartbeat_times_are_public(self):
+        fx = self.fx
+        worker = fixtures.Progress(fx.run, GOAL, [FILE], BASE, "full")
+        worker.update("verifying")
+        path = fx.run / "progress.json"
+        data = json.loads(path.read_text())
+        for value in (None, True, False, -1, 1.5, "12", {}, [], 2**64):
+            with self.subTest(value=value):
+                record = dict(data, updated=value, elapsedSeconds=value, workerDelayed=True)
+                save_private(path, json.dumps(record).encode())
+                state = fx.status()
+                self.assertEqual(state["stage"], "verifying")
+                self.assertFalse({"started", "updated", "elapsedSeconds", "workerDelayed"} & state.keys())
+        for updated in (0, 9_000_000_000_000):
+            record = dict(data, updated=updated, elapsedSeconds=2**32 - 1)
+            save_private(path, json.dumps(record).encode())
+            state = fx.status()
+            self.assertEqual(state["elapsedSeconds"], 2**32 - 1)
+            self.assertNotIn("workerDelayed", state)
+        save_private(path, json.dumps(dict(data, elapsedSeconds=2**32)).encode())
+        self.assertNotIn("elapsedSeconds", fx.status())
+
+    def test_recovered_duration_is_sealed_and_verification_retry_starts_at_zero(self):
+        fx = self.fx
+        fx.fail_original()
+        path = fx.run / "progress.json"
+        data = dict(json.loads(path.read_text()), elapsedSeconds=93, updated=1)
+        save_private(path, json.dumps(data).encode())
+        stopped = self.restore(fx.status())
+        self.assertEqual(stopped["elapsedSeconds"], 93)
+        self.assertNotIn("workerDelayed", stopped)
+        fx.retry()
+        self.assertNotIn("elapsedSeconds", fx.current)
+        with patch("time.monotonic_ns", return_value=500_000_000_000):
+            fx.worker()
+        fx.proc.poll.return_value = 0
+        ready = self.restore(fx.status())
+        self.assertEqual((ready["stage"], ready["elapsedSeconds"]), ("ready", 0))
+        self.assertNotIn("workerDelayed", ready)
+        path = fx.run / "progress.json"
+        save_private(path, json.dumps(dict(json.loads(path.read_text()), elapsedSeconds=1)).encode())
+        self.assertIsNone(self.pair_again())
+
+    def test_legacy_snapshot_recovery_never_invents_duration_or_delay(self):
+        fx = self.fx
+        fx.fail_original()
+        path = fx.run / "progress.json"
+        data = json.loads(path.read_text())
+        data.pop("elapsedSeconds", None)
+        save_private(path, json.dumps(dict(data, updated=1)).encode())
+        restored = self.restore(fx.status())
+        self.assertTrue(restored["canRecheck"])
+        self.assertFalse({"elapsedSeconds", "workerDelayed", "started", "updated"} & restored.keys())
+
     def test_confirmed_failure_restores_with_new_run_id(self):
         self.fx.fail_original()
         stopped = self.fx.status()

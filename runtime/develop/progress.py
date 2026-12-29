@@ -127,6 +127,7 @@ def public_task(task):
 class Progress:
     def __init__(self, run, goal, files, base, mode, *, watch_chat=False, recheck_of=None, focused=False):
         self.run = run
+        self.started_ns = time.monotonic_ns()
         self.data = dict(started=_now(), goal=goal, files=list(files), base=base, mode=mode,
                          branch="hex/" + run.name, stage="starting")
         if focused:
@@ -181,7 +182,9 @@ class Progress:
                                 break
                             self.data["chat"].append(text)
             fields.pop("chat", None)
-            self.data.update(fields, updated=_now())
+            # Freeze the worker's own duration in the same snapshot as its heartbeat.
+            elapsed = (time.monotonic_ns() - self.started_ns) // 1_000_000_000
+            self.data.update(fields, updated=_now(), elapsedSeconds=elapsed)
             try:
                 # The viewer can never read half a checkpoint. Do not retry
                 # or cancel a provider request when the display is unavailable.

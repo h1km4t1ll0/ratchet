@@ -761,6 +761,8 @@
   "Phase": "Fase",
   "Attempts": "Pogingen",
   "Reported tokens": "Gemelde tokens",
+  "Elapsed time": "Verstreken tijd",
+  "No update from the worker for 30 seconds. The mission may still be running.": "Het proces heeft al 30 seconden geen update gestuurd. De missie loopt mogelijk nog.",
   "Fractions show how many attempts reported tokens.": "De cijfers tussen haakjes geven aan voor hoeveel pogingen de provider het aantal tokens heeft gemeld.",
   "Review and correction attempts count toward the final phase.": "Pogingen om het antwoord te controleren en te corrigeren tellen mee voor de laatste fase.",
   "Planner": "Planner",

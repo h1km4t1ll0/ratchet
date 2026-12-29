@@ -1,7 +1,32 @@
+import type { Mission } from '../types.js'
 import { icon } from '../art.js'
 import { h } from '../controls.js'
 import { find, required } from '../dom.js'
 import { tr } from '../i18n.js'
+
+export function headline({ stage, task, checkStage, recheck, focused }: Mission) {
+  if (stage === 'ready') return tr('Rattle checks passed')
+  if (stage === 'stopped') return tr('Stopped')
+  if (stage === 'stopping') return tr('Stopping…')
+  if (stage === 'starting' && recheck) return tr('Verifying…')
+  if (stage === 'applying') return tr('Preparing the patch')
+  if (stage === 'verifying') {
+    if (focused && (checkStage === 'proof' || checkStage === 'tests')) return tr('Checking the change')
+    if (checkStage === 'proof') return tr('Rattle proof and verdict')
+    if (checkStage === 'tests') return tr('Offline engine tests')
+    if (checkStage === 'interface') return tr('Exporting Rattle interfaces')
+    if (checkStage === 'setup') return tr('Preparing Rattle inputs')
+    if (checkStage === 'prepare') return tr('Preparing the patch')
+    return tr('Checking the change')
+  }
+  if (stage === 'starting' || !task) return tr('Preparing the mission')
+  if (focused && task.reviewState === 'checking' && !task.workerCalls?.[4]) return tr('Checking the change')
+  if (task.reviewState === 'checking') return tr('Reviewing the change')
+  if (task.reviewState === 'repairing') return tr('Model review · Correction')
+  if (focused) return tr('Preparing the patch')
+  if (task.completed === 1 && task.partner === 3) return tr('Source researcher') + ' + ' + tr('Boundary researcher')
+  return [tr('Planner'), tr('Source researcher'), tr('Boundary researcher'), tr('Implementer'), tr('Preparing the patch')][task.completed]
+}
 
 // Move the existing watch node between layouts. Resizing must never create
 // a second status loop, replace a disclosure, submit a form or cancel a run.
@@ -43,6 +68,26 @@ export function developmentPanel(modal: HTMLDialogElement, dismissed: () => void
     return true
   }
 
+  // Only advance when the worker publishes a snapshot. Keep the clock
+  // outside the live region so a heartbeat never replaces an active step.
+  function elapsed(seconds?: number) {
+    if (!panel) return
+    const time = required<HTMLTimeElement>('.develop-bar time', panel)
+    if (seconds == null || !Number.isInteger(seconds) || seconds < 0 || seconds > 0xffffffff) {
+      time.hidden = true
+      time.textContent = ''
+      time.removeAttribute('datetime')
+      return
+    }
+    const duration = 'PT' + seconds + 'S'
+    if (time.dateTime === duration) return
+    const pad = (part: number) => String(part).padStart(2, '0')
+    const hours = Math.floor(seconds / 3600)
+    time.dateTime = duration
+    time.textContent = (hours ? hours + ':' : '') + pad(Math.floor(seconds / 60) % 60) + ':' + pad(seconds % 60)
+    time.hidden = false
+  }
+
   function dock(root: HTMLElement) {
     if (panel?.contains(root)) return
     close()
@@ -53,6 +98,7 @@ export function developmentPanel(modal: HTMLDialogElement, dismissed: () => void
     panel.innerHTML = `<header class="develop-bar">
       <span class="hex" data-pose="ready" aria-hidden="true"></span>
       <h2 id="developTitle">${h(tr('Develop with Hex'))}</h2>
+      <time hidden title="${h(tr('Elapsed time'))}"></time>
       <button type="button" data-dismiss aria-label="${h(tr('Close'))}">${icon('close', 18)}</button>
     </header>`
     required('[data-dismiss]', panel).onclick = () => close(true)
@@ -74,5 +120,5 @@ export function developmentPanel(modal: HTMLDialogElement, dismissed: () => void
     position()
   }
   const contains = (root: HTMLElement) => !!panel?.isConnected && panel.open && panel.contains(root)
-  return { dock, focus, contains, close }
+  return { dock, focus, contains, close, elapsed }
 }

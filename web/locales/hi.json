@@ -761,6 +761,8 @@
   "Phase": "चरण",
   "Attempts": "प्रयास",
   "Reported tokens": "रिपोर्ट किए गए टोकन",
+  "Elapsed time": "बीता समय",
+  "No update from the worker for 30 seconds. The mission may still be running.": "पिछले 30 सेकंड में वर्कर से कोई अपडेट नहीं मिला है। हो सकता है कि मिशन अभी भी चल रहा हो।",
   "Fractions show how many attempts reported tokens.": "कोष्ठक में दिए गए आँकड़े दिखाते हैं कि प्रोवाइडर ने कितने प्रयासों के लिए टोकन की संख्या बताई है।",
   "Review and correction attempts count toward the final phase.": "समीक्षा और सुधार के प्रयास अंतिम चरण में गिने जाते हैं।",
   "Planner": "योजनाकार",

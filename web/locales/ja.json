@@ -761,6 +761,8 @@
   "Phase": "フェーズ",
   "Attempts": "試行回数",
   "Reported tokens": "報告されたトークン数",
+  "Elapsed time": "経過時間",
+  "No update from the worker for 30 seconds. The mission may still be running.": "ワーカーからの更新が 30 秒間ありません。ミッションはまだ実行中の可能性があります。",
   "Fractions show how many attempts reported tokens.": "括弧内は、全試行のうちプロバイダーからトークン数の報告があった回数です。",
   "Review and correction attempts count toward the final phase.": "回答の確認と修正の試行回数は最終フェーズに含まれます。",
   "Planner": "計画担当",
