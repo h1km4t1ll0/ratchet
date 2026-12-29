@@ -27,10 +27,14 @@ const server = createServer(async (req, res) => {
       }
       const input = JSON.parse(body)
       if (input.model !== model || !Array.isArray(input.messages)) return fail(400)
+      // The matched driver starts a fresh relay per task. Count forwarded
+      // calls, including errors and concurrent requests, before the next await.
+      if (process.env.BENCH_MATCHED === '1' && calls >= 6) return fail(429)
+      calls++
       delete input.max_completion_tokens
       payload = JSON.stringify({ ...input, max_tokens: 512, temperature: 0, seed: 42 })
       console.log('MODEL', JSON.stringify({ bytes: Buffer.byteLength(payload), tools: Array.isArray(input.tools) ? input.tools.length : 0 }))
-      if (process.env.BENCH_USAGE === '1') meter = observeUsage(++calls)
+      if (process.env.BENCH_USAGE === '1') meter = observeUsage(calls)
     } else if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ object: 'list', data: [{ id: model, object: 'model', context_length: 65536 }] }))

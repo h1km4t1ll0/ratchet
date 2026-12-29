@@ -55,7 +55,7 @@ class LocalReply(BaseHTTPRequestHandler):
 
 class UsageEndpoint(unittest.TestCase):
     @contextmanager
-    def proxy(self, enabled=True):
+    def proxy(self, enabled=True, *, matched=False):
         script = Path(__file__).with_name("model.mjs")
         self.models, self.observations = [], []
         with tempfile.TemporaryDirectory() as work, HTTPServer(("127.0.0.1", 0), LocalReply) as server:
@@ -65,8 +65,11 @@ class UsageEndpoint(unittest.TestCase):
             thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
             env = dict(os.environ, BENCH_SOCKET=work, BENCH_MODEL_PORT=str(server.server_port))
             env.pop("BENCH_USAGE", None)
+            env.pop("BENCH_MATCHED", None)
             if enabled:
                 env["BENCH_USAGE"] = "1"
+            if matched:
+                env["BENCH_MATCHED"] = "1"
             process = subprocess.Popen(["node", str(script)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             try:
                 thread.start()
@@ -184,6 +187,21 @@ class UsageEndpoint(unittest.TestCase):
             self.post(b'data: {"usage":{"total_tokens":1}}\n\ndata: [DONE]\n\ndata: {}\n\n', kind=SSE)
             self.post(b': keep-alive\n\ndata: {"usage":\ndata: {"total_tokens":45}}\n\ndata: [DONE]\n\n',
                       kind=SSE, tokens=45)
+
+    def test_matched_budget_counts_upstream_errors_and_stops_after_six_posts(self):
+        with self.proxy(matched=True):
+            self.post(b'{"usage":{"total_tokens":42}}', tokens=42)
+            self.post(b'{"error":"private-error"}', status=503)
+            self.discovery()
+            for _ in range(4):
+                self.post(b'{"usage":{"total_tokens":7}}', tokens=7)
+            self.assertEqual(len(self.server.requests), 6)
+            payload = encode(dict(model=MODEL, messages=[dict(role="user", content="private-prompt")]))
+            for _ in range(2):
+                self.discovery()
+                with self.request("POST /v1/chat/completions", payload) as response:
+                    self.assertEqual((response.status, response.read()), (429, b"{}"))
+                self.assertEqual(len(self.server.requests), 6)
 
     def test_unset_usage_flag_preserves_existing_benchmark_output(self):
         with self.proxy(enabled=False):

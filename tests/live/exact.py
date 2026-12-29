@@ -119,9 +119,17 @@ def turns(lines):
         elif tag == "SCORE" and partial is absent:
             yield summarize(*pending, calls, row)
             pending, calls = None, []
-        elif tag == "TIMEOUT" and same(row, {"case": pending[1], "limit_seconds": 1800}):
+        elif tag == "TIMEOUT":
+            matched = {"case": pending[1], "changed": pending[2], "limit_seconds": 600}
+            legacy = same(row, {"case": pending[1], "limit_seconds": 1800})
+            socket_timeout = pending[0] == "ratchet" and any(
+                same(row, dict(matched, op=op)) for op in ("chat", "messages"))
+            if not (legacy or same(row, matched) or socket_timeout):
+                raise ValueError("Mismatched timeout")
+            if not legacy and partial is not absent and pending[0] != "reference":
+                raise ValueError("Unexpected partial report")
             diagnostic = None if partial is absent else partial
-            yield dict(summarize(*pending, calls, diagnostic, timed_out=True), limit_seconds=1800)
+            yield dict(summarize(*pending, calls, diagnostic, timed_out=True), limit_seconds=row["limit_seconds"])
             pending, calls, partial = None, [], absent
         else:
             raise ValueError("Unexpected event order")

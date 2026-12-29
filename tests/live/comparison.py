@@ -1,6 +1,7 @@
 """Freeze the shared, single-turn workspace inputs before any agent runs."""
 
 import json
+import sys
 from hashlib import sha256
 
 from cases import cases, workspace, writable
@@ -41,6 +42,26 @@ def plan():
     return rows
 
 
+def trial(agent, task, variant):
+    if agent not in AGENTS or variant not in ("", "--changed"):
+        raise ValueError("Invalid benchmark agent or variant.")
+    changed = variant == "--changed"
+    for index, row in enumerate(plan(), 1):
+        if row["case"] == task and row["changed"] == changed:
+            return dict(plan_sha256=PLAN_SHA256, pair=index, agent=agent, case=task, changed=changed,
+                        order=row["order"].index(agent) + 1, call_limit=6, limit_seconds=600)
+    raise ValueError("Task is outside the frozen comparison.")
+
+
 if __name__ == "__main__":
-    schedule = plan()
-    print(json.dumps({"plan_sha256": digest(schedule), "tasks": schedule}, ensure_ascii=False, indent=2))
+    if len(sys.argv) == 1:
+        print(json.dumps({"plan_sha256": PLAN_SHA256, "tasks": plan()}, ensure_ascii=False, indent=2))
+    elif len(sys.argv) == 4:
+        try:
+            row = trial(*sys.argv[1:])
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            raise SystemExit(2)
+        print("TRIAL", json.dumps(row), file=sys.stderr)
+    else:
+        raise SystemExit("Expected an agent, one task and a variant.")

@@ -2,6 +2,8 @@
 
 from hashlib import sha256
 from pathlib import Path
+from shutil import copyfile
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -11,6 +13,37 @@ import comparison
 
 
 class Comparison(unittest.TestCase):
+    def test_trial_links_every_agent_and_variant_to_the_frozen_order(self):
+        for pair, row in enumerate(comparison.plan(), 1):
+            for order, agent in enumerate(row["order"], 1):
+                variant = "--changed" if row["changed"] else ""
+                self.assertEqual(comparison.trial(agent, row["case"], variant), {
+                    "plan_sha256": comparison.PLAN_SHA256, "pair": pair, "order": order,
+                    "case": row["case"], "changed": row["changed"], "agent": agent,
+                    "call_limit": 6, "limit_seconds": 600,
+                })
+        for args in (("x", "invoice", ""), ("ratchet", "invoice", True),
+                     ("ratchet", "booking", ""), ("reference", "parcel", "--changed")):
+            with self.assertRaises(ValueError):
+                comparison.trial(*args)
+
+    def test_matched_input_rejected_before_provider_or_checkout(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        suite = Path(work.name) / "tests" / "live"
+        suite.mkdir(parents=True)
+        for name in ("run.sh", "comparison.py", "cases.py", "booking.py", "shares.py"):
+            copyfile(Path(__file__).with_name(name), suite / name)
+        script = suite / "run.sh"
+        for agent in ("ratchet", "reference"):
+            for args in ([], ["invoice", "incident"], ["parcel"], ["--changed", "shares"]):
+                # The invalid inputs must fail before installation or model checks.
+                result = subprocess.run(["sh", script, agent, "--matched", *args],
+                                        capture_output=True, timeout=5, text=True)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertNotIn("TRIAL", result.stderr)
+
     def test_every_planned_file_matches_the_fresh_workspace(self):
         rows = comparison.plan()
         self.assertEqual(len(rows), 30)

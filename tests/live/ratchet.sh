@@ -45,7 +45,12 @@ if [ "${2:-}" = --paired ]; then
   sh tests/live/pair-run.sh ratchet "$ns" "$dir"
   exit 0
 fi
+if test "${BENCH_MATCHED:-}" = 1; then
+  set -- sh /suite/matched.sh ratchet "$@"
+else
+  set -- python -B /suite/ratchet.py "$@"
+fi
 docker run --rm --network "container:$ns" --read-only --cap-drop=ALL \
   --user "$RATCHET_UID:$RATCHET_GID" -v "$RATCHET_WORK:/test" \
   -v "$PWD/tests/live:/suite:ro" -e RATCHET_WORK=/test -e BENCH_PORT=7000 \
-  python:3.12-slim python -B /suite/ratchet.py "$@"
+  python:3.12-slim "$@"

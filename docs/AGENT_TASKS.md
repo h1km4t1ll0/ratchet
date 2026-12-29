@@ -52,7 +52,18 @@ Run `python3 -B tests/live/comparison.py` from the checkout to print the [schedu
 
 The schedule includes all 15 single-turn file tasks that run without the Rattle program runner. Each prompt runs on the original and changed files, giving 30 distinct prompt–workspace pairs. Some prompts share files, so there are 22 distinct starting workspaces. Each agent goes first once per prompt. Use a fresh workspace for every run. Twelve inputs are read-only and eighteen allow writes.
 
-This plan has no published scores yet. The older runs above cover a different protocol. Before comparing agents, match model weights, generation settings, call limits and deadlines. The current drivers have different timeout policies. Report missing evidence separately and retain every scheduled input in the denominator. The plan covers file tasks only. Recovery and self-improvement need separate trials.
+For a new measurement, follow the [setup instructions](#reproduce) and keep the same model server and generation settings for both agents. Run one case per invocation in schedule order. For example, pair 19 uses the changed invoices.
+
+```sh
+sh tests/live/run.sh ratchet --matched --changed invoice >19-ratchet.log 2>19-ratchet.events
+sh tests/live/run.sh reference --matched --changed invoice >19-reference.log 2>19-reference.events
+```
+
+`--matched` checks the input against the plan, enables usage reporting and writes a `TRIAL` record with the plan digest, pair number, variant, expected order and limits to standard error. Keep both files per run. Check the actual run order against the schedule. The [relay](../tests/live/model.mjs) forwards at most six completion requests per invocation. Upstream errors count toward the limit. Discovery requests are free.
+
+The [shared deadline](../tests/live/matched.sh) gives each Python driver 600 seconds from startup through its final reads. Container startup is outside that window. A timeout discards any provisional score. The stopped reference driver may leave a partial snapshot for diagnosis. If the driver needs a forced kill or exits with another error, retain the failed invocation without a grade. Without `--matched`, the earlier invocation limits still apply.
+
+This plan has no published scores yet. The older runs above cover a different protocol. Report missing evidence separately and retain every scheduled input in the denominator. The plan covers file tasks only. Recovery and self-improvement need separate trials.
 
 ### Record token usage on new runs
 

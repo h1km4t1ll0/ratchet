@@ -75,6 +75,27 @@ class Scores(unittest.TestCase):
             with self.subTest(changed=changed), self.assertRaises(ValueError):
                 self.score(**changed)
 
+    def test_matched_clock_and_socket_timeouts_never_earn_a_grade(self):
+        start = "BEGIN ratchet bulletin --changed"
+        other = "BEGIN reference bulletin --changed"
+        record = {"case": "bulletin", "changed": True, "limit_seconds": 600}
+        stop = "TIMEOUT " + json.dumps(record)
+        for rows in ([start, stop], [other, stop], [other, "PARTIAL null", stop],
+                     *([start, "TIMEOUT " + json.dumps(dict(record, op=op))] for op in ("chat", "messages"))):
+            result, = turns(rows)
+            self.assertEqual(result["status"], "timeout")
+            self.assertEqual(result["limit_seconds"], 600)
+            self.assertNotIn("files", result)
+            self.assertNotIn("answered", result)
+        for agent, change in ((start, dict(changed=False)), (start, dict(changed=1)),
+                              (other, dict(op="chat")), (start, dict(op="other")),
+                              (other, dict(limit_seconds=601)), (start, dict(case="roster"))):
+            with self.assertRaises(ValueError):
+                list(turns([agent, "TIMEOUT " + json.dumps(dict(record, **change))]))
+        for rows in ([start, "PARTIAL null", stop], [other, stop, stop]):
+            with self.assertRaises(ValueError):
+                list(turns(rows))
+
     def test_no_grade_for_timeout_or_interruption(self):
         partial = {k: self.result[k] for k in ("case", "changed", "trace", "trace_ok", "snapshot")}
         request = "MODEL " + json.dumps(self.calls[0])
