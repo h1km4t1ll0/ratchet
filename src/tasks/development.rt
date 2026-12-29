@@ -39,6 +39,9 @@ fn validate(v: &Value) -> Res<()> {
     let valid = match v.field("op")? {
         "developInfo" => fields.len() == 2,
         "developStatus" | "developStop" => fields.len() == 3 && key(v.field("run")?, 32),
+        // The paired host owns the original checkpoint. A browser cannot
+        // substitute a draft path, file list, goal or verification mode.
+        "developRecheck" => fields.len() == 4 && key(v.field("run")?, 32) && confirmed(v, "confirmed"),
         "developStart" => {
             let goal = v.field("input")?;
             fields.len() == 7 && confirmed(v, "confirmed") && !goal.trim().is_empty()

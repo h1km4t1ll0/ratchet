@@ -22,6 +22,7 @@ START = dict(op="developStart", id="notes", base=BASE, token=TOKEN, files=FILES,
              input=GOAL, confirmed=True)
 STATUS = dict(op="developStatus", id="notes", run=TOKEN)
 STOP = dict(op="developStop", id="notes", run=TOKEN)
+RECHECK = dict(op="developRecheck", id="notes", run=TOKEN, confirmed=True)
 CATALOG = dict(base=BASE, token=TOKEN, files=FILES, busy=False, current=None)
 MISSION = dict(run=TOKEN, base=BASE, files=FILES, goal=GOAL, stage="starting")
 
@@ -164,11 +165,31 @@ class DevelopBridge(EngineFixture):
         self.connect()
         self.api("connection", provider="codex", model="", token="")
         for ticket in (VIEWER, OPERATOR, OTHER, ""):
-            for request in (INFO, START, STATUS, STOP):
+            for request in (INFO, START, STATUS, STOP, RECHECK):
                 with self.subTest(op=request["op"], ticket=ticket[:1]):
                     self.api(**request, ticket=ticket, reject=True)
         self.assertEqual(self.frames, [])
         self.exchange(INFO, dict(data=CATALOG))
+
+    def test_only_a_confirmed_retry_for_the_pinned_run_reaches_the_host(self):
+        self.connect()
+        missing = RECHECK.copy()
+        del missing["confirmed"]
+        invalid = [missing, dict(RECHECK, run=TOKEN[:-1]), dict(RECHECK, run="B" * 32),
+                   dict(RECHECK, id="../notes"), dict(RECHECK, files=FILES),
+                   dict(RECHECK, input=GOAL), dict(RECHECK, tenant="other"),
+                   dict(RECHECK, draft="draft-example"), dict(RECHECK, command="skip")]
+        invalid.extend(dict(RECHECK, confirmed=value) for value in (False, 1, "true", None))
+        for request in invalid:
+            with self.subTest(field=tuple(request)):
+                self.api(**request, reject=True)
+        self.assertEqual(self.frames, [])
+        # A recheck has no inference step. Provider selection can change.
+        fresh = different(TOKEN)
+        self.exchange(RECHECK, dict(data=dict(MISSION, run=fresh, recheck=True)))
+        reason = "Development mission unavailable."
+        self.assertEqual(self.exchange(RECHECK, dict(error=reason), reject=True), reason)
+        self.exchange(dict(STATUS, run=fresh), dict(data=dict(MISSION, run=fresh, recheck=True)))
 
     def test_invalid_confirmation_source_scope_and_ids_never_reach_the_host(self):
         self.connect()

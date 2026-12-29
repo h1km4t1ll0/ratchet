@@ -134,6 +134,27 @@ dialog:has(#develop) > .row:first-child {
   text-align: center;
 }
 #develop > button { margin-top: 14px }
+#develop .develop-recheck {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin: 14px 0;
+  padding: 12px;
+  background: #ff884d0b;
+  border: 1px solid #ff884d38;
+  border-radius: 12px;
+}
+#develop .develop-recheck p {
+  flex: 1 1 170px;
+  margin: 0;
+  color: #e6e1de;
+}
+#develop .develop-recheck button {
+  min-width: 0;
+  flex: 1 0 auto;
+  max-width: 100%;
+}
 .develop-head {
   display: flex;
   align-items: center;

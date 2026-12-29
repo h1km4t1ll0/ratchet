@@ -8,7 +8,7 @@ import { h } from '../controls.js'
 import { required, find, errorMessage } from '../dom.js'
 import { selectQuantity } from '../hex/event-result.js'
 
-type Scope = Pick<Mission, 'base' | 'files' | 'goal' | 'run'>
+type Scope = Pick<Mission, 'base' | 'files' | 'goal' | 'run' | 'recheck'>
 const runId = (id: string) => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id)
 const revision = (id?: string) => typeof id === 'string' && /^[a-f0-9]{40}$/.test(id)
 const stages = ['starting', 'mission', 'applying', 'verifying', 'stopping', 'stopped', 'ready']
@@ -24,6 +24,7 @@ function filesValid(files: string[]) {
 // sources with its own draft commit can be presented as a verified result.
 function matches(m: Mission, scope: Scope) {
   if (!m || !runId(m.run) || m.run !== scope.run || !revision(m.base) || m.base !== scope.base ||
+      (m.recheck !== undefined && typeof m.recheck !== 'boolean') || (m.recheck === true) !== (scope.recheck === true) ||
       !filesValid(m.files) || m.files.length !== scope.files.length || m.files.some(path => !scope.files.includes(path)) ||
       typeof m.goal !== 'string' || !m.goal.trim() || m.goal !== scope.goal || !stages.includes(m.stage)) return false
   const t = m.task
@@ -35,10 +36,21 @@ function matches(m: Mission, scope: Scope) {
     (m.diff === undefined || typeof m.diff === 'string'))
 }
 
-function headline({ stage, task, checkStage }: Mission) {
+function canRecheck(m: Mission) {
+  return m.stage === 'stopped' && m.canRecheck === true &&
+    (m.reason === 'setup' || m.reason === 'proof' || m.reason === 'tests')
+}
+
+// A retry gets a fresh host ID, never a new goal or wider source scope.
+function follows(m: Mission | null, previous: Scope): m is Mission {
+  return !!m && m.run !== previous.run && matches(m, { ...previous, run: m.run, recheck: true })
+}
+
+function headline({ stage, task, checkStage, recheck }: Mission) {
   if (stage === 'ready') return tr('Rattle checks passed')
   if (stage === 'stopped') return tr('Stopped')
   if (stage === 'stopping') return tr('Stopping…')
+  if (stage === 'starting' && recheck) return tr('Verifying…')
   if (stage === 'applying') return tr('Preparing the patch')
   if (stage === 'verifying') {
     if (checkStage === 'proof') return tr('Rattle proof and verdict')
@@ -97,8 +109,9 @@ function progress(m: Mission, tenant: string) {
       <span>${tr('Phases completed')} · ${count} / 4</span>
       ${calls == null ? '' : `<span>${tr('Model attempts')} · ${calls} / 16</span>`}
       ${m.task ? tokens(m.task) : ''}</div>
-    </div><progress aria-label="${h(tr('Phases completed'))}" max="4" value="${count}"></progress>${
-      m.stage === 'stopped' ? stopped(m, tenant) : ''}`
+    </div><progress aria-label="${h(tr('Phases completed'))}" max="4" value="${count}"></progress>
+    ${m.recheck ? `<p>${tr('Rechecking a saved change. Usage is from the original mission.')}</p>` : ''}
+    ${m.stage === 'stopped' ? stopped(m, tenant) : ''}`
 }
 
 function previewText(text: unknown, limit: number): text is string {
@@ -266,15 +279,16 @@ export function development(app: Workspace, readOnly: () => boolean) {
         <code>./ratchet codex --develop src/tasks/restart.rt</code>`, app.state.config.provider === 'codex')
     }
 
-    async function load(previous?: string, recover?: Scope) {
+    async function load(previous?: string, recover?: Scope, retry = false) {
       if (!active()) return
       message(h(tr('Checking availability…')))
+      const unknown = retry ? tr('Retry unconfirmed. Check status before trying again.') : unconfirmed
       let info: DevelopmentInfo
       try {
         info = await api('developInfo', { id })
       } catch (error) {
         if (!active()) return
-        if (recover) return message(h(unconfirmed), true)
+        if (recover) return message(h(unknown), true)
         if (error instanceof Refusal && /bridge offline|Codex disconnected/i.test(error.reason)) return setup()
         return message(h(errorMessage(error)), true)
       }
@@ -289,7 +303,7 @@ export function development(app: Workspace, readOnly: () => boolean) {
         }
         return message(h(unavailable()))
       }
-      if (recover && (!m || !matches(m, recover))) return message(h(unconfirmed), true)
+      if (recover && (retry ? !follows(m, recover) : !m || !matches(m, recover))) return message(h(unknown), true)
       // An existing job keeps its own pinned revision across Git pulls.
       // Only a new approval belongs to the current checkout.
       if (m !== null && (!m || !matches(m, m) || m.files.some(path => !info.files.includes(path))))
@@ -345,6 +359,35 @@ export function development(app: Workspace, readOnly: () => boolean) {
       paint()
     }
 
+    function offerRecheck(m: Mission, result: HTMLElement) {
+      if (!canRecheck(m)) return
+      result.insertAdjacentHTML('beforeend', `<div class="develop-recheck">
+        <p id="recheckHint">${tr('Reuse the reviewed change. No new Codex calls.')}</p>
+        <button type="button" class="primary" aria-describedby="recheckHint">
+          ${icon('refresh', 16)}${tr('Retry verification')}</button></div>`)
+      const retry = required<HTMLButtonElement>('.develop-recheck button', result)
+      retry.onclick = async event => {
+        if (!event.isTrusted || sending || retry.disabled || !root.contains(retry) || !active()) return
+        sending = retry.disabled = true
+        message(h(tr('Verifying…')))
+        try {
+          const next = await api('developRecheck', { id, run: m.run, confirmed: true })
+          if (!follows(next, m)) return load(undefined, m, true)
+          if (!active()) {
+            if (user === app.user && latest?.id === id && latest.run === m.run) remember(next)
+            return
+          }
+          watch(next)
+        } catch (error) {
+          if (!active()) return
+          if (!(error instanceof Refusal)) return load(undefined, m, true)
+          message(h(error.message), true)
+        } finally {
+          sending = false
+        }
+      }
+    }
+
     function watch(first: Mission) {
       expected = undefined
       remember(first)
@@ -367,7 +410,9 @@ export function development(app: Workspace, readOnly: () => boolean) {
         if (status.innerHTML !== html) status.innerHTML = html
         warning.textContent = ''
         if (terminal(m)) {
-          outcome(m, required('.develop-result', root), active, app.notice)
+          const result = required('.develop-result', root)
+          outcome(m, result, active, app.notice)
+          offerRecheck(m, result)
           const actions = required('.develop-actions', root)
           actions.innerHTML = `<button type="button" class="secondary">${icon('plus', 16)}${tr('New mission')}</button>`
           required('button', actions).onclick = () => load(m.run)

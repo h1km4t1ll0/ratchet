@@ -19,6 +19,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(HERE))
 
 from artifacts import DRAFT, directory, read_private
+import chat_retry
 from checkout import _CREDENTIAL, _FILE_BYTES, _PRIVATE, _SOURCE, _changes, _git, _head, _text
 from progress import public_task
 from session import mission_receipt
@@ -101,15 +102,21 @@ def worker(root, run, stream):
     if len(raw) > 32768:
         raise ValueError("Oversized development input.")
     data = json.loads(raw, object_pairs_hook=_unique)
-    if (not isinstance(data, dict) or set(data) != {"tenant", "files", "goal", "base"}
+    fields = {"tenant", "files", "goal", "base"}
+    if (not isinstance(data, dict) or set(data) not in (fields, fields | {"recheckOf", "checkpoint"})
             or not _matches(_REVISION, data["base"]) or not _goal(data["goal"]) or not _files(data["files"])
             or not DRAFT.fullmatch(run.name) or run.parent != _folder(root, data["tenant"])):
         raise ValueError("Invalid development input.")
+    if "recheckOf" in data:
+        saved = chat_retry.approved(root, run.parent, data["recheckOf"], data)
+        if run.name == saved.draft or data["checkpoint"] != chat_retry.fingerprint(saved):
+            raise ValueError("The reviewed checkpoint changed.")
+        return develop.recheck(root, run, saved.draft, watch=True, approved=saved)
     develop.propose(root, run, data["files"], data["goal"], "full",
                     mission=True, watch=True, approved_base=data["base"])
 
 
-def _checked_draft(folder, run, snapshot, diff, checked):
+def _checked_draft(folder, run, snapshot, diff, checked, original=None):
     """Only share the host's exact PR and committed patch for this approved mission."""
     import develop
     import recovery
@@ -134,11 +141,15 @@ def _checked_draft(folder, run, snapshot, diff, checked):
         metadata = dict(version=1, draft=run.name, base=base, files=files, goal=snapshot["goal"],
                         runId=receipt["task"]["runId"])
         response = read_private(folder, "response.json", 512 * 1024)
-        if read_private(folder, "recheck.json", 65536) != recovery._record(metadata, raw, response, diff):
+        proposal = develop.parse(receipt["reports"][-1])
+        if original is not None:
+            chat_retry.release(folder, run, original, receipt["task"], proposal)
+            if (raw, response, diff) != (original.mission, original.response, original.diff):
+                raise ValueError("Different rechecked receipt.")
+        elif read_private(folder, "recheck.json", 65536) != recovery._record(metadata, raw, response, diff):
             raise ValueError("Different mission checkpoint.")
         counters = public_task(receipt["task"])
         counters.pop("outline", None)
-        proposal = develop.parse(receipt["reports"][-1])
         if (checked != counters or message != (proposal["title"] + "\n").encode()
                 or any(snapshot.get(key) != proposal[key] for key in ("title", "summary"))):
             raise ValueError("Different reviewed proposal.")
@@ -156,7 +167,8 @@ def _checked_draft(folder, run, snapshot, diff, checked):
     # Reuse the full-verdict template, including evidence and source locations.
     # Never substitute a partial document or share unrelated text from the run.
     candidate = SimpleNamespace(branch=branch, base=base, files=files)
-    expected = develop._draft(candidate, tip, proposal, calls, "full", receipt).encode()
+    expected = develop._draft(candidate, tip, proposal, calls, "full", receipt,
+                              original.draft if original else None).encode()
     draft = read_private(folder, "PR.md", len(expected))
     if draft != expected:
         raise ValueError("Different local review draft.")
@@ -184,13 +196,18 @@ def _failure(folder, run, task, check):
 
 
 class Job:
-    def __init__(self, root, tenant, chat, token, base, files, goal):
+    def __init__(self, root, tenant, chat, token, base, files, goal, original=None):
         self.chat = chat
         self.request = dict(run=token, base=base, files=files.copy(), goal=goal)
         self.stopping = False
         self.result = None
+        self.original = self.checkpoint = original
+        self.consumed = False
         self.run = Path(tempfile.mkdtemp(dir=_folder(root, tenant), prefix="draft-"))
         payload = dict(tenant=tenant, goal=goal, files=files, base=base)
+        if original is not None:
+            self.request["recheck"] = True
+            payload.update(recheckOf=original.draft, checkpoint=chat_retry.fingerprint(original))
         env = {k: os.environ[k] for k in ("PATH", "HOME", "USER", "TMPDIR", "LANG", "CODEX_HOME") if k in os.environ}
         with tempfile.TemporaryFile(dir=self.run.parent) as source:
             source.write(json.dumps(payload, ensure_ascii=False).encode())
@@ -208,6 +225,7 @@ class Job:
         snapshot = json.loads(read_private(folder, "progress.json", 2 * 1024 * 1024), object_pairs_hook=_unique)
         branch = "hex/" + self.run.name
         if (not isinstance(snapshot, dict) or snapshot.get("branch") != branch or snapshot.get("mode") != "full"
+                or (snapshot.get("recheckOf") != self.original.draft if self.original else "recheckOf" in snapshot)
                 or any(snapshot.get(key) != self.request[key] for key in ("base", "files", "goal"))):
             raise ValueError("Different draft.")
         details = {}
@@ -243,7 +261,7 @@ class Job:
         diff = read_private(folder, "change.diff", 2 * 1024 * 1024)
         if not diff or snapshot.get("diff") != diff.decode():
             raise ValueError("Different diff.")
-        draft = _checked_draft(folder, self.run, snapshot, diff, checked)
+        draft = _checked_draft(folder, self.run, snapshot, diff, checked, self.original)
         details.pop("checkStage", None)
         if draft is not None:
             details["pr"] = draft
@@ -292,7 +310,7 @@ class Host:
 
     def _info(self, chat):
         base = _base(self.root, self.files)
-        current = self.job.status() if self.job and self.job.chat == chat else None
+        current = self._status() if self.job and self.job.chat == chat else None
         busy = (current["stage"] not in ("ready", "stopped") if current
                 else self.job is not None and self.job.child.poll() is None)
         now = time.monotonic()
@@ -300,6 +318,40 @@ class Host:
         token = secrets.token_hex(16)
         self.pending[chat] = token, base, now + 120
         return dict(base=base, files=list(self.files), busy=busy, token=token, current=current)
+
+    def _status(self):
+        job = self.job
+        state = job.status()
+        if (state["stage"] != "stopped" or state["reason"] not in chat_retry.STAGES
+                or job.stopping or job.consumed or job.child.poll() != 1
+                or not set(job.request["files"]).issubset(self.files)):
+            return state
+        try:
+            parent = _folder(self.root, self.tenant)
+            origin = job.original.draft if job.original else job.run.name
+            saved = chat_retry.approved(self.root, parent, origin, job.request,
+                                        current=job.run, reason=state["reason"])
+            if job.checkpoint is not None and job.checkpoint != saved:
+                return state
+            job.checkpoint = saved
+            return dict(state, canRecheck=True)
+        except (ValueError, RuntimeError, OSError):
+            return state
+
+    def _recheck(self, chat, request, expires):
+        job = self.job
+        if (not job or set(request) != {"op", "id", "run", "confirmed"} or request["confirmed"] is not True
+                or chat != job.chat or request["run"] != job.request["run"]
+                or not self._status().get("canRecheck") or self.job is not job or job.consumed
+                or time.time_ns() // 1_000_000 >= expires):
+            raise Refused("Verification retry unavailable.")
+        # Consume before spawning. A lost response must never submit the same check twice.
+        job.consumed = True
+        self.pending.pop(chat, None)
+        saved = job.checkpoint
+        self.job = Job(self.root, self.tenant, chat, secrets.token_hex(16),
+                       saved.base, saved.files, saved.goal, original=saved)
+        return self._status()
 
     def _start(self, chat, request, expires):
         approval = self.pending.get(chat)
@@ -317,7 +369,7 @@ class Host:
                 or time.time_ns() // 1_000_000 >= expires):
             raise Refused("Review the current source revision and confirm again.")
         self.job = Job(self.root, self.tenant, chat, approval[0], approval[1], files, request["input"])
-        return self.job.status()
+        return self._status()
 
     def _request(self, request, expires):
         if not isinstance(request, dict) or not _matches(_ID, request.get("id")):
@@ -327,11 +379,13 @@ class Host:
             return self._info(chat)
         if op == "developStart":
             return self._start(chat, request, expires)
+        if op == "developRecheck":
+            return self._recheck(chat, request, expires)
         if (op in ("developStatus", "developStop") and set(request) == {"op", "id", "run"}
                 and self.job and self.job.chat == chat and self.job.request["run"] == request["run"]):
             if op == "developStop":
                 self.job.stop()
-            return self.job.status()
+            return self._status()
         raise Refused("Development mission unavailable.")
 
     def handle(self, frame):
@@ -386,5 +440,7 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         worker(HERE.parents[1], Path.cwd(), sys.stdin.buffer)
-    except (KeyboardInterrupt, ValueError, OSError, RuntimeError):
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except (ValueError, OSError, RuntimeError):
         sys.exit(1)

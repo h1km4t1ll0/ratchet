@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { base, checkpoint, state } from './fixture.mjs'
+import { checkRecheck } from './develop-recheck.mjs'
 
 export async function checkDevelop(page) {
   const size = page.viewportSize()
@@ -380,6 +381,8 @@ export async function checkDevelop(page) {
     await close()
     await page.goto(base + '/#/chats/' + id)
     await page.waitForFunction(value => document.querySelector('#compose textarea')?.value === value, typed)
+    assert.deepEqual(changes, [])
+    await checkRecheck(page, { id, info, result, open, close, fits, dialog, draft, shortcut })
     assert.deepEqual(changes, [])
     model.config.provider = 'offline'
     info.current = null

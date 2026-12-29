@@ -205,6 +205,8 @@ export interface Mission {
   stage: 'starting' | 'mission' | 'applying' | 'verifying' | 'stopping' | 'stopped' | 'ready'
   reason?: 'cancelled' | 'setup' | 'proof' | 'tests' | 'review' | 'interrupted'
   log?: string
+  canRecheck?: boolean
+  recheck?: boolean
   task?: Pick<BackgroundTask, 'completed' | 'reviewState' | 'partner' | 'callsUsed' | 'callLimit' |
     'meteredCalls' | 'reportedTokens' | 'workerCalls' | 'staged' | 'phaseUsage'>
   checkStage?: 'prepare' | 'setup' | 'interface' | 'proof' | 'tests'
@@ -233,6 +235,7 @@ export interface Results {
   taskStatus: BackgroundTask | null
   developInfo: DevelopmentInfo
   developStart: Mission
+  developRecheck: Mission
   developStatus: Mission
   developStop: Mission
   localTask: boolean

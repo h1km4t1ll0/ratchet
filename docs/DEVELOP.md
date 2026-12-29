@@ -32,7 +32,13 @@ On the Compose host, start Ratchet and choose which committed Rattle files this 
 
 If a mission stops before verification finishes, the dialog distinguishes cancellation, rejected review, setup, proof, test failures and interruption. For a failed proof, inspect the displayed `checks.log` on the host. Compiler output can include source text and stays private. The previous attempt can still count toward your Codex allowance.
 
-The bridge accepts one mission at a time. Each confirmation expires after two minutes or a change of revision. If a start reply is lost, check status in the original chat before starting another mission. Only the latest run is available through that pairing. Disconnecting the bridge stops an active worker. Private draft files remain on the host.
+### Retry verification without spending more calls
+
+After fixing a setup, proof environment or test infrastructure issue, choose **Retry verification** in the original chat. Hex reconstructs the reviewed change in a fresh checkout, checks the exact diff, then runs the full Rattle theorem, executable verdict and offline tests again. The displayed model usage belongs to the original mission. A retry uses local resources and makes no new Codex calls.
+
+The button requires the same active host pairing, tenant, chat, source revision and intact approval records. It applies only to the latest eligible failure. A cancelled mission or a rejected review needs a new decision. If the reply is lost, choose **Check status** before trying again. A new verification has its own run ID. The host rejects a second request for the previous ID.
+
+The bridge accepts one mission at a time. Each new mission's start confirmation expires after two minutes or a change of revision. If a start reply is lost, check status in the original chat before starting another mission. Only the latest run is available through that pairing. Disconnecting the bridge stops an active worker. Private draft files remain on the host.
 
 ## Give the change a research and review pass
 

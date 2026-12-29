@@ -297,7 +297,9 @@ pub fn dispatch_to(v: &Value, out: &mut http::Live) -> Res<String> {
             return Ok("true".to_string());
         }
         "state" => return state(),
-        "developInfo" | "developStart" | "developStatus" | "developStop" => return crate::tasks::development::request(v),
+        "developInfo" | "developStart" | "developStatus" | "developStop" | "developRecheck" => {
+            return crate::tasks::development::request(v);
+        }
         "taskStart" => return crate::tasks::start(v),
         "taskStop" => return crate::tasks::stop(v),
         "taskResume" => return crate::tasks::resume(v),

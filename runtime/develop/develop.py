@@ -255,9 +255,14 @@ def _prepare(root, run, candidate, sources, task, prompt, mode, mission, progres
     _finish(root, candidate, proposal, mode, progress, evidence)
 
 
-def recheck(root, run, original, watch=False, watch_chat=False):
+def recheck(root, run, original, watch=False, watch_chat=False, *, approved=None):
     """Rebuild the exact proposed change from HEAD without opening a session."""
-    saved = recovery.load(root, original)
+    if approved is None:
+        saved = recovery.load(root, original)
+    else:
+        saved = recovery.load_at(run.parent, original)
+        if saved != approved:
+            raise ValueError("The approved development checkpoint changed.")
     candidate = Checkout(root, run, saved.files)
     if candidate.base != saved.base:
         raise ValueError("HEAD changed. Recheck in a checkout of the original revision.")

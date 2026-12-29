@@ -70,7 +70,7 @@ class Evidence:
         try:
             candidate.check_base()
             if saved is not None:
-                return saved.draft if load(root, saved.draft) == saved else None
+                return saved.draft if load_at(self.run.parent, saved.draft) == saved else None
             if "recheck.json" in self._files and DRAFT.fullmatch(self.run.name):
                 self.check()
                 return self.run.name
@@ -102,10 +102,15 @@ class SavedMission:
 
 
 def load(root, draft):
+    return load_at(root.absolute() / "build/develop", draft)
+
+
+def load_at(parent, draft):
+    """Read one exact draft under the directory selected by the trusted host."""
     if not isinstance(draft, str) or not DRAFT.fullmatch(draft):
         raise ValueError("Choose a draft directory name, such as draft-example.")
     try:
-        with directory(root.absolute() / "build/develop" / draft) as folder:
+        with directory(parent.absolute() / draft) as folder:
             raw = read_private(folder, "recheck.json", 64 * 1024)
             mission = read_private(folder, "mission.json", 2 * 1024 * 1024)
             response = read_private(folder, "response.json", 512 * 1024)
