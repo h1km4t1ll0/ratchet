@@ -295,10 +295,9 @@ impl Attempt {
     }
 
     #[unconfined]
-    pub fn record(&self, tokens: u64) -> Res<()> {
-        // An impossible usage counter is unknown, just like missing usage.
-        // 480 bounded reports also fit exactly in a browser number.
-        if tokens > u32::MAX as u64 { return Ok(()); }
+    pub fn record(&self, count: u32) -> Res<()> {
+        // Even 480 maximal reports fit exactly in a browser number.
+        let tokens = count as u64;
         let _control = control()?;
         let mut task = current()?;
         if !task.active || !task.live() || !self.matches(&task) { return Err(STALE.to_string()); }

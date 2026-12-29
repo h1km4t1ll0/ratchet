@@ -309,8 +309,11 @@ pub fn complete_with_effort(messages: &str, effort: &str, out: &mut Live, tools:
     };
     let elapsed = start.elapsed().as_millis() as u64;
     let response = result.and_then(|raw| json::parse(&raw));
-    let tokens = response.as_ref().ok().and_then(|v| v.get("usage").ok())
+    let reported = response.as_ref().ok().and_then(|v| v.get("usage").ok())
         .and_then(|v| v.get("total_tokens").ok()).and_then(|n| n.number().ok());
+    // Validate once for both the task receipt and the workspace statistics.
+    // A provider can report zero, omit usage or return an impossible count.
+    let tokens = reported.and_then(|n| if n <= u32::MAX as u64 { Some(n as u32) } else { None });
     if let (Some(attempt), Some(count)) = (task, tokens) { attempt.record(count)?; }
     let token_count = tokens.map(|n| n.to_string()).unwrap_or("null".to_string());
     let ok = response.as_ref().ok().and_then(|v| v.get("choices").ok()).is_some();

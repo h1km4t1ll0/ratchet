@@ -77,6 +77,19 @@ class TaskUsage(UsageChecks, restart.RestartFixture):
         self.wait_for("completed")
         self.assert_current(usage(1, 1, 29), UNMETERED, usage(1, 1, 0), UNMETERED)
         self.assertEqual(len(self.db.requests), 4)
+        self.assertEqual([json.loads(line)["tokens"] for line in self.rows["usage"].splitlines()],
+                         [29, None, 0, None])
+
+    def test_statistics_and_task_usage_share_the_inclusive_report_limit(self):
+        limit = 2**32 - 1
+        self.db.tokens = {1: limit, 2: limit + 1}
+        self.answer(restart.FIRST)
+        self.answer(restart.FINAL)
+        self.api("taskStart", **CHAT, callLimit=2)
+        self.wait_for("completed")
+        self.assert_current(usage(1, 1, limit), UNMETERED)
+        self.assertEqual([json.loads(line)["tokens"] for line in self.rows["usage"].splitlines()],
+                         [limit, None])
 
     def test_parent_and_delegate_calls_share_the_research_phase(self):
         self.db.settings.update(steps="6", tools="delegate,list,read")
