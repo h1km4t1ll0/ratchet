@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict'
+import { base } from './fixture.mjs'
+
+// A viewport resize can fire the media-query change after Playwright
+// returns. Measure the settled layout, never a sheet still sliding in.
+export async function checkFit(page, dialog) {
+  const { width, height } = page.viewportSize()
+  const mode = width < 1100 ? ':modal' : ':not(:modal)'
+  await page.locator('#modal[open], #developPanel[open]' + mode).waitFor()
+  const overflow = await dialog.evaluate(async el => {
+    await Promise.all(el.getAnimations().map(animation => animation.finished))
+    const box = el.getBoundingClientRect()
+    const { scrollWidth, clientWidth } = el
+    const content = el.querySelector('#develop').scrollWidth
+    if (box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight &&
+        scrollWidth <= clientWidth && content <= clientWidth) return null
+    return { box: box.toJSON(), scrollWidth, clientWidth, content }
+  })
+  assert.equal(overflow, null, 'development view should fit at ' + width + '×' + height)
+}
+
+// Keep a real status request pending while crossing the layout breakpoint.
+// The same mission and composer must survive each move without a new lookup.
+export async function checkPanel(page, fixture) {
+  const { id, info, reads, changes, startRequest, delayStatus, draft, open, choose, submit, fits } = fixture
+  const size = page.viewportSize()
+  const panel = page.locator('#view dialog#developPanel[open]')
+  const stop = panel.getByRole('button', { name: 'Stop', exact: true })
+  const modal = page.locator('#modal[open]')
+  const typed = 'Leave this question in the composer'
+  const before = reads.length
+  const lookup = { op: 'developInfo', id }
+  const status = { op: 'developStatus', id, run: info.token }
+  const polling = req => req.url() === base + '/api' && req.postDataJSON().op === 'developStatus'
+
+  await open()
+  await choose()
+  assert.ok(await modal.evaluate(el => el.matches(':modal')))
+  assert.equal(await panel.count(), 0)
+  const content = await modal.locator('#develop').elementHandle()
+  const layout = async (width, height = 680) => {
+    await page.setViewportSize({ width, height })
+    await fits()
+    assert.equal(await modal.count(), 0)
+    assert.equal(await page.locator('#develop').count(), 1)
+    assert.ok(await content.evaluate(el => el.isConnected && el.closest('#developPanel') !== null))
+    await stop.waitFor()
+    if (width >= 1100) {
+      assert.ok(await panel.evaluate(el => {
+        const bounds = el.getBoundingClientRect()
+        return ['#feed', '#compose'].every(selector => {
+          const item = document.querySelector(selector)
+          const box = item.getBoundingClientRect()
+          return !item.closest('[inert]') && box.width > 0 && box.height > 0 && box.right <= bounds.left + 1
+        })
+      }), 'the panel must sit to the right of both the feed and composer')
+      assert.ok(await page.locator('#feed').evaluate(feed => {
+        const bounds = feed.getBoundingClientRect()
+        const items = feed.querySelectorAll('.greeting h1, .suggestions button')
+        return items.length > 1 && Array.from(items).every(item => {
+          const box = item.getBoundingClientRect()
+          return box.width > 0 && box.left >= bounds.left - 1 && box.right <= bounds.right + 1
+        })
+      }), 'the welcome headline and shortcuts must fit horizontally within the chat at ' + width + '×' + height)
+      assert.ok(await draft.isEditable())
+      await draft.click()
+    }
+  }
+
+  const release = delayStatus()
+  let original
+  try {
+    const [request] = await Promise.all([page.waitForRequest(polling), submit.click()])
+    original = info.current
+    assert.equal(await panel.count(), 1, 'a live mission should dock in the chat after approval')
+    await layout(size.width, size.height)
+    await draft.fill(typed)
+    await draft.press('Escape')
+    assert.ok(await panel.isVisible(), 'Escape in the composer must leave the panel open')
+    for (const [width, height] of [[1099], [320], [1100, 800], [390], [1100], [size.width]]) {
+      await layout(width, height)
+      assert.equal(await draft.inputValue(), typed)
+    }
+    // This exceeds the normal 1.2 s poll interval. A second loop would
+    // contact the host even though the first request is still in flight.
+    await assert.rejects(page.waitForRequest(polling, { timeout: 1500 }), { name: 'TimeoutError' })
+    assert.deepEqual(reads.slice(before), [lookup, status])
+    assert.deepEqual(changes, [startRequest()])
+    info.current = { ...original, stage: 'verifying', checkStage: 'proof' }
+    release()
+    await (await request.response()).finished()
+    await panel.getByText('Rattle proof and verdict', { exact: true }).first().waitFor()
+    assert.deepEqual(reads.slice(before), [lookup, status, status])
+    assert.equal(await draft.inputValue(), typed)
+    await stop.press('Escape')
+    await panel.waitFor({ state: 'hidden' })
+    assert.equal(await modal.count(), 0)
+    await draft.click()
+    assert.equal(await draft.inputValue(), typed)
+
+    await page.setViewportSize({ width: 320, height: 640 })
+    await open()
+    await page.locator('#developPanel:modal').waitFor()
+    await stop.waitFor()
+    await fits()
+    await panel.getByRole('button', { name: 'Close', exact: true }).click()
+    await panel.waitFor({ state: 'hidden' })
+    await draft.click()
+    assert.equal(await draft.inputValue(), typed)
+    await draft.fill('')
+    assert.deepEqual(changes, [startRequest()])
+    console.log('PASS  live Hex panel docks beside chat, keeps one poller on resize and preserves unsent drafts')
+  } finally {
+    release()
+    if (original) info.current = original
+    await page.setViewportSize(size)
+  }
+}

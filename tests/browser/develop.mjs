@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { base, checkpoint, state } from './fixture.mjs'
 import { checkRecheck } from './develop-recheck.mjs'
 import { checkBookmark } from './develop-bookmark.mjs'
+import { checkFit, checkPanel } from './develop-panel.mjs'
+import { checkPanelActions } from './develop-interactions.mjs'
 import { checkBridgeCommand, checkBridgePicker, checkConnected } from './develop-setup.mjs'
 
 export async function checkDevelop(page) {
@@ -63,7 +65,7 @@ export async function checkDevelop(page) {
   const draft = page.locator('#compose textarea')
   const menu = page.locator('[data-act=quickCommands]')
   const action = page.locator('#quick [data-act=develop]')
-  const dialog = page.locator('#modal[open]')
+  const dialog = page.locator('#modal[open], #developPanel[open]')
   const text = dialog.locator('textarea')
   const check = dialog.getByRole('checkbox', { name: file })
   const button = name => dialog.getByRole('button', { name, exact: true })
@@ -74,14 +76,11 @@ export async function checkDevelop(page) {
     await dialog.getByText('Develop with Hex', { exact: true }).waitFor()
   }
   const close = async () => {
+    if (await page.locator('#developPanel[open]').count()) await dialog.getByRole('button').first().focus()
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
   }
-  const fits = async () => assert.ok(await dialog.evaluate(el => {
-    const box = el.getBoundingClientRect()
-    return box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight &&
-      el.scrollWidth <= el.clientWidth && el.querySelector('#develop').scrollWidth <= el.clientWidth
-  }))
+  const fits = () => checkFit(page, dialog)
   const reload = async () => {
     await checkpoint(page)
     await page.reload()
@@ -174,11 +173,7 @@ export async function checkDevelop(page) {
     assert.equal(await shortcut.count(), 0)
     await draft.fill('')
     start = 'normal'
-    await open()
-    await choose()
-    await submit.click()
-    await button('Stop').waitFor()
-    await close()
+    await checkPanel(page, { id, info, reads, changes, startRequest, delayStatus, draft, open, choose, submit, fits })
     await checkBookmark(page, { id, other, info, user, reads, changes, ready, open, close, reload, draft, shortcut, dialog, fits })
     for (const width of [1280, 320]) {
       await page.setViewportSize({ width, height: 680 })
@@ -457,7 +452,13 @@ export async function checkDevelop(page) {
     await close()
     disconnected = false
     await failure('proof', log, proof)
-    assert.deepEqual(changes, [{ op: 'developStop', id, run: info.token }])
+    assert.deepEqual(changes.splice(0), [{ op: 'developStop', id, run: info.token }])
+    user.tenant = 'default'
+    Object.assign(model.config, { provider: 'codex', model: 'Codex' })
+    info.current = null
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await reload()
+    await checkPanelActions(page, { id, info, changes, draft, open, close, ready, dialog })
     console.log('PASS  scoped Hex missions require explicit consent, preserve chat, recover starts and reject stale results')
   } finally {
     await page.unroute(base + '/api', handler)

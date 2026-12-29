@@ -95,7 +95,7 @@ function keepDisclosures(current: Element, next: Element, feed: HTMLElement) {
 }
 
 export function workspaceView(app: Workspace, { drafts, isChecking, bind, repaint }: View) {
-  const { togglePanel, syncPanel } = taskPanel(app)
+  const { togglePanel, syncPanel, closeTaskPanel } = taskPanel(app)
   // Only announce a run observed in this tab under this login. Keep no chat content.
   let watched: { user: Workspace['user']; id: string; runId: string } | undefined
   let rendered: { user: Workspace['user']; id: string } | undefined
@@ -208,7 +208,7 @@ export function workspaceView(app: Workspace, { drafts, isChecking, bind, repain
       document.querySelectorAll('[data-act="run"],[data-act="new"]').forEach((x) => x.remove())
     }
   }
-  return { thread, chrome, restrict, holdEditor, togglePanel, syncPanel }
+  return { thread, chrome, restrict, holdEditor, togglePanel, syncPanel, closeTaskPanel }
 }
 
 export function enterPage() {

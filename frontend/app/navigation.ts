@@ -77,7 +77,7 @@ function bindSidebar(app: Workspace, action: Action) {
   sync()
 
   document.addEventListener('keydown', e => {
-    if (e.defaultPrevented || e.isComposing || app.modal.open || classes.contains('locked')) return
+    if (e.defaultPrevented || e.isComposing || app.modal.open || $('#developPanel:modal') || classes.contains('locked')) return
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === 'KeyB') {
       if (e.target instanceof HTMLElement && e.target.isContentEditable) return
       e.preventDefault()

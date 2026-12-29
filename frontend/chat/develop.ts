@@ -7,6 +7,7 @@ import { icon } from '../art.js'
 import { h, ib } from '../controls.js'
 import { required, find, errorMessage } from '../dom.js'
 import { selectQuantity } from '../hex/event-result.js'
+import { developmentPanel } from './develop-panel.js'
 import { missionBookmark, runId } from './develop-bookmark.js'
 
 type Scope = Pick<Mission, 'base' | 'files' | 'goal' | 'run' | 'recheck'>
@@ -229,7 +230,9 @@ function choices(info: DevelopmentInfo) {
       ${icon('play', 16)}${tr('Start mission')}</button></div>`
 }
 
-export function development(app: Workspace, readOnly: () => boolean, chooseCodex: (selected: () => void) => void) {
+export function development(app: Workspace, readOnly: () => boolean, chooseCodex: (selected: () => void) => void,
+    leaveTask: () => void) {
+  const panel = developmentPanel(app.modal)
   const bookmark = missionBookmark(app, readOnly, open)
 
   // Dismissing a dialog cannot withdraw an already sent start. Reopening
@@ -242,11 +245,19 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
     const allowed = () => app.user === user && user?.authenticated && user.role === 'admin' && !readOnly() &&
       !document.body.classList.contains('locked') && app.page === 'chat' && app.chatId === id &&
       hash === location.hash && !!composer?.isConnected && !composer.closest('[inert]')
-    if (!composer || !allowed() || modal.open) return
+    if (!composer || !allowed() || modal.open || panel.focus()) return
     const draft = composer.value
-    app.dialog(tr('Develop with Hex'), '<section id="develop"></section>')
-    const root = required('#develop', modal)
-    const active = () => modal.open && modal.contains(root) && allowed()
+    leaveTask()
+    const root = document.createElement('section')
+    root.id = 'develop'
+    if (expected) {
+      modal.querySelector('#develop')?.remove()
+      panel.dock(root)
+    } else {
+      app.dialog(tr('Develop with Hex'), '')
+      modal.append(root)
+    }
+    const active = () => allowed() && ((modal.open && modal.contains(root)) || panel.contains(root))
     const unconfirmed = tr('Start unconfirmed. Check status before trying again.')
 
     function message(content: string, retry = false) {
@@ -390,6 +401,8 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
 
     function watch(first: Mission) {
       expected = undefined
+      panel.dock(root)
+      root.scrollTop = 0
       bookmark.remember(id, first.restoredFrom ?? first.run)
       root.innerHTML = `<div role="status"></div><div class="develop-warning" role="alert"></div>
         <div class="hex-progress"></div>
@@ -415,7 +428,11 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
           offerRecheck(m, result)
           const actions = required('.develop-actions', root)
           actions.innerHTML = `<button type="button" class="secondary">${icon('plus', 16)}${tr('New mission')}</button>`
-          required('button', actions).onclick = () => load(m.run)
+          required('button', actions).onclick = () => {
+            if (!active() || modal.open || !root.contains(actions)) return
+            panel.close()
+            open(undefined, m.run)
+          }
           return
         }
         stop.disabled = m.stage === 'stopping'
@@ -447,5 +464,5 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
     void load(previousRun)
   }
   const { session, paint, showDevelopment } = bookmark
-  return { open: () => open(), session, paint, showDevelopment }
+  return { open: () => open(), session, paint, showDevelopment, close: panel.close, forget: bookmark.forget }
 }

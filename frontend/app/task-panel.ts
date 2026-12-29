@@ -211,5 +211,5 @@ export function taskPanel(app: Workspace) {
     syncPanel()
     position()
   }
-  return { togglePanel, syncPanel }
+  return { togglePanel, syncPanel, closeTaskPanel: () => close(false) }
 }

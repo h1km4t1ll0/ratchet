@@ -43,7 +43,7 @@ const drafts = new Map<string, string>()
 
 const api = client({
   authenticated: () => !!me?.authenticated,
-  onSessionEnd: () => missions.session(),
+  onSessionEnd: () => { missions.close(); missions.session() },
   onProgress(chat) {
     if (page === 'chat' && chat === id) thread()
   },
@@ -99,8 +99,11 @@ const reviews = reviewPlans(workspace, hex.wait, async () => {
   thread(true)
 })
 const missions = development(workspace, quick.readOnly, selected =>
-  settings.openPicker(dialog, () => modal.close(), { provider: 'codex', selected }))
-const { thread, chrome: paintChrome, restrict, holdEditor, togglePanel, syncPanel } = workspaceView(workspace, {
+  settings.openPicker(dialog, () => modal.close(), { provider: 'codex', selected }), () => {
+    quick.close()
+    closeTaskPanel()
+  })
+const { thread, chrome: paintChrome, restrict, holdEditor, togglePanel, syncPanel, closeTaskPanel } = workspaceView(workspace, {
   drafts, isChecking: () => run.checkingScript, bind: hex.bind, repaint: reviews.repaint,
 })
 function chrome() {
@@ -123,7 +126,7 @@ const run = conversation(workspace, {
 const commands: Commands = {
   develop: missions.open,
   showDevelopment: missions.showDevelopment,
-  taskPanel: () => { quick.close(); togglePanel() },
+  taskPanel: () => { quick.close(); missions.close(); togglePanel() },
   ...run.actions,
   ...skills.actions,
   ...settings.actions,
@@ -135,8 +138,8 @@ const commands: Commands = {
 function notice(text: string) {
   clearTimeout(toastTimer)
   const toast = required('#toast')
-  if (modal.open) modal.append(toast)
-  else document.body.append(toast)
+  const overlay = modal.open ? modal : $('#developPanel:modal')
+  ;(overlay ?? document.body).append(toast)
   toast.textContent = text
   toastTimer = setTimeout(() => (toast.textContent = ''), 4500)
 }
@@ -170,7 +173,7 @@ let pageData: { messages?: Message[]; members?: Members; stats?: Stats; patches?
   settingsTab = 'model'
 async function render(next = page, reset = false, destination?: string) {
   if (me.role !== 'admin' && !['chat', 'access', 'stats', 'history'].includes(next)) next = 'history'
-  if (next !== page || reset) quick.close()
+  if (next !== page || reset) { quick.close(); missions.close() }
   const n = ++renderId,
     same = page === next && !reset,
     origin = id,
@@ -285,7 +288,10 @@ function paint(same: boolean, y: number) {
   restrict()
 }
 async function action(a: string, k = '', btn?: HTMLButtonElement) {
-  if (btn && quick.click(a, k, btn)) return
+  if (btn && quick.click(a, k, btn)) {
+    if (a === 'setMode' && quick.readOnly()) missions.close()
+    return
+  }
   if (a === 'copyLink') {
     await navigator.clipboard.writeText(new URL(k, location.href).href)
     return notice(tr('Link copied'))
@@ -338,7 +344,9 @@ async function action(a: string, k = '', btn?: HTMLButtonElement) {
     await api(a, k ? { id: k } : {})
     if (a === 'deleteChat') {
       drafts.delete(k)
+      missions.forget(k)
       if (k === id) {
+        missions.close()
         id = crypto.randomUUID()
         quick.reset()
         draft = ''
@@ -402,6 +410,7 @@ async function form(f: HTMLFormElement) {
 // Repaint from memory. Don't resend chat requests or reset one-shot permissions.
 function redrawLanguage() {
   quick.close()
+  missions.close()
   const view = required('#view')
   const y = view.querySelector('.scroll')?.scrollTop || 0
   // The editor is inserted after rendering. Exclude its fields and details

@@ -9,10 +9,11 @@ import { find as $ } from '../dom.js'
 // Poll approvals during a run and due reports only while idle.
 export function watch(app: Workspace, redraw: () => void) {
   const { api, dialog, modal, notice, render } = app
+  const reviewing = () => modal.open || !!$('#developPanel:modal')
   const deciding = new Set<string>()
   let polling = false
   setInterval(async () => {
-    if (polling || !app.user?.authenticated || modal.open || !(app.pending || (app.state?.busy && !taskActive(app.state.task)))) return
+    if (polling || !app.user?.authenticated || reviewing() || !(app.pending || (app.state?.busy && !taskActive(app.state.task)))) return
     polling = true
     try {
       if (!app.pending && app.state.busy) {
@@ -24,7 +25,7 @@ export function watch(app: Workspace, redraw: () => void) {
       }
       if (app.user.role !== 'admin') return
       const req = await api('approval')
-      if (!req || modal.open || deciding.has(req.id) || !(app.pending || app.state?.busy)) return
+      if (!req || reviewing() || deciding.has(req.id) || !(app.pending || app.state?.busy)) return
       const { id } = req
       dialog(
         tr('Allow action?'),

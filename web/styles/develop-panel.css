@@ -1,0 +1,252 @@
+/* Keep the feed and composer in the first column. The welcome screen
+   already places them on a five-row subgrid, so only change its columns. */
+@media (min-width: 1100px) {
+  #view:has(> #developPanel[open]) {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  #view:has(> #developPanel[open]):has(> #feed) {
+    grid-template-columns: minmax(0, 1fr) clamp(350px, 30vw, 450px);
+  }
+  #view:has(> #developPanel[open]) > :is(#feed, #compose) {
+    grid-column: 1;
+    min-width: 0;
+  }
+  #view > #developPanel[open] {
+    grid-area: 1 / 2 / -1 / 3;
+    position: sticky;
+    top: 0;
+  }
+}
+
+#developPanel { --signal: #ff9a65 }
+#view > #developPanel[open] {
+  --side: clamp(16px, 1.5vw, 24px);
+  --surface: #151619;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  border: none;
+  border-left: 1px solid #ffffff16;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--surface);
+}
+#view > #developPanel:modal {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(100%, 456px);
+  height: 100dvh;
+  max-height: 100dvh;
+  box-shadow: -16px 0 60px #0005;
+}
+#developPanel::backdrop { background: #090a0d99; backdrop-filter: blur(2px) }
+@media (max-width: 540px) {
+  #view > #developPanel:modal {
+    width: 100%;
+    border-left: none;
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  }
+}
+
+#developPanel .develop-bar {
+  height: auto;
+  min-height: 62px;
+  gap: 11px;
+  padding: max(10px, env(safe-area-inset-top)) 10px 10px var(--side);
+  border-bottom: 1px solid #ffffff12;
+  background: linear-gradient(110deg, #ff884d0b, transparent 70%);
+}
+#developPanel .develop-bar .hex { height: 36px }
+#developPanel .develop-bar h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -.025em;
+}
+#developPanel [data-dismiss] {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 11px;
+  color: #b8bbc4;
+}
+#developPanel [data-dismiss]:hover { color: white; background: #ffffff10 }
+#developPanel #develop {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0;
+  padding: 20px var(--side) 0;
+  scroll-padding-block: 12px calc(86px + env(safe-area-inset-bottom));
+}
+#developPanel #develop > * { flex: none; min-width: 0 }
+#developPanel:has(.develop-head h3.good) { --signal: var(--green) }
+#developPanel:has(.develop-result > p:only-child, .develop-warning:not(:empty)) { --signal: #cabbaf }
+#developPanel:has(.develop-head [data-pose="found"]) .develop-bar .hex { --frame: 97% }
+
+/* The header carries Hex. Keep the changing status and counters together. */
+#developPanel .develop-head { align-items: flex-start; gap: 11px }
+#developPanel .develop-head .hex {
+  width: 8px;
+  height: 8px;
+  margin: 7px 0 0 4px;
+  background: var(--signal);
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--signal) 12%, transparent);
+}
+#developPanel .develop-head .hex::before { content: none }
+#developPanel .develop-head > div {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 3px 14px;
+}
+#developPanel .develop-head h3 {
+  flex-basis: 100%;
+  font-size: 17px;
+  line-height: 1.3;
+  letter-spacing: -.02em;
+  text-wrap: pretty;
+}
+#developPanel .develop-head div > span { margin: 0; font-size: 12.5px }
+#developPanel #develop > [role=status] > progress {
+  height: 5px;
+  margin-block: 14px 18px;
+  background: #36373d;
+  mask: linear-gradient(to right, #000 calc(100% - 3px), transparent 0) 0 0 / calc(25% + .75px) 100% repeat-x;
+}
+#developPanel #develop > [role=status] > progress::-webkit-progress-value { background: var(--signal) }
+#developPanel #develop > [role=status] > progress::-moz-progress-bar { background: var(--signal) }
+#developPanel .develop-stop {
+  color: #ffd2ab;
+  font-size: 13px;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid #eead6c;
+}
+#developPanel .develop-stop code { background: #202125; color: #d5d8de }
+#developPanel #develop .develop-warning:not(:empty) { margin-top: 0 }
+
+#developPanel #develop summary { min-height: 44px; font-size: 13px }
+#developPanel #develop summary:hover { background: #ffffff06 }
+#developPanel .hex-progress summary::before {
+  content: '';
+  width: 15px;
+  height: 14px;
+  flex: none;
+  color: var(--dim);
+}
+#developPanel .hex-progress details[open] summary::before { color: var(--hot) }
+#developPanel .hex-usage summary::before {
+  background:
+    linear-gradient(currentColor 0 0) left bottom / 3px 6px no-repeat,
+    linear-gradient(currentColor 0 0) center bottom / 3px 13px no-repeat,
+    linear-gradient(currentColor 0 0) right bottom / 3px 9px no-repeat;
+}
+#developPanel .hex-roles summary::before {
+  background: repeating-linear-gradient(currentColor 0 2px, transparent 2px 6px);
+  mask: linear-gradient(to right, #000 3px, transparent 3px 5px, #000 5px);
+}
+#developPanel #develop .hex-progress details[open] > div {
+  padding-top: 12px;
+  border-top: 1px solid #ffffff12;
+}
+#developPanel .hex-roles li { gap: 9px; font-size: 13px }
+#developPanel .hex-roles li b { white-space: nowrap }
+#developPanel #develop dl {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  margin: 18px 0 14px;
+}
+#developPanel #develop dd { margin: 0 }
+#developPanel #develop dd + dt { margin-top: 8px }
+#developPanel #develop .develop-diff summary { gap: 5px 8px }
+#developPanel .develop-diff summary small { margin-right: auto }
+#developPanel #develop code {
+  font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+#developPanel .develop-goal {
+  margin: 20px 0 12px;
+  padding: 0 0 0 12px;
+  max-height: none;
+  border: none;
+  border-left: 2px solid #63666e;
+  border-radius: 0;
+  background: none;
+  color: #e8e9ed;
+  font-size: 14px;
+  line-height: 1.5;
+}
+#developPanel .develop-files code {
+  position: relative;
+  padding: 3px 0 3px 20px;
+  color: #c2c6cf;
+}
+#developPanel .develop-files code::before {
+  content: '';
+  position: absolute;
+  top: 6px;
+  left: 1px;
+  width: 10px;
+  height: 13px;
+  border: 1px solid #9397a0;
+  border-radius: 2px;
+  clip-path: polygon(0 0, 60% 0, 100% 32%, 100% 100%, 0 100%);
+  background: linear-gradient(#9397a0 0 0) right top / 4px 4px no-repeat;
+}
+#developPanel .develop-pin { margin: 16px 0 20px }
+#developPanel #develop .develop-pin code { margin-top: 3px; color: #b7bbc5 }
+
+/* The button keeps its place in the tab order and never covers the last
+   line of a long path when the body scrolls to the end. */
+#developPanel #develop .develop-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: auto calc(-1 * var(--side)) 0;
+  padding: 14px var(--side) max(16px, env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: 1px solid #ffffff14;
+}
+#developPanel .develop-actions button {
+  width: 100%;
+  min-width: 0;
+  border-radius: 11px;
+  font-size: 14px;
+}
+#developPanel .develop-result:empty ~ .develop-actions svg { color: #ffab83 }
+@media (max-width: 360px) {
+  #view > #developPanel:modal { --side: 12px }
+  #developPanel #develop code { font-size: 11.5px }
+}
+@media (max-height: 460px) {
+  #developPanel .develop-bar { min-height: 48px; padding-block: 4px }
+  #developPanel #develop { padding-top: 12px }
+  #developPanel #develop .develop-actions { padding-block: 8px max(8px, env(safe-area-inset-bottom)) }
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* The leading edge slides in without moving the native focus targets. */
+  #developPanel[open] { animation: develop-arrive .17s ease-out }
+  #developPanel:modal { animation: develop-reveal .22s cubic-bezier(.2, .75, .3, 1) }
+  @keyframes develop-arrive { from { opacity: .4 } }
+  @keyframes develop-reveal {
+    from { clip-path: inset(0 0 0 100%); opacity: .5 }
+    to { clip-path: inset(0) }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #developPanel button, #developPanel summary::after { transition: none }
+}

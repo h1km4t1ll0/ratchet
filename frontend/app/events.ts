@@ -103,6 +103,7 @@ export function listen(app: Workspace, { action, form, commandAllowed, mcpMatche
     }
   })
   document.addEventListener('keydown', (e) => {
+    if (e.target instanceof Element && e.target.closest('#developPanel:modal')) return
     if (e.key === 'Escape') document.body.classList.remove('open')
     if (!app.user?.authenticated || app.user.role === 'viewer' || modal.open) return
     if ((e.metaKey || e.ctrlKey) && e.code === 'Slash' && !e.isComposing && app.page === 'chat') {

@@ -181,6 +181,13 @@
       justify-items: center;
       overflow: visible;
     }
+    /* The welcome screen can reflow after a panel opens, without
+       a viewport resize. Keep the nested subgrid inside its own column. */
+    #view:has(> #compose) #feed > .empty {
+      justify-self: stretch;
+      min-width: 0;
+      width: 100%;
+    }
     #view:has(> #compose) .greeting { grid-row: 2 }
     #view:has(> #compose) .greeting p { margin-bottom: 20px }
     #view:has(> #compose) .empty .suggestions {
@@ -236,4 +243,17 @@
 }
 @media (max-height: 440px) {
   #feed .greeting .hex-play, .greeting::before, .greeting::after { display: none }
+}
+
+
+@media (min-width: 1100px) {
+  /* A tall draft can make the welcome rows taller than the viewport.
+     Keep the dock's sticky actions inside the visible chat area. */
+  #view:has(> #developPanel[open]) {
+    container-type: size;
+  }
+  #view > #developPanel[open]:not(:modal) {
+    align-self: start;
+    max-height: 100cqh;
+  }
 }

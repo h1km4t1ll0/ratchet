@@ -234,14 +234,14 @@
 .hex-foot button:hover { background: #ffffff14 }
 @media (min-width: 1140px) {
   /* Dock alongside the thread. When a chat task is open it owns that space. */
-  main:has(> #hexViewer:not([hidden]) [aria-expanded=true]):not(:has(#taskPanel[open])) {
+  main:has(> #hexViewer:not([hidden]) [aria-expanded=true]):not(:has(#taskPanel[open], #developPanel[open])) {
     display: grid;
     grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) clamp(324px, 26vw, 380px);
   }
-  main:has(> #hexViewer:not([hidden]) [aria-expanded=true]):not(:has(#taskPanel[open])) > #top {
+  main:has(> #hexViewer:not([hidden]) [aria-expanded=true]):not(:has(#taskPanel[open], #developPanel[open])) > #top {
     grid-area: 1 / 1 / 2 / -1;
   }
-  main:not(:has(#taskPanel[open])) > #hexViewer:not([hidden]):has([aria-expanded=true]) {
+  main:not(:has(#taskPanel[open], #developPanel[open])) > #hexViewer:not([hidden]):has([aria-expanded=true]) {
     grid-area: 2 / 2;
     display: flex;
     flex-direction: column;
@@ -250,11 +250,11 @@
     min-height: 0;
     background: radial-gradient(ellipse at 30% 0%, #ff884d0b, transparent 53%), #141518;
   }
-  main:not(:has(#taskPanel[open])) > #hexViewer:not([hidden]):has([aria-expanded=true]) + #view {
+  main:not(:has(#taskPanel[open], #developPanel[open])) > #hexViewer:not([hidden]):has([aria-expanded=true]) + #view {
     grid-area: 2 / 1;
   }
-  main:not(:has(#taskPanel[open])) #hexViewer button[aria-expanded=true] { padding-block: 19px; flex: none }
-  main:not(:has(#taskPanel[open])) #hexDetails { max-height: none }
+  main:not(:has(#taskPanel[open], #developPanel[open])) #hexViewer button[aria-expanded=true] { padding-block: 19px; flex: none }
+  main:not(:has(#taskPanel[open], #developPanel[open])) #hexDetails { max-height: none }
 }
 @media (max-width: 800px) {
   #hexViewer { --gutter: 14px }
