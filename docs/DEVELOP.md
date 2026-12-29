@@ -23,8 +23,8 @@ On the Compose host, start Ratchet and choose which committed Rattle files this 
 ./ratchet codex --develop src/tasks/restart.rt src/tasks/review.rt
 ```
 
-1. Select **Codex** in the [chat model picker](CODEX.md#connect). Type a goal in the composer, such as “Make the missing-review error explain how to retry.”
-2. Open **+ → Develop with Hex**. Review the goal, the pinned Git revision and the files. Select only the files needed for this change.
+1. Type a goal in the composer, such as “Make the missing-review error explain how to retry.” Open **+ → Develop with Hex**. If the bridge is offline, copy the example command, adjust the file paths on the host and choose **Check status**. For a named tenant, the example includes its `RATCHET_TENANT` value.
+2. If the bridge is connected and another provider is active, **Select model** opens the [model picker](CODEX.md#connect) with Codex selected. Confirm the change only if all chats and scheduled tasks in this workspace should use Codex. The dialog returns to the goal, the pinned Git revision and the available files. Select only the files needed for this change.
 3. Choose **Start mission**. Hex has up to 16 Codex calls, including independent review. The development session gets copies of the selected files and the goal. It has a separate database and no access to the tenant’s chat history.
 4. Close the dialog to keep chatting while Hex works. Choose **Hex development → Show progress** in the sidebar to return from another conversation, even if the original chat was empty. This shortcut lasts for the current page session. After a reload, reopen **Develop with Hex** in the original chat. Choose **Stop** to cancel. A stop cannot undo a model call already sent.
 5. Open **Usage by phase** for the reported token breakdown and **Phases** for the five roles. The final phase includes implementation and review.

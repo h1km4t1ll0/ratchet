@@ -36,7 +36,7 @@ export function modelSettings(app: Workspace) {
       notice(errorMessage(e))
     }
   }
-  function openPicker(show = dialog, dismiss = () => modal.close()) {
+  function openPicker(show = dialog, dismiss = () => modal.close(), target?: { provider: string; selected(): void }) {
     if (app.user.role !== 'admin') return
     if (app.state.busy || app.pending) return notice(tr('Wait for the task to complete'))
     if (!modal.open) modal.querySelector('#picker')?.remove()
@@ -44,10 +44,12 @@ export function modelSettings(app: Workspace) {
       const f = $('#picker')
       if (!f || (f.closest('dialog') && !modal.open)) return
       await api('connection', data)
+      const resume = target && f.isConnected && modal.open && target.provider === data.provider
       if (f.isConnected) dismiss()
       await render()
       notice(`${tr('Selected')} · ` + label(app.state.config))
-    })
+      if (resume && target.provider === app.state.config.provider) target.selected()
+    }, target?.provider)
   }
 
   function showPatch(text: Change, status = 'ready') {

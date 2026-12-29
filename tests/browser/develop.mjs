@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { base, checkpoint, state } from './fixture.mjs'
 import { checkRecheck } from './develop-recheck.mjs'
+import { checkBridgeCommand, checkBridgePicker, checkConnected } from './develop-setup.mjs'
 
 export async function checkDevelop(page) {
   const size = page.viewportSize()
@@ -15,7 +16,7 @@ export async function checkDevelop(page) {
   const pr = '# Local draft\n\n[Private](https://example.invalid/)\n</pre><a data-fake>Draft & "code"</a>\n'
   const info = { base: pin, token: 'c'.repeat(32), files: [file, second], busy: false, current: null }
   const model = { ...state, jobs: [], skills: [], busy: false, task: null, sessions: [],
-    config: { ...state.config, provider: 'codex', model: 'Codex' } }
+    config: { ...state.config, provider: 'offline', model: '' } }
   const user = { username: 'admin', role: 'operator', tenant: 'default', authenticated: true }
   const changes = [], reads = []
   let start, status, hold, disconnected = false
@@ -64,7 +65,6 @@ export async function checkDevelop(page) {
   const dialog = page.locator('#modal[open]')
   const text = dialog.locator('textarea')
   const check = dialog.getByRole('checkbox', { name: file })
-  const command = './ratchet codex --develop src/tasks/restart.rt'
   const button = name => dialog.getByRole('button', { name, exact: true })
   const submit = button('Start mission')
   const open = async () => {
@@ -119,11 +119,11 @@ export async function checkDevelop(page) {
     await page.locator('#quick [data-id=ask]').click()
     await draft.fill(typed)
     disconnected = true
-    await open()
-    await dialog.getByText(command).waitFor()
-    assert.equal(await submit.count(), 0)
-    await close()
+    await page.setViewportSize({ width: 320, height: 550 })
+    await checkBridgeCommand(page, { open, dialog, fits }, 'default')
     disconnected = false
+    await checkBridgePicker(page, { open, close, dialog, fits, draft, typed, model, changes })
+    await page.setViewportSize({ width: 1280, height: 800 })
     info.busy = true
     await open()
     await dialog.getByText('Another mission is running.').waitFor()
@@ -385,11 +385,11 @@ export async function checkDevelop(page) {
     await checkRecheck(page, { id, info, result, open, close, fits, dialog, draft, shortcut })
     assert.deepEqual(changes, [])
     model.config.provider = 'offline'
+    model.config.model = ''
     info.current = null
     await reload()
     await open()
-    await dialog.getByText(command).waitFor()
-    assert.equal(await submit.count(), 0)
+    await checkConnected(dialog)
     await close()
     info.current = { ...result, stage: 'mission', task: { completed: 1, callsUsed: 2, meteredCalls: 3, reportedTokens: 10 } }
     status = undefined
@@ -430,9 +430,17 @@ export async function checkDevelop(page) {
     user.tenant = 'team_A-2'
     await reload()
     assert.equal(await shortcut.count(), 0)
+    disconnected = true
+    await checkBridgeCommand(page, { open, dialog, fits }, 'team_A-2')
+    await close()
+    disconnected = false
     await failure('proof', log, proof, 'build/chat-develop/team_A-2/' + log + '/checks.log')
     user.tenant = '../wrong-tenant'
     await reload()
+    disconnected = true
+    await checkBridgeCommand(page, { open, dialog, fits }, null)
+    await close()
+    disconnected = false
     await failure('proof', log, proof)
     assert.deepEqual(changes, [{ op: 'developStop', id, run: info.token }])
     console.log('PASS  scoped Hex missions require explicit consent, preserve chat, recover starts and reject stale results')

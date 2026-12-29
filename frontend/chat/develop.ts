@@ -4,7 +4,7 @@ import { Refusal } from '../app/client.js'
 import { showMissionProgress } from '../app/hex-viewer.js'
 import { locale, tr } from '../i18n.js'
 import { icon } from '../art.js'
-import { h } from '../controls.js'
+import { h, ib } from '../controls.js'
 import { required, find, errorMessage } from '../dom.js'
 import { selectQuantity } from '../hex/event-result.js'
 
@@ -217,7 +217,7 @@ function choices(info: DevelopmentInfo) {
       ${icon('play', 16)}${tr('Start mission')}</button></div>`
 }
 
-export function development(app: Workspace, readOnly: () => boolean) {
+export function development(app: Workspace, readOnly: () => boolean, chooseCodex: (selected: () => void) => void) {
   // Dialog-only missions need a way back even when the conversation has
   // no saved messages. Keep the handle in this login, never the goal or diff.
   let latest: { user: Workspace['user']; id: string; run: string } | undefined
@@ -252,7 +252,7 @@ export function development(app: Workspace, readOnly: () => boolean) {
   // Dismissing a dialog cannot withdraw an already sent start. Reopening
   // while it is in flight offers a status read, never a second submission.
   let sending = false
-  function open(expected?: string) {
+  function open(expected?: string, previousRun?: string) {
     const { user, chatId: id, modal, api } = app
     const composer = find<HTMLTextAreaElement>('#compose textarea')
     const hash = location.hash
@@ -275,8 +275,30 @@ export function development(app: Workspace, readOnly: () => boolean) {
     }
 
     function setup() {
-      message(`<p>${tr('Select Codex as your model and run this command on the host.')}</p>
-        <code>./ratchet codex --develop src/tasks/restart.rt</code>`, app.state.config.provider === 'codex')
+      // The example runs on the host. Only a tenant accepted by the bridge
+      // may become part of a command, even when copying it as plain text.
+      const tenant = user.tenant
+      const valid = typeof tenant === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(tenant)
+      const prefix = tenant === 'default' ? '' : 'RATCHET_TENANT=' + tenant + ' '
+      const example = valid ? `<p>${tr('Run this example on the host. Replace the path with the Rattle files you want to share and leave the bridge running.')}</p>
+        <section class="snippet"><div class="row"><small class="grow">${tr('Terminal')}</small>
+        ${ib('snippet', 'copy', tr('Copy command'))}</div><pre>${h(prefix)}./ratchet codex --develop src/tasks/restart.rt</pre></section>`
+        : `<p>${h(unavailable())}</p>`
+      root.innerHTML = `<div class="develop-setup"><h3>${icon('terminal')}${tr('Connect the development bridge')}</h3>
+        ${example}<button type="button" class="secondary">${icon('refresh', 16)}${tr('Check status')}</button></div>`
+      required('.secondary', root).onclick = () => load(previousRun)
+    }
+
+    function connected(previous?: string) {
+      root.innerHTML = `<div class="develop-setup">
+        <h3 class="good">${icon('check')}${tr('The development bridge is connected.')}</h3>
+        <p>${tr('Select Codex for this workspace. The change also applies to other chats and scheduled tasks.')}</p>
+        <button type="button" class="primary">${icon('model', 16)}${tr('Select model')}</button></div>`
+      const select = required('.primary', root)
+      select.onclick = event => {
+        if (!event.isTrusted || !active() || !root.contains(select)) return
+        chooseCodex(() => { if (allowed()) open(undefined, previous) })
+      }
     }
 
     async function load(previous?: string, recover?: Scope, retry = false) {
@@ -310,8 +332,8 @@ export function development(app: Workspace, readOnly: () => boolean) {
         return message(h(unavailable()))
       if (m && (m.run !== previous || !terminal(m))) return watch(m)
       if (sending) return message(h(unconfirmed), true)
-      if (app.state.config.provider !== 'codex') return setup()
       if (info.busy) return message(h(tr('Another mission is running.')), true)
+      if (app.state.config.provider !== 'codex') return connected(previous)
       edit(info)
     }
 
@@ -330,7 +352,7 @@ export function development(app: Workspace, readOnly: () => boolean) {
         if (!active() || !root.contains(start) || start.disabled || sending) return
         const scope = { run: info.token, base: info.base, goal: goal.value.trim(), files: selected() }
         if (!scope.goal || !scope.files.length) return
-        if (app.state.config.provider !== 'codex') return setup()
+        if (app.state.config.provider !== 'codex') return connected()
         sending = start.disabled = true
         message(h(tr('Preparing the mission')))
         try {
@@ -444,7 +466,7 @@ export function development(app: Workspace, readOnly: () => boolean) {
       show(first)
     }
 
-    void load()
+    void load(previousRun)
   }
   return { open: () => open(), showDevelopment, paint }
 }
