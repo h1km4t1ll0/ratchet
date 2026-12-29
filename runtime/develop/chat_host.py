@@ -7,7 +7,6 @@ from pathlib import Path
 import re
 import secrets
 import signal
-import stat
 from subprocess import DEVNULL, Popen
 import sys
 import tempfile
@@ -177,30 +176,12 @@ def _checked_draft(folder, run, snapshot, diff, checked, original=None):
         return draft.decode()
 
 
-def _failure(folder, run, task, check):
-    """Send a fixed stage, never stderr, review text or a host-supplied path."""
-    if task.get("reviewState") == "rejected":
-        return dict(reason="review")
-    if task.get("reviewState") != "approved" or task.get("completed") != 4 or check not in ("setup", "proof", "tests"):
-        return dict(reason="interrupted")
-    # Keep path lookup local and bound to this run. No file contents cross
-    # the channel, including when a compiler message quotes the input.
-    if check == "proof" and DRAFT.fullmatch(run.name):
-        try:
-            meta = os.stat("checks.log", dir_fd=folder, follow_symlinks=False)
-        except OSError:
-            pass
-        else:
-            if stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1 and meta.st_uid == os.getuid() and not meta.st_mode & 0o077:
-                return dict(reason=check, log=run.name)
-    return dict(reason=check)
-
-
 class Job:
     def __init__(self, root, tenant, chat, token, base, files, goal, original=None, *, previous=None, resume=None):
         self.chat = chat
         self.request = dict(run=token, base=base, files=files.copy(), goal=goal)
         self.stopping = False
+        self.disconnected = resume is not None and resume.record["exit"] == 130
         self.result = None
         self.original = self.checkpoint = original
         self.consumed = False
@@ -234,6 +215,19 @@ class Job:
         if not self.stopping and self.poll() is None:
             self.child.terminate()
             self.stopping = True
+
+    def disconnect(self):
+        # A user cancellation is final. A bridge shutdown can only hand off
+        # work after the worker caught TERM and completed its own cleanup.
+        if self.child is None:
+            return False
+        if self.stopping or self.poll() is not None:
+            self.child.wait()
+            return not self.stopping
+        self.child.terminate()
+        self.disconnected = self.child.wait() == 130 and self.poll() == 130
+        self.stopping = not self.disconnected
+        return self.disconnected
 
     def _progress(self, folder, exit_code):
         snapshot = json.loads(read_private(folder, "progress.json", 2 * 1024 * 1024), object_pairs_hook=_unique)
@@ -270,7 +264,7 @@ class Job:
                 or revision == self.request["base"] or checked.get("completed") != 4
                 or checked.get("reviewState") != "approved"):
             if exit_code and stage == "stopped" and not self.stopping:
-                details.update(_failure(folder, self.run, checked, check))
+                details.update(chat_retry.failure(folder, self.run, checked, check))
             return dict(details, stage="stopped")
         diff = read_private(folder, "change.diff", 2 * 1024 * 1024)
         if not diff or snapshot.get("diff") != diff.decode():
@@ -360,13 +354,13 @@ class Host:
                 raise ValueError("The mission scope changed.")
             job.ticket.validate(state, job.checkpoint)
         elif state["stage"] == "ready" or state.get("canRecheck"):
-            job.ticket.confirm(state, job.checkpoint)
+            job.ticket.confirm(state, job.checkpoint, job.poll())
         return state
 
     def _inspect(self, job):
         state = job.status()
         if (state["stage"] != "stopped" or state["reason"] not in chat_retry.STAGES
-                or job.stopping or job.consumed or job.poll() != 1
+                or job.stopping or job.consumed or job.poll() != (130 if job.disconnected else 1)
                 or not set(job.request["files"]).issubset(self.files)):
             return state
         try:
@@ -377,6 +371,9 @@ class Host:
             if job.checkpoint is not None and job.checkpoint != saved:
                 return state
             job.checkpoint = saved
+            if job.disconnected:
+                state = dict(state, reason="interrupted", verificationInterrupted=True)
+                state.pop("log", None)
             return dict(state, canRecheck=True)
         except (ValueError, RuntimeError, OSError):
             return state
@@ -456,14 +453,11 @@ class Host:
             return dict(route, error="Could not confirm the development request.")
 
     def close(self):
-        if self.job and self.job.child is not None:
-            self.job.stop()
-            self.job.child.wait()
-            if not self.job.stopping:
-                try:
-                    self._status()
-                except (ValueError, RuntimeError, OSError):
-                    pass  # A newer host may have taken over. Never overwrite its claim.
+        if self.job and self.job.disconnect():
+            try:
+                self._status()
+            except (ValueError, RuntimeError, OSError):
+                pass  # Never overwrite a newer host's claim or offer unconfirmed evidence.
 
     async def serve(self, peer):
         while True:
@@ -477,7 +471,14 @@ class Host:
             try:
                 reply = await asyncio.shield(pending)
             except asyncio.CancelledError:
-                await pending
+                # Another signal can cancel the bridge while the executor
+                # is still launching the job or recording an explicit Stop.
+                while not pending.done():
+                    try:
+                        await asyncio.shield(pending)
+                    except asyncio.CancelledError:
+                        continue
+                pending.result()
                 raise
             peer.stdin.write(_line(reply))
             await peer.stdin.drain()

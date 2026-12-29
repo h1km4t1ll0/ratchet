@@ -2,6 +2,7 @@
 
 import json
 import os
+import stat
 
 from artifacts import DRAFT, directory, read_private
 import checkout
@@ -11,6 +12,25 @@ from session import _unique_fields
 
 
 STAGES = ("setup", "proof", "tests")
+
+
+def failure(folder, run, task, check):
+    """Send a fixed stage, never stderr, review text or a host-supplied path."""
+    if task.get("reviewState") == "rejected":
+        return dict(reason="review")
+    if task.get("reviewState") != "approved" or task.get("completed") != 4 or check not in STAGES:
+        return dict(reason="interrupted")
+    # Keep path lookup local and bound to this run. No file contents cross
+    # the channel, including when a compiler message quotes the input.
+    if check == "proof" and DRAFT.fullmatch(run.name):
+        try:
+            meta = os.stat("checks.log", dir_fd=folder, follow_symlinks=False)
+        except OSError:
+            pass
+        else:
+            if stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1 and meta.st_uid == os.getuid() and not meta.st_mode & 0o077:
+                return dict(reason=check, log=run.name)
+    return dict(reason=check)
 
 
 def fingerprint(saved):

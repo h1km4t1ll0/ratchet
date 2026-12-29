@@ -57,8 +57,10 @@ function stopReason(reason: Mission['reason']) {
   }
 }
 
-function stopped({ reason, log }: Mission, tenant: string) {
-  const label = stopReason(reason)
+function stopped({ reason, log, verificationInterrupted }: Mission, tenant: string) {
+  const label = verificationInterrupted
+    ? tr('The bridge disconnected during verification. The reviewed change is saved.')
+    : stopReason(reason)
   if (!label) return ''
   // Accept a single draft identifier. The workspace belongs to this login.
   const path = reason === 'proof' && typeof tenant === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(tenant) &&
@@ -70,7 +72,9 @@ function stopped({ reason, log }: Mission, tenant: string) {
 function progress(m: Mission, tenant: string) {
   const count = m.task?.completed ?? 0
   const calls = m.task?.callsUsed
-  const restored = m.restored ? `<p class="develop-restored">${icon('history', 15)}${h(tr('Recovered from a previous connection. Nothing was restarted.'))}</p>` : ''
+  const usage = terminal(m) ? tr('Usage is from the original mission.')
+    : tr('Rechecking a saved change. Usage is from the original mission.')
+  const restored = m.restored && !m.verificationInterrupted ? `<p class="develop-restored">${icon('history', 15)}${h(tr('Recovered from a previous connection. Nothing was restarted.'))}</p>` : ''
   return `${restored}<div class="develop-head">
     <span class="hex" aria-hidden="true" data-pose="${m.stage === 'ready' ? 'found' : 'ready'}"></span>
     <div><h3${m.stage === 'ready' ? ' class="good"' : ''}>${h(headline(m))}</h3>
@@ -78,7 +82,7 @@ function progress(m: Mission, tenant: string) {
       ${calls == null ? '' : `<span>${tr('Model attempts')} · ${calls} / 16</span>`}
       ${m.task ? tokens(m.task) : ''}</div>
     </div><progress aria-label="${h(tr('Phases completed'))}" max="4" value="${count}"></progress>
-    ${m.recheck ? `<p>${tr('Rechecking a saved change. Usage is from the original mission.')}</p>` : ''}
+    ${m.recheck ? `<p>${h(usage)}</p>` : ''}
     ${m.stage === 'stopped' ? stopped(m, tenant) : ''}`
 }
 

@@ -15,6 +15,10 @@ export async function checkRecheck(page, { id, info, result, open, close, fits, 
   const stop = dialog.getByRole('button', { name: 'Stop', exact: true })
   const offer = dialog.getByText('Reuse the reviewed change. No new Codex calls.', { exact: true })
   const reused = dialog.getByText('Rechecking a saved change. Usage is from the original mission.', { exact: true })
+  const completedUsage = async () => {
+    assert.equal(await reused.count(), 0)
+    assert.ok(await dialog.getByText('Usage is from the original mission.', { exact: true }).isVisible())
+  }
   const lost = dialog.getByText('Retry unconfirmed. Check status before trying again.', { exact: true })
   const writes = [], reads = []
   let answer
@@ -104,6 +108,7 @@ export async function checkRecheck(page, { id, info, result, open, close, fits, 
     await reused.waitFor()
     await stop.click()
     await dialog.getByText('Mission cancelled.').waitFor()
+    await completedUsage()
     assert.deepEqual(writes.splice(0), [{ op: 'developStop', id, run }])
     await close()
     answer = running
@@ -114,7 +119,7 @@ export async function checkRecheck(page, { id, info, result, open, close, fits, 
     info.current = saved
     await dialog.getByText('Rattle checks passed').waitFor()
     assert.deepEqual(reads.at(-1), { op: 'developStatus', id, run })
-    assert.ok(await reused.isVisible())
+    await completedUsage()
     assert.equal(await retry.count(), 0)
     assert.equal(await dialog.locator('pre').textContent(), saved.diff)
     assert.deepEqual(writes, [request])

@@ -11,11 +11,14 @@ export async function checkDisconnect(page, { id, info, changes, draft, open, cl
   const watching = { run: old, base: info.base, goal, files, task, stage: 'verifying', checkStage: 'proof' }
   const failed = { ...watching, run: fresh, stage: 'stopped', reason: 'proof', canRecheck: true,
     restored: true, restoredFrom: old }
+  const interrupted = { ...failed, reason: 'interrupted', verificationInterrupted: true }
+  const saved = 'The bridge disconnected during verification. The reviewed change is saved.'
   const lookup = { op: 'developInfo', id }
   const poll = { op: 'developStatus', id, run: old }
   const cancel = { op: 'developStop', id, run: old }
+  const retryRequest = { op: 'developRecheck', id, run: fresh, confirmed: true }
   const calls = []
-  let answer, refusal
+  let answer, refusal, stopped
   const handler = async route => {
     const req = route.request().postDataJSON()
     if (!req.op.startsWith('develop')) return route.fallback()
@@ -24,11 +27,21 @@ export async function checkDisconnect(page, { id, info, changes, draft, open, cl
       return route.fulfill({ json: { data: { ...info, base: answer.base, current: answer } } })
     if (req.op === 'developStatus' && refusal)
       return route.fulfill({ json: { error: 'Development request expired.' } })
+    if (req.op === 'developRecheck')
+      return route.fulfill({ json: { data: { ...watching, run: '4'.repeat(32), recheck: true } } })
+    if (req.op === 'developStop' && stopped) return route.fulfill({ json: { data: stopped } })
     return route.fulfill({ status: 503, json: {} })
   }
   const button = name => dialog.getByRole('button', { name, exact: true })
   const check = button('Check status')
   const stop = button('Stop')
+  const retry = button('Retry verification')
+  const expectSaved = async () => {
+    await dialog.getByText(saved, { exact: true }).waitFor({ timeout: 2000 })
+    assert.ok(await retry.isEnabled())
+    assert.equal(await dialog.locator('.develop-pr,.develop-diff').count(), 0)
+    assert.doesNotMatch(await dialog.innerText(), /checks\.log|Rattle checks passed|The mission was interrupted/)
+  }
   const paused = 'Live updates paused. Check the connection to resume.'
   const unconfirmed = 'Stop unconfirmed. Check the mission status before trying again.'
   const expectPaused = async (label, expected) => {
@@ -56,6 +69,7 @@ export async function checkDisconnect(page, { id, info, changes, draft, open, cl
   try {
     for (const candidate of [
       restored,
+      interrupted,
       { ...restored, restoredFrom: '3'.repeat(32) },
       { ...restored, run: old },
       { ...restored, goal: 'Replacement' },
@@ -78,6 +92,8 @@ export async function checkDisconnect(page, { id, info, changes, draft, open, cl
         await dialog.getByText('Rattle checks passed', { exact: true }).first().waitFor()
         assert.equal(await dialog.locator('.develop-pr [role=region]').textContent(), restored.pr)
         assert.equal(await dialog.locator('.develop-diff pre').textContent(), restored.diff)
+      } else if (candidate === interrupted) {
+        await expectSaved()
       } else {
         await dialog.getByText(/Mission details changed/).waitFor()
         assert.equal(await dialog.locator('.develop-pr,.develop-diff,.develop-recheck,.develop-actions').count(), 0)
@@ -85,8 +101,62 @@ export async function checkDisconnect(page, { id, info, changes, draft, open, cl
       }
       await page.clock.fastForward(60000)
       assert.deepEqual(calls, [lookup, poll, poll, lookup])
+      if (candidate === interrupted) {
+        await retry.click()
+        await stop.waitFor()
+        assert.deepEqual(calls, [lookup, poll, poll, lookup, retryRequest])
+        assert.equal(await dialog.getByText(saved).count(), 0)
+      }
       await close()
     }
+
+    // A direct lookup after a restart must validate the same recovery
+    // marker. Neither a generic interruption nor a cancellation suffices.
+    for (const checkStage of ['setup', 'tests']) {
+      calls.length = 0
+      answer = { ...interrupted, checkStage, recheck: true }
+      await open()
+      await expectSaved()
+      assert.doesNotMatch(await dialog.innerText(), /Rechecking a saved change/)
+      assert.ok(await dialog.getByText('Usage is from the original mission.', { exact: true }).isVisible())
+      await close()
+      assert.deepEqual(calls, [lookup])
+    }
+    for (const conflict of [
+      { checkStage: undefined }, { checkStage: 'unknown' }, { checkStage: 'prepare' },
+      { verificationInterrupted: undefined }, { verificationInterrupted: 'true' },
+      { restored: undefined, restoredFrom: undefined }, { canRecheck: false },
+      { reason: 'cancelled' }, { reason: 'proof' }, { log: 'draft-other' },
+      { diff: restored.diff }, { pr: restored.pr }, { branch: restored.branch }, { revision: restored.revision },
+      { task: { ...task, reviewState: 'checking' } },
+    ]) {
+      calls.length = 0
+      answer = { ...interrupted, ...conflict }
+      await open()
+      await dialog.getByText(/Mission details changed/).waitFor()
+      assert.equal(await dialog.locator('.develop-pr,.develop-diff,.develop-recheck').count(), 0)
+      assert.equal(await dialog.getByText(saved).count(), 0)
+      await close()
+      assert.deepEqual(calls, [lookup])
+    }
+    calls.length = 0
+    answer = { ...watching, stage: 'stopped', reason: 'interrupted' }
+    await open()
+    await dialog.getByText('The mission was interrupted.', { exact: true }).waitFor()
+    assert.equal(await retry.count(), 0)
+    await close()
+    assert.deepEqual(calls, [lookup])
+
+    await watch()
+    stopped = { ...watching, stage: 'stopped', reason: 'cancelled' }
+    await stop.click()
+    await dialog.getByText('Mission cancelled.', { exact: true }).waitFor()
+    assert.equal(await retry.count(), 0)
+    assert.equal(await dialog.getByText(saved).count(), 0)
+    await close()
+    assert.deepEqual(calls, [lookup, cancel])
+    stopped = undefined
+    console.log('PASS  only confirmed verification interruptions can retry a saved change on the new connection')
 
     // A transient outage may end while the original worker is still running.
     // Keep the old Stop unavailable until the explicit lookup confirms that ID.

@@ -47,13 +47,16 @@ class Ticket:
         _replace(run.parent, raw, previous.raw if previous else None)
         return cls(run.parent, record, raw)
 
-    def confirm(self, state, saved):
+    def confirm(self, state, saved, code):
         """Seal only a checked terminal result observed by the parent process."""
         if "exit" in self.record:
             return
         if saved is None:
             saved = recovery.load_at(self.parent, self.record["original"])
-        record = dict(self.record, exit=0 if state["stage"] == "ready" else 1)
+        expected = 0 if state["stage"] == "ready" else (130 if state.get("verificationInterrupted") else 1)
+        if code != expected:
+            raise ValueError("The worker exit does not match the confirmed outcome.")
+        record = dict(self.record, exit=code)
         raw = _seal(record, state, saved)
         _replace(self.parent, raw, self.raw)
         self.record, self.raw = record, raw
@@ -82,7 +85,7 @@ def latest(parent, tenant, chat):
             or set(record) != {"version", "tenant", "chat", "run", "draft", "original", "exit", "checksum"}
             or record["tenant"] != tenant or record["chat"] != chat
             or type(record["version"]) is not int or record["version"] != 1
-            or type(record["exit"]) is not int or record["exit"] not in (0, 1)
+            or type(record["exit"]) is not int or record["exit"] not in (0, 1, 130)
             or not isinstance(record["run"], str) or not re.fullmatch("[0-9a-f]{32}", record["run"])
             or not isinstance(record["draft"], str) or not DRAFT.fullmatch(record["draft"])):
         raise ValueError("No matching confirmed mission.")

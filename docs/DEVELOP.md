@@ -50,9 +50,11 @@ The bridge accepts one mission at a time. Each new mission's start confirmation 
 
 ### Return to a reviewed change
 
-Reconnect the bridge in the original repository with the same tenant and permission for all previously selected files. In the original chat, open **Develop with Hex**. If the host confirmed a completed draft or a retryable verification failure, you can inspect the result again. Reopening spends no Codex calls and starts no checks. Choose **Retry verification** explicitly to run them again.
+Reconnect the bridge in the original repository with the same tenant and permission for all previously selected files. In the original chat, open **Develop with Hex**. If the host confirmed a completed draft or saved the reviewed change for another verification attempt, you can inspect it again. Reopening spends no Codex calls and starts no checks. Choose **Retry verification** explicitly to run them again.
 
-Each tenant keeps a private reference to its latest attempt in `build/chat-develop/<tenant>/last-mission.json`. Starting a new attempt replaces that reference before the worker starts. The host checks the original approval, source revision and result again before showing it. A new connection issues fresh controls. A cancelled, interrupted or unconfirmed run cannot be recovered this way. Older drafts remain on disk.
+If the bridge shuts down during setup, proof or offline tests, it asks the worker to stop and waits for cleanup. **Retry verification** is available only if the worker confirmed the interruption and the host validated the original review and exact patch. The next verification starts in a fresh checkout. An explicit **Stop** cancels the mission. A crash that leaves no confirmed exit, an interrupted model request or a missing approval record cannot enable a retry.
+
+Each tenant keeps a private reference to its latest attempt in `build/chat-develop/<tenant>/last-mission.json`. Starting a new attempt replaces that reference before the worker starts. The host checks the original approval, source revision and result again before showing it. A new connection issues fresh controls. Older drafts remain on disk.
 
 The tab remembers the account, tenant, chat ID and original run ID for the shortcut. It fetches the result only when you open it. Signing out clears the shortcut.
 

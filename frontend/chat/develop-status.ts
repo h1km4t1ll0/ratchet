@@ -21,6 +21,7 @@ export function matches(m: Mission, scope: Scope, fromInfo = false) {
   const t = m.task
   // Only an explicit lookup can recover reviewed work. A restored ID
   // never authorizes a live status, stop or retry response.
+  if (m.verificationInterrupted !== undefined && !savedInterruption(m)) return false
   if (m.restored !== undefined || m.restoredFrom !== undefined) {
     if (!fromInfo || m.restored !== true || !m.restoredFrom || !runId(m.restoredFrom) || m.restoredFrom === m.run ||
         t?.completed !== 4 || t.reviewState !== 'approved') return false
@@ -37,9 +38,15 @@ export function matches(m: Mission, scope: Scope, fromInfo = false) {
     (m.diff === undefined || typeof m.diff === 'string'))
 }
 
+function savedInterruption(m: Mission) {
+  return m.verificationInterrupted === true && m.restored === true && m.stage === 'stopped' &&
+    m.reason === 'interrupted' && m.canRecheck === true && m.log === undefined &&
+    (m.checkStage === 'setup' || m.checkStage === 'proof' || m.checkStage === 'tests')
+}
+
 export function canRecheck(m: Mission) {
   return m.stage === 'stopped' && m.canRecheck === true &&
-    (m.reason === 'setup' || m.reason === 'proof' || m.reason === 'tests')
+    (m.reason === 'setup' || m.reason === 'proof' || m.reason === 'tests' || savedInterruption(m))
 }
 
 // A retry gets a fresh host ID, never a new goal or wider source scope.

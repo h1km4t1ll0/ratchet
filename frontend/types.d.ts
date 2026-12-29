@@ -206,6 +206,7 @@ export interface Mission {
   reason?: 'cancelled' | 'setup' | 'proof' | 'tests' | 'review' | 'interrupted'
   log?: string
   canRecheck?: boolean
+  verificationInterrupted?: true
   recheck?: boolean
   restored?: true
   restoredFrom?: string
