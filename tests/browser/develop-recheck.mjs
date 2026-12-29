@@ -90,6 +90,29 @@ export async function checkRecheck(page, { id, info, result, open, close, fits, 
       await close()
     }
     await page.setViewportSize({ width: 320, height: 550 })
+    // Keep recovery in sight even when the scope or usage pushes the
+    // ordinary actions below the fold. A sticky button can obscure another
+    // control that Playwright would happily scroll into view before a click.
+    const reachable = el => {
+      const { left, width, top, bottom } = el.getBoundingClientRect()
+      return [top + 2, bottom - 2].every(y => el.contains(document.elementFromPoint(left + width / 2, y)))
+    }
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 550 })
+      info.current = { ...source, goal: 'Check the plan reader. '.repeat(60).trim() }
+      await open()
+      await retry.waitFor()
+      await fits()
+      const body = dialog.locator('#develop')
+      assert.equal(await body.evaluate(el => el.scrollTop), 0)
+      assert.ok(await retry.evaluate(reachable), 'retry must be reachable before scrolling')
+      assert.ok(await offer.evaluate(reachable), 'show which change and calls a retry would use')
+      await body.evaluate(el => { el.scrollTop = el.scrollHeight })
+      assert.ok(await retry.evaluate(reachable))
+      assert.ok(await dialog.getByRole('button', { name: 'New mission' }).evaluate(reachable))
+      await close()
+    }
+    await page.setViewportSize({ width: 320, height: 550 })
     for (const reason of ['setup', 'tests', 'proof']) {
       info.current = { ...source, reason }
       await open()

@@ -240,13 +240,18 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
       }
     }
 
-    function offerRecheck(m: Mission, result: HTMLElement) {
+    function offerRecheck(m: Mission, actions: HTMLElement) {
       if (!canRecheck(m)) return
-      result.insertAdjacentHTML('beforeend', `<div class="develop-recheck">
-        <p id="recheckHint">${tr('Reuse the reviewed change. No new Codex calls.')}</p>
+      // Give the saved change the fixed action slot. Starting over remains
+      // available after the original goal, file scope and base revision.
+      const fresh = required('button', actions)
+      fresh.classList.add('develop-new')
+      actions.before(fresh)
+      actions.classList.add('develop-recheck')
+      actions.innerHTML = `<p id="recheckHint">${tr('Reuse the reviewed change. No new Codex calls.')}</p>
         <button type="button" class="primary" aria-describedby="recheckHint">
-          ${icon('refresh', 16)}${tr('Retry verification')}</button></div>`)
-      const retry = required<HTMLButtonElement>('.develop-recheck button', result)
+          ${icon('refresh', 16)}${tr('Retry verification')}</button>`
+      const retry = required<HTMLButtonElement>('button', actions)
       retry.onclick = async event => {
         if (!event.isTrusted || sending || retry.disabled || !root.contains(retry) || !active()) return
         sending = retry.disabled = true
@@ -325,7 +330,6 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
           outcome(m, result, active, app.notice)
           if (m.stage === 'ready') panel.review()
           bookmark.entry()
-          offerRecheck(m, result)
           const actions = required('.develop-actions', root)
           actions.innerHTML = `<button type="button" class="secondary">${icon('plus', 16)}${tr('New mission')}</button>`
           required('button', actions).onclick = () => {
@@ -333,6 +337,7 @@ export function development(app: Workspace, readOnly: () => boolean, chooseCodex
             panel.close()
             open(undefined, m.run)
           }
+          offerRecheck(m, actions)
           return
         }
         stop.disabled = m.stage === 'stopping'

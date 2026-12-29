@@ -58,6 +58,8 @@ If Docker reports an out-of-memory event for this proof container, the chat iden
 
 After fixing a setup, proof environment or test infrastructure issue, choose **Retry verification** in the original chat. Hex reconstructs the reviewed change in a fresh checkout, checks the exact diff, then runs the full Rattle theorem, executable verdict and offline tests again. The displayed model usage belongs to the original mission. A retry uses local resources and makes no new Codex calls.
 
+When a saved change is available, the retry button stays at the bottom of the panel as you read the report. To change the goal or file selection, scroll to the original revision and choose **New mission**. Review the new scope and call budget before starting.
+
 The button requires a connected host, the original tenant, chat and source revision, and intact approval records. It applies only to the latest eligible failure. A cancelled mission or a rejected review needs a new decision. If the reply is lost, choose **Check status** before trying again. A new verification has its own run ID. The host rejects a second request for the previous ID.
 
 The bridge accepts one mission at a time. Each new mission's start confirmation expires after two minutes or a change of revision. If a start reply is lost, check status in the original chat before starting another mission. Disconnecting the bridge stops an active worker. Private draft files remain on the host.

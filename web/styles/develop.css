@@ -255,26 +255,19 @@ dialog:has(#develop) > .row:first-child {
   text-align: center;
 }
 #develop > button { margin-top: 14px }
-#develop .develop-recheck {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 14px;
-  margin: 14px 0;
-  padding: 12px;
-  background: #ff884d0b;
-  border: 1px solid #ff884d38;
-  border-radius: 12px;
+#developPanel #develop:has(.develop-recheck) {
+  scroll-padding-bottom: calc(148px + env(safe-area-inset-bottom));
+}
+#develop > button.develop-new {
+  margin: 0 0 16px;
+  width: 100%;
 }
 #develop .develop-recheck p {
-  flex: 1 1 170px;
+  flex-basis: 100%;
   margin: 0;
   color: #e6e1de;
-}
-#develop .develop-recheck button {
-  min-width: 0;
-  flex: 1 0 auto;
-  max-width: 100%;
+  text-align: center;
+  text-wrap: balance;
 }
 .develop-head {
   display: flex;
