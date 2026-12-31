@@ -103,6 +103,18 @@ class AgentTransport(TestCase):
         self.run.return_value = result(out=self.report().replace(bytes(self.path), bytes(other)))
         self.assertEqual(transport.inspect(LABEL)["path"], str(other))
 
+    def test_optional_last_exit_code_is_a_small_number_or_omitted(self):
+        for value in ("0", "78", "255", "256", "(never exited)", PRIVATE, "-5", "003", "1.5"):
+            raw = self.report("waiting", None).replace(
+                b"\tstate = waiting", b"\tstate = waiting\n\tlast exit code = " + value.encode())
+            self.run.return_value = result(out=raw)
+            found = transport.inspect(LABEL)
+            if value in ("0", "78", "255"):
+                self.assertEqual(found["lastExitCode"], int(value))
+            else:
+                self.assertNotIn("lastExitCode", found)
+            self.assertNotIn(PRIVATE, repr(found))
+
     def test_absence_requires_the_exact_service_and_gui_domain(self):
         for code in (3, 113):
             for prefix in (b"", b"Bad request.\n"):

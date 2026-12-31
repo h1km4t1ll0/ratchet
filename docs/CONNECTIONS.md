@@ -227,7 +227,10 @@ Check startup and sync separately.
 ./ratchet personal sync status "$store"
 ```
 
-The first command checks the macOS job. The second checks the [last accepted scan and worker reports](#review-or-stop-a-source-in-hex). A loaded job can be waiting for its next poll or retry.
+The first command checks the macOS job. The second checks the [last accepted scan and worker reports](#review-or-stop-a-source-in-hex). The job can be waiting for its next poll or retry.
+
+- `running` means macOS reported a running process and a PID. `loaded` means the job is registered but a running process could not be confirmed. When available, `lastExitCode` describes the previous process. If the job stays idle, check login permissions and the original paths.
+- `absent` means no managed job was found. For `interrupted`, `stale` or `unloaded`, remove startup as shown below, check your grant, then install again if desired. An unrecognized job or supervisor response stops the operation.
 
 **To turn off automatic startup**, run `./ratchet personal sync background stop "$store"` and type `STOP`. The equivalent command is `./ratchet personal sync background remove "$store"`. Both unload the job and remove its startup file, including after an interrupted installation. They leave the sync grant, credentials, mirrored items and local poll schedule intact. Use [source controls](#stop-or-remove-a-source) to withdraw permission or delete data.
 

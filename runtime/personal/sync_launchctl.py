@@ -66,7 +66,7 @@ def _parse(raw, target):
         # can repeat state, path or pid under their own indentation.
         if prefix != indent:
             continue
-        match = re.fullmatch(r"(path|state|pid|arguments|type|program) = (.*)", line.lstrip())
+        match = re.fullmatch(r"(path|state|pid|arguments|type|program|last exit code) = (.*)", line.lstrip())
         if match:
             name, value = match.groups()
             if name in fields:
@@ -80,7 +80,11 @@ def _parse(raw, target):
     if "pid" in fields and not re.fullmatch(r"[1-9][0-9]{0,9}", pid):
         raise Problem(_UNCONFIRMED)
     state = "running" if fields["state"] == "running" and pid else "loaded"
-    return dict(path=fields["path"], args=args, state=state, pid=int(pid) if pid else None)
+    result = dict(path=fields["path"], args=args, state=state, pid=int(pid) if pid else None)
+    code = fields.get("last exit code", "")
+    if re.fullmatch(r"0|[1-9][0-9]{0,2}", code) and int(code) <= 255:
+        result["lastExitCode"] = int(code)
+    return result
 
 
 def inspect(label):

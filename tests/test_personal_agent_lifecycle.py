@@ -41,6 +41,7 @@ class LoginSession:
         self.program = None
         self.kind = "LaunchAgent"
         self.running = True
+        self.last_exit = None
         self.timeout = None
         self.unavailable = False
         self.changes = []
@@ -62,6 +63,8 @@ class LoginSession:
         lines.extend("\t\t" + value for value in self.args)
         lines.extend(["\t}", "\tenvironment = {", "\t\tOTHER => " + SECRET, "\t}"])
         lines.extend(["\tstate = running", "\tpid = 417"] if self.running else ["\tstate = waiting"])
+        if self.last_exit is not None:
+            lines.append(f"\tlast exit code = {self.last_exit}")
         return subprocess.CompletedProcess([], 0, "\n".join([*lines, "}", ""]).encode(), b"")
 
     def run(self, cmd, **kwargs):
@@ -235,6 +238,19 @@ class AgentLifecycle(TestCase):
         self.assertEqual(self.login.changes, ["bootstrap", "bootout"])
         self.verify.assert_called_once()
         self.assertEqual(self.contents(), self.original)
+
+    def test_diagnostics_distinguish_loaded_from_running_without_disclosing_raw_output(self):
+        self.install()
+        self.login.running = False
+        self.login.last_exit = 78
+        waiting = json.loads(self.cli("status"))
+        self.assertEqual((waiting["state"], waiting["lastExitCode"]), ("loaded", 78))
+        self.assertNotIn("pid", waiting)
+        self.assertIn('sync status "$store"', waiting["recovery"])
+        self.login.last_exit = SECRET
+        self.assertNotIn("lastExitCode", json.loads(self.cli("status")))
+        self.assertEqual(self.login.changes, ["bootstrap"])
+        self.verify.assert_called_once()
 
     def test_unloaded_registration_can_be_removed_offline(self):
         self.install()

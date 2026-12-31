@@ -65,8 +65,13 @@ def _status(store):
     else:
         status = live["state"]
     report = dict(state=status, loaded=bool(live), startup=data is not None)
+    if live and "lastExitCode" in live:
+        report["lastExitCode"] = live["lastExitCode"]
     if status == "running":
         report["pid"] = live["pid"]
+    elif status == "loaded":
+        report["recovery"] = ('No running process confirmed. Check ./ratchet personal sync status "$store". '
+                              'If the job stays idle, check login permissions and the original paths.')
     if status in ("interrupted", "stale", "unloaded"):
         report["recovery"] = 'Run ./ratchet personal sync background stop "$store" before installing again.'
     print(json.dumps(report))
