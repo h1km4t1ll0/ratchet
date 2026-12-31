@@ -1045,5 +1045,13 @@
   "Evolution": "演进",
   "Manage servers": "管理服务器",
   "Server tools": "服务器工具",
-  "See which tools each connected server offers.": "查看每台已连接的服务器提供的工具。"
+  "See which tools each connected server offers.": "查看每台已连接的服务器提供的工具。",
+  "Save a browser profile": "保存浏览器配置文件",
+  "Site domain": "网站域名",
+  "Profile name": "配置文件名称",
+  "Enter the passphrase in the terminal. Sharing lets Hex and workspace admins use this site.": "请在终端中输入口令。共享后，Hex 和工作区管理员可以使用此网站。",
+  "Share for five minutes": "共享五分钟",
+  "Take back control": "收回控制权",
+  "Save and close": "保存并关闭",
+  "Delete local profile": "删除本地配置文件"
 }

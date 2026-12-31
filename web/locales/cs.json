@@ -1045,5 +1045,13 @@
   "Evolution": "Evoluce",
   "Manage servers": "Spravovat servery",
   "Server tools": "Nástroje serverů",
-  "See which tools each connected server offers.": "Podívejte se, jaké nástroje nabízí každý připojený server."
+  "See which tools each connected server offers.": "Podívejte se, jaké nástroje nabízí každý připojený server.",
+  "Save a browser profile": "Uložit profil prohlížeče",
+  "Site domain": "Doména webu",
+  "Profile name": "Název profilu",
+  "Enter the passphrase in the terminal. Sharing lets Hex and workspace admins use this site.": "Zadejte heslo v terminálu. Sdílení umožní Hexu a správcům pracovního prostoru používat tento web.",
+  "Share for five minutes": "Sdílet na pět minut",
+  "Take back control": "Převzít řízení",
+  "Save and close": "Uložit a zavřít",
+  "Delete local profile": "Odstranit místní profil"
 }

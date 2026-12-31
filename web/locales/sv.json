@@ -1045,5 +1045,13 @@
   "Evolution": "Utveckling",
   "Manage servers": "Hantera servrar",
   "Server tools": "Serververktyg",
-  "See which tools each connected server offers.": "Se vilka verktyg varje ansluten server erbjuder."
+  "See which tools each connected server offers.": "Se vilka verktyg varje ansluten server erbjuder.",
+  "Save a browser profile": "Spara en webbläsarprofil",
+  "Site domain": "Webbplatsens domän",
+  "Profile name": "Profilnamn",
+  "Enter the passphrase in the terminal. Sharing lets Hex and workspace admins use this site.": "Ange lösenfrasen i terminalen. Vid delning kan Hex och arbetsytans administratörer använda webbplatsen.",
+  "Share for five minutes": "Dela i fem minuter",
+  "Take back control": "Ta tillbaka kontrollen",
+  "Save and close": "Spara och stäng",
+  "Delete local profile": "Radera lokal profil"
 }

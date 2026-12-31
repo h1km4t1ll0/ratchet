@@ -29,7 +29,8 @@ export async function checkDeviceSetup(page) {
     }
     assert.equal(await privacy.isVisible(), watching)
     if (watching) assert.match(await privacy.innerText(), /private link.*keep it secret.*page text may be visible/i)
-    const expected = './ratchet computer ' + command + (watching ? ' --watch' : '')
+    const expected = (command.includes(' --profile ') ? 'RATCHET_TENANT=default ' : '') +
+      './ratchet computer ' + command + (watching ? ' --watch' : '')
     assert.equal(await pre.count(), 1)
     assert.ok(await pre.isVisible())
     assert.equal(await pre.textContent(), expected)
@@ -59,8 +60,38 @@ export async function checkDeviceSetup(page) {
     await check(site, 'browser https://example.org')
     await watch.check()
     await check(site, 'browser https://example.org', true)
+    const saved = devices.locator('[data-persist]')
+    const origin = devices.locator('[data-origin]')
+    const profile = devices.locator('[data-profile]')
+    assert.ok(!await saved.isChecked())
+    await saved.check()
+    assert.ok(await copy.isDisabled())
+    await origin.fill('https://news.example.org/')
+    await profile.fill('reading')
+    await check(site, 'browser https://news.example.org --profile reading', true)
+    assert.equal(await devices.locator('[data-forget]').textContent(),
+      'RATCHET_TENANT=default ./ratchet computer browser https://news.example.org --forget-profile reading')
+    for (const bad of ['evil; echo', 'a$HOME', '-f', 'folder/two', 'A', 'a'.repeat(33)]) {
+      await profile.fill(bad)
+      assert.ok(await copy.isDisabled())
+      assert.equal(await pre.textContent(), '')
+      assert.equal(await devices.locator('[data-forget]').textContent(), '')
+    }
+    await profile.fill('reading')
+    for (const bad of ['127.0.0.1', 'user@news.example.org', 'http://site.org', 'site.org/secret', 'a.local',
+      'site.org?session=value', 'example.org$(id)', 'https://site.org:8443']) {
+      await origin.fill(bad)
+      assert.ok(await copy.isDisabled())
+      assert.equal(await pre.textContent(), '')
+    }
+    await origin.fill('News.Example.org')
+    await check(site, 'browser https://news.example.org --profile reading', true)
     await mac.click()
     await check(mac, 'mac com.apple.TextEdit')
+    await site.click()
+    assert.ok(!await saved.isChecked())
+    assert.equal(await origin.inputValue(), '')
+    await check(site, 'browser https://example.org')
     await offline.click()
     await check(offline, 'browser')
     assert.equal(await draft.inputValue(), 'Keep this draft')

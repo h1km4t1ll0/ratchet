@@ -1045,5 +1045,13 @@
   "Evolution": "विकास",
   "Manage servers": "सर्वर प्रबंधित करें",
   "Server tools": "सर्वर के उपकरण",
-  "See which tools each connected server offers.": "देखें कि हर जुड़ा हुआ सर्वर कौन-कौन से उपकरण देता है।"
+  "See which tools each connected server offers.": "देखें कि हर जुड़ा हुआ सर्वर कौन-कौन से उपकरण देता है।",
+  "Save a browser profile": "ब्राउज़र प्रोफ़ाइल सहेजें",
+  "Site domain": "साइट का डोमेन",
+  "Profile name": "प्रोफ़ाइल का नाम",
+  "Enter the passphrase in the terminal. Sharing lets Hex and workspace admins use this site.": "टर्मिनल में पासफ़्रेज़ डालें। शेयर करने पर Hex और वर्कस्पेस के एडमिन इस साइट का इस्तेमाल कर सकेंगे।",
+  "Share for five minutes": "पाँच मिनट के लिए शेयर करें",
+  "Take back control": "नियंत्रण वापस लें",
+  "Save and close": "सहेजकर बंद करें",
+  "Delete local profile": "स्थानीय प्रोफ़ाइल मिटाएँ"
 }

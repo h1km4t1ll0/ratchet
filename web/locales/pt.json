@@ -1045,5 +1045,13 @@
   "Evolution": "Evolução",
   "Manage servers": "Gerir servidores",
   "Server tools": "Ferramentas dos servidores",
-  "See which tools each connected server offers.": "Veja as ferramentas que cada servidor conectado oferece."
+  "See which tools each connected server offers.": "Veja as ferramentas que cada servidor conectado oferece.",
+  "Save a browser profile": "Salvar perfil do navegador",
+  "Site domain": "Domínio do site",
+  "Profile name": "Nome do perfil",
+  "Enter the passphrase in the terminal. Sharing lets Hex and workspace admins use this site.": "Digite a frase secreta no terminal. Ao compartilhar, Hex e os administradores do espaço poderão usar este site.",
+  "Share for five minutes": "Compartilhar por cinco minutos",
+  "Take back control": "Retomar o controle",
+  "Save and close": "Salvar e fechar",
+  "Delete local profile": "Excluir perfil local"
 }

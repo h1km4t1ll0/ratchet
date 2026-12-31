@@ -47,11 +47,27 @@ export function linksMarkdown(text: string) {
     },
   )
 }
-// Only generate commands from fixed choices and a validated tenant. The
-// private viewer link is created on the host and never enters this page.
+// Only interpolate a canonical DNS name into the command. The adapter checks
+// public DNS resolution and pins the destination before starting Chromium.
+function namedSite(value: string) {
+  const host = value.trim().toLowerCase().replace(/^https:\/\//, '').replace(/\/$/, '')
+  const labels = host.split('.')
+  const end = labels.at(-1)!
+  if (host.length > 230 || labels.length < 2 || !/^[a-z]{2,63}$/.test(end) ||
+      /^(localhost|local|localdomain|internal|lan|home|onion|arpa)$/.test(end) ||
+      !labels.every(item => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(item))) return ''
+  return 'https://' + host
+}
+
 function setupDevice(modal: HTMLDialogElement, tenant: string) {
   const command = required('pre', modal)
-  const options = required('.device-options', modal)
+  const copy = required<HTMLButtonElement>('.snippet button', modal)
+  const retain = required<HTMLInputElement>('[data-persist]', modal)
+  const origin = required<HTMLInputElement>('[data-origin]', modal)
+  const name = required<HTMLInputElement>('[data-profile]', modal)
+  const forget = required('[data-forget]', modal)
+  const remove = required<HTMLDetailsElement>('.device-forget', modal)
+  const options = required('.device-preview', modal)
   const title = required('.device-title', modal)
   const info = required('.device-info', modal)
   const watch = required<HTMLInputElement>('[data-watch]', modal)
@@ -63,22 +79,42 @@ function setupDevice(modal: HTMLDialogElement, tenant: string) {
     const mac = target === 'mac', site = target === 'site'
     const preview = !mac && watch.checked
     title.textContent = mac ? 'Mac · TextEdit' : 'Chromium · Docker'
-    info.hidden = mac
     info.textContent = site ? tr('Replace example.org with one public HTTPS site.')
       : tr('Try a sample page in Docker. Chromium runs without network access.')
     options.hidden = mac
     privacy.hidden = !preview
-    command.textContent = prefix + (mac ? 'mac com.apple.TextEdit' :
-      'browser' + (site ? ' https://example.org' : '') + (preview ? ' --watch' : ''))
+    const saved = site && retain.checked
+    const url = namedSite(origin.value)
+    const validName = /^[a-z0-9][a-z0-9_-]{0,31}$/.test(name.value)
+    required('.device-site', modal).hidden = !site
+    required('.device-fields', modal).hidden = !saved
+    required('.device-exit', modal).hidden = saved
+    info.hidden = mac || saved
+    origin.setAttribute('aria-invalid', String(!!origin.value && !url))
+    name.setAttribute('aria-invalid', String(!validName))
+    const base = 'RATCHET_TENANT=' + tenant + ' ./ratchet computer browser ' + url
+    const valid = saved && url && validName
+    copy.disabled = saved && !valid
+    remove.hidden = !valid
+    remove.open = false
+    forget.textContent = valid ? base + ' --forget-profile ' + name.value : ''
+    const start = saved ? base + ' --profile ' + name.value :
+      prefix + (mac ? 'mac com.apple.TextEdit' : 'browser' + (site ? ' https://example.org' : ''))
+    command.textContent = copy.disabled ? '' : start + (preview ? ' --watch' : '')
     for (const button of targets) button.setAttribute('aria-pressed', String(button.dataset.target === target))
   }
   for (const button of targets) button.onclick = () => {
     if (target === button.dataset.target) return
     target = button.dataset.target!
+    retain.checked = false
+    origin.value = ''
+    name.value = 'work'
     watch.checked = false
     update()
   }
   watch.onchange = update
+  retain.onchange = update
+  origin.oninput = name.oninput = update
   update()
 }
 
@@ -139,14 +175,28 @@ export function controls({ api, modal, dialog, notice, user, readOnly }: Context
         <button type="button" data-target="mac">Mac</button>
       </div>
       <h3 class="device-title"></h3><p class="device-info"></p>
-      <div class="device-options">
+      <div class="device-site device-options" hidden>
+        <label>${icon('shield', 17)}<span>${h(tr('Save a browser profile'))}</span>
+          <input type="checkbox" class="switch" data-persist></label>
+        <div class="device-fields" hidden>
+          <label>${h(tr('Site domain'))}<input data-origin placeholder="example.org" autocomplete="off" spellcheck="false" autocapitalize="off"></label>
+          <label>${h(tr('Profile name'))}<input data-profile value="work" autocomplete="off" spellcheck="false" autocapitalize="off">
+            <small>a–z · 0–9 · _ · − &nbsp; (1–32)</small></label>
+          <p>${h(tr('Enter the passphrase in the terminal. Sharing lets Hex and workspace admins use this site.'))}</p>
+          <p><code>/share</code> · ${h(tr('Share for five minutes'))}<br>
+            <code>/takeover</code> · ${h(tr('Take back control'))}<br>
+            <code>/save-exit</code> · ${h(tr('Save and close'))}</p>
+        </div>
+      </div>
+      <div class="device-options device-preview">
         <label>${icon('eye', 17)}<span>${h(tr('Show a live preview'))}</span>
           <input type="checkbox" class="switch" data-watch aria-describedby="device-privacy"></label>
         <p id="device-privacy" class="device-private" hidden>${h(tr('Open the private link printed in the terminal on this computer. Keep it secret. Page text may be visible.'))}</p>
       </div>
       <p>${h(tr('Run this command from the Ratchet folder. Then select Refresh here.'))}</p>
       <section class="snippet"><div class="row"><small class="grow">${h(tr('Terminal'))}</small>${ib('snippet', 'copy', tr('Copy command'))}</div><pre aria-live="polite"></pre></section>
-      <p>${h(tr('Keep the terminal open. Press Ctrl+C to disconnect.'))}</p></details>
+      <p class="device-exit">${h(tr('Keep the terminal open. Press Ctrl+C to disconnect.'))}</p>
+      <details class="device-forget" hidden><summary>${h(tr('Delete local profile'))}</summary><code data-forget></code></details></details>
       <div class="hex-bottom">${button('computer', 'refresh', tr('Refresh'), '', 'quiet')}${button('close', null, tr('Close'), '', 'primary')}</div></div>`,
       )
       setupDevice(modal, tenant)

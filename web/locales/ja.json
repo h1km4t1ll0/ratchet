@@ -1045,5 +1045,13 @@
   "Evolution": "進化",
   "Manage servers": "サーバーを管理",
   "Server tools": "サーバーのツール",
-  "See which tools each connected server offers.": "接続中の各サーバーで利用できるツールを確認できます。"
+  "See which tools each connected server offers.": "接続中の各サーバーで利用できるツールを確認できます。",
+  "Save a browser profile": "ブラウザのプロファイルを保存",
+  "Site domain": "サイトのドメイン",
+  "Profile name": "プロファイル名",
+  "Enter the passphrase in the terminal. Sharing lets Hex and workspace admins use this site.": "ターミナルでパスフレーズを入力します。共有すると、Hex とワークスペース管理者がこのサイトを利用できます。",
+  "Share for five minutes": "5分間共有",
+  "Take back control": "操作権を取り戻す",
+  "Save and close": "保存して閉じる",
+  "Delete local profile": "ローカルプロファイルを削除"
 }

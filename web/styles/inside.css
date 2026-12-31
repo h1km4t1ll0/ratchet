@@ -120,9 +120,39 @@ a.deep-link,
 .device-options label svg { color: var(--dim); flex: none }
 .device-options .switch { flex: none; margin: 0 }
 .device-options .device-private { color: #ffbc92; margin-top: 8px }
-.device-title + [hidden] + [hidden] + p { margin-top: 10px }
+.device-title + [hidden] + [hidden] + [hidden] + p { margin-top: 10px }
+.device-site .device-fields:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 12px;
+  padding: 14px 0 4px;
+}
+.device-fields label {
+  display: block;
+  background: none;
+  padding: 0;
+  font-size: 13px;
+}
+.device-fields input { min-width: 0; width: 100%; margin-top: 6px; font-size: 14px }
+.device-fields input[aria-invalid=true] { border-color: #ff9a89 }
+.device-fields p { grid-column: 1 / -1 }
+.device-fields p:first-of-type { color: #ffbc92 }
+.device-fields small { display: block; font-size: 11px; color: var(--dim); margin-top: 4px }
+.device-fields code { color: var(--ink); font-size: 12px }
+.devices .device-forget { border: 0; padding-block: 4px }
+.device-forget summary { font-size: 13px; font-weight: 500; color: var(--dim) }
+.device-forget code {
+  display: block;
+  margin-top: 10px;
+  font-size: 12px;
+  color: #ffbc92;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.devices .snippet pre:empty { padding: 0 }
 .devices .hex-bottom { margin-top: 16px }
 @media (max-width: 400px) {
+  .device-site .device-fields:not([hidden]) { grid-template-columns: minmax(0, 1fr) }
   .device-targets button { padding: 5px 3px; font-size: 12px; hyphens: auto }
 }
 .thread .in-plan {

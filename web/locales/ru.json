@@ -1045,5 +1045,13 @@
   "Evolution": "Эволюция",
   "Manage servers": "Управление серверами",
   "Server tools": "Инструменты серверов",
-  "See which tools each connected server offers.": "Узнайте, какие инструменты доступны на каждом подключённом сервере."
+  "See which tools each connected server offers.": "Узнайте, какие инструменты доступны на каждом подключённом сервере.",
+  "Save a browser profile": "Сохранять профиль браузера",
+  "Site domain": "Домен сайта",
+  "Profile name": "Имя профиля",
+  "Enter the passphrase in the terminal. Sharing lets Hex and workspace admins use this site.": "Введите парольную фразу в терминале. При открытии доступа Хекс и администраторы рабочей области смогут пользоваться сайтом.",
+  "Share for five minutes": "Открыть доступ на пять минут",
+  "Take back control": "Вернуть управление",
+  "Save and close": "Сохранить и закрыть",
+  "Delete local profile": "Удалить локальный профиль"
 }

@@ -1045,5 +1045,13 @@
   "Evolution": "Evrim",
   "Manage servers": "Sunucuları yönet",
   "Server tools": "Sunucu araçları",
-  "See which tools each connected server offers.": "Bağlı her sunucunun sunduğu araçları görün."
+  "See which tools each connected server offers.": "Bağlı her sunucunun sunduğu araçları görün.",
+  "Save a browser profile": "Tarayıcı profilini kaydet",
+  "Site domain": "Site alan adı",
+  "Profile name": "Profil adı",
+  "Enter the passphrase in the terminal. Sharing lets Hex and workspace admins use this site.": "Parolayı terminalde girin. Paylaşım sırasında Hex ve çalışma alanı yöneticileri bu siteyi kullanabilir.",
+  "Share for five minutes": "Beş dakikalığına paylaş",
+  "Take back control": "Kontrolü geri al",
+  "Save and close": "Kaydet ve kapat",
+  "Delete local profile": "Yerel profili sil"
 }

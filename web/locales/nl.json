@@ -1045,5 +1045,13 @@
   "Evolution": "Evolutie",
   "Manage servers": "Servers beheren",
   "Server tools": "Servertools",
-  "See which tools each connected server offers.": "Bekijk welke tools elke verbonden server biedt."
+  "See which tools each connected server offers.": "Bekijk welke tools elke verbonden server biedt.",
+  "Save a browser profile": "Browserprofiel opslaan",
+  "Site domain": "Domein van de site",
+  "Profile name": "Profielnaam",
+  "Enter the passphrase in the terminal. Sharing lets Hex and workspace admins use this site.": "Voer de wachtzin in de terminal in. Na het delen kunnen Hex en de beheerders van je werkruimte deze site gebruiken.",
+  "Share for five minutes": "Vijf minuten delen",
+  "Take back control": "Controle terugnemen",
+  "Save and close": "Opslaan en sluiten",
+  "Delete local profile": "Lokaal profiel verwijderen"
 }
