@@ -5,6 +5,11 @@ pub fn excluded(word: &str) -> bool {
         "no" | "not" | "never" | "none" | "neither" | "stop" | "forget" | "avoid" |
         "except" | "without" | "don" | "doesn" | "didn" | "isn" | "cannot" |
         "не" | "нет" | "ни" | "никогда" | "хватит" | "забудь" | "кроме" | "перестал" |
+        "bought" | "purchased" | "cancel" | "cancelled" | "canceled" | "pause" | "paused" |
+        "postpone" | "postponed" | "delayed" | "купил" | "купила" | "отложил" | "отложила" |
+        "откладываю" | "отложи" | "приостанови" | "перенес" | "перенёс" | "перенесла" | "переношу" |
+        "отменил" | "отменила" | "отмени" | "отменяю" | "перестань" | "передумал" | "передумала" |
+        "quoted" | "said" | "says" | "цитата" | "сказал" | "сказала" | "якобы" |
         "password" | "passwords" | "passphrase" | "passcode" | "credentials" | "token" |
         "tokens" | "secret" | "secrets" | "key" | "keys" | "apikey" | "login" | "otp" |
         "ssn" | "passport" | "phone" | "address" | "email" | "account" | "bank" | "card" |
@@ -20,12 +25,25 @@ pub fn excluded(word: &str) -> bool {
 // Reject the whole input on a strong privacy or ambiguity signal. In
 // particular, do this before splitting on punctuation or trimming a quote.
 fn eligible(text: &str) -> bool {
-    if text.is_empty() || text.len() > 2048 || text.chars().any(|c| {
-        !c.is_alphabetic() && !c.is_ascii_digit() && !" .,!?’'-".contains(c)
-    }) { return false; }
+    if text.is_empty() || text.len() > 2048 { return false; }
+    for (at, c) in text.char_indices() {
+        // Keep contractions like "I'm", but never strip a quotation boundary.
+        if matches!(c, '\'' | '’') {
+            if !text[..at].ends_with(char::is_alphabetic) ||
+                !text[at + c.len_utf8()..].starts_with(char::is_alphabetic) { return false; }
+        } else if !c.is_alphabetic() && !c.is_ascii_digit() && !" .,!?-".contains(c) { return false; }
+    }
     let lower = text.to_lowercase();
-    if lower.contains("can't") || lower.contains("can’t") ||
-        lower.split(|c: char| !c.is_alphanumeric()).any(excluded) { return false; }
+    if lower.contains("can't") || lower.contains("can’t") { return false; }
+    // The source saved by infer can be just one sentence. Check the full
+    // turn first, without excluding ordinary budget filters or topic names.
+    let mut previous = "";
+    for word in lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()) {
+        if excluded(word) || matches!((previous, word),
+            ("put" | "putting", "off") | ("lost", "interest") | ("my", "budget" | "goal") |
+            ("цель" | "бюджет", "на" | "по" | "для")) { return false; }
+        previous = word;
+    }
     for word in lower.split_whitespace() {
         let token = word.trim_end_matches(['.', '!', '?', ',']);
         // Dotted hosts, phone numbers, IDs and common credential prefixes.
@@ -214,8 +232,7 @@ pub fn hint(text: &str) -> Option<(String, String, String)> {
             "vs" | "versus" | "or" | "and" | "compare" | "hate" | "dislike" | "quit" | "against" |
             "и" | "или" | "против" | "сравни" | "ненавижу" | "перестать" | "без" | "избежать" |
             "sudo" | "curl" | "wget" | "fn" | "def" | "select" | "insert" | "delete" | "drop" |
-            "quoted" | "said" | "слова" | "цитата" | "сказал" | "сказала" |
-            "corrosion" | "metal" | "snake" | "game" | "baby" | "змея" | "игра" | "игре") {
+            "corrosion" | "metal" | "snake" | "game" | "baby" | "слова" | "змея" | "игра" | "игре") {
             return None;
         }
         let Some(name) = technology(word) else { continue; };

@@ -135,6 +135,18 @@ class Interests(Agenda):
         require(not resumed["intentPaused"] and "intentSource" not in resumed and resumed["scout"]
                 and resumed["preference"] == changed_rule and resumed["query"] == watch["query"],
                 "Explicit resume did not restore the existing schedule")
+        budget = "My budget for street photography is now 600 USD."
+        chat("cost", budget)
+        limited, = learned()
+        require(limited["intentPaused"] and limited["intentReason"] == "budget" and limited["intentChat"] == "cost"
+                and limited["intentSource"] == budget and limited["query"] == watch["query"]
+                and not limited["scout"] and limited["nextRun"] == 0, "A new budget changed the search or lost its source")
+        edit("radar", "resumeLocal", item=watch["id"])
+        local, = learned()
+        require(read("radar")["scout"] and not local["intentPaused"] and "intentSource" not in local
+                and not local["web"] and not local["scout"] and local["nextRun"] == 0
+                and local["query"] == watch["query"] and local["preference"] == changed_rule,
+                "Local resume inherited Scout or changed the approved topic")
         edit("radar", "scout", enabled=False, hour=0, zone="UTC")
         chat("car", "Хочу купить Toyota Camry.")
         changed = "Пока отложил покупку Камри."
@@ -142,9 +154,30 @@ class Interests(Agenda):
         car, = [item for item in read("radar")["items"] if item["query"] == "toyota camry"]
         require(car["intentPaused"] and car["intentReason"] == "postponed" and car["intentSource"] == changed
                 and car["intentChat"] == "trip" and not car["web"], "The model alias did not match the purchase")
-        require(len(self.requests) == 1 and all(q["query"] in ("astronomy", "street photography")
-                for q, _, _ in self.peer.searches), "A pause triggered a planner or browser request")
-        print("PASS  private title rule, local cancellation, manual resume and cross-chat purchase postponement")
+        edit("radar", "resumeLocal", item=car["id"])
+        chat("mixed", "I like sailing. I already bought a Camry.")
+        chat("goal", "I love fishing. My goal for Camry changed.")
+        chat("quote", "I love pottery. 'My goal for Camry changed.'")
+        chat("hint", "What if I bought Rust?")
+        profile = read("radar")
+        preview = self.api("radarHistory", cursor="", expected=owner, revision=profile["revision"])
+        require(not any(row["chat"] in ("mixed", "goal", "quote", "hint") for row in preview["items"]),
+                "A rejected turn became a follow suggestion during history review")
+        items = profile["items"]
+        require({item["id"] for item in items} == {prior["id"], watch["id"], car["id"]}
+                and not any(item["intentPaused"] for item in items),
+                "A mixed or quoted turn created a watch, a hint or a pause")
+        purchase = "I already bought a Camry."
+        chat("receipt", purchase)
+        bought, = [item for item in read("radar")["items"] if item["id"] == car["id"]]
+        require(bought["intentPaused"] and bought["intentReason"] == "purchased"
+                and bought["intentSource"] == purchase and bought["intentChat"] == "receipt"
+                and bought["query"] == car["query"] and bought["source"] == car["source"]
+                and not bought["web"] and not bought["scout"], "Purchase lost its evidence or changed the original query")
+        require(len(self.requests) == 1
+                and [s for s in self.peer.searches if s[0].get("query") != "astronomy"] == searches,
+                "A correction triggered a planner or browser request")
+        print("PASS  title rule, cancellation, budget, local resume, mixed turns, postponement and purchase")
         edit("agenda", "settings", semantic=True, memory=False, mail=False, zone="UTC")
         car, = [item for item in read("radar")["items"] if item["id"] == car["id"]]
         require(car["intentPaused"] and "intentSource" not in car, "Opt-out restored work or retained evidence")
