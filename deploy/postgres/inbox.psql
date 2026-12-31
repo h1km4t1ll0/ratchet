@@ -64,6 +64,13 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
 $$;
 REVOKE ALL ON FUNCTION ratchet_private.inbox_ignored(ratchet_private.inbox_messages,timestamptz) FROM PUBLIC;
 
+-- Expire the learning signal separately from releasing an overdue watch.
+CREATE OR REPLACE FUNCTION ratchet_private.inbox_signal(m ratchet_private.inbox_messages,at_time timestamptz)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $$
+  SELECT inbox_ignored(m,at_time) AND m.exposed_at>at_time-interval '720 hours'
+$$;
+REVOKE ALL ON FUNCTION ratchet_private.inbox_signal(ratchet_private.inbox_messages,timestamptz) FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION ratchet_private.inbox_signals(ns text,team text,person text,at_time timestamptz)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $$
   SELECT coalesce(jsonb_agg(jsonb_build_object('query',s.query,'site',s.site,'title',s.title,
@@ -71,7 +78,7 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS 
       'age',floor(extract(epoch FROM at_time-s.exposed_at))::bigint)
       ORDER BY s.exposed_at DESC,s.id DESC),'[]'::jsonb)
     FROM (SELECT m.* FROM inbox_messages m JOIN radar_items i ON i.id=m.item
-      WHERE i.installation=ns AND i.tenant=team AND i.username=person AND inbox_ignored(m,at_time)
+      WHERE i.installation=ns AND i.tenant=team AND i.username=person AND inbox_signal(m,at_time)
       ORDER BY m.exposed_at DESC,m.id DESC LIMIT 10) s
 $$;
 REVOKE ALL ON FUNCTION ratchet_private.inbox_signals(text,text,text,timestamptz) FROM PUBLIC;
@@ -120,6 +127,37 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION ratchet_private.inbox_release(text,timestamptz) FROM PUBLIC;
 
+-- A queued job carries this owner's cross-chat feedback. Revoke its
+-- token without shortening a fixed search cooldown or resetting budgets.
+CREATE OR REPLACE FUNCTION ratchet_private.radar_retire_jobs(owner ratchet_private.accounts)
+RETURNS void LANGUAGE sql SET search_path=pg_catalog,ratchet_private AS $$
+  UPDATE radar_items i SET token=gen_random_uuid(),
+      web_until=CASE WHEN i.web AND NOT scouting(owner,i) THEN i.web_until END
+    WHERE i.installation=owner.installation AND i.tenant=owner.tenant AND i.username=owner.username
+$$;
+REVOKE ALL ON FUNCTION ratchet_private.radar_retire_jobs(ratchet_private.accounts) FROM PUBLIC;
+
+-- Include source and event cascades, not only explicit dismissals.
+-- The votes themselves may already have been deleted by their foreign key.
+CREATE OR REPLACE FUNCTION ratchet_private.radar_forget_feedback()
+RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE owner accounts%ROWTYPE;
+BEGIN
+  FOR owner IN SELECT a.* FROM (
+      SELECT installation,tenant,username,bool_or(cardinality(rated_urls)>0) AS rated
+      FROM removed_watches WHERE fingerprint IS NULL GROUP BY installation,tenant,username
+    ) d JOIN accounts a USING(installation,tenant,username)
+    WHERE d.rated OR a.inbox_passive
+  LOOP
+    PERFORM radar_retire_jobs(owner);
+  END LOOP;
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.radar_forget_feedback() FROM PUBLIC;
+CREATE OR REPLACE TRIGGER radar_forget_feedback AFTER DELETE ON ratchet_private.radar_items
+  REFERENCING OLD TABLE AS removed_watches
+  FOR EACH STATEMENT EXECUTE FUNCTION ratchet_private.radar_forget_feedback();
+
 -- Shared by explicit votes in Radar and in the private chat. A vote on
 -- an older message cannot consume the current result or its browser lease.
 CREATE OR REPLACE FUNCTION ratchet_private.inbox_rate(watch ratchet_private.radar_items,target text,rating int)
@@ -152,7 +190,7 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $
       'topic',m.topic,'query',m.query,'source',m.source,'chat',m.chat,'title',m.title,'url',m.url,
       'site',m.site,'excerpt',m.excerpt,'reason',m.reason,'alternatives',m.alternatives,'bundle',m.bundle,
       'seen',m.seen,'opened',m.opened,'vote',m.vote,
-      'ignored',owner.inbox_passive AND inbox_ignored(m,statement_timestamp()),
+      'ignored',owner.inbox_passive AND inbox_signal(m,statement_timestamp()),
       'replies',coalesce((SELECT jsonb_agg(entry-ARRAY['nonce','vote','query'] ORDER BY n)
           FROM jsonb_array_elements(m.replies) WITH ORDINALITY AS replies(entry,n)),'[]'::jsonb))
       || jsonb_strip_nulls(jsonb_build_object('matchedQuery',m.matched_query,'publishedAt',m.published_at))
@@ -201,11 +239,9 @@ BEGIN
       UPDATE inbox_messages m SET exposed_at=NULL FROM radar_items i
         WHERE i.installation=ns AND i.tenant=owner.tenant AND i.username=owner.username
           AND m.item=i.id AND m.exposed_at IS NOT NULL;
-      IF FOUND THEN
-        -- A worker may already hold a profile with the retired signals.
-        UPDATE radar_items SET token=gen_random_uuid(),web_until=NULL
-          WHERE installation=ns AND tenant=owner.tenant AND username=owner.username;
-      END IF;
+      -- Opening or rating the last impression may already have cleared
+      -- its timestamp while an earlier job still carries the signal.
+      PERFORM radar_retire_jobs(owner);
     END IF;
   ELSE
     IF jsonb_typeof(data->'id') IS DISTINCT FROM 'string' THEN RETURN invalid; END IF;

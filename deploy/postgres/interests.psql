@@ -141,6 +141,48 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS 
 $$;
 REVOKE ALL ON FUNCTION ratchet_private.interest_pause_info(uuid) FROM PUBLIC;
 
+-- The owner gets the same profile after a mutation as after a read.
+-- Detailed ranking receipts are confined to the private activity view.
+CREATE OR REPLACE FUNCTION ratchet_private.radar_profile(holder ratchet_private.accounts,brain boolean)
+RETURNS text LANGUAGE plpgsql STABLE SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE
+  items jsonb;
+  next_run bigint;
+BEGIN
+  SELECT jsonb_agg(jsonb_build_object(
+      'id',id,'topic',topic,'query',query,'source',source,'chat',chat,
+      'web',web OR (holder.radar_scout AND NOT scout_excluded AND fingerprint IS NULL),'site',site,'excerpt',excerpt,
+      'intentPaused',intent_paused,
+      'scout',scouting,'bundle',bundle,'alternatives',alternatives,'nextRun',coalesce(scheduled,0),
+      'rated',(SELECT count(*) FROM radar_votes WHERE item=id),
+      'lastVote',coalesce((SELECT vote FROM radar_votes WHERE item=id ORDER BY seq DESC LIMIT 1),0),
+      'created',floor(extract(epoch FROM created_at)*1000)::bigint,
+      'checked',coalesce(floor(extract(epoch FROM checked_at)*1000)::bigint,0),
+      'status',CASE WHEN fingerprint IS NOT NULL THEN 'noticed' WHEN url IS NULL THEN 'watching' ELSE 'found' END,
+      'title',coalesce(title,''),'url',coalesce(url,''),'reason',coalesce(reason,''),'seen',seen)
+      || CASE WHEN brain THEN jsonb_build_object('activity',activity) ELSE '{}'::jsonb END
+      || CASE WHEN intent_ref IS NULL THEN '{}'::jsonb ELSE interest_pause_info(id) END
+      || jsonb_strip_nulls(jsonb_build_object('preference',preference,
+        'matchedQuery',matched_query,'publishedAt',published_at))
+      || CASE WHEN learned_first IS NOT NULL THEN '{"learned":true}'::jsonb ELSE '{}'::jsonb END
+      || CASE WHEN first_chat IS NULL THEN '{}'::jsonb ELSE jsonb_build_object(
+        'firstSource',first_source,'firstChat',first_chat,
+        'firstCreated',floor(extract(epoch FROM first_created_at)*1000)::bigint) END
+      ORDER BY seen,created_at DESC,id),min(scheduled)
+    INTO items,next_run FROM (
+      SELECT i.*,scouting(holder,i) AS scouting,
+        floor(extract(epoch FROM scout_next(holder,i,statement_timestamp()))*1000)::bigint AS scheduled
+      FROM radar_items i WHERE i.installation=holder.installation AND i.tenant=holder.tenant AND i.username=holder.username
+        AND holder.radar_enabled
+    ) watches;
+  RETURN (jsonb_build_object('enabled',holder.radar_enabled,'revision',holder.radar_revision,
+    'scout',holder.radar_scout,'instant',holder.radar_instant,'hour',holder.radar_hour,'zone',holder.radar_zone,
+    'nextRun',coalesce(next_run,0),'items',coalesce(items,'[]'::jsonb))
+    || CASE WHEN holder.radar_enabled THEN jsonb_build_object('rankRatings',holder.radar_rank_ratings)
+      ELSE '{}'::jsonb END)::text;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.radar_profile(ratchet_private.accounts,boolean) FROM PUBLIC;
+
 -- Only agenda_observe holds the account, consent and exact logged turn
 -- together. The withdrawn sequence prevents a second observation. Check
 -- consent and the manual resume time even if that marker has rolled off.
@@ -181,7 +223,7 @@ REVOKE ALL ON FUNCTION ratchet_private.pause_interest(ratchet_private.agenda_sta
 CREATE OR REPLACE FUNCTION ratchet_private.interests_snapshot(a ratchet_private.agenda_state)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $$
   WITH active AS (
-    SELECT i.id,i.query,u.inbox_passive FROM radar_items i JOIN accounts u USING(installation,tenant,username)
+    SELECT i.id,i.query,u.inbox_passive,u.radar_rank_ratings FROM radar_items i JOIN accounts u USING(installation,tenant,username)
       WHERE a.semantic AND a.memory AND i.installation=a.installation
         AND i.tenant=a.tenant AND i.username=a.username AND u.radar_enabled
         AND u.role IN ('admin','operator') AND i.fingerprint IS NULL AND NOT i.scout_excluded AND NOT i.intent_paused
@@ -189,10 +231,10 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS 
       ORDER BY i.created_at DESC,i.id LIMIT 20
   ), topics AS (
     SELECT t.id,jsonb_build_object('topic',t.query,
-      'useful',(SELECT count(*) FROM radar_votes WHERE item=t.id AND vote=1),
-      'skipped',(SELECT count(*) FROM radar_votes WHERE item=t.id AND vote=-1),
+      'useful',(SELECT count(*) FROM radar_votes WHERE t.radar_rank_ratings AND item=t.id AND vote=1),
+      'skipped',(SELECT count(*) FROM radar_votes WHERE t.radar_rank_ratings AND item=t.id AND vote=-1),
       'ignored',CASE WHEN t.inbox_passive THEN
-        (SELECT count(*) FROM inbox_messages m WHERE m.item=t.id AND inbox_ignored(m,statement_timestamp()))
+        (SELECT count(*) FROM inbox_messages m WHERE m.item=t.id AND inbox_signal(m,statement_timestamp()))
         ELSE 0 END) AS summary
     FROM active t
   )

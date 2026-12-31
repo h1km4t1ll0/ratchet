@@ -175,6 +175,31 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION ratchet_private.scout_fresh(jsonb,timestamptz) FROM PUBLIC;
 
+-- A trusted worker may attach bounded integer diagnostics to a winner.
+-- Validate types and lengths before casts, including on malformed input.
+CREATE OR REPLACE FUNCTION ratchet_private.radar_ranking(summary jsonb,enabled boolean)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog AS $$
+DECLARE
+  votes int;
+  pairs int;
+BEGIN
+  IF jsonb_typeof(summary) IS DISTINCT FROM 'object' THEN RETURN false; END IF;
+  IF summary-ARRAY['semantic','pairwise','context','explore','pairs','votes']<>'{}'::jsonb
+      OR EXISTS(SELECT FROM (VALUES ('semantic',0,6),('pairwise',-12,12),('context',-6,6),
+          ('explore',0,4),('pairs',0,225),('votes',0,30)) bounds(field,lo,hi)
+        WHERE jsonb_typeof(summary->field) IS DISTINCT FROM 'number'
+          OR summary->>field !~ '^-?(0|[1-9][0-9]{0,2})$'
+          OR summary->field NOT BETWEEN to_jsonb(lo) AND to_jsonb(hi)) THEN RETURN false; END IF;
+  votes := (summary->>'votes')::int;
+  pairs := (summary->>'pairs')::int;
+  RETURN (enabled OR votes=0) AND pairs<=votes*votes/4
+    AND (votes>0 OR summary->>'context'='0')
+    AND (pairs>0 OR summary->>'pairwise'='0')
+    AND (summary->>'explore'='0' OR
+      (votes>=2 AND (summary->>'context')::int>=0 AND (summary->>'pairwise')::int>=0));
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.radar_ranking(jsonb,boolean) FROM PUBLIC;
+
 -- Private history stays at the engine. Each browser visit needs a live
 -- lease. Only instant watches may authorize a second search.
 CREATE OR REPLACE FUNCTION ratchet_private.radar_worker(operation text, ns text, k text, v text)
@@ -190,6 +215,7 @@ DECLARE
   link jsonb;
   fresh jsonb := '[]';
   log_entry jsonb;
+  ranking jsonb;
   recent jsonb;
   urls text[] := '{}';
   titles text[] := '{}';
@@ -213,14 +239,14 @@ BEGIN
         'scout',r.scout,'token',r.token,
         'ignored',CASE WHEN r.inbox_passive THEN inbox_signals(ns,r.tenant,r.username,requested_at)
           ELSE '[]'::jsonb END,
-        'history',coalesce((
+        'history',CASE WHEN r.radar_rank_ratings THEN coalesce((
           SELECT jsonb_agg(jsonb_build_object('query',coalesce(v.search_phrase,i.query),'url',v.url,'title',v.title,
               'site',v.site,'vote',v.vote) || CASE WHEN v.voted_at IS NULL THEN '{}'::jsonb
                 ELSE jsonb_build_object('age',greatest(0,floor(extract(epoch FROM requested_at-v.voted_at)))::bigint)
                 END ORDER BY v.seq DESC)
             FROM radar_items i JOIN radar_votes v ON v.item=i.id
             WHERE i.installation=ns AND i.tenant=r.tenant AND i.username=r.username
-        ),'[]'::jsonb),
+        ),'[]'::jsonb) ELSE '[]'::jsonb END,
         'exclude',ARRAY(
           SELECT i.url FROM radar_items i WHERE i.installation=ns AND i.tenant=r.tenant
             AND i.username=r.username AND i.url IS NOT NULL
@@ -234,6 +260,11 @@ BEGIN
             WHERE i.installation=ns AND i.tenant=r.tenant AND i.username=r.username
           ORDER BY 1),
         'created',floor(extract(epoch FROM r.created_at)*1000)::bigint)
+        || CASE WHEN r.radar_rank_ratings THEN '{}'::jsonb ELSE jsonb_build_object(
+          'rankRatings',false,'ratedTitles',ARRAY(
+            SELECT v.title FROM radar_items i JOIN radar_votes v ON v.item=i.id
+              WHERE i.installation=ns AND i.tenant=r.tenant AND i.username=r.username
+              ORDER BY v.seq DESC LIMIT 30)) END
         || CASE WHEN r.preference IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('preference',r.preference) END
         || CASE WHEN r.scout AND r.radar_instant THEN jsonb_build_object(
           'instant',true,'recentTitles',inbox_titles(ns,r.tenant,r.username)) ELSE '{}'::jsonb END
@@ -241,7 +272,7 @@ BEGIN
         || CASE WHEN r.inbox_passive THEN '{"passive":true}'::jsonb ELSE '{}'::jsonb END ORDER BY r.queued,r.id)
       INTO due FROM (
         SELECT i.id,i.tenant,i.username,i.query,i.web,i.token,i.created_at,i.learned_first,i.preference,scouting(a,i) AS scout,
-          a.radar_instant,a.inbox_passive,coalesce(i.checked_at,i.created_at) AS queued
+          a.radar_instant,a.inbox_passive,a.radar_rank_ratings,coalesce(i.checked_at,i.created_at) AS queued
         FROM radar_items i JOIN accounts a USING(installation,tenant,username)
         WHERE i.installation=ns AND radar_ready(a,i,requested_at)
         ORDER BY queued,i.id LIMIT 32
@@ -269,6 +300,7 @@ BEGIN
     RETURN 'skipped';
   END IF;
   IF operation NOT IN ('radar-finish','radar-retry') THEN RETURN 'skipped'; END IF;
+  IF v IS NOT JSON OBJECT WITH UNIQUE KEYS OR NOT pg_input_is_valid(v,'jsonb') THEN RETURN 'skipped'; END IF;
   data := v::jsonb;
   IF jsonb_typeof(data) IS DISTINCT FROM 'object' OR NOT data ? 'token' THEN RETURN 'skipped'; END IF;
 
@@ -326,13 +358,20 @@ BEGIN
     END IF;
     data := data-ARRAY['candidates','route','hidden'];
   END IF;
+  IF data ? 'ranking' THEN
+    ranking := data->'ranking';
+    IF log_entry IS NULL OR NOT data ? 'url'
+        OR NOT radar_ranking(ranking,holder.radar_rank_ratings) THEN RETURN 'skipped'; END IF;
+    data := data-'ranking';
+  END IF;
   IF data-'token'<>'{}'::jsonb THEN
     IF NOT radar_label(data->'reason',280) OR (NOT scout AND data ? 'alternatives') THEN RETURN 'skipped'; END IF;
     links := coalesce(data->'alternatives','[]'::jsonb);
     IF jsonb_typeof(links)<>'array' THEN RETURN 'skipped'; END IF;
     IF jsonb_array_length(links)>2 THEN RETURN 'skipped'; END IF;
     links := jsonb_build_array(data-ARRAY['token','reason','alternatives'])||links;
-    IF log_entry ? 'hidden' AND jsonb_array_length(links)+(log_entry->>'hidden')::int>
+    IF (log_entry ? 'hidden' OR ranking IS NOT NULL)
+        AND jsonb_array_length(links)+coalesce((log_entry->>'hidden')::int,0)>
         (log_entry->>'candidates')::int THEN RETURN 'skipped'; END IF;
     IF instant THEN
       titles := ARRAY(SELECT lower(trim(t)) FROM unnest(inbox_titles(ns,holder.tenant,holder.username)) t);
@@ -367,6 +406,9 @@ BEGIN
     ELSE
       log_entry := log_entry||jsonb_build_object('matches',jsonb_array_length(fresh),
         'site',data->>'site','title',data->>'title','reason',data->>'reason');
+      IF ranking IS NOT NULL THEN
+        log_entry := log_entry||jsonb_build_object('ranking',ranking);
+      END IF;
     END IF;
     -- Keep only eight decisions per topic, erased with the originating watch.
     recent := jsonb_build_array(log_entry) || (recent-7);

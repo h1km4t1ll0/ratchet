@@ -65,6 +65,7 @@ REVOKE ALL ON FUNCTION ratchet_private.personal(ratchet_private.accounts,bytea,j
 -- Removing either source chat also erases its watch and ratings.
 ALTER TABLE ratchet_private.accounts
   ADD COLUMN IF NOT EXISTS radar_enabled boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS radar_rank_ratings boolean NOT NULL DEFAULT true,
   ADD COLUMN IF NOT EXISTS inbox_passive boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS inbox_revision uuid NOT NULL DEFAULT gen_random_uuid(),
   ADD COLUMN IF NOT EXISTS radar_revision uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -155,6 +156,7 @@ BEGIN
   NEW.inbox_passive := false;
   NEW.inbox_revision := gen_random_uuid();
   NEW.radar_enabled := false;
+  NEW.radar_rank_ratings := true;
   NEW.radar_scout := false;
   NEW.radar_instant := false;
   NEW.radar_hour := 19;
@@ -274,8 +276,6 @@ DECLARE
   denied text := CASE WHEN adding THEN 'skipped' ELSE '{"error":"AUTH"}' END;
   stale text := CASE WHEN adding THEN 'skipped' ELSE '{"error":"Radar changed. Refresh and try again."}' END;
   invalid constant text := '{"error":"Invalid Radar request."}';
-  items jsonb;
-  next_run bigint;
   refine_id text;
   phrase text;
   muted bytea;
@@ -380,6 +380,7 @@ BEGIN
       holder.inbox_passive := false;
       holder.inbox_revision := gen_random_uuid();
       holder.radar_enabled := false;
+      holder.radar_rank_ratings := true;
       holder.radar_muted := '{}';
       holder.radar_scout := false;
       holder.radar_instant := false;
@@ -401,6 +402,10 @@ BEGIN
       -- work claimed immediately before a grant or schedule changed.
       UPDATE radar_items SET token=gen_random_uuid(),web_until=NULL
         WHERE installation=ns AND tenant=holder.tenant AND username=holder.username;
+    ELSIF holder.radar_enabled AND data-'enabled'='{"op":"radar","action":"rankRatings"}'::jsonb
+        AND jsonb_typeof(data->'enabled')='boolean' THEN
+      holder.radar_rank_ratings := (data->>'enabled')::boolean;
+      PERFORM radar_retire_jobs(holder);
     ELSIF holder.radar_enabled AND data-ARRAY['item','preference']='{"op":"radar","action":"preference"}'::jsonb
         AND radar_label(data->'item',36) AND pg_input_is_valid(data->>'item','uuid')
         AND (data->'preference'='null'::jsonb OR interest_preference(data->'preference')) THEN
@@ -460,6 +465,7 @@ BEGIN
     END IF;
     holder.radar_revision := gen_random_uuid();
     UPDATE accounts SET radar_enabled=holder.radar_enabled,radar_revision=holder.radar_revision,
+        radar_rank_ratings=holder.radar_rank_ratings,
         radar_muted=holder.radar_muted,radar_scout=holder.radar_scout,radar_instant=holder.radar_instant,
         inbox_passive=holder.inbox_passive,inbox_revision=holder.inbox_revision,
         radar_hour=holder.radar_hour,radar_zone=holder.radar_zone
@@ -467,34 +473,6 @@ BEGIN
     IF adding THEN RETURN outcome; END IF;
   END IF;
 
-  SELECT jsonb_agg(jsonb_build_object(
-      'id',id,'topic',topic,'query',query,'source',source,'chat',chat,
-      'web',web OR (holder.radar_scout AND NOT scout_excluded AND fingerprint IS NULL),'site',site,'excerpt',excerpt,
-      'intentPaused',intent_paused,
-      'scout',scouting,'bundle',bundle,'alternatives',alternatives,'nextRun',coalesce(scheduled,0),
-      'rated',(SELECT count(*) FROM radar_votes WHERE item=id),
-      'lastVote',coalesce((SELECT vote FROM radar_votes WHERE item=id ORDER BY seq DESC LIMIT 1),0),
-      'created',floor(extract(epoch FROM created_at)*1000)::bigint,
-      'checked',coalesce(floor(extract(epoch FROM checked_at)*1000)::bigint,0),
-      'status',CASE WHEN fingerprint IS NOT NULL THEN 'noticed' WHEN url IS NULL THEN 'watching' ELSE 'found' END,
-      'title',coalesce(title,''),'url',coalesce(url,''),'reason',coalesce(reason,''),'seen',seen)
-      || CASE WHEN brain THEN jsonb_build_object('activity',activity) ELSE '{}'::jsonb END
-      || CASE WHEN intent_ref IS NULL THEN '{}'::jsonb ELSE interest_pause_info(id) END
-      || jsonb_strip_nulls(jsonb_build_object('preference',preference,
-        'matchedQuery',matched_query,'publishedAt',published_at))
-      || CASE WHEN learned_first IS NOT NULL THEN '{"learned":true}'::jsonb ELSE '{}'::jsonb END
-      || CASE WHEN first_chat IS NULL THEN '{}'::jsonb ELSE jsonb_build_object(
-        'firstSource',first_source,'firstChat',first_chat,
-        'firstCreated',floor(extract(epoch FROM first_created_at)*1000)::bigint) END
-      ORDER BY seen,created_at DESC,id),min(scheduled)
-    INTO items,next_run FROM (
-      SELECT i.*,scouting(holder,i) AS scouting,
-        floor(extract(epoch FROM scout_next(holder,i,statement_timestamp()))*1000)::bigint AS scheduled
-      FROM radar_items i WHERE i.installation=ns AND i.tenant=holder.tenant AND i.username=holder.username
-        AND holder.radar_enabled
-    ) watches;
-  RETURN jsonb_build_object('enabled',holder.radar_enabled,'revision',holder.radar_revision,
-    'scout',holder.radar_scout,'instant',holder.radar_instant,'hour',holder.radar_hour,'zone',holder.radar_zone,
-    'nextRun',coalesce(next_run,0),'items',coalesce(items,'[]'::jsonb))::text;
+  RETURN radar_profile(holder,brain);
 END $$;
 REVOKE ALL ON FUNCTION ratchet_private.radar_access(text,text,jsonb,boolean) FROM PUBLIC;
