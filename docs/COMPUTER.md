@@ -14,7 +14,7 @@ To allow one public HTTPS origin, start `./ratchet computer browser https://exam
 
 In chat, open **+ → Computer → Connect a device → One website** and turn on **Save a browser profile**. Enter the domain and a short local name. Copy the generated command to a private terminal in the Ratchet checkout. The picker never asks for a passphrase or starts a process. Select **Delete local profile** to see the separate removal command.
 
-Use `--profile` to keep site data across adapter and container restarts. Choose a trusted site and a tenant whose administrators you trust. **Sharing lets Hex act as the signed-in account with the usual per-action approvals.** A grant covers the tenant’s administrators. It cannot be limited to a single Ratchet user, chat, provider or model.
+Use `--profile` to keep site data across adapter and container restarts. Choose a trusted site and a tenant whose administrators you trust. **Every administrator in that workspace can select the shared device and approve or deny another administrator’s request.** An approved action can use the site's signed-in account. The grant cannot be limited to one Ratchet user, chat, provider or model.
 
 Run from your Ratchet checkout in a private interactive terminal.
 
@@ -51,6 +51,15 @@ Use the profile command above with a new name in a test tenant. Pairing requires
 1. Enter `/share 1`, then `/confirm share`. Check `/status` and the live preview. Leave the browser idle for one minute and check that `/status` reports local control.
 2. Repeat both sharing commands. Refresh the device list, select the device and ask Hex to inspect the demo page. Approve only that inspection. Enter `/takeover`, check `/status` and refresh the list to verify the device disappears.
 3. Enter `inspect` locally. Use the current references to fill **Note** with `Sample note` and click **Show**. Check the result in the preview. Press Ctrl+C to exit without saving.
+
+### Check access with two administrators
+
+On an isolated test installation, sign in with three separate test sessions. Use two administrators in the same workspace and one in another tenant. Start a new profile in the first workspace and stay on the demo page. Keep the private preview link to yourself.
+
+1. Confirm a grant with `/share 3` and `/confirm share`. Refresh **+ → Computer** in all three sessions. Both workspace administrators should see the same device. The other tenant should see no such device.
+2. Have the first administrator select the device and request an inspection. Leave the approval open. Reload Ratchet in the other two sessions. Only the second workspace administrator should see the same request. Have that administrator check the command and pairing code and choose **Deny**. The first request should end without a new snapshot.
+3. Reselect the device and request another inspection. While approval is pending, enter `/takeover` or wait for expiry. Verify local control with `/status`. Deny any remaining prompt and refresh both device lists after the next heartbeat. The device should disappear. An old approval cannot authorize a new grant.
+4. To continue, confirm a new grant locally, refresh and reselect the device, then request and approve a fresh inspection. Check the demo page before repeating any action that might already have run.
 
 ### Storage and deletion
 
@@ -130,6 +139,8 @@ Use the references and actions in the latest snapshot. Large pages and lists may
 Local input requires both standard input and output to be terminals. A handoff with redirected streams stops browser requests until the adapter disconnects. Restart it interactively for manual control.
 
 ## Protect private data
+
+The approval shows the proposed command and may include target text. Only a successful browser request supplies a fresh snapshot. The selected model receives that text. When using the relay, workspace administrators can read the pending model request. The chat records a generic observation, but prompts and answers can quote page content. Expiry and takeover stop new access. They cannot recall information already shared with the workspace, model provider or relay client.
 
 Use sample data. Keep passwords, payment information and verification codes out of chat and terminal commands. The browser omits password, file and common sensitive autocomplete controls from snapshots. It excludes text field values and editable regions from page excerpts. The selected model can still see page text, labels and submitted content, including content you entered locally if it is visible after you resume. Sites can copy or display form data elsewhere. Terminal scrollback may retain commands and output.
 
