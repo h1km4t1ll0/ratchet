@@ -12,6 +12,13 @@
     const scale = el('scale')
     const full = el('full')
     const viewport = el('viewport')
+    const control = el('control')
+    const controlLabels = new Map([
+      ['hex', 'Hex can request steps · Type /takeover in the terminal'],
+      ['local', 'Local control · Hex paused'],
+      ['unattended', 'Hex can request steps'],
+      ['paused', 'Hex paused'],
+    ])
     let frame = el('frame')
     let request, pollTimer, expiryTimer
     let nextPoll = 0
@@ -21,7 +28,7 @@
       waiting: ['Waiting', 'Waiting for the browser', 'The preview will appear when Hex sends a frame.'],
       live: ['Live'],
       stale: ['Stale', 'Waiting for a fresh frame', 'The previous image expired. Checking for an update.'],
-      paused: ['Paused', 'Preview paused', 'Hex can keep working while this view is paused.'],
+      paused: ['Paused', 'Preview paused', 'Pausing the preview leaves browser control unchanged.'],
       lost: ['Offline', 'Connection lost', 'Check that the browser session is still running, then retry.'],
       invalid: ['Locked', 'Private link required', 'Open the full viewer link from the terminal that started this session.'],
     }
@@ -38,6 +45,7 @@
         viewport.hidden = true
         discard(frame)
         el('size').textContent = ''
+        control.textContent = ''
       }
       if (document.body.dataset.state === state) return
       document.body.dataset.state = state
@@ -111,6 +119,8 @@
         frame = candidate
         candidate = undefined
         el('size').textContent = frame.naturalWidth + ' × ' + frame.naturalHeight
+        const label = controlLabels.get(response.headers.get('X-Browser-Control')) || ''
+        if (control.textContent !== label) control.textContent = label
         viewport.hidden = false
         show('live')
         expiryTimer = setTimeout(() => show('stale'), remaining)

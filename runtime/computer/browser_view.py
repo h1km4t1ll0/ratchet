@@ -27,13 +27,15 @@ class Handler(BaseHTTPRequestHandler):
     def send_error(self, code, *_):
         self.reply(405 if code == 501 else code)
 
-    def reply(self, status, body=b"", mime="text/plain", age=None):
+    def reply(self, status, body=b"", mime="text/plain", age=None, control=None):
         self.send_response(status)
         if status != 204:
             self.send_header("Content-Type", mime)
             self.send_header("Content-Length", str(len(body)))
         if age is not None:
             self.send_header("X-Frame-Age-Ms", str(age))
+            if control is not None:
+                self.send_header("X-Browser-Control", control)
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -63,17 +65,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403)
         with view.lock:
             frame = view.latest
+            control = view.control
             age = int((monotonic() - frame[0]) * 1000) if frame else -1
             if not 0 <= age < 4000:
                 view.latest = None
                 frame = None
         if frame is None:
             return self.reply(204)
-        self.reply(200, frame[1], "image/jpeg", age)
+        self.reply(200, frame[1], "image/jpeg", age, control)
 
 
 class View:
-    def __init__(self):
+    def __init__(self, interactive=False):
+        self.interactive = interactive
+        self.control = None
         self.latest = None
         self.lock = Lock()
         self.key = secrets.token_hex(32)
@@ -81,6 +86,13 @@ class View:
         self.server.view = self
         self.url = f"http://127.0.0.1:{self.server.server_port}/#{self.key}"
         Thread(target=self.server.serve_forever, args=(0.1,), daemon=True).start()
+
+    def set_local(self, paused):
+        with self.lock:
+            if self.interactive:
+                self.control = "local" if paused else "hex"
+            else:
+                self.control = "paused" if paused else "unattended"
 
     def receive(self, line):
         if len(line) > _LIMIT or not line.startswith(_PREFIX) or not line.endswith(b"\n"):

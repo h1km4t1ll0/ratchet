@@ -117,6 +117,8 @@ p { max-width: 40ch; margin-top: 9px; color: var(--muted); text-wrap: pretty }
   box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 10%, transparent);
 }
 #size { color: var(--muted); font: 12px ui-monospace, Menlo, monospace }
+#control { color: #d7d8dc; font-size: 13px; text-align: center }
+#control:empty { display: none }
 .controls { gap: 4px }
 button {
   justify-content: center;
@@ -151,6 +153,10 @@ footer { min-height: 46px; justify-content: center; padding-block: 8px; text-ali
 }
 @media (prefers-reduced-motion: no-preference) {
   button { transition: background-color .16s, color .16s, border-color .16s }
+}
+@media (max-width: 900px) {
+  .bar { flex-wrap: wrap; row-gap: 3px }
+  #control { order: 1; flex-basis: 100%; font-size: 12px }
 }
 @media (max-width: 620px) {
   header { gap: 9px; min-height: 59px }

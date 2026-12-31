@@ -16,7 +16,7 @@ export async function checkComputerView(browser) {
     await page.setContent('<h1>Local browser fixture</h1>')
     const body = await page.screenshot({ type: 'jpeg' })
     const errors = []
-    let reads = 0, age = 0, status = 200
+    let reads = 0, age = 0, status = 200, control = 'hex'
     page.on('pageerror', e => errors.push(e.message))
     await context.addCookies([{ name: 'account', value: 'test', url: origin }])
     await context.route('**/*', async route => {
@@ -29,9 +29,10 @@ export async function checkComputerView(browser) {
         if (headers.authorization !== 'Bearer ' + key || headers.cookie || headers.referer || req.postData())
           errors.push('Unexpected frame credentials or input')
         reads++
+        const metadata = { 'X-Frame-Age-Ms': String(age), 'X-Browser-Control': control }
         if (reads === 2) await delayed.promise
         if (status !== 200) return route.fulfill({ status })
-        return route.fulfill({ contentType: 'image/jpeg', headers: { 'X-Frame-Age-Ms': String(age) }, body })
+        return route.fulfill({ contentType: 'image/jpeg', headers: metadata, body })
       }
       const asset = files.get(url.pathname)
       if (!asset || headers.authorization) {
@@ -53,9 +54,12 @@ export async function checkComputerView(browser) {
       assert.equal(page.url(), origin + '/')
       assert.ok(!(await page.content()).includes(key))
       assert.equal(await frame.isVisible(), state === 'live')
-      if (state !== 'live') assert.equal(await frame.getAttribute('src'), null)
+      if (state !== 'live') {
+        assert.equal(await frame.getAttribute('src'), null)
+        assert.equal(await page.textContent('#control'), '')
+      }
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
-        [...document.querySelectorAll('button:not([hidden]), .bar, header, footer')].every(el => {
+        [...document.querySelectorAll('button:not([hidden]), .bar, #control, header, footer')].every(el => {
           const box = el.getBoundingClientRect()
           return box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight
         })))
@@ -69,6 +73,7 @@ export async function checkComputerView(browser) {
     await page.clock.fastForward(1)
     await check('live', 1)
     assert.equal(await page.innerText('#size'), '960 × 540')
+    assert.match(await page.innerText('#control'), /Hex can request steps.*\/takeover/)
     assert.equal(await page.locator('input,textarea,[contenteditable]').count(), 0)
     assert.equal(await frame.evaluate(el => getComputedStyle(el).pointerEvents), 'none')
     await page.locator('#viewport').click()
@@ -87,22 +92,34 @@ export async function checkComputerView(browser) {
     delayed.resolve()
     await page.clock.fastForward(6000)
     await check('paused', 2)
+    control = 'local'
     await page.getByRole('button', { name: 'Resume' }).click()
     await page.clock.fastForward(1)
     await check('live', 3)
+    assert.match(await page.innerText('#control'), /Local control/)
     age = 4000
     await page.clock.fastForward(1000)
     await check('stale', 4)
     age = 0
+    control = 'unattended'
     await page.clock.fastForward(1000)
     await check('live', 5)
+    assert.equal(await page.innerText('#control'), 'Hex can request steps')
+    control = 'local'
+    await page.clock.fastForward(1000)
+    await page.locator('#control', { hasText: 'Local control' }).waitFor()
+    await check('live', 6)
+    control = 'unknown'
+    await page.clock.fastForward(1000)
+    await page.locator('#control').waitFor({ state: 'hidden' })
+    await check('live', 7)
     status = 403
     await page.clock.fastForward(1000)
-    await check('invalid', 6)
+    await check('invalid', 8)
     assert.ok(await page.locator('#pause').isDisabled())
     assert.ok(await page.locator('#retry').isHidden())
     await page.clock.fastForward(10000)
-    await check('invalid', 6)
+    await check('invalid', 8)
     assert.deepEqual(errors, [])
     console.log('PASS  private Chromium viewer locks on denied reads and discards late frames while paused at 320px')
   } finally {
