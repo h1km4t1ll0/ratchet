@@ -166,6 +166,7 @@ export function browserAgent(page, allowed) {
 
 export function browserProtocol(page, allowed, checkpointOrigin = '') {
   let current
+  let inspection = 0
   let sequence = 0
   let serial = 0
   let generation = 0
@@ -177,14 +178,22 @@ export function browserProtocol(page, allowed, checkpointOrigin = '') {
   async function inspect(guard, position) {
     guard()
     const prior = current
+    const previous = live() ? prior.view : null
+    // Retire the old snapshot before reading. A failed read can leave even
+    // the in-page reference map partially updated, so never reuse it on error.
+    current = undefined
     const version = generation
-    const view = await page.evaluateHandle(capture, { previous: live() ? prior.view : null, serial })
+    const reading = ++inspection
+    const superseded = () => reading !== inspection || version !== generation
+    let view
     try {
+      view = await page.evaluateHandle(capture, { previous, serial })
       guard()
+      if (superseded()) return stale
       const info = await view.evaluate(v => v.info)
       guard()
+      if (superseded()) return stale
       serial = info.serial
-      if (version !== generation) return stale
       if (position && (page.url() !== position.url || info.top !== position.top)) return checkpointError
       const snapshot = 's' + ++sequence
       const lines = [`Snapshot ${snapshot} · scroll ${info.top}/${info.bottom}`,
@@ -208,8 +217,8 @@ export function browserProtocol(page, allowed, checkpointOrigin = '') {
       current = { view, generation, snapshot, ids, focused }
       return lines.join('\n')
     } finally {
-      if (current?.view !== view) await view.dispose().catch(() => {})
-      else await prior?.view.dispose().catch(() => {})
+      if (view && current?.view !== view) await view.dispose().catch(() => {})
+      await prior?.view.dispose().catch(() => {})
     }
   }
 
@@ -262,6 +271,11 @@ export function browserProtocol(page, allowed, checkpointOrigin = '') {
       return unavailable
     if (input === 'inspect' || input === 'observe') return inspect(guard)
     if (!live() || !snapshot || snapshot !== current.snapshot) return stale
+    // An action may have taken effect even when Playwright rejects it.
+    // Consume this ID before any await, preserving node identity for inspect.
+    const source = current
+    source.snapshot = ''
+    const unchanged = () => live() && current === source
     const [, verb, ref, argument] = input.match(/^(open|click|fill|check|uncheck|select|press|scroll) (\S+)(?: (.+))?$/u) || []
     if (!verb || Boolean(argument) !== ['fill', 'select'].includes(verb)) return unavailable
     if (verb === 'open') {
@@ -289,17 +303,17 @@ export function browserProtocol(page, allowed, checkpointOrigin = '') {
       guard()
       const error = await checked.evaluate(v => v.error)
       guard()
-      if (error || !live() || current.snapshot !== snapshot) return error === 'blocked' ? unavailable : stale
+      if (error || !unchanged()) return error === 'blocked' ? unavailable : stale
       element = (await checked.getProperty('element')).asElement()
       guard()
-      if (!element || !live() || current.snapshot !== snapshot) return stale
+      if (!element || !unchanged()) return stale
       // Wait for actionability without committing the operation. In
       // particular an overlay may disappear long after local takeover.
       if (remaining && verb !== 'scroll') {
         if (['click', 'check', 'uncheck'].includes(verb)) await element[verb]({ trial: true, timeout: budget() })
         else await element.waitForElementState(verb === 'fill' ? 'editable' : 'visible', { timeout: budget() })
         guard()
-        if (!live() || current.snapshot !== snapshot) return stale
+        if (!unchanged()) return stale
         // A newly enabled or relabeled control is no longer the action
         // the administrator approved, even without a navigation event.
         const fresh = await page.evaluateHandle(capture, { previous: current.view, target, verb, argument })
@@ -310,7 +324,7 @@ export function browserProtocol(page, allowed, checkpointOrigin = '') {
           await fresh.dispose().catch(() => {})
         }
         guard()
-        if (!live() || current.snapshot !== snapshot) return stale
+        if (!unchanged()) return stale
       }
       if (verb === 'click') await element.click({ timeout: budget() })
       if (verb === 'fill') await element.fill(argument, { timeout: budget() })
@@ -319,7 +333,7 @@ export function browserProtocol(page, allowed, checkpointOrigin = '') {
       if (verb === 'select') {
         option = (await checked.getProperty('option')).asElement()
         guard()
-        if (!option || !live() || current.snapshot !== snapshot) return stale
+        if (!option || !unchanged()) return stale
         await element.selectOption(option, { timeout: budget() })
       }
       if (verb === 'press') await element.press(ref, { timeout: budget() })

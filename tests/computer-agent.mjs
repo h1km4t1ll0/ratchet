@@ -19,7 +19,7 @@ function grantFixture() {
   const dispose = async () => {}
   const handle = {
     dispose, asElement: () => handle,
-    click: () => step('click'), fill: () => step('fill'), check: () => step('check'),
+    click: options => step(options?.trial ? 'trial' : 'click'), fill: () => step('fill'), check: () => step('check'),
     uncheck: () => step('uncheck'), press: () => step('press'), selectOption: () => step('select'),
   }
   const info = {
@@ -48,7 +48,65 @@ function grantFixture() {
   }
 }
 
+async function checkFailedSnapshots() {
+  for (const failure of ['inspect', 'observe', 'read after click', 'partial click', 'expired', 'open']) {
+    const { send, calls, handle, page, url } = grantFixture()
+    const click = { input: 'click 1', snapshot: 's1' }
+    const fail = async () => { throw Error('private browser failure') }
+    assert.match((await send({ input: 'inspect' })).text, /^Snapshot s1 /)
+    const evaluate = page.evaluateHandle
+    if (failure === 'inspect') page.evaluateHandle = fail
+    if (failure === 'observe' || failure === 'read after click') {
+      page.evaluateHandle = async (...args) => {
+        const view = await evaluate(...args)
+        if (!args[1].verb) view.evaluate = fail
+        return view
+      }
+    }
+    if (failure === 'partial click') handle.click = async ({ trial }) => { if (!trial) await fail() }
+    if (failure === 'open') page.goto = fail
+    const request = ['inspect', 'observe'].includes(failure) ? { input: failure } :
+      failure === 'open' ? { input: 'open ' + url, snapshot: 's1' } : click
+    const result = await send(request, () => true, () => failure === 'expired' ? 0 : 50)
+    assert.match(result.text, /unavailable|stale|@handoff/i)
+    assert.doesNotMatch(result.text, /private/i)
+    if (failure === 'read after click') assert.equal(calls.filter(op => op === 'click').length, 1)
+    page.evaluateHandle = evaluate
+    handle.click = async () => calls.push('click')
+    calls.length = 0
+    const retry = await send(click, () => true, () => 50)
+    assert.match(retry.text, /stale/i, failure)
+    assert.deepEqual(calls, [], failure + ' allowed a replay')
+    assert.match((await send({ input: 'inspect' })).text, /^Snapshot s2 /)
+    assert.match((await send(click)).text, /stale/i)
+    assert.match((await send({ ...click, snapshot: 's2' })).text, /^Snapshot s3 /)
+  }
+
+  // Consume the ID before waiting for a Playwright response, even if a
+  // second caller presents the same snapshot before the action completes.
+  const { send, calls } = grantFixture()
+  await send({ input: 'inspect' })
+  const click = { input: 'click 1', snapshot: 's1' }
+  const first = send(click)
+  assert.match((await send(click)).text, /stale/i)
+  assert.match((await first).text, /^Snapshot s2 /)
+  assert.equal(calls.filter(op => op === 'click').length, 1)
+
+  // A slow read cannot restore an older view after its successor fails.
+  const delayed = grantFixture()
+  const pending = Promise.withResolvers()
+  const capture = delayed.page.evaluateHandle
+  delayed.page.evaluateHandle = () => pending.promise
+  const old = delayed.send({ input: 'inspect' })
+  delayed.page.evaluateHandle = async () => { throw Error() }
+  assert.match((await delayed.send({ input: 'observe' })).text, /stale|unavailable/i)
+  pending.resolve(capture(null, {}))
+  assert.match((await old).text, /stale/i)
+  assert.deepEqual(delayed.calls, ['inspect'])
+}
+
 export async function checkBrowserRevocation() {
+  await checkFailedSnapshots()
   const { page, send, calls } = grantFixture()
   for (const denied of [() => false, () => { throw Error('private') }, () => Promise.resolve(false)]) {
     assert.deepEqual(await send({ input: 'inspect' }, denied), { text: '@handoff' })
