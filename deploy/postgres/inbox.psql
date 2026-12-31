@@ -137,6 +137,7 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $
       'ignored',owner.inbox_passive AND inbox_ignored(m,statement_timestamp()),
       'replies',coalesce((SELECT jsonb_agg(entry-ARRAY['nonce','vote','query'] ORDER BY n)
           FROM jsonb_array_elements(m.replies) WITH ORDINALITY AS replies(entry,n)),'[]'::jsonb))
+      || CASE WHEN i.learned_first IS NOT NULL THEN '{"learned":true}'::jsonb ELSE '{}'::jsonb END
       || CASE WHEN m.first_chat IS NULL THEN '{}'::jsonb ELSE
         jsonb_build_object('firstChat',m.first_chat,'firstSource',m.first_source) END
       ORDER BY m.created_at DESC,m.id DESC),'[]'::jsonb))::text

@@ -141,6 +141,15 @@ BEGIN
 END $$;
 CREATE INDEX IF NOT EXISTS radar_source ON ratchet_private.radar_items(space,slot);
 CREATE INDEX IF NOT EXISTS radar_original ON ratchet_private.radar_items(space,first_slot);
+-- The two original user turns remain the lifetime boundary even after
+-- they fall out of the private planner's 20-message window.
+ALTER TABLE ratchet_private.radar_items
+  ADD COLUMN IF NOT EXISTS learned_first bigint REFERENCES ratchet_private.events(seq) ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS learned_last bigint REFERENCES ratchet_private.events(seq) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS radar_learned_first ON ratchet_private.radar_items(learned_first)
+  WHERE learned_first IS NOT NULL;
+CREATE INDEX IF NOT EXISTS radar_learned_last ON ratchet_private.radar_items(learned_last)
+  WHERE learned_last IS NOT NULL;
 CREATE INDEX IF NOT EXISTS radar_expiry ON ratchet_private.radar_items
   (installation,created_at) WHERE fingerprint IS NOT NULL;
 CREATE INDEX IF NOT EXISTS radar_queue ON ratchet_private.radar_items
@@ -451,6 +460,7 @@ BEGIN
       'checked',coalesce(floor(extract(epoch FROM checked_at)*1000)::bigint,0),
       'status',CASE WHEN fingerprint IS NOT NULL THEN 'noticed' WHEN url IS NULL THEN 'watching' ELSE 'found' END,
       'title',coalesce(title,''),'url',coalesce(url,''),'reason',coalesce(reason,''),'seen',seen)
+      || CASE WHEN learned_first IS NOT NULL THEN '{"learned":true}'::jsonb ELSE '{}'::jsonb END
       || CASE WHEN first_chat IS NULL THEN '{}'::jsonb ELSE jsonb_build_object(
         'firstSource',first_source,'firstChat',first_chat,
         'firstCreated',floor(extract(epoch FROM first_created_at)*1000)::bigint) END

@@ -17,16 +17,39 @@ export async function checkAgenda(page) {
   const origin = page.url()
   const language = await page.evaluate(() => localStorage.getItem('ratchet.language'))
   const calls = []
+  const digest = []
+  const learned = {
+    id: uuid(41), topic: 'Birding <img data-probe>', query: 'birding', learned: true,
+    status: 'watching', chat: 'other', source: 'Birds on mountain trails', created: 3,
+    firstChat: 'origin', firstSource: 'Birds on the coast', firstCreated: 2,
+    checked: 0, web: false, title: '', url: '', reason: '', seen: false, rated: 1, lastVote: 1,
+  }
+  const profile = { enabled: true, revision: uuid(101), items: [learned], webAvailable: true,
+    scout: false, hour: 19, zone: 'UTC', nextRun: 0 }
+  const match = { ...learned, id: uuid(51), item: learned.id, opened: false, ignored: false, seen: true,
+    site: 'news.ycombinator.com', title: 'Field guide', url: 'https://news.ycombinator.com/item?id=812',
+    reason: 'Two conversations about birds', excerpt: '', alternatives: [], bundle: false, vote: 1, replies: [] }
   const reminder = { ...upcoming, id: uuid(8), kind: 'remind', title: 'Send the brief' }
   let data = { semantic: true, mail: false, zone: 'UTC', linked: 1, calendar: 1, revision: uuid(1), entries: [task, upcoming, reminder] }
-  let provider = 'codex', fail = false, hold, release
+  let provider = 'codex', fail = false, hold, release, radarHold, releaseRadar
   const handler = async route => {
     const req = route.request().postDataJSON()
     const reply = data => route.fulfill({ json: { data } })
     if (req.op === 'me') return reply(owner)
     if (req.op === 'state') return reply({ ...state, config: { ...state.config, provider } })
-    if (req.op === 'inbox') return reply({ messages: [], revision: uuid(100), passive: false })
-    if (req.op === 'radar') return reply({ enabled: true, revision: uuid(101), items: [] })
+    if (req.op === 'inbox') return reply({ messages: data.memory ? [match] : [], revision: uuid(100), passive: false })
+    if (req.op === 'radar') {
+      if (radarHold) {
+        const delay = radarHold
+        radarHold = undefined
+        await delay
+      }
+      if (req.action === 'scout') {
+        digest.push(req)
+        Object.assign(profile, { scout: true, revision: uuid(102), nextRun: Date.now() + 3600000 })
+      }
+      return reply(profile)
+    }
     if (req.op !== 'agenda') return route.fallback()
     calls.push(req)
     const result = data
@@ -148,6 +171,84 @@ export async function checkAgenda(page) {
     assert.ok(await modal.locator('[name=mail]').isDisabled())
     await close()
 
+    // Old servers never gain implicit memory consent. A planner and
+    // a daily web grant require separate, independently verified saves.
+    assert.equal(await button('interests').count(), 0)
+    data = { ...data, memory: false, paired: true, revision: uuid(20) }
+    provider = 'codex'
+    await page.evaluate(() => localStorage.setItem('ratchet.language', 'en'))
+    await page.reload()
+    await button('interests').click()
+    await button('learn').click()
+    const memory = modal.locator('[name=memory]')
+    assert.ok(await memory.isDisabled())
+    await modal.locator('[name=semantic]').check()
+    assert.ok(!await memory.isChecked())
+    await memory.check()
+    await modal.locator('[name=semantic]').uncheck()
+    await modal.locator('[name=semantic]').check()
+    assert.ok(await memory.isChecked())
+    await close()
+    assert.equal(writes().length, 5)
+    await button('settings').click()
+    assert.ok(!await memory.isChecked())
+    await modal.locator('[name=semantic]').check()
+    await memory.check()
+    await fits(modal)
+    data = { ...data, semantic: true, memory: true, revision: uuid(21) }
+    await button('save').click()
+    await modal.waitFor({ state: 'hidden' })
+    assert.deepEqual(writes().at(-1), { op: 'agenda', expected, action: 'settings', semantic: true,
+      memory: true, mail: false, zone, revision: uuid(20) })
+    assert.equal(digest.length, 0)
+    const panel = box.locator('#agenda-interests')
+    await panel.locator('[data-topic]').click()
+    await modal.locator('.radar-source').first().waitFor()
+    assert.equal(await modal.locator('.radar-source').count(), 2)
+    assert.equal(await modal.locator('[data-probe]').count(), 0)
+    await close()
+    await panel.locator('[data-digest]').click()
+    await modal.locator('#radar-hour').waitFor()
+    assert.equal(digest.length, 0)
+    await modal.locator('[data-radar=confirm]').click()
+    await modal.locator('[data-radar=stopScout]').waitFor()
+    await close()
+    assert.deepEqual(digest, [{ op: 'radar', expected, action: 'scout', revision: uuid(101),
+      enabled: true, hour: 19, zone: 'UTC' }])
+    await panel.locator('time').waitFor()
+    await fits(box)
+    await box.locator('article summary').click()
+    assert.deepEqual(await box.locator('article a.deep-link').evaluateAll(nodes => nodes.map(n => n.hash)),
+      ['#/chats/origin', '#/chats/other'])
+    assert.equal(await box.locator('[data-probe]').count(), 0)
+    // Close an in-flight disclosure. No late evidence may reappear, even
+    // in the hidden DOM, and clicking a topic must never grant a search.
+    await button('interests').click()
+    radarHold = new Promise(resolve => { releaseRadar = resolve })
+    const reading = page.waitForRequest(r => r.url() === base + '/api' && r.postDataJSON().op === 'radar')
+    const loaded = page.waitForResponse(r => r.url() === base + '/api' && r.request().postDataJSON().op === 'radar')
+    await button('interests').click()
+    await reading
+    await button('interests').click()
+    releaseRadar()
+    await loaded
+    assert.ok(await panel.isHidden())
+    assert.equal(await panel.textContent(), '')
+    assert.equal(digest.length, 1)
+    await button('interests').click()
+    await panel.locator('[data-topic]').waitFor()
+    await button('settings').click()
+    await modal.locator('[name=semantic]').uncheck()
+    assert.ok(await memory.isDisabled())
+    assert.ok(!await memory.isChecked())
+    data = { ...data, semantic: false, memory: false, revision: uuid(22) }
+    profile.items = []
+    await button('save').click()
+    await modal.waitFor({ state: 'hidden' })
+    assert.equal(writes().at(-1).memory, false)
+    await panel.locator('[data-topic]').waitFor({ state: 'detached' })
+    console.log('PASS  learned topics link to two source chats and web searches require separate consent')
+
     // A delayed private read may not repopulate another page.
     hold = new Promise(resolve => { release = resolve })
     const response = page.waitForResponse(r => r.url() === base + '/api' && r.request().postDataJSON().op === 'agenda')
@@ -162,6 +263,7 @@ export async function checkAgenda(page) {
     assert.ok(!(await page.locator('body').innerText()).includes(task.title))
   } finally {
     release?.()
+    releaseRadar?.()
     await page.unroute(base + '/api', handler)
     await page.setViewportSize(size)
     await page.evaluate(lang => lang === null ? localStorage.removeItem('ratchet.language') : localStorage.setItem('ratchet.language', lang), language)

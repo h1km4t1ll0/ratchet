@@ -77,3 +77,25 @@ pub fn agenda_evidence(valid: bool, count: usize, batch: usize) -> bool
 {
     valid && count > 0 && count <= 4 && batch <= 2
 }
+
+/// A durable topic needs independent evidence. Web access is checked
+/// separately by radar_search when the daily browser job runs.
+#[total]
+pub fn interest_learn(enabled: bool, separate: bool, fresh: bool, grounded: bool) -> bool
+    ensures { result ≡ (((enabled && separate) && fresh) && grounded) }
+    ensures consent { result ≡ true → enabled ≡ true }
+    ensures evidence { result ≡ true → (separate && fresh) ≡ true }
+    ensures terms { result ≡ true → grounded ≡ true }
+{
+    enabled && separate && fresh && grounded
+}
+
+/// A strong net negative from explicit votes can veto a learned match.
+/// Passive signals are used only for ordering after this test.
+#[total]
+pub fn interest_value(learned: bool, deficit: u64) -> bool
+    ensures { result ≡ (not learned || ltb deficit 18) }
+    ensures manual { learned ≡ false → result ≡ true }
+{
+    !learned || deficit < 18
+}

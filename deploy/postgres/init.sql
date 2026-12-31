@@ -15,7 +15,6 @@ CREATE TABLE IF NOT EXISTS ratchet_private.events (
     value text NOT NULL, created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX IF NOT EXISTS event_stream ON ratchet_private.events(space, key, seq DESC);
-
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public;
 CREATE TABLE IF NOT EXISTS ratchet_private.accounts (
   installation text NOT NULL, tenant text NOT NULL, username text NOT NULL,
@@ -36,6 +35,7 @@ CREATE TABLE IF NOT EXISTS ratchet_private.audit (
 \ir inbox.psql
 \ir mail.psql
 \ir agenda.psql
+\ir interests.psql
 \ir agenda_worker.psql
 CREATE OR REPLACE FUNCTION ratchet_private.auth(ns text, ticket text, data jsonb)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,ratchet_private AS $$

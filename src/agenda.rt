@@ -1,6 +1,7 @@
 // Private tasks run outside the tenant's shared task, memory and chat logs.
 // The worker has no route to workspace tools, browser grants or outbound mail.
 mod planning;
+mod interests;
 use crate::{Res, db, http, json, scope};
 use crate::json::{Value, quote as q};
 

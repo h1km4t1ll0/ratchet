@@ -968,5 +968,11 @@
   "Mail is off on this server.": "E-Mail ist auf diesem Server deaktiviert.",
   "Use an app password, never your main password.": "Verwende ein App-Passwort. Gib niemals dein Hauptpasswort ein.",
   "Could not check mail. Verify the address and app password.": "E-Mails konnten nicht abgerufen werden. Prüfe die Adresse und das App-Passwort.",
-  "Remove this link from Ratchet and revoke the app password with your provider.": "Trenne die Verbindung in Ratchet und widerrufe das App-Passwort bei deinem E-Mail-Anbieter."
+  "Remove this link from Ratchet and revoke the app password with your provider.": "Trenne die Verbindung in Ratchet und widerrufe das App-Passwort bei deinem E-Mail-Anbieter.",
+  "Linked across two chats": "Aus zwei Chats verknüpft",
+  "Remember my interests": "Meine Interessen merken",
+  "Let Hex connect related interests across chats and learn from your ratings.": "Hex kann Themen aus verschiedenen Chats verbinden und aus deinen Bewertungen lernen.",
+  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. The daily web digest searches these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex erhält bis zu 20 Themen mit der Anzahl der Bewertungen und auf Wunsch der übersprungenen Vorschläge. Hex kann pro Plan einem neuen Thema aus zwei Chats folgen. Die tägliche Websuche berücksichtigt diese Themen, wenn sie aktiv ist. Beim Ausschalten werden erkannte Themen und deren Bewertungen gelöscht.",
+  "Interests from your chats": "Interessen aus deinen Chats",
+  "Choose a topic to see its sources or stop following it.": "Wähle ein Thema, um seine Quellen zu sehen oder ihm nicht mehr zu folgen."
 }

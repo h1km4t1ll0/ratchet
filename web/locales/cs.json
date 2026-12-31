@@ -968,5 +968,11 @@
   "Mail is off on this server.": "Pošta je na tomto serveru vypnutá.",
   "Use an app password, never your main password.": "Použijte heslo aplikace. Nikdy nezadávejte hlavní heslo.",
   "Could not check mail. Verify the address and app password.": "Poštu se nepodařilo zkontrolovat. Ověřte e-mailovou adresu a heslo aplikace.",
-  "Remove this link from Ratchet and revoke the app password with your provider.": "Odpojte účet od Ratchetu a u poskytovatele pošty zrušte heslo aplikace."
+  "Remove this link from Ratchet and revoke the app password with your provider.": "Odpojte účet od Ratchetu a u poskytovatele pošty zrušte heslo aplikace.",
+  "Linked across two chats": "Propojeno ze dvou chatů",
+  "Remember my interests": "Pamatovat si mé zájmy",
+  "Let Hex connect related interests across chats and learn from your ratings.": "Hex propojí témata z různých chatů a bude se učit z vašich hodnocení.",
+  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. The daily web digest searches these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex dostane až 20 témat a počty hodnocení včetně přeskočení, pokud je sledujete. Hex může v každém plánu začít sledovat jedno nové téma ze dvou chatů. Pokud zapnete denní přehled, vyhledá je na webu. Vypnutím paměti smažete odvozená témata a jejich hodnocení.",
+  "Interests from your chats": "Zájmy z vašich chatů",
+  "Choose a topic to see its sources or stop following it.": "Vyberte téma a zobrazte jeho zdroje nebo zrušte sledování."
 }

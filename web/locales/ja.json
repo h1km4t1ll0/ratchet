@@ -968,5 +968,11 @@
   "Mail is off on this server.": "このサーバーではメール機能が無効です。",
   "Use an app password, never your main password.": "アプリ用パスワードを使用してください。アカウントの通常のパスワードは入力しないでください。",
   "Could not check mail. Verify the address and app password.": "メールを確認できませんでした。メールアドレスとアプリ用パスワードを確認してください。",
-  "Remove this link from Ratchet and revoke the app password with your provider.": "Ratchet との連携を解除し、メールサービスの設定でアプリ用パスワードを取り消してください。"
+  "Remove this link from Ratchet and revoke the app password with your provider.": "Ratchet との連携を解除し、メールサービスの設定でアプリ用パスワードを取り消してください。",
+  "Linked across two chats": "2件のチャットから検出",
+  "Remember my interests": "興味のあることを記憶する",
+  "Let Hex connect related interests across chats and learn from your ratings.": "Hex は複数のチャットに共通する話題を見つけ、評価をもとに学習します。",
+  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. The daily web digest searches these topics if enabled. Turning this off deletes learned topics and ratings.": "最大20件の話題と各評価の件数が Codex に送られます。設定に応じてスキップ数も含まれます。Hex はプランごとに2件のチャットから新しい話題を1件フォローできます。毎日のウェブダイジェストが有効な場合は、これらの話題も検索します。記憶をオフにすると、学習した話題とその評価が削除されます。",
+  "Interests from your chats": "チャットから見つけた興味",
+  "Choose a topic to see its sources or stop following it.": "話題を選択すると、情報源の確認やフォローの解除ができます。"
 }

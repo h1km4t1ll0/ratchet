@@ -20,6 +20,19 @@ Hex can put those clues together and prepare a lightweight packing list. A clear
 
 Ratchet keeps up to 50 chat tasks. Turning off **Tasks from chats** or Radar erases the planner’s context and chat tasks. Deleting a source chat removes the tasks citing it. Revoking access prevents publication of a late result. It cannot recall data already sent to a provider.
 
+## Remember my interests
+
+In **From Hex → Set up**, enable **Tasks from chats** and **Remember my interests**. Then open **Interests** and set up **Daily web digest** if you want Hex to search public sites. Pick a local delivery hour. This permission covers both current and future topics. If your digest is already enabled, it will also search newly learned topics.
+
+For example, you might mention practicing street scenes with your camera in one conversation and your evening photography walks in another. Hex can infer *street photography*, keep both quotes, then find a guide to low-light photography. Open the topic to check the phrase and both source chats. Rate the result in **From Hex**. A positive rating on a low-light guide helps other relevant guides with similar titles rank higher.
+
+- **While planning**, Codex gets up to 20 active interest labels and counts of positive and negative ratings. If you choose to learn from silence, it also gets counts of unanswered suggestions. The summary excludes URLs, article text, account IDs and the older source transcripts. The current planning messages still follow the rules above.
+- **Before remembering**, [Rattle](../src/agenda/interests.rt) checks the proposed phrase against two distinct messages from different chats. Each must contribute a word. At least one message must be new. A plan can add one topic of two to five words. The topic and both quotes survive rotation out of the planner’s 20-message window. A model can still misread the connection.
+- **During search**, the [isolated browser](GUIDE.md#let-hex-choose-where-to-look) receives the phrase and search mode. Public search providers see the phrase. Keep the digest off if a personal topic should stay private. The [Rattle ranker](GUIDE.md#teach-hex-what-is-useful) compares the candidates with past ratings. An empty result produces no message.
+- **To stop**, pause web searches for a topic or forget it in Radar. Turning off memory removes planner-learned topics, their ratings and their inbox results. This leaves your other Radar topics and their web settings in place. Turning off Radar clears all watches. Requests already sent cannot be recalled.
+
+Run `sh tests/mission-soak.sh --interests` with a verified engine to replay the handoff from two conversations through a restart to a private result. The test scripts the model and browser and checks what each receives.
+
 ## Check for mail that needs attention
 
 [Link a mailbox](MAIL.md) and enable **Check mail** in **Set up**. Every 30 minutes the reader checks up to five recent unread headers per linked mailbox. English and Russian subject rules look for requests such as invoices, schedule changes and deliveries. These rules can miss messages or flag irrelevant ones. The reader never replies or marks messages read. Turning off the check removes its tasks and keeps the connection for manual use.

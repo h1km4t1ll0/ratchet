@@ -321,6 +321,8 @@ The [browser](../runtime/computer/discovery.mjs) returns up to 12 candidates. Ne
 
 ### Let Hex choose where to look
 
+To let Hex discover new subjects from indirect mentions, enable [Remember my interests](AGENDA.md#remember-my-interests) in **From Hex**. These topics join your other watches. The schedule and the web permission below also apply to them.
+
 Open **Daily web digest → Set up** in Radar. Pick an hour (19:00 by default), check the time zone and choose **Allow web searches**. This separate, account-wide permission applies to existing and future confirmed interests. An old single-topic permission never enables it. A lone question stays private.
 
 Try “Думаю купить Toyota Camry” and then “В Москве до 2,5 млн от 2018 года” in the same chat. A short purchase statement can start a watch on its own. [Hex](../src/radar/vehicle.rt) can add one follow-up to a single open car search in that chat within an hour. It keeps both quotes on the map. Include the model name when continuing in another chat. A phrase you previously approved individually stays fixed.
@@ -334,6 +336,8 @@ After the chosen hour Hex makes one successful check per eligible topic per loca
 Stop one topic to exclude it from automatic searches until you resume it. Stopping the whole digest restores any separate single-topic permissions. Turn off and erase Radar to withdraw both.
 
 ### Teach Hex what is useful
+
+For interests learned from two chats by the optional planner, Hex drops a result if its negative preference score outweighs its positive score by 18 points or more. A close match to a recent downvote can therefore stay out of the digest entirely. Unanswered suggestions can change the order when passive feedback is on. Only explicit ratings count toward this threshold.
 
 **Useful** and **Not for me** rate the displayed story, clear it and queue the next search. **Mark as read** keeps it without training. For example, rating a story about film cameras can change which photography article wins next. There is one current result per watch. An unanswered suggestion stays put.
 

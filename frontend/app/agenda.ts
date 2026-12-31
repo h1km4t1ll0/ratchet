@@ -3,30 +3,33 @@ import { required } from '../dom.js'
 import { tr } from '../i18n.js'
 import type { Agenda } from '../types.js'
 import { calendar } from './calendar.js'
+import { validRadar } from './radar.js'
 import * as view from './agenda-view.js'
 import type { Workspace } from './workspace.js'
 
 type Update =
   | { action: 'done' | 'dismiss'; id: string }
   | { action: 'calendar'; events: ReturnType<typeof calendar> }
-  | { action: 'settings'; semantic: boolean; mail: boolean; zone: string }
+  | { action: 'settings'; semantic: boolean; mail: boolean; zone: string; memory?: boolean }
 
 function acknowledged(req: Update, data: Agenda) {
   switch (req.action) {
     case 'done': return data.entries.some(row => row.id === req.id && row.status === 'done')
     case 'dismiss': return !data.entries.some(row => row.id === req.id)
     case 'calendar': return data.calendar === req.events.length
-    case 'settings': return data.mail === req.mail && data.semantic === req.semantic && data.zone === req.zone
+    case 'settings': return data.mail === req.mail && data.semantic === req.semantic &&
+      data.zone === req.zone && data.memory === req.memory
   }
 }
 
 // On other pages retain only a count. Keep the approval revision pinned to
 // the plan the person actually reviewed, including while reading a file.
-export function personalAgenda(app: Workspace, badge: () => void, mail: (button: HTMLButtonElement) => void) {
+export function personalAgenda(app: Workspace, badge: () => void, mail: (button: HTMLButtonElement) => void, refreshInbox: () => void) {
   const { modal } = app
   let root: HTMLElement | undefined, pane: HTMLElement | undefined
   let data: Agenda | undefined, listener: AbortController | undefined
   let external = false
+  let expanded = false, lookup = 0
   let ready = 0, generation = 0, reading = false, writing = false, all = false
   const allowed = () => app.user?.authenticated && app.user.role !== 'viewer' &&
     app.user.inboxAvailable === true && app.user.agendaAvailable === true &&
@@ -45,6 +48,8 @@ export function personalAgenda(app: Workspace, badge: () => void, mail: (button:
   }
   function leave() {
     ++generation
+    ++lookup
+    expanded = false
     listener?.abort()
     external = false
     close()
@@ -52,6 +57,33 @@ export function personalAgenda(app: Workspace, badge: () => void, mail: (button:
     reading = writing = all = false
   }
   function end() { leave(); ready = 0 }
+
+  // Only fetch the topic map on demand. A late read cannot reopen the panel,
+  // repopulate another account or retain evidence after consent is revoked.
+  async function interests(open: boolean, scroll = false) {
+    const token = ++lookup
+    if (!root || !visible()) return
+    const panel = root.querySelector<HTMLElement>('#agenda-interests')
+    if (!panel) return
+    expanded = open && data?.memory !== undefined
+    root.querySelector('[data-agenda=interests]')?.setAttribute('aria-expanded', String(expanded))
+    panel.hidden = !expanded
+    panel.replaceChildren()
+    if (!expanded) return
+    if (scroll) required('.scroll', root).scrollTop = 0
+    const owner = app.user
+    const active = () => token === lookup && visible() && app.user === owner && panel.isConnected
+    panel.innerHTML = `<span role="status">${h(tr('Loading…'))}</span>`
+    try {
+      const profile = await app.api('radar', { action: 'read', expected: expected() })
+      if (!active() || !data) return
+      if (!validRadar(profile)) throw Error()
+      panel.innerHTML = view.interests(data, profile)
+    } catch {
+      if (active()) panel.innerHTML = `<span role="alert">${h(tr('Could not refresh Radar. Try again.'))}</span>
+        ${view.button('reload', tr('Refresh'), 'refresh')}`
+    }
+  }
 
   function show(next: Agenda, force = false) {
     ready = next.entries.filter(e => e.status === 'ready').length
@@ -64,13 +96,15 @@ export function personalAgenda(app: Workspace, badge: () => void, mail: (button:
     const opened = new Set(Array.from(feed.querySelectorAll<HTMLElement>('[open]'), e => e.dataset.entry!))
     const initial = !data
     data = next
-    tools.innerHTML = view.tools(next, ready)
+    tools.innerHTML = view.tools(next, ready, expanded)
     feed.innerHTML = view.feed(next, all, opened)
     if (initial && ready && !root.querySelector('.inbox-box')) scroll.scrollTop = 0
+    if (expanded) void interests(true)
   }
   function failed() {
     if (!visible() || !root) return
     close()
+    void interests(false)
     data = undefined
     const controls = root.querySelector('.agenda-tools')
     if (!controls) return
@@ -94,7 +128,7 @@ export function personalAgenda(app: Workspace, badge: () => void, mail: (button:
   }
   async function write(req: Update) {
     if (!visible() || !data || writing || !root) return
-    const revision = data.revision, owner = app.user, token = ++generation
+    const revision = data.revision, owner = app.user, token = ++generation, memory = data.memory
     reading = false
     writing = true
     const target = pane || root
@@ -104,7 +138,12 @@ export function personalAgenda(app: Workspace, badge: () => void, mail: (button:
       if (token !== generation || owner !== app.user || !visible()) return
       if (!view.valid(result) || result.revision === revision || !acknowledged(req, result)) throw Error()
       close()
+      if (req.action === 'settings' && result.memory && !memory) expanded = true
       show(result, true)
+      if (result.memory !== memory) {
+        if (result.memory) required('.scroll', root).scrollTop = 0
+        refreshInbox()
+      }
     } catch {
       if (token === generation && owner === app.user) failed()
     } finally { if (token === generation) writing = false }
@@ -126,8 +165,16 @@ export function personalAgenda(app: Workspace, badge: () => void, mail: (button:
     }, { once: true })
     let events: ReturnType<typeof calendar> = []
     let fileVersion = 0
+    let remembered = snapshot.memory
     box.onchange = async e => {
-      if (!current(box) || writing || !(e.target instanceof HTMLInputElement) || e.target.type !== 'file') return
+      if (!current(box) || writing || !(e.target instanceof HTMLInputElement)) return
+      if (e.target.name === 'semantic' && snapshot.memory !== undefined) {
+        const memory = required<HTMLInputElement>('[name=memory]', box)
+        if (!e.target.checked) remembered = memory.checked
+        memory.checked = e.target.checked && !!remembered
+        memory.disabled = !e.target.checked || !eligible() && !snapshot.memory
+      }
+      if (e.target.type !== 'file') return
       const version = ++fileVersion, file = e.target.files?.[0]
       const preview = required('.agenda-preview', box)
       preview.replaceChildren()
@@ -151,7 +198,9 @@ export function personalAgenda(app: Workspace, badge: () => void, mail: (button:
         const semantic = required<HTMLInputElement>('[name=semantic]', box).checked
         const mail = required<HTMLInputElement>('[name=mail]', box).checked
         if ((semantic && !snapshot.semantic && !eligible()) || (mail && !snapshot.linked)) return
-        void write({ action: 'settings', semantic, mail, zone })
+        const memory = snapshot.memory !== undefined && required<HTMLInputElement>('[name=memory]', box).checked
+        if (memory && (!semantic || !snapshot.memory && !eligible())) return
+        void write({ action: 'settings', semantic, mail, zone, ...(snapshot.memory === undefined ? {} : { memory }) })
       } else if (key === 'link') {
         close()
         const trigger = root?.querySelector<HTMLButtonElement>('[data-inbox=mail]')
@@ -172,7 +221,7 @@ export function personalAgenda(app: Workspace, badge: () => void, mail: (button:
     modal.addEventListener('close', () => {
       if (external && visible() && !modal.open && !pane) {
         external = false
-        void refresh()
+        void refresh().then(() => { if (expanded && root === node) void interests(true) })
       }
     }, { signal: listener.signal })
     node.addEventListener('click', e => {
@@ -184,7 +233,9 @@ export function personalAgenda(app: Workspace, badge: () => void, mail: (button:
       if (action === 'retry') return void refresh()
       if (!data) return
       const id = trigger.closest<HTMLElement>('[data-entry]')?.dataset.entry
-      if (action === 'settings' || action === 'calendar' || action === 'dismiss') open(action, id)
+      if (action === 'interests' || action === 'reload') void interests(action === 'reload' || !expanded, true)
+      else if (action === 'learn') open('settings')
+      else if (action === 'settings' || action === 'calendar' || action === 'dismiss') open(action, id)
       else if (action === 'done' && id && data.entries.some(row => row.id === id && row.status !== 'done')) void write({ action, id })
       else if (action === 'jump') {
         if (data.entries.length) required('.scroll', node).scrollTop = 0

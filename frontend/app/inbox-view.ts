@@ -13,6 +13,7 @@ export function validInbox(data: Inbox) {
   return data && uuid(data.revision) && typeof data.passive === 'boolean' &&
     Array.isArray(data.messages) && data.messages.length <= 50 &&
     data.messages.every(m => m && uuid(m.id) && uuid(m.item) && time(m.created) && link(m) && chat(m.chat) &&
+      (m.learned === undefined || m.learned === false || m.learned === true && !!m.firstSource && m.firstChat !== m.chat) &&
       [m.topic, m.source, m.query, m.reason].every(s => typeof s === 'string') &&
       (m.firstSource === undefined && m.firstChat === undefined ||
         typeof m.firstSource === 'string' && m.firstChat !== undefined && chat(m.firstChat)) &&
@@ -37,7 +38,7 @@ export function shell(mail: string, agenda: boolean) {
     </div>
     <div class="inbox-options" hidden></div>
     ${agenda ? '<div class="agenda-tools"></div>' : ''}
-    <div class="scroll">${agenda ? '<section class="agenda-feed"></section>' : ''}<div class="inbox-thread"><p role="status">${h(tr('Loading…'))}</p></div></div>
+    <div class="scroll">${agenda ? '<section id="agenda-interests" hidden></section><section class="agenda-feed"></section>' : ''}<div class="inbox-thread"><p role="status">${h(tr('Loading…'))}</p></div></div>
     <div class="inbox-compose"></div>
   </section>`
 }
@@ -85,12 +86,13 @@ export function delivery(m: InboxMessage) {
       ${m.replies.length < 10 && site ? btn('reply', tr('Reply'), 'chat') : ''}
     </div>
     <details>
-      <summary>${h(tr('Why this matched'))}</summary>
+      <summary>${h(tr('Why this matched'))}${m.learned ? ' · ' + h(tr('Linked across two chats')) : ''}</summary>
       ${m.reason ? `<p dir="auto">${h(m.reason)}</p>` : ''}
       <p>${icon('search', 15)} <bdi>${h(m.query)}</bdi></p>
       ${m.context?.length ? `<p>${h(tr('Interests'))} · ${m.context.map(t => `<bdi>${h(t)}</bdi>`).join(' · ')}</p>` : ''}
       ${m.firstSource && m.firstChat ? evidence(m.firstSource, m.firstChat) : ''}
       ${evidence(m.source, m.chat)}
+      ${m.learned ? `<button type="button" class="interest-source" data-act="radar" data-topic="${m.item}">${icon('orbit', 15)}${h(tr('Hex Radar'))}${icon('right', 14)}</button>` : ''}
     </details>
     ${m.replies.map(r => `<div class="inbox-mine">${byline(r.created, true)}<p dir="auto">${h(r.input)}</p></div>
       <div class="inbox-answer">${byline(r.created)}<p dir="auto">${h(r.answer)}</p></div>`).join('')}

@@ -132,6 +132,7 @@ In a [booking test](docs/BOOKING.md), Hex read 13 days from a file and returned 
 | Remember a decision | Edit an answer into a shared note. Search locally and restore up to 12 past versions of the knowledge base. |
 | Teach a preference | Click **Improve**, describe the change, compare the response and approve or roll back the rule. |
 | Follow a personal interest | Turn on [Hex Radar](docs/GUIDE.md#hex-radar). Let Hex connect interests across chats or review earlier messages for topics to follow. The optional [daily digest](docs/GUIDE.md#let-hex-choose-where-to-look) checks public sites in Docker and brings back up to three links. Inspect the source messages and rate the top match to guide the Rattle ranker. |
+| Let Hex choose what to research | Enable [Remember my interests](docs/AGENDA.md#remember-my-interests). Hex combines clues from two conversations with your past ratings, saves the topic and can bring new finds to **From Hex** on your daily schedule. |
 | Talk to Hex about a find | Open [From Hex](docs/GUIDE.md#reply-to-hex) for a private conversation. Ask why a result fits, adjust a car budget or teach the ranker which suggestions you skip. |
 | Get a follow-up across chats | Enable [Hex’s plan](docs/AGENDA.md) to turn related messages into a draft, checklist or reminder. Inspect the quotes behind each task. Import an iCalendar file for event reminders. |
 | Check unread mail | Start [the optional reader](docs/MAIL.md) and connect Gmail, iCloud or Yandex from **From Hex**. Only you see the preview. It stays out of model requests. |

@@ -64,11 +64,19 @@ function relevance() {
   assert.equal(preview(query, 'https://localhost/', article, now), null)
   for (const patch of [
     { published: stamp(now + 1) }, { published: stamp(now - year - 1) }, { description: 'too short' },
+    { published: 'unavailable' }, { published: '1962-01-01' }, { sponsored: true }, { directory: true },
+    { headline: 'Sponsored: Solar eclipse kit' }, { headline: 'Реклама: Solar eclipse' },
+    { description: 'Accept all cookies to improve your browsing experience.' },
     { description: article.description + '\u202e' }, { headline: 'Solar eclipses' },
     { headline: 'Solar', title: 'Eclipse' }, { headline: 'Solar eclipse robot check' },
     { title: 'Access denied' }, { headline: 'Solar eclipse \u200b' },
   ]) assert.equal(view(patch), null, JSON.stringify(patch))
   assert.ok(preview('луна', page, { ...article, headline: 'Полная Луна' }, now))
+  const paragraph = 'Position your camera to frame the path of a solar eclipse.'
+  assert.equal(view({ description: 'Look through all the latest stories from our team.',
+    paragraphs: ['Subscribe to our newsletter for more articles.', paragraph] }).excerpt, paragraph)
+  for (const path of ['/', '/en/', '/tag/solar-eclipse', '/search/solar-eclipse/', '/index.html'])
+    assert.equal(preview(query, 'https://science.example.org' + path, article, now), null, path)
 }
 
 async function sources() {
@@ -88,7 +96,7 @@ async function sources() {
     peak = Math.max(peak, ++active)
     await Promise.resolve()
     active--
-    return article
+    return { ...article, headline: article.headline + ' ' + new URL(url).hostname }
   }
   const hits = await research(query, read, signal)
   assert.deepEqual(hits.map(item => item.url), targets.slice(0, 3))
@@ -110,6 +118,43 @@ async function sources() {
     pending.abort()
     return article
   }, pending.signal), { name: 'AbortError' })
+}
+
+async function selection() {
+  const candidates = [
+    'https://photo.org/', 'https://science.org/tag/solar-eclipse',
+    'https://www.photo.org/info', 'https://shop.org/shop/solar-eclipse-kit',
+    'https://copy.org/solar-eclipse-guide', 'https://science.org/solar-eclipse-guide',
+    'https://photo.org/how-to-photograph-a-solar-eclipse',
+  ]
+  const recent = Math.floor(Date.now() / 1000) - 60
+  const calls = []
+  const rows = candidates.map(href => ({ href, text: query }))
+  rows.unshift({ href: 'https://ad.org/solar-eclipse', text: 'Sponsored: Solar eclipse viewing offers' })
+  const articles = [
+    null, null, null, { ...article, headline: 'Solar eclipse travel kit' },
+    { ...article, headline: 'Solar eclipse: guide!', published: stamp(recent - 5400) },
+    { ...article, headline: 'Solar eclipse guide', published: stamp(recent - 8000) },
+    { ...article, headline: 'Photography: Solar eclipse', published: stamp(recent) },
+  ]
+  const hits = await research(query, async url => {
+    if (url === search) return rows
+    calls.push(url)
+    return articles[candidates.indexOf(url)]
+  }, signal)
+  assert.deepEqual(calls, candidates.slice(3))
+  assert.deepEqual(hits.map(item => item.url), [candidates[6], candidates[4], candidates[3]])
+  const distinct = await research(query, async url => {
+    if (url === search) return rows
+    const index = candidates.indexOf(url)
+    return { ...articles[index], headline: 'Solar eclipse session ' + index }
+  }, signal)
+  assert.deepEqual(distinct.map(item => item.url), [candidates[6], candidates[4], candidates[5]])
+  const same = await research(query, async url => url === search ? rows : article, signal)
+  assert.equal(same.length, 1)
+  const fallback = [{ title: 'Recent astronomy news' }]
+  const unusable = async url => url === search ? rows : { ...article, directory: true }
+  assert.deepEqual(await plan(query, unusable, signal, () => fallback), { route: 'reference', hits: fallback })
 }
 
 async function routes() {
@@ -141,5 +186,6 @@ async function routes() {
 origins()
 relevance()
 await sources()
+await selection()
 await routes()
 console.log('PASS  Scout public destinations, topic matching, request limits, cancellation and source routing')

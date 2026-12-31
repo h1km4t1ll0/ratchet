@@ -146,4 +146,4 @@ configMapGenerator:
   - name: ratchet-nginx
     files: [deploy/nginx.conf]
   - name: ratchet-schema
-    files: [deploy/postgres/init.sql, deploy/postgres/personal.psql, deploy/postgres/scout.psql, deploy/postgres/inbox.psql, deploy/postgres/mail.psql, deploy/postgres/agenda.psql, deploy/postgres/agenda_worker.psql, deploy/postgres/reports.psql]
+    files: [deploy/postgres/init.sql, deploy/postgres/personal.psql, deploy/postgres/scout.psql, deploy/postgres/inbox.psql, deploy/postgres/mail.psql, deploy/postgres/agenda.psql, deploy/postgres/interests.psql, deploy/postgres/agenda_worker.psql, deploy/postgres/reports.psql]

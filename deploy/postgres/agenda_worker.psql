@@ -66,6 +66,7 @@ DECLARE
   tick timestamptz := clock_timestamp();
   local_time timestamp;
   fields jsonb;
+  snapshot jsonb;
   first_new int;
   sent jsonb;
   ids bigint[];
@@ -90,7 +91,7 @@ BEGIN
   ) j
     WHERE s.installation=ns AND u.role IN ('admin','operator') AND j.eligible<=tick
       AND (s.token IS NULL OR s.lease_until<=tick)
-    ORDER BY s.claimed_at NULLS FIRST,j.eligible,s.id,j.target LIMIT 1 FOR UPDATE OF s SKIP LOCKED;
+    ORDER BY s.claimed_at NULLS FIRST,j.eligible,s.id,j.target LIMIT 1 FOR UPDATE OF u,s SKIP LOCKED;
   IF NOT FOUND THEN RETURN '{}'; END IF;
   SELECT * INTO a FROM agenda_state WHERE id=pick.id;
   local_time := tick AT TIME ZONE a.zone;
@@ -108,6 +109,10 @@ BEGIN
       'firstNew',first_new,'sent',sent,
       'titles',ARRAY(SELECT title FROM agenda_entries WHERE owner=a.id
         AND kind IN ('prepare','remind') AND state='active' ORDER BY created_at DESC LIMIT 50));
+    IF a.memory THEN
+      snapshot := interests_snapshot(a);
+      fields := fields||jsonb_build_object('memory',snapshot->'topics');
+    END IF;
     UPDATE agenda_state SET think_after=tick+interval '5 minutes',
       think_count=CASE WHEN think_day=local_time::date THEN think_count+1 ELSE 1 END,
       think_spent=array_prepend(tick,think_spent[1:11]),think_day=local_time::date WHERE id=a.id;
@@ -130,6 +135,7 @@ BEGIN
     fields := jsonb_build_object('mail',true,'credential',credential);
   END IF;
   UPDATE agenda_state SET job=pick.kind,target=pick.target,token=gen_random_uuid(),batch=ids,
+    memory_stamp=decode(snapshot->>'stamp','hex'),
     claimed_at=tick,lease_until=tick+interval '10 minutes',dispatched=false WHERE id=a.id RETURNING * INTO a;
   RETURN (fields||jsonb_build_object('token',a.token,'kind',a.job,'tenant',a.tenant,'zone',a.zone,
     'now',agenda_ms(tick),'local',to_char(local_time,'YYYY-MM-DD HH24:MI'),
@@ -237,6 +243,10 @@ BEGIN
   IF k='claim' THEN RETURN agenda_claim(ns,data); END IF;
   IF k NOT IN ('check','finish','fail') OR NOT radar_label(data->'token',36)
       OR data->>'token' !~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN RETURN 'skipped'; END IF;
+  -- Keep the same account-before-agenda lock order as consent and feedback.
+  PERFORM 1 FROM accounts u JOIN agenda_state s USING(installation,tenant,username)
+    WHERE s.installation=ns AND s.token=(data->>'token')::uuid AND s.job=data->>'kind' FOR UPDATE OF u;
+  IF NOT FOUND THEN RETURN 'skipped'; END IF;
   SELECT s.* INTO a FROM agenda_state s JOIN accounts u USING(installation,tenant,username)
     WHERE s.installation=ns AND s.token=(data->>'token')::uuid AND s.job=data->>'kind'
       AND u.role IN ('admin','operator') AND (s.job='mail' OR u.radar_enabled) FOR UPDATE OF s;
@@ -251,13 +261,18 @@ BEGIN
       AND kind='prepare' AND NOT prepared FOR UPDATE;
     live := a.semantic AND FOUND;
   ELSE
+    IF a.memory THEN
+      PERFORM 1 FROM radar_items WHERE installation=ns AND tenant=a.tenant AND username=a.username
+        FOR SHARE;
+    END IF;
     PERFORM 1 FROM events WHERE seq=ANY(a.batch) FOR KEY SHARE;
     PERFORM 1 FROM agenda_context WHERE owner=a.id AND seq=ANY(a.batch) FOR SHARE;
     live := a.semantic AND cardinality(a.batch)=(SELECT count(*) FROM agenda_context
-      WHERE owner=a.id AND seq=ANY(a.batch));
+      WHERE owner=a.id AND seq=ANY(a.batch))
+      AND (NOT a.memory OR a.memory_stamp IS NOT DISTINCT FROM decode(interests_snapshot(a)->>'stamp','hex'));
   END IF;
   IF NOT live OR k='fail' THEN
-    UPDATE agenda_state SET token=NULL,batch=NULL,
+    UPDATE agenda_state SET token=NULL,batch=NULL,memory_stamp=NULL,
       think_after=CASE WHEN a.job='think' THEN clock_timestamp()+interval '10 minutes' ELSE think_after END
       WHERE id=a.id;
     IF live THEN RETURN 'saved'; END IF;
@@ -268,15 +283,16 @@ BEGIN
     RETURN 'allowed';
   END IF;
   IF k<>'finish' OR NOT a.dispatched THEN RETURN 'skipped'; END IF;
-  IF a.job='think' AND data-'tasks'='{}'::jsonb THEN
+  IF a.job='think' AND data-ARRAY['tasks','watch']='{}'::jsonb THEN
     PERFORM agenda_plan(a,data->'tasks');
+    IF a.memory AND data ? 'watch' THEN PERFORM learn_interest(a,data->'watch'); END IF;
   ELSIF a.job='prepare' AND data-'answer'='{}'::jsonb AND inbox_text(data->'answer',3000) THEN
     UPDATE agenda_entries SET prepared=true,detail=data->>'answer' WHERE owner=a.id AND id::text=a.target;
   ELSIF a.job='mail' AND data-'messages'='{}'::jsonb THEN
     PERFORM agenda_headers(a,data->'messages');
   ELSE RETURN 'skipped';
   END IF;
-  UPDATE agenda_state SET token=NULL,batch=NULL WHERE id=a.id;
+  UPDATE agenda_state SET token=NULL,batch=NULL,memory_stamp=NULL WHERE id=a.id;
   RETURN 'saved';
 EXCEPTION WHEN invalid_parameter_value OR foreign_key_violation THEN RETURN 'skipped';
 END $$;

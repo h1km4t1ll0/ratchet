@@ -20,7 +20,9 @@ export interface AgendaEntry {
   sources: { chat: string; text: string }[]
 }
 export interface Agenda {
+  topicsRevision?: string
   paired?: boolean
+  memory?: boolean
   revision: string
   semantic: boolean
   mail: boolean
@@ -30,6 +32,7 @@ export interface Agenda {
   entries: AgendaEntry[]
 }
 export interface InboxMessage extends RadarLink {
+  learned?: boolean
   context?: string[]
   id: string
   item: string
@@ -70,6 +73,7 @@ export interface RadarLink {
   excerpt: string
 }
 export interface RadarItem {
+  learned?: boolean
   id: string
   topic: string
   query: string

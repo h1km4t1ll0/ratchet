@@ -15,6 +15,16 @@ function matches(query, value) {
   return required.length > 0 && required.every(word => found.has(word))
 }
 
+// Do not spend a contact on a home page, a language chooser or a topic index.
+// Check the decoded path after publicPage has ruled out encoded separators.
+function direct(page) {
+  const path = decodeURIComponent(page.pathname).replace(/^\/[a-z]{2}(?:-[a-z]{2})?(?=\/|$)/i, '')
+  return !/^\/?(?:index(?:\.[a-z]+)?|home|shop|catalog|products|news|blog)?\/?$/i.test(path) &&
+    !/^\/(?:search|tags?|category|categories|topics?|archive|author|rubric|catalog|collections?)(?:\/[^/]+)?\/?$/i.test(path)
+}
+
+const promotion = text => /^(?:sponsored(?: content)?|advertisement|advertorial|paid post|реклама|на правах рекламы)(?:[\s:·\-–—]|$)/iu.test(text)
+
 // A search engine may supply a tracking link instead of the destination.
 // Read its embedded target as data. Never follow the tracking link itself.
 export function destination(href) {
@@ -34,25 +44,48 @@ export function destination(href) {
 }
 
 function extract() {
-  const headline = document.querySelector('article h1,main h1,h1')?.textContent?.trim() || ''
+  const main = document.querySelector('main,[role=main]') || document.body
+  const articles = main.querySelectorAll('article')
+  const article = main.querySelector('article h1')?.closest('article') || (articles.length === 1 ? articles[0] : null)
+  const heading = (article || main).querySelector('h1') || document.querySelector('h1')
+  const root = article || main
+  const paragraphs = []
+  for (const p of root.querySelectorAll('p')) {
+    if (p.closest('nav,aside,footer,header,form,[hidden],[aria-hidden=true]')) continue
+    const text = p.innerText?.trim()
+    if (text?.length >= 36) paragraphs.push(text.slice(0, 900))
+    if (paragraphs.length === 6) break
+  }
   const description = document.querySelector('meta[name=description],meta[property="og:description"]')?.content || ''
-  const root = document.querySelector('article,main,[role=main]') || document.body
-  const lead = [...root.querySelectorAll('p')].find(p => p.textContent.trim().length > 65)
   const published = document.querySelector('meta[property="article:published_time"]')?.content ||
-    document.querySelector('article time[datetime]')?.getAttribute('datetime') || ''
-  return { headline, title: document.title, description, lead: lead?.textContent || '', published }
+    document.querySelector('meta[itemprop=datePublished]')?.content ||
+    root.querySelector('time[itemprop=datePublished],time[pubdate]')?.getAttribute('datetime') ||
+    article?.querySelector('time[datetime]')?.getAttribute('datetime') || ''
+  return {
+    headline: heading?.innerText || '', title: document.title, description, paragraphs, published,
+    directory: !article && articles.length > 1,
+    sponsored: !!heading?.closest('[data-sponsored=true],.sponsored,.advertorial'),
+  }
+}
+
+function summary(query, row) {
+  const candidates = [row.description, row.lead, ...(row.paragraphs || [])]
+    .map(text => label(text, 320))
+    .filter(text => text.length >= 36 && !promotion(text) &&
+      !/accept (?:all )?cookies|we use cookies|subscribe to our newsletter|enable javascript|используем (?:файлы )?cookie|подпишитесь на рассылку/iu.test(text))
+  return candidates.find(text => matches(query, text)) || candidates[0]
 }
 
 export function preview(query, url, row, now) {
   const page = publicPage(url)
-  if (!page || !row) return null
+  if (!page || !direct(page) || !row || row.directory || row.sponsored) return null
   const headings = [label(row.headline, 200), label(row.title, 220)]
   const title = headings.find(text => matches(query, text))
-  const excerpt = label(row.description, 320) || label(row.lead, 320)
-  if (!title || excerpt.length < 36 ||
+  const excerpt = summary(query, row)
+  if (!title || !excerpt || headings.some(promotion) ||
       /captcha|access denied|robot check|just a moment|sign in|введите код|доступ ограничен|403 forbidden/i.test(headings.join(' '))) return null
   const date = Math.floor(Date.parse(row.published) / 1000)
-  if (date > now || (date > 0 && now - date > 365 * 86400)) return null
+  if (row.published && (!(date > 0) || date > now || now - date > 365 * 86400)) return null
   return { title, excerpt, site: page.hostname,
     url: page.href, created_at_i: date > 0 ? date : 0 }
 }
@@ -62,20 +95,24 @@ export async function research(query, read, signal) {
   const url = 'https://www.bing.com/search?' + new URLSearchParams({ q: query })
   const results = await read(url, () => [...document.querySelectorAll('#b_results li.b_algo h2 a[href]')]
     .slice(0, 12).map(a => ({ href: a.href, text: a.textContent.slice(0, 350) })), signal)
-  const sites = new Set()
-  const candidates = []
-  for (const row of results) {
-    if (!matches(query, row.text)) continue
+  const sites = new Map()
+  for (const row of results.slice(0, 12)) {
+    if (!matches(query, row.text) || promotion(row.text.trim())) continue
     const target = destination(row.href)
-    if (!target || sites.has(target.hostname)) continue
-    sites.add(target.hostname)
-    candidates.push(target)
-    if (candidates.length === 4) break
+    if (!target || !direct(target)) continue
+    const site = target.hostname.replace(/^www\./, '')
+    const slug = decodeURIComponent(target.pathname).split('/').filter(Boolean).at(-1) || ''
+    const weight = Number(matches(query, slug)) + Number(terms(row.text).length > terms(query).length)
+    if (sites.has(site) && sites.get(site).weight >= weight) continue
+    // Replacing a result should also move it to its actual search position.
+    sites.delete(site)
+    sites.set(site, { target, weight })
   }
+  const candidates = [...sites.values()].sort((a, b) => b.weight - a.weight).slice(0, 4)
   const hits = []
-  for (let i = 0; i < candidates.length && hits.length < 3; i += 2) {
+  for (let i = 0; i < candidates.length; i += 2) {
     signal.throwIfAborted()
-    const attempts = await Promise.allSettled(candidates.slice(i, i + 2).map(async target => {
+    const attempts = await Promise.allSettled(candidates.slice(i, i + 2).map(async ({ target }) => {
       const timeout = AbortSignal.any([signal, AbortSignal.timeout(6000)])
       const row = await read(target.href, extract, timeout)
       return preview(query, target.href, row, Math.floor(Date.now() / 1000))
@@ -83,10 +120,17 @@ export async function research(query, read, signal) {
     signal.throwIfAborted()
     for (const result of attempts) {
       if (result.status === 'fulfilled' && result.value) hits.push(result.value)
-      if (hits.length === 3) return hits
     }
   }
-  return hits
+  // A fourth, newer page or a syndicated copy can change the shortlist.
+  // Keep the first source on date ties. Final personalization stays local.
+  const seen = new Set()
+  return hits.sort((a, b) => b.created_at_i - a.created_at_i).filter(hit => {
+    const key = terms(hit.title + ' ' + hit.excerpt).join(' ')
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  }).slice(0, 3)
 }
 
 export async function plan(query, read, signal, fallback) {

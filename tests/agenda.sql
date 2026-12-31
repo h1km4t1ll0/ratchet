@@ -54,7 +54,9 @@ BEGIN
     ='Insufficient permissions';
   profile := pg_temp.agenda(ns,ticket);
   other := pg_temp.agenda(ns,member,member_req);
-  ASSERT profile-'revision'='{"semantic":false,"mail":false,"zone":"UTC","calendar":0,"linked":0,"entries":[]}'::jsonb;
+  ASSERT (profile->>'topicsRevision')::uuid IS NOT NULL;
+  ASSERT profile-ARRAY['revision','topicsRevision']=
+    '{"semantic":false,"memory":false,"mail":false,"zone":"UTC","calendar":0,"linked":0,"entries":[]}'::jsonb;
   settings := settings||jsonb_build_object('revision',profile->'revision');
   ASSERT pg_temp.agenda(ns,ticket,settings) ? 'error'; -- Radar still disabled.
   ASSERT pg_temp.agenda(ns,ticket,settings||'{"mail":true,"semantic":false}') ? 'error';

@@ -968,5 +968,11 @@
   "Mail is off on this server.": "इस सर्वर पर मेल बंद है।",
   "Use an app password, never your main password.": "ऐप पासवर्ड का इस्तेमाल करें। अपना मुख्य पासवर्ड कभी न डालें।",
   "Could not check mail. Verify the address and app password.": "मेल नहीं देखा जा सका। ईमेल पता और ऐप पासवर्ड जाँचें।",
-  "Remove this link from Ratchet and revoke the app password with your provider.": "इस खाते को Ratchet से हटाएँ और अपने ईमेल प्रदाता की सेटिंग में ऐप पासवर्ड रद्द करें।"
+  "Remove this link from Ratchet and revoke the app password with your provider.": "इस खाते को Ratchet से हटाएँ और अपने ईमेल प्रदाता की सेटिंग में ऐप पासवर्ड रद्द करें।",
+  "Linked across two chats": "दो चैट से जुड़ा",
+  "Remember my interests": "मेरी रुचियाँ याद रखें",
+  "Let Hex connect related interests across chats and learn from your ratings.": "Hex अलग-अलग चैट के विषयों को जोड़कर आपकी रेटिंग से सीख सकता है।",
+  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. The daily web digest searches these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex को 20 तक विषय और हर विषय की रेटिंग की संख्या मिलती है। विकल्प चालू होने पर छोड़े गए सुझाव भी गिने जाते हैं। हर योजना में Hex दो चैट से एक नया विषय चुन सकता है। दैनिक वेब सारांश चालू होने पर इन विषयों की खोज होती है। इसे बंद करने पर सीखे गए विषय और उनकी रेटिंग मिट जाएँगी।",
+  "Interests from your chats": "आपकी चैट से मिली रुचियाँ",
+  "Choose a topic to see its sources or stop following it.": "स्रोत देखने या फ़ॉलो करना बंद करने के लिए कोई विषय चुनें।"
 }

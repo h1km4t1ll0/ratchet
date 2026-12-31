@@ -27,7 +27,7 @@ function acknowledged(req: Mutation, data: Inbox) {
 // draft from this page is appended to the workspace thread or its history.
 export function personalInbox(app: Workspace) {
   const mail = mailSettings(app)
-  const agenda = personalAgenda(app, badge, mail.open)
+  const agenda = personalAgenda(app, badge, mail.open, refresh)
   let owner: User | undefined
   let root: HTMLElement | undefined
   let data: Inbox | undefined

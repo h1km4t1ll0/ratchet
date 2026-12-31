@@ -968,5 +968,11 @@
   "Mail is off on this server.": "Пошту на цьому сервері вимкнено.",
   "Use an app password, never your main password.": "Використовуйте пароль застосунку. Ніколи не вводьте основний пароль.",
   "Could not check mail. Verify the address and app password.": "Не вдалося перевірити пошту. Перевірте адресу й пароль застосунку.",
-  "Remove this link from Ratchet and revoke the app password with your provider.": "Від’єднайте цей обліковий запис у Ratchet і відкличте пароль застосунку в налаштуваннях поштового сервісу."
+  "Remove this link from Ratchet and revoke the app password with your provider.": "Від’єднайте цей обліковий запис у Ratchet і відкличте пароль застосунку в налаштуваннях поштового сервісу.",
+  "Linked across two chats": "За двома чатами",
+  "Remember my interests": "Запам’ятовувати мої інтереси",
+  "Let Hex connect related interests across chats and learn from your ratings.": "Хекс зможе поєднувати теми з різних чатів і враховувати ваші оцінки.",
+  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. The daily web digest searches these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex отримає до 20 тем і кількість оцінок, зокрема пропуски, якщо ввімкнено їх облік. За один план Хекс може додати одну нову тему з двох чатів. Якщо ввімкнено щоденну добірку, Хекс шукатиме такі теми в інтернеті. Вимкнення пам’яті видалить виявлені теми та їхні оцінки.",
+  "Interests from your chats": "Інтереси з чатів",
+  "Choose a topic to see its sources or stop following it.": "Виберіть тему, щоб переглянути вихідні повідомлення або відписатися."
 }

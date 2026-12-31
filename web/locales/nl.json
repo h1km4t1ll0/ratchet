@@ -968,5 +968,11 @@
   "Mail is off on this server.": "E-mail is uitgeschakeld op deze server.",
   "Use an app password, never your main password.": "Gebruik een app-wachtwoord. Voer nooit je hoofdwachtwoord in.",
   "Could not check mail. Verify the address and app password.": "Kan de e-mail niet controleren. Controleer het adres en het app-wachtwoord.",
-  "Remove this link from Ratchet and revoke the app password with your provider.": "Ontkoppel dit account in Ratchet en trek het app-wachtwoord in bij je e-mailprovider."
+  "Remove this link from Ratchet and revoke the app password with your provider.": "Ontkoppel dit account in Ratchet en trek het app-wachtwoord in bij je e-mailprovider.",
+  "Linked across two chats": "Gekoppeld via twee chats",
+  "Remember my interests": "Mijn interesses onthouden",
+  "Let Hex connect related interests across chats and learn from your ratings.": "Hex kan onderwerpen uit verschillende chats verbinden en van je beoordelingen leren.",
+  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. The daily web digest searches these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex ontvangt tot 20 onderwerpen met het aantal beoordelingen en, als je dat inschakelt, overgeslagen suggesties. Hex kan per plan één nieuw onderwerp uit twee chats volgen. Het dagelijkse weboverzicht zoekt naar deze onderwerpen als het aanstaat. Als je het geheugen uitzet, verdwijnen de geleerde onderwerpen en hun beoordelingen.",
+  "Interests from your chats": "Interesses uit je chats",
+  "Choose a topic to see its sources or stop following it.": "Kies een onderwerp om de bronnen te zien of het niet meer te volgen."
 }

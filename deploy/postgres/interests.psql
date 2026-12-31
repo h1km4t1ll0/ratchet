@@ -1,0 +1,97 @@
+-- Only compact topic names and counts leave the engine. Bind the lease
+-- to their exact values and item IDs so a deleted and re-created topic
+-- cannot authorize work using the old feedback.
+CREATE OR REPLACE FUNCTION ratchet_private.interests_snapshot(a ratchet_private.agenda_state)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $$
+  WITH active AS (
+    SELECT i.id,i.query,u.inbox_passive FROM radar_items i JOIN accounts u USING(installation,tenant,username)
+      WHERE a.semantic AND a.memory AND i.installation=a.installation
+        AND i.tenant=a.tenant AND i.username=a.username AND u.radar_enabled
+        AND u.role IN ('admin','operator') AND i.fingerprint IS NULL AND NOT i.scout_excluded
+        AND (NOT i.fixed_query OR i.web OR scouting(u,i))
+      ORDER BY i.created_at DESC,i.id LIMIT 20
+  ), topics AS (
+    SELECT t.id,jsonb_build_object('topic',t.query,
+      'useful',(SELECT count(*) FROM radar_votes WHERE item=t.id AND vote=1),
+      'skipped',(SELECT count(*) FROM radar_votes WHERE item=t.id AND vote=-1),
+      'ignored',CASE WHEN t.inbox_passive THEN
+        (SELECT count(*) FROM inbox_messages m WHERE m.item=t.id AND inbox_ignored(m,statement_timestamp()))
+        ELSE 0 END) AS summary
+    FROM active t
+  )
+  SELECT jsonb_build_object('topics',coalesce(jsonb_agg(summary ORDER BY id),'[]'::jsonb),
+    'stamp',encode(public.digest(coalesce(jsonb_agg(jsonb_build_array(id,summary) ORDER BY id),'[]'::jsonb)::text,
+      'sha256'),'hex')) FROM topics
+$$;
+REVOKE ALL ON FUNCTION ratchet_private.interests_snapshot(ratchet_private.agenda_state) FROM PUBLIC;
+
+-- The optional watch is independent of valid private tasks in the same
+-- response. Reject a bad watch without retrying an otherwise useful plan.
+CREATE OR REPLACE FUNCTION ratchet_private.learn_interest(a ratchet_private.agenda_state,watch jsonb)
+RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE
+  owner accounts%ROWTYPE;
+  evidence bigint[];
+  earlier record;
+  later record;
+  phrase text;
+  words text[];
+  prior_words text[];
+  new_words text[];
+  workspace text := CASE WHEN a.tenant='default' THEN a.installation ELSE a.installation||':'||a.tenant END;
+BEGIN
+  IF NOT a.semantic OR NOT a.memory OR jsonb_typeof(watch) IS DISTINCT FROM 'object' THEN RETURN; END IF;
+  IF watch-ARRAY['query','refs']<>'{}'::jsonb OR NOT radar_label(watch->'query',80)
+      OR jsonb_typeof(watch->'refs') IS DISTINCT FROM 'array' THEN RETURN; END IF;
+  IF jsonb_array_length(watch->'refs')<>2 OR jsonb_typeof(watch#>'{refs,0}')<>'number'
+      OR jsonb_typeof(watch#>'{refs,1}')<>'number' OR watch#>>'{refs,0}' !~ '^[0-9]{1,2}$'
+      OR watch#>>'{refs,1}' !~ '^[0-9]{1,2}$' THEN RETURN; END IF;
+  evidence := ARRAY[a.batch[(watch#>>'{refs,0}')::int+1],a.batch[(watch#>>'{refs,1}')::int+1]];
+  IF evidence[1] IS NULL OR evidence[2] IS NULL OR evidence[1]=evidence[2]
+      OR NOT (a.processed<ANY(evidence)) THEN RETURN; END IF;
+
+  -- Both distinct user turns must still belong to this exact account,
+  -- workspace and chat. Re-read all quotes and dates from local storage.
+  SELECT c.chat,c.body,e.created_at INTO earlier FROM agenda_context c JOIN events e ON e.seq=c.seq
+    WHERE c.owner=a.id AND c.seq=least(evidence[1],evidence[2])
+      AND e.space=workspace AND e.key='sessions/'||c.chat;
+  IF NOT FOUND THEN RETURN; END IF;
+  SELECT c.chat,c.body,e.created_at INTO later FROM agenda_context c JOIN events e ON e.seq=c.seq
+    WHERE c.owner=a.id AND c.seq=greatest(evidence[1],evidence[2])
+      AND e.space=workspace AND e.key='sessions/'||c.chat;
+  IF NOT FOUND OR earlier.chat=later.chat OR length(earlier.body)>280 OR length(later.body)>280 THEN RETURN; END IF;
+  phrase := lower(watch->>'query');
+  IF phrase !~ '^[[:alpha:]0-9]{2,24}( [[:alpha:]0-9]{2,24}){1,4}$' THEN RETURN; END IF;
+  words := string_to_array(phrase,' ');
+  IF EXISTS(SELECT FROM unnest(words) w WHERE w !~ '[[:alpha:]]' OR w ~ '([0-9].*){4}') THEN RETURN; END IF;
+  -- Trim end punctuation only. Never split hostnames or identifiers into search terms.
+  prior_words := ARRAY(SELECT btrim(w,'.,!?…:;()«»“”"')
+    FROM regexp_split_to_table(lower(trim(earlier.body)),'[[:space:]]+') w);
+  new_words := ARRAY(SELECT btrim(w,'.,!?…:;()«»“”"')
+    FROM regexp_split_to_table(lower(trim(later.body)),'[[:space:]]+') w);
+  IF prior_words=new_words OR NOT (words && prior_words) OR NOT (words && new_words)
+      OR NOT (words <@ (prior_words||new_words))
+      OR cardinality(words)<>(SELECT count(DISTINCT w) FROM unnest(words) w) THEN RETURN; END IF;
+
+  SELECT * INTO owner FROM accounts WHERE installation=a.installation AND tenant=a.tenant
+    AND username=a.username AND radar_enabled AND role IN ('admin','operator') FOR UPDATE;
+  IF NOT FOUND OR public.digest(phrase,'sha256')=ANY(owner.radar_muted) THEN RETURN; END IF;
+  IF (SELECT count(*) FROM radar_items WHERE installation=a.installation
+      AND tenant=a.tenant AND username=a.username)>=20 THEN RETURN; END IF;
+  -- Skip concurrent chat deletion rather than waiting on a parent row
+  -- whose child event the receipt already holds locked.
+  PERFORM 1 FROM objects WHERE space=workspace AND key='sessions/'||earlier.chat FOR KEY SHARE SKIP LOCKED;
+  IF NOT FOUND THEN RETURN; END IF;
+  PERFORM 1 FROM objects WHERE space=workspace AND key='sessions/'||later.chat FOR KEY SHARE SKIP LOCKED;
+  IF NOT FOUND THEN RETURN; END IF;
+  INSERT INTO radar_items(installation,tenant,username,topic,query,first_chat,first_source,first_created_at,
+      chat,source,created_at,learned_first,learned_last)
+    VALUES(a.installation,a.tenant,a.username,watch->>'query',phrase,earlier.chat,earlier.body,earlier.created_at,
+      later.chat,later.body,later.created_at,least(evidence[1],evidence[2]),greatest(evidence[1],evidence[2]))
+    ON CONFLICT DO NOTHING;
+  IF FOUND THEN
+    UPDATE accounts SET radar_revision=gen_random_uuid()
+      WHERE installation=a.installation AND tenant=a.tenant AND username=a.username;
+  END IF;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.learn_interest(ratchet_private.agenda_state,jsonb) FROM PUBLIC;

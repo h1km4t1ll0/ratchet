@@ -968,5 +968,11 @@
   "Mail is off on this server.": "E-post är avstängd på den här servern.",
   "Use an app password, never your main password.": "Använd ett applösenord. Ange aldrig ditt vanliga lösenord.",
   "Could not check mail. Verify the address and app password.": "Det gick inte att kontrollera e-posten. Kontrollera adressen och applösenordet.",
-  "Remove this link from Ratchet and revoke the app password with your provider.": "Koppla bort kontot från Ratchet och återkalla applösenordet hos din e-postleverantör."
+  "Remove this link from Ratchet and revoke the app password with your provider.": "Koppla bort kontot från Ratchet och återkalla applösenordet hos din e-postleverantör.",
+  "Linked across two chats": "Kopplat från två chattar",
+  "Remember my interests": "Kom ihåg mina intressen",
+  "Let Hex connect related interests across chats and learn from your ratings.": "Hex kan koppla ihop ämnen i olika chattar och lära sig av dina omdömen.",
+  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. The daily web digest searches these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex får upp till 20 ämnen och antalet omdömen, inklusive överhoppade förslag om det är aktiverat. Hex kan följa ett nytt ämne från två chattar per plan. Den dagliga webbsammanfattningen söker efter dessa ämnen om den är på. Om du stänger av minnet raderas inlärda ämnen och deras omdömen.",
+  "Interests from your chats": "Intressen från dina chattar",
+  "Choose a topic to see its sources or stop following it.": "Välj ett ämne för att se källorna eller sluta följa det."
 }

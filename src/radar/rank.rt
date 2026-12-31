@@ -185,6 +185,7 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str)
     let limit = if route.is_empty() { 1 } else { 3 };
     let mut urls = Vec::new();
     let cars = route == "cars";
+    let learned = matches!(job.get("learned"), Ok(Value::Scalar(s)) if s == "true");
     for (external, rows) in [(false, feed), (true, web)] {
         for row in rows.iter().take(if external { 12 } else { 100 }) {
             let Some(item) = article(row, now, external, query, route) else { continue; };
@@ -195,6 +196,7 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str)
             let novel = !blocked.iter().any(|v| matches!(v, Value::Text(s) if s.as_str() == item.url.as_str()))
                 && (cars || !profile.iter().any(|sample| sample.title == title));
             let (up, down) = preference(&profile, query, &item);
+            if !gate::radar::interest_value(learned,down.saturating_sub(up)) { continue; }
             let support = item.base + up + if headline { 8 } else { 0 };
             if !gate::radar::radar_pick(matched, item.eligible, novel, support, down + 24) { continue; }
             let silence = ignored(job, query, &item);

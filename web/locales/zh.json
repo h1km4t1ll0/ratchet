@@ -968,5 +968,11 @@
   "Mail is off on this server.": "此服务器已关闭邮件功能。",
   "Use an app password, never your main password.": "请使用应用专用密码，切勿输入账户的主密码。",
   "Could not check mail. Verify the address and app password.": "无法检查邮件。请核对邮箱地址和应用专用密码。",
-  "Remove this link from Ratchet and revoke the app password with your provider.": "请在 Ratchet 中解除账户关联，并在邮件服务商的设置中撤销应用专用密码。"
+  "Remove this link from Ratchet and revoke the app password with your provider.": "请在 Ratchet 中解除账户关联，并在邮件服务商的设置中撤销应用专用密码。",
+  "Linked across two chats": "关联了两段对话",
+  "Remember my interests": "记住我的兴趣",
+  "Let Hex connect related interests across chats and learn from your ratings.": "Hex 可以关联不同对话中的话题，并根据你的评价学习。",
+  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. The daily web digest searches these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex 会收到最多 20 个话题和每个话题的评价次数。启用跳过记录后，也会包含跳过次数。每次制定计划时，Hex 可以从两段对话中新增一个关注话题。如果启用每日网络摘要，Hex 会在网上搜索这些话题。关闭记忆会删除学到的话题及其评价。",
+  "Interests from your chats": "从对话中发现的兴趣",
+  "Choose a topic to see its sources or stop following it.": "选择话题即可查看来源或取消关注。"
 }

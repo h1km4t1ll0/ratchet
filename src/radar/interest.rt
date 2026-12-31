@@ -124,7 +124,7 @@ pub fn normalize(text: &str) -> String {
         .trim().to_string()
 }
 
-fn topic_word(word: &str) -> bool {
+pub fn topic_word(word: &str) -> bool {
     word.chars().any(|c| c.is_alphabetic()) &&
         word.split('-').all(|part| !part.is_empty() && part.chars().all(|c| c.is_alphanumeric())) &&
         !matches!(word,

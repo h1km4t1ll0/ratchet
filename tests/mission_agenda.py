@@ -51,6 +51,15 @@ class Agenda(Soak):
                 proc.kill()
                 host.join(timeout=3)
 
+    def plan(self):
+        tomorrow = datetime.now(timezone.utc) + timedelta(days=1)
+        return dict(tasks=[
+            dict(kind="prepare", title="Plan a light kit", detail="Long walks with a camera.",
+                 due=0, refs=[0, 1]),
+            dict(kind="remind", title="Check the reservation", detail="Bring the camera.",
+                 due=tomorrow.strftime("%Y-%m-%d %H:%M"), refs=[1])
+        ])
+
     def script(self, proc):
         for line in proc.stdout:
             frame = json.loads(line)
@@ -61,13 +70,7 @@ class Agenda(Soak):
                 answer = "Understood."
                 if "private planner" in system:
                     self.requests.append(json.loads(messages[1]["content"]))
-                    tomorrow = datetime.now(timezone.utc) + timedelta(days=1)
-                    answer = json.dumps(dict(tasks=[
-                        dict(kind="prepare", title="Plan a light kit", detail="Long walks with a camera.",
-                             due=0, refs=[0, 1]),
-                        dict(kind="remind", title="Check the reservation", detail="Bring the camera.",
-                             due=tomorrow.strftime("%Y-%m-%d %H:%M"), refs=[1])
-                    ]))
+                    answer = json.dumps(self.plan())
                 elif "actual deliverable" in system:
                     self.requests.append(json.loads(messages[1]["content"]))
                     answer = "Pack one light lens, a spare battery and a rain cover."
@@ -126,6 +129,7 @@ class Agenda(Soak):
         self.wait_for("completed private work", lambda: entries().get("prepare", {}).get("status") == "ready", timeout=105)
         result = entries()
         require(len(self.requests) == 2, "Repeated planning or generation")
+        require(all("memory" not in request for request in self.requests), "Unrequested topic sharing")
         require(all(r["new"] and len(r["sent"]) == 16 for r in self.requests[0]["messages"]),
                 "Planning needs local dates and the fresh evidence boundary")
         for request in self.requests:

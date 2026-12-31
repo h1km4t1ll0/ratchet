@@ -13,6 +13,7 @@ services:
       - ./deploy/postgres/inbox.psql:/docker-entrypoint-initdb.d/inbox.psql:ro
       - ./deploy/postgres/mail.psql:/docker-entrypoint-initdb.d/mail.psql:ro
       - ./deploy/postgres/agenda.psql:/docker-entrypoint-initdb.d/agenda.psql:ro
+      - ./deploy/postgres/interests.psql:/docker-entrypoint-initdb.d/interests.psql:ro
       - ./deploy/postgres/agenda_worker.psql:/docker-entrypoint-initdb.d/agenda_worker.psql:ro
       - ./deploy/postgres/reports.psql:/docker-entrypoint-initdb.d/reports.psql:ro
     healthcheck:

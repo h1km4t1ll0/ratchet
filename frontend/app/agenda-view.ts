@@ -1,13 +1,15 @@
 import { icon } from '../art.js'
 import { date, h } from '../controls.js'
 import { tr } from '../i18n.js'
-import type { Agenda, AgendaEntry } from '../types.js'
+import type { Agenda, AgendaEntry, Radar } from '../types.js'
+import { nextCheck } from './scout.js'
 
 const uuid = (id: string) => typeof id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)
 const count = (n: number) => Number.isSafeInteger(n) && n >= 0
 const time = (n: number) => count(n) && n <= 8640000000000000
 export function valid(data: Agenda) {
   return data && (data.paired === undefined || typeof data.paired === 'boolean') && uuid(data.revision) && typeof data.semantic === 'boolean' && typeof data.mail === 'boolean' &&
+    (data.memory === undefined || data.memory === false || data.memory === true && data.semantic) &&
     typeof data.zone === 'string' && count(data.calendar) && data.calendar <= 100 && count(data.linked) &&
     Array.isArray(data.entries) && data.entries.length <= 210 && data.entries.every(row =>
       row && uuid(row.id) && ['mail', 'calendar', 'prepare', 'remind'].includes(row.kind) &&
@@ -25,11 +27,43 @@ const buttonRow = (action: string, label: string, glyph: string, cls = 'primary'
   `<div class="agenda-buttons">${button('cancel', tr('Cancel'), 'close')}
     ${button(action, label, glyph, cls)}</div>`
 
-export function tools(data: Agenda, ready: number) {
+export function tools(data: Agenda, ready: number, expanded: boolean) {
   const size = data.entries.filter(row => row.status !== 'done').length
   return `<button type="button" data-agenda="jump" class="agenda-label">${icon('route')}
       <strong>${h(title())}</strong>${ready ? `<b>${ready} · ${h(tr('Ready'))}</b>` : size ? `<small>${size}</small>` : ''}</button>
+    ${data.memory === undefined ? '' : `<button type="button" data-agenda="interests" aria-controls="agenda-interests"
+      aria-expanded="${expanded}">${icon('orbit', 16)}${h(tr('Interests'))}</button>`}
     ${button('calendar', tr('Calendar'), 'calendar')}${button('settings', tr('Set up'), 'settings')}`
+}
+
+export function interests(data: Agenda, profile: Radar) {
+  const { enabled, scout, nextRun, zone, webAvailable } = profile
+  const memory = enabled && data.memory
+  const learned = profile.items.filter(item => item.learned)
+  const next = scout && nextCheck(nextRun, zone)
+  const connect = enabled
+    ? button('learn', memory ? tr('Edit') : tr('Set up'), 'settings')
+    : `<button type="button" data-act="radar">${h(tr('Turn on Radar'))}${icon('right', 16)}</button>`
+  return `<div class="interest-row">
+      ${icon('orbit', 20)}
+      <div><b>${memory ? h(tr('Interests from your chats')) + ' · ' + learned.length : h(tr('Remember my interests'))}</b>
+        <small>${memory && learned.length ? h(tr('Choose a topic to see its sources or stop following it.')) :
+          h(tr('Let Hex connect related interests across chats and learn from your ratings.'))}</small>
+      </div>${connect}
+    </div>
+    ${memory && learned.length ? `<div class="interest-topics">${learned.map(item =>
+      `<button type="button" data-act="radar" data-topic="${item.id}"><bdi>${h(item.topic)}</bdi>${icon('right', 14)}</button>`).join('')}</div>` : ''}
+    ${enabled && scout !== undefined ? `<div class="interest-row">
+      ${icon('globe', 20)}
+      <div><b>${h(tr('Daily web digest'))}</b>
+        <small>${!webAvailable ? h(tr('Web search is unavailable on this server.')) :
+          scout ? (next || h(tr('Every day')) + ' · ' + profile.hour + ':00') + ' · ' + h(zone || '') :
+            h(tr('Hex picks sites and brings back up to three matches per topic.'))}</small>
+      </div>
+      <button type="button" data-act="radar" ${webAvailable ? 'data-digest' : ''}>
+        ${h(webAvailable ? scout ? tr('Edit') : tr('Set up') : tr('Hex Radar'))}${icon('right', 16)}
+      </button>
+    </div>` : ''}`
 }
 
 function entry(row: AgendaEntry, expanded: boolean) {
@@ -77,6 +111,9 @@ export function settings(data: Agenda, eligible: boolean, zone: string) {
     data.semantic, !data.semantic && !eligible)}
     ${!eligible ? `<p class="agenda-hint">${h(tr('Requires Radar and the Codex provider.'))}</p>` : ''}
     ${data.paired === false && data.semantic ? `<p class="agenda-hint">${h(tr('Connect Codex'))} <code>./ratchet codex</code></p>` : ''}
+    ${data.memory === undefined ? '' : choice('memory', tr('Remember my interests'),
+      tr('Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. The daily web digest searches these topics if enabled. Turning this off deletes learned topics and ratings.'),
+      data.memory, !data.semantic || !eligible && !data.memory)}
     ${choice('mail', tr('Check mail'),
       tr('Every 30 minutes, Hex checks up to five unread headers per linked mailbox and saves relevant subjects and senders as private tasks. Turning this off erases mail tasks.'),
       data.mail, !data.mail && !data.linked)}

@@ -39,7 +39,9 @@ CREATE TABLE IF NOT EXISTS ratchet_private.agenda_entries (
 ALTER TABLE ratchet_private.agenda_entries
   ADD COLUMN IF NOT EXISTS attempts smallint NOT NULL DEFAULT 0 CHECK(attempts BETWEEN 0 AND 3);
 ALTER TABLE ratchet_private.agenda_state
-  ADD COLUMN IF NOT EXISTS think_spent timestamptz[] NOT NULL DEFAULT '{}';
+  ADD COLUMN IF NOT EXISTS think_spent timestamptz[] NOT NULL DEFAULT '{}',
+  ADD COLUMN IF NOT EXISTS memory boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS memory_stamp bytea;
 CREATE INDEX IF NOT EXISTS agenda_ref1 ON ratchet_private.agenda_entries(ref1) WHERE ref1 IS NOT NULL;
 CREATE INDEX IF NOT EXISTS agenda_ref2 ON ratchet_private.agenda_entries(ref2) WHERE ref2 IS NOT NULL;
 CREATE INDEX IF NOT EXISTS agenda_ref3 ON ratchet_private.agenda_entries(ref3) WHERE ref3 IS NOT NULL;
@@ -49,6 +51,18 @@ REVOKE ALL ON ratchet_private.agenda_state,ratchet_private.agenda_entries,ratche
 CREATE OR REPLACE FUNCTION ratchet_private.agenda_consent()
 RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
 BEGIN
+  IF NOT NEW.semantic THEN NEW.memory := false; END IF;
+  IF OLD.memory AND NOT NEW.memory THEN
+    DELETE FROM radar_items WHERE installation=OLD.installation AND tenant=OLD.tenant AND username=OLD.username
+      AND learned_first IS NOT NULL;
+    IF FOUND THEN
+      -- Other in-flight searches may have used votes from an erased watch.
+      UPDATE radar_items SET token=gen_random_uuid(),web_until=NULL
+        WHERE installation=OLD.installation AND tenant=OLD.tenant AND username=OLD.username;
+      UPDATE accounts SET radar_revision=gen_random_uuid(),inbox_revision=gen_random_uuid()
+        WHERE installation=OLD.installation AND tenant=OLD.tenant AND username=OLD.username;
+    END IF;
+  END IF;
   IF OLD.semantic AND NOT NEW.semantic THEN
     DELETE FROM agenda_context WHERE owner=OLD.id;
     DELETE FROM agenda_entries WHERE owner=OLD.id AND kind IN ('prepare','remind');
@@ -61,15 +75,16 @@ BEGIN
     DELETE FROM agenda_entries WHERE owner=OLD.id AND kind='mail';
     NEW.mail_due := '{}';
   END IF;
-  IF (OLD.semantic,OLD.mail,OLD.zone) IS DISTINCT FROM (NEW.semantic,NEW.mail,NEW.zone) THEN
+  IF (OLD.semantic,OLD.memory,OLD.mail,OLD.zone) IS DISTINCT FROM (NEW.semantic,NEW.memory,NEW.mail,NEW.zone) THEN
     NEW.token := NULL;
     NEW.batch := NULL;
     NEW.target := NULL;
+    NEW.memory_stamp := NULL;
   END IF;
   RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION ratchet_private.agenda_consent() FROM PUBLIC;
-CREATE OR REPLACE TRIGGER agenda_consent BEFORE UPDATE OF semantic,mail,zone ON ratchet_private.agenda_state
+CREATE OR REPLACE TRIGGER agenda_consent BEFORE UPDATE OF semantic,memory,mail,zone ON ratchet_private.agenda_state
   FOR EACH ROW EXECUTE FUNCTION ratchet_private.agenda_consent();
 
 CREATE OR REPLACE FUNCTION ratchet_private.agenda_revoke()
@@ -111,7 +126,11 @@ REVOKE ALL ON FUNCTION ratchet_private.agenda_ms(timestamptz) FROM PUBLIC;
 
 CREATE OR REPLACE FUNCTION ratchet_private.agenda_profile(a ratchet_private.agenda_state)
 RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $$
-  SELECT jsonb_build_object('revision',a.revision,'semantic',a.semantic,'mail',a.mail,'zone',a.zone,
+  SELECT jsonb_build_object('revision',a.revision,'semantic',a.semantic,'memory',a.memory,'mail',a.mail,'zone',a.zone,
+      -- Refresh an open Interests panel even when the planner only added a
+      -- topic. Keep the revision for editing settings independent of this.
+      'topicsRevision',(SELECT radar_revision FROM accounts WHERE installation=a.installation
+        AND tenant=a.tenant AND username=a.username),
       'linked',(SELECT count(*) FROM mail_links WHERE installation=a.installation
         AND tenant=a.tenant AND username=a.username),
       'calendar',count(*) FILTER(WHERE kind='calendar'),
@@ -187,8 +206,10 @@ BEGIN
   IF data='{"action":"read"}'::jsonb THEN RETURN agenda_profile(a); END IF;
   IF data->'revision' IS DISTINCT FROM to_jsonb(a.revision) THEN RETURN stale; END IF;
   data := data-'revision';
-  IF data-ARRAY['semantic','mail','zone']='{"action":"settings"}'::jsonb THEN
+  IF data-ARRAY['semantic','memory','mail','zone']='{"action":"settings"}'::jsonb THEN
     IF jsonb_typeof(data->'semantic') IS DISTINCT FROM 'boolean'
+        OR (data ? 'memory' AND jsonb_typeof(data->'memory') IS DISTINCT FROM 'boolean')
+        OR (data->>'memory'='true' AND data->>'semantic'<>'true')
         OR jsonb_typeof(data->'mail') IS DISTINCT FROM 'boolean' OR NOT radar_label(data->'zone',80)
         OR data->>'zone' !~ '^(UTC|GMT|[A-Za-z]+(/[A-Za-z0-9_+-]+)+)$'
         OR data->>'zone' ~ '^(posix|right)/'
@@ -197,7 +218,7 @@ BEGIN
     IF data->>'mail'='true' AND NOT EXISTS(SELECT FROM mail_links WHERE installation=ns
         AND tenant=holder.tenant AND username=holder.username) THEN RETURN '{"error":"Link a mailbox first."}'; END IF;
     UPDATE agenda_state SET semantic=(data->>'semantic')::boolean,mail=(data->>'mail')::boolean,
-      zone=data->>'zone' WHERE id=a.id;
+      memory=coalesce((data->>'memory')::boolean,a.memory),zone=data->>'zone' WHERE id=a.id;
   ELSIF data-'events'='{"action":"calendar"}'::jsonb THEN
     IF NOT agenda_calendar(a.id,data->'events') THEN RETURN invalid; END IF;
   ELSIF action IN ('done','dismiss') AND data-ARRAY['action','id']='{}'::jsonb THEN

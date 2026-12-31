@@ -21,13 +21,14 @@ type Request =
 const uuid = (value: string) => typeof value === 'string' &&
   /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value)
 
-function valid(profile: Radar) {
+export function validRadar(profile: Radar) {
   if (!profile || !uuid(profile.revision) || typeof profile.enabled !== 'boolean' ||
       (profile.historyAvailable !== undefined && typeof profile.historyAvailable !== 'boolean') ||
       (profile.webAvailable !== undefined && typeof profile.webAvailable !== 'boolean') ||
       !Array.isArray(profile.items) || !validScout(profile) || (!profile.enabled && profile.items.length) ||
       new Set(profile.items.map(item => item.id)).size !== profile.items.length) return false
   return profile.items.every(item =>
+    (item.learned === undefined || item.learned === false || item.learned === true && !!item.firstSource && item.firstChat !== item.chat) &&
     ((item.firstSource === undefined && item.firstChat === undefined && item.firstCreated === undefined) ||
       (typeof item.firstSource === 'string' && typeof item.firstChat === 'string' &&
         /^[a-zA-Z0-9_-]{1,64}$/.test(item.firstChat) && typeof item.firstCreated === 'number' &&
@@ -110,7 +111,7 @@ function map(item: RadarItem, profile: Radar, admin: boolean) {
         ${source(item.source, item.chat, item.created)}
       </div>
       <div class="radar-node radar-interest">
-        <b>${icon('orbit', 16)}${h(tr('Detected interest'))}</b>
+        <b>${icon('orbit', 16)}${h(item.learned ? tr('Linked across two chats') : tr('Detected interest'))}</b>
         <h3 dir="auto">${h(item.topic)}</h3>
         ${item.rated ? `<div class="radar-rated" tabindex="-1">${h(tr('Your ratings'))} · ${item.rated}
           ${item.lastVote ? `<span>${h(tr('Last rating'))} · ${h(item.lastVote > 0 ? tr('Useful') : tr('Not for me'))}</span>` : ''}</div>` : ''}
@@ -249,7 +250,7 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
     const result = body.action === 'follow'
       ? await app.api('radarFollow', { expected, revision: body.revision, event: body.row.event })
       : await app.api('radar', { ...body, expected })
-    if (!valid(result) || (body.action !== 'read' && (body.revision === result.revision ||
+    if (!validRadar(result) || (body.action !== 'read' && (body.revision === result.revision ||
       result.enabled !== (body.action !== 'reset')))) throw Error()
     if (body.action === 'follow' && !followed(result, body.row)) throw Error()
     if (body.action === 'scout' && (result.scout !== body.enabled || result.hour !== body.hour || result.zone !== body.zone))
@@ -315,7 +316,8 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
         if (trigger.closest('.radar-notice') || !trigger.isConnected) document.querySelector<HTMLButtonElement>(triggerSelector)?.focus()
       }
     }, { once: true })
-    let selected = '', confirm: 'reset' | 'dismiss' | 'web' | 'scout' | undefined, profile: Radar | undefined
+    let selected = trigger.dataset.topic || '', confirm: 'reset' | 'dismiss' | 'web' | 'scout' | undefined, profile: Radar | undefined
+    let digestRequested = trigger.hasAttribute('data-digest')
     let busy = false
     const past = reviewHistory(app, account, root, validDialog, failed)
     function failed() {
@@ -363,7 +365,11 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
         if (!validDialog()) return
         profile = result
         confirm = undefined
-        if (body.action === 'follow') {
+        if (digestRequested && body.action === 'read' && profile.enabled && profile.webAvailable && profile.scout !== undefined) {
+          digestRequested = false
+          confirm = 'scout'
+          show('[data-radar=cancel]')
+        } else if (body.action === 'follow') {
           selected = followed(profile, body.row)!.id
           past.show(profile, '[data-event="' + body.row.event + '"]')
         } else if (body.action === 'vote') show('.radar-rated')

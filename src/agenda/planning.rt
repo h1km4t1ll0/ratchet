@@ -1,6 +1,6 @@
 // Semantic inference can propose only two private outcomes. No generated
 // strings are ever interpreted as commands, links, search terms or tool calls.
-use super::INVALID;
+use super::{interests, INVALID};
 use crate::{Res, http, json};
 use crate::json::{Value, quote as q};
 
@@ -53,13 +53,18 @@ fn proposal(task: &Value, size: usize, batch: usize, first_new: u64) -> Res<Stri
         q(kind),json::encode(task.get("refs")?)))
 }
 
-fn validate(raw: &str, size: usize, first_new: u64) -> Res<String> {
+fn validate(raw: &str, sources: &[Value], first_new: u64, learning: bool) -> Res<String> {
     let value = json::parse(raw)?;
-    if !matches!(&value,Value::Object(entries) if entries.len() == 1) { return Err(INVALID.to_string()); }
+    let extra = learning && value.get("watch").is_ok();
+    if !matches!(&value,Value::Object(entries) if entries.len() == if extra { 2 } else { 1 }) {
+        return Err(INVALID.to_string());
+    }
     let tasks = rows(&value,"tasks")?;
     let mut results = Vec::new();
-    for task in tasks { results.push(proposal(task,size,tasks.len(),first_new)?); }
-    Ok(format!("\"tasks\":[{}]",results.join(",")))
+    for task in tasks { results.push(proposal(task,sources.len(),tasks.len(),first_new)?); }
+    // Drop an ungrounded watch independently of an otherwise valid task.
+    let watch = interests::watch(&value,sources,first_new,learning).unwrap_or_default();
+    Ok(format!("\"tasks\":[{}]{watch}",results.join(",")))
 }
 
 // The peer receives bounded text and per-batch conversation numbers.
@@ -96,8 +101,11 @@ pub fn run(job: &Value) -> Res<String> {
     } else {
         (WRITER,format!("\"title\":{},\"detail\":{}", q(job.field("title")?),q(job.field("detail")?)))
     };
-    let context = format!("{{{fields},\"messages\":[{}]}}",selected.join(","));
-    let answer = http::private_codex(&format!("{},{}",http::message("system",system),http::message("user",&context)))?;
-    if thinking { return validate(&answer,sources.len(),first_new); }
+    let memory = if thinking { interests::context(job)? } else { None };
+    let learning = memory.is_some();
+    let instructions = if learning { format!("{system}{}",interests::INSTRUCTIONS) } else { system.to_string() };
+    let context = format!("{{{fields}{},\"messages\":[{}]}}",memory.unwrap_or_default(),selected.join(","));
+    let answer = http::private_codex(&format!("{},{}",http::message("system",&instructions),http::message("user",&context)))?;
+    if thinking { return validate(&answer,sources,first_new,learning); }
     Ok(format!("\"answer\":{}",output(&answer,3000)?))
 }

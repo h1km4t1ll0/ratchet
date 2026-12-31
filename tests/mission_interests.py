@@ -1,0 +1,109 @@
+"""Cross-chat learning with a real worker and fake Codex, headlines and Scout."""
+
+import json
+import os
+import time
+
+from mission_agenda import Agenda, Mail
+from mission_soak import main, require
+
+
+class Discovery(Mail):
+    def do_GET(self):
+        if self.path == "/radar":
+            return self.respond(dict(hits=[dict(title="Astronomy film tricks", objectID="218",
+                                                points=80, created_at_i=int(time.time()) - 90)]))
+        if self.path == "/health":
+            return self.respond({})
+        self.send_error(404)
+
+    def do_POST(self):
+        if self.path != "/search":
+            self.send_error(404)
+            return
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.searches.append((body, self.headers.get("Cookie"), self.headers.get("Authorization")))
+
+        def article(path, title):
+            return dict(site="example.org", title=title, url="https://example.org/" + path,
+                        excerpt="A field guide to the techniques used by photographers.", created_at_i=0)
+
+        self.respond(dict(route="web", hits=[
+            article("repeat", "Street photography film tricks"),
+            article("unrelated", "Street food in Lisbon"),
+            article("field", "Street photography in low light")
+        ]))
+
+
+class Interests(Agenda):
+    def run(self):
+        self.peer.searches = []
+        os.environ["RATCHET_TLS"] = f"http://127.0.0.1:{self.peer.server_port}"
+        os.environ["RATCHET_DISCOVERY"] = os.environ["RATCHET_TLS"]
+        super().run()
+
+    def plan(self):
+        return dict(tasks=[], watch=dict(query="street photography", refs=[1, 0]))
+
+    def exercise(self):
+        owner = dict(tenant="default", username="tester")
+
+        def read(op):
+            return self.api(op, action="read", expected=owner)
+
+        def edit(op, action, **args):
+            return self.api(op, action=action, expected=owner, revision=read(op)["revision"], **args)
+
+        def chat(name, text):
+            self.api("chat", id=name, input=text, radarOwner=owner)
+
+        def learned():
+            return [item for item in read("radar")["items"] if item.get("learned")]
+
+        def posts():
+            return [item for item in read("inbox")["messages"] if item.get("learned")]
+
+        self.wait_for("paired test host", lambda: os.path.exists(".ratchet/default-codexStatus"))
+        self.api("config", provider="codex", model="", token="", tools="read", steps="3")
+        edit("radar", "enable")
+        chat("older", "I like astronomy.")
+        self.wait_for("a rateable article", lambda: read("radar")["items"][0].get("url"), timeout=55)
+        prior, = read("radar")["items"]
+        edit("radar", "vote", item=prior["id"], url=prior["url"], useful=False)
+        require(not read("agenda")["memory"], "Memory sharing should start off")
+        edit("agenda", "settings", semantic=True, memory=True, mail=False, zone="UTC")
+        first = "Most weekends I work on street scenes with my camera."
+        second = "My evening photography practice is about candid city portraits."
+        chat("walk", first)
+        chat("practice", second)
+        self.wait_for("one long-term interest", learned, timeout=100)
+        watch, = learned()
+        require(watch["query"] == "street photography" and watch["firstChat"] == "walk"
+                and watch["chat"] == "practice" and watch["firstSource"] == first and watch["source"] == second,
+                "Lost the two source messages or their order")
+        request, = self.requests
+        require(request["memory"] == [dict(topic="astronomy", useful=0, skipped=1, ignored=0)]
+                and "film tricks" not in json.dumps(request) and prior["url"] not in json.dumps(request)
+                and "I like astronomy" not in json.dumps(request), "Unbounded or incorrect long-term memory")
+        require(not self.peer.searches and not posts(), "Learning granted web access")
+        print("PASS  two chats, historical ratings and separate consent for browsing")
+        edit("radar", "scout", enabled=True, hour=0, zone="UTC")
+        self.kill()
+        self.launch()
+        self.wait_for("a private article", posts, timeout=65)
+        message, = posts()
+        searches = [s for s in self.peer.searches if s[0].get("query") != "astronomy"]
+        require(searches == [(dict(query="street photography", mode="scout"), None, None)],
+                "Scout received extra requests, context or credentials")
+        require(message["url"] == "https://example.org/field" and message["alternatives"] == []
+                and message["firstSource"] == first and message["source"] == second,
+                "Unrelated or explicitly disliked material reached the inbox")
+        require(len(self.requests) == 1 and not read("agenda")["entries"], "Unexpected extra model job")
+        require("example.org" not in json.dumps(self.api("messages", id="practice")), "Shared thread leakage")
+        edit("agenda", "settings", semantic=True, memory=False, mail=False, zone="UTC")
+        require(not posts() and not learned() and len(read("radar")["items"]) == 1, "Wrong erasure scope")
+        print("PASS  restart, one relevant result, private delivery, feedback veto and opt-out")
+
+
+if __name__ == "__main__":
+    main(Interests, Discovery)

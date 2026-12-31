@@ -968,5 +968,11 @@
   "Mail is off on this server.": "O e-mail está desativado neste servidor.",
   "Use an app password, never your main password.": "Use uma senha de app. Nunca digite sua senha principal.",
   "Could not check mail. Verify the address and app password.": "Não foi possível verificar o e-mail. Confira o endereço e a senha de app.",
-  "Remove this link from Ratchet and revoke the app password with your provider.": "Desvincule esta conta do Ratchet e revogue a senha de app no seu provedor de e-mail."
+  "Remove this link from Ratchet and revoke the app password with your provider.": "Desvincule esta conta do Ratchet e revogue a senha de app no seu provedor de e-mail.",
+  "Linked across two chats": "Ligado a duas conversas",
+  "Remember my interests": "Lembrar meus interesses",
+  "Let Hex connect related interests across chats and learn from your ratings.": "Hex pode relacionar assuntos de várias conversas e aprender com suas avaliações.",
+  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. The daily web digest searches these topics if enabled. Turning this off deletes learned topics and ratings.": "O Codex recebe até 20 tópicos e a contagem de avaliações, incluindo sugestões ignoradas se você ativar essa opção. A cada plano, Hex pode seguir um novo tópico de duas conversas. O resumo diário da web pesquisa esses tópicos se estiver ativo. Desativar a memória apaga os tópicos identificados e suas avaliações.",
+  "Interests from your chats": "Interesses das suas conversas",
+  "Choose a topic to see its sources or stop following it.": "Escolha um tópico para ver as fontes ou deixar de segui-lo."
 }

@@ -143,9 +143,10 @@ BEGIN
             WHERE i.installation=ns AND i.tenant=r.tenant AND i.username=r.username
           ORDER BY 1),
         'created',floor(extract(epoch FROM r.created_at)*1000)::bigint)
+        || CASE WHEN r.learned_first IS NOT NULL THEN '{"learned":true}'::jsonb ELSE '{}'::jsonb END
         || CASE WHEN r.inbox_passive THEN '{"passive":true}'::jsonb ELSE '{}'::jsonb END ORDER BY r.queued,r.id)
       INTO due FROM (
-        SELECT i.id,i.tenant,i.username,i.query,i.web,i.token,i.created_at,scouting(a,i) AS scout,
+        SELECT i.id,i.tenant,i.username,i.query,i.web,i.token,i.created_at,i.learned_first,scouting(a,i) AS scout,
           a.inbox_passive,coalesce(i.checked_at,i.created_at) AS queued
         FROM radar_items i JOIN accounts a USING(installation,tenant,username)
         WHERE i.installation=ns AND radar_ready(a,i,requested_at)

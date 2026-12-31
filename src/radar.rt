@@ -1,6 +1,6 @@
 // A private watch has no chat posting, tool execution, or model capability.
 // The web client renders a result only inside its owner's authenticated view.
-mod interest;
+pub mod interest;
 pub mod history;
 pub mod inbox;
 mod budget;
