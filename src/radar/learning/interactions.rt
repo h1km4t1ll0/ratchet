@@ -1,0 +1,113 @@
+// Learn an ordered pair around a variable middle word only when neither
+// endpoint alone explains the preference. The fitted model and bandit
+// assign weight to the resulting private column just like any other cue.
+#[derive(Drop)]
+pub struct Interactions {
+    pairs: Vec<(String, String)>,
+}
+
+#[derive(Drop)]
+struct Cell {
+    first: String,
+    last: String,
+    up: bool,
+    disputed: bool,
+    middles: Vec<(String, u64)>,
+}
+
+fn eligible(words: &[String], keys: &[String]) -> bool {
+    if words.len() != 3 || keys.len() >= 24 { return false; }
+    // A masked word, a label standing for a phrase or a comparison
+    // cannot serve as a gap. Do not combine with another private key.
+    if words.iter().any(|w| w.is_empty() || w.len() > 64 || w.starts_with(['@', '~']) ||
+        matches!(w.as_str(), "unlike" | "rather" | "против" | "вместо")) { return false; }
+    words[0] != words[2] && words[1] != words[0] && words[1] != words[2] &&
+        !keys.iter().any(|k| k.starts_with("learned:") || k.starts_with("local:") ||
+            k.starts_with("interactions:") || k == "format:comparison")
+}
+
+fn corroborated(enabled: bool, cell: &Cell) -> bool {
+    if cell.disputed { return false; }
+    let mut support = 0;
+    for (_, weight) in &cell.middles { support += *weight; }
+    gate::ranking::rank_transfer(enabled, cell.middles.len() as u64, support, support)
+}
+
+// For positive AX, require positive BY and negative AY and BX (or
+// reverse all four signs). Equal numbers of distinct observations keep
+// both endpoint roles balanced. Each cell has already cleared the gate.
+fn crossed(cells: &[Cell], ax: &Cell) -> bool {
+    let count = ax.middles.len();
+    for by in cells {
+        if by.up != ax.up || by.middles.len() != count ||
+            by.first == ax.first || by.last == ax.last ||
+            by.first == ax.last || by.last == ax.first { continue; }
+        let mut ay = false;
+        let mut bx = false;
+        for other in cells {
+            if other.up == ax.up || other.middles.len() != count { continue; }
+            if other.first == ax.first && other.last == by.last { ay = true; }
+            if other.first == by.first && other.last == ax.last { bx = true; }
+        }
+        if ay && bx { return true; }
+    }
+    false
+}
+
+pub fn fit(enabled: bool, rows: &[super::Example]) -> Interactions {
+    let mut pairs = Vec::new();
+    if !enabled || rows.len() < 8 { return Interactions { pairs }; }
+    let mut cells: Vec<Cell> = Vec::new();
+    for row in rows.iter().take(30) {
+        let words = &row.families;
+        if row.weight == 0 || !eligible(words, &row.keys) { continue; }
+        let index = match cells.iter().position(|c| c.first == words[0] && c.last == words[2]) {
+            Some(i) => i,
+            None => {
+                cells.push(Cell {
+                    first: words[0].clone(), last: words[2].clone(), up: row.up,
+                    disputed: false, middles: Vec::new(),
+                });
+                cells.len() - 1
+            }
+        };
+        let cell = &mut cells[index];
+        // An opposing vote vetoes this cell. Replays, inflections and
+        // repeated fillers supply at most one observation per family.
+        if cell.up != row.up { cell.disputed = true; }
+        if row.weight < 4 { continue; }
+        let weight = row.weight.min(16);
+        if let Some((_, prior)) = cell.middles.iter_mut().find(|(w, _)| *w == words[1]) {
+            *prior = (*prior).max(weight);
+        } else { cell.middles.push((words[1].clone(), weight)); }
+    }
+    cells.retain(|cell| corroborated(enabled, cell));
+    // Two independent examples per cell leave at most fifteen cells.
+    // A row that would be ambiguous at prediction time must never
+    // corroborate another row during training either.
+    if cells.len() < 4 { return Interactions { pairs }; }
+    let mut endpoints = Vec::new();
+    for cell in &cells {
+        endpoints.push(cell.first.clone());
+        endpoints.push(cell.last.clone());
+    }
+    cells.retain(|cell| !cell.middles.iter().any(|(word, _)| endpoints.contains(word)));
+    for cell in &cells {
+        if crossed(&cells, cell) { pairs.push((cell.first.clone(), cell.last.clone())); }
+    }
+    pairs.sort();
+    Interactions { pairs }
+}
+
+impl Interactions {
+    pub fn extend(&self, families: &[String], keys: &mut Vec<String>) {
+        if self.pairs.is_empty() || !eligible(families, keys) { return; }
+        let mut found = None;
+        for (index, (first, last)) in self.pairs.iter().enumerate() {
+            // A second plausible role for the middle word is ambiguous.
+            if first == &families[1] || last == &families[1] { return; }
+            if first == &families[0] && last == &families[2] { found = Some(index); }
+        }
+        if let Some(index) = found { keys.push(format!("interactions:{index}")); }
+    }
+}

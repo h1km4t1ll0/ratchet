@@ -1,0 +1,85 @@
+// Reuse one already corroborated pair at prediction time. Its original
+// column carries the learned direction and weight. No new column is fit.
+type Entry = (bool, u64, (String, String));
+
+// For AB require AD, CB and CD. The alternatives must serve in the same
+// roles, so AB and BA alone are never evidence for a flexible phrase.
+// Each entry has independently passed the private transfer gate.
+fn supported(entries: &[Entry], left: &String, right: &String) -> bool {
+    let mut first = Vec::new();
+    let mut second = Vec::new();
+    for (single, _, (a, b)) in entries {
+        if *single { continue; }
+        if b == right && a != left { first.push(a); }
+        if a == left && b != right { second.push(b); }
+    }
+    if first.is_empty() || second.is_empty() { return false; }
+    first.sort();
+    second.sort();
+    entries.iter().any(|(single, _, (a, b))| !*single &&
+        first.binary_search(&a).is_ok() && second.binary_search(&b).is_ok())
+}
+
+// An empty slot can represent only one harmless connector here. The
+// semantic pass withholds interrupted titles, including masked words.
+// Do not skip a familiar family or a known label to force a match.
+fn modifiers(entries: &[Entry], gap: &[String]) -> bool {
+    gap.iter().all(|word| {
+        if word.is_empty() { return gap.len() == 1; }
+        !word.starts_with('@') && !entries.iter().any(|(_, _, (x, y))| word == x || word == y)
+    })
+}
+
+fn opposition(word: &str) -> bool {
+    matches!(word, "@format:comparison" | "versus" | "against" | "unlike" | "instead" |
+        "rather" | "opposed" | "opposite" | "excluding" | "except" | "without" |
+        "alternative" | "comparison" | "compared" | "против" | "вместо" | "кроме" |
+        "сравнени" | "альтернатив")
+}
+
+// A query word is absent from residual families by construction. The
+// caller supplies anchors only for an intact multiword watch. Otherwise
+// retain the learned order across at most two unfamiliar qualifiers.
+fn aligned(entries: &[Entry], families: &[String], anchors: &[String],
+    left: &String, right: &String) -> bool {
+    let a = families.iter().position(|word| word == left);
+    let b = families.iter().position(|word| word == right);
+    if a.is_some_and(|i| families[i + 1..].contains(left)) ||
+        b.is_some_and(|i| families[i + 1..].contains(right)) { return false; }
+    match (a, b) {
+        // The watch can supply either role, but only next to the first
+        // residual term or across one unfamiliar qualifier.
+        (Some(i), None) => i <= 1 && anchors.contains(right) && modifiers(entries, &families[..i]),
+        (None, Some(j)) => j <= 1 && anchors.contains(left) && modifiers(entries, &families[..j]),
+        (Some(i), Some(j)) if j == i + 2 || j == i + 3 => modifiers(entries, &families[i + 1..j]),
+        _ => false,
+    }
+}
+
+pub fn extend(entries: &[(bool, u64, (String, String))], families: &[String],
+    anchors: &[String], keys: &mut Vec<String>) {
+    if entries.len() < 4 || families.is_empty() || keys.len() >= 24 ||
+        keys.iter().any(|key| key.starts_with("learned:") || key.starts_with("local:")) { return; }
+    let families = &families[..families.len().min(12)];
+    if families.iter().any(|word| opposition(word)) || anchors.iter().any(|word| opposition(word)) {
+        return;
+    }
+    let mut found = None;
+    for (index, (single, _, (a, b))) in entries.iter().enumerate() {
+        if *single { continue; }
+        let left = families.contains(a);
+        let right = families.contains(b);
+        if (!left && !anchors.contains(a)) || (!right && !anchors.contains(b)) { continue; }
+        // A watch that names an entire pair already fixes the choice.
+        if !left && !right { return; }
+        // Count competing explanations before checking order. A reversed
+        // pair is a conflict even when it would fail the gap check.
+        if found.is_some() { return; }
+        found = Some(index);
+    }
+    let Some(index) = found else { return; };
+    let (a, b) = &entries[index].2;
+    if aligned(entries, families, anchors, a, b) && supported(entries, a, b) {
+        keys.push(format!("learned:{index}"));
+    }
+}
