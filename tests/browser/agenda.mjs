@@ -279,6 +279,8 @@ export async function checkAgenda(page) {
     await button('connections').click()
     assert.match(await modal.innerText(), /Google Drive[\s\S]*a1bb1212[\s\S]*Last checked/)
     assert.match(await modal.innerText(), /Waiting for the first check/)
+    assert.equal(await modal.locator('.agenda-help').textContent(), './ratchet personal sync setup')
+    assert.ok(await modal.getByRole('button', { name: 'Copy command' }).isVisible())
     await fits(modal)
     const previous = writes().length
     await button('disconnect').first().click()

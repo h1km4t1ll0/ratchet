@@ -4,8 +4,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { origin, fixture } from './computer-profile.mjs'
 
-const require = createRequire(new URL('../.toolchain/ui/package.json', import.meta.url))
-const engine = require('playwright').chromium
+const engine = createRequire(new URL('../.toolchain/ui/package.json', import.meta.url))('playwright').chromium
 
 export const chromium = {
   async launchPersistentContext(directory, options) {

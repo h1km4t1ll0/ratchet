@@ -1,5 +1,5 @@
 import { icon } from '../art.js'
-import { date, h } from '../controls.js'
+import { date, h, ib } from '../controls.js'
 import { tr } from '../i18n.js'
 import type { Agenda, AgendaEntry, Radar, SyncSource } from '../types.js'
 import { modeTitle, modeDetail } from './scout.js'
@@ -64,14 +64,15 @@ function collection(source: SyncSource) {
 export function connections(sources: SyncSource[]) {
   return sources.map(link => `<section class="agenda-connection" data-source="${link.id}">
     ${collection(link)}
-    <p>${h(link.enabled ? tr('Sync allowed') : tr('Stopped'))} · ${link.count}<br>
+    <p>${h(link.enabled ? tr('Sync allowed') : tr('Stopped'))} · ${h(tr('Saved'))} ${link.count}<br>
       ${h(link.checked === null ? tr('Waiting for the first check') : tr('Last checked') + ' · ' + date(link.checked))}</p>
     <div class="agenda-buttons">
       ${link.enabled ? button('disconnect', tr('Stop'), 'pause', 'secondary') : ''}
       ${button('erase-source', tr('Delete'), 'trash')}
     </div></section>`).join('') +
     `<p>${h(tr('Connect a calendar, Drive folder or GitHub repository from the terminal.'))}</p>
-    <code class="agenda-help">./ratchet personal sync setup</code>
+    <section class="snippet"><div class="row"><small class="grow">${h(tr('Terminal'))}</small>
+      ${ib('snippet', 'copy', tr('Copy command'))}</div><pre class="agenda-help">./ratchet personal sync setup</pre></section>
     <div class="agenda-buttons">${button('cancel', tr('Close'), 'close', 'secondary')}</div>`
 }
 
