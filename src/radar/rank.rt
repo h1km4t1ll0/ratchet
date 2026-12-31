@@ -2,6 +2,7 @@
 // account's last 30 votes. Erasing an example removes its contribution
 // immediately, without a shared model, embeddings or a training daemon.
 mod recency;
+mod contrast;
 use super::{context, interest, learning, semantic};
 use crate::json::{Value, quote as q};
 use crate::Res;
@@ -294,6 +295,7 @@ pub struct Profile {
     rated: Vec<String>,
     samples: Vec<Sample>,
     impressions: Vec<Impression>,
+    contrast: Option<contrast::Contrast>,
     context: context::Context,
 }
 
@@ -351,7 +353,8 @@ pub fn profile(job: &Value) -> Res<Profile> {
     }
     let query = job.field("query")?;
     recency::adapt(query, &mut samples, &origins, &mut examples);
-    Ok(Profile { rule: title_rule(job)?, rated, samples, impressions: ignored(job),
+    let contrast = contrast::fit(enabled, query, &samples, &examples);
+    Ok(Profile { rule: title_rule(job)?, rated, samples, impressions: ignored(job), contrast,
         context: context::fit(enabled, query, examples) })
 }
 
@@ -363,11 +366,13 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
     let query = job.field("query")?;
     let topic = semantic::topic(query);
     let blocked = list(job, "exclude")?;
-    let mut ranked: Vec<(u64, u64, String, String, String)> = Vec::new();
+    let mut ranked: Vec<contrast::Placed> = Vec::new();
     let limit = if route.is_empty() { 1 } else { 3 };
     let mut urls = Vec::new();
     let cars = route == "cars";
     let dated = super::instant(job) && !cars;
+    let trial = profile.contrast.as_ref().filter(|_| !cars && rule.is_none() && revised.is_none());
+    let keep = if trial.is_some() { 3 } else { limit };
     let mut titles = Vec::new();
     if dated {
         for value in list(job, "recentTitles")?.iter().take(32) {
@@ -425,9 +430,12 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
             // Preserve source order on ties. In particular, equally ranked
             // listings keep the browser's order even with no publish date.
             let mut at = 0;
-            while at < ranked.len() && (ranked[at].0 > score ||
-                (ranked[at].0 == score && ranked[at].1 >= item.date)) { at += 1; }
-            if at >= limit { continue; }
+            while at < ranked.len() && (ranked[at].score > score ||
+                (ranked[at].score == score && ranked[at].date >= item.date)) { at += 1; }
+            if at >= keep { continue; }
+            let side = trial.and_then(|pair| {
+                pair.classify(&item, &title, &impact, &pref, penalty, headline, now)
+            });
             let source = if cars { "Listing" } else if headline { "Headline" } else { "Article" };
             let matched_topic = revised.filter(|s| s.len() < query.len()).unwrap_or(query);
             let mut reason = if adjusted && rule.is_some_and(|r| r.matches(matched_topic)) {
@@ -459,19 +467,23 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
                 q(&item.title), q(&item.url), q(&item.site), q(&item.excerpt));
             if dated {
                 fields.push_str(&format!(",\"publishedAt\":{}", item.date * 1000));
-                titles.push(title);
+                if at < limit { titles.push(title); }
             }
-            urls.push(item.url.clone());
-            ranked.insert(at, (score, item.date, fields, reason, impact.receipt()));
-            if ranked.len() > limit { ranked.pop(); }
+            // Extra HN runners-up only establish a tie. They cannot change
+            // duplicate admission or introduce extra deliveries.
+            if at < limit { urls.push(item.url.clone()); }
+            let entry = contrast::Placed { score, date: item.date, url: item.url, fields, reason, impact, side };
+            contrast::insert(&mut ranked, at, entry, keep);
         }
     }
     let mut winner = String::new();
-    if let Some((_, _, fields, reason, ranking)) = ranked.first() {
+    if let Some(pair) = trial { pair.resolve(&mut ranked); }
+    if let Some(contrast::Placed { fields, reason, impact, .. }) = ranked.first() {
+        let ranking = impact.receipt();
         winner = format!(",{fields},\"reason\":{},\"ranking\":{ranking}", q(reason));
         if !route.is_empty() {
             let others: Vec<String> = ranked.iter().skip(1).take(2)
-                .map(|row| format!("{{{}}}", row.2)).collect();
+                .map(|row| format!("{{{}}}", row.fields)).collect();
             winner.push_str(&format!(",\"alternatives\":[{}]", others.join(",")));
         }
     }

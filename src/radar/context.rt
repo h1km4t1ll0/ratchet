@@ -90,6 +90,17 @@ impl Context {
 }
 
 impl Impact {
+    pub fn neutral(&self) -> bool {
+        !self.conflict && self.semantic == 0 && self.pairwise == 0 && self.context == 0 && self.explore == 0
+    }
+
+    // Only an isolated pair of opposing votes can supply this one point.
+    pub fn contrast(&mut self) {
+        self.votes = 2;
+        self.pairs = 1;
+        self.pairwise = 1;
+    }
+
     pub fn apply(&self, base: u64) -> u64 {
         let change = self.pairwise + self.context + (self.semantic + self.explore) as i64;
         if change < 0 { base.saturating_sub((-change) as u64) }
