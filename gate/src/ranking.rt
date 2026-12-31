@@ -25,3 +25,20 @@ pub fn rank_bonus(allowed: bool, exploratory: bool, opposed: bool, uncertainty: 
 {
     allowed && exploratory && !opposed && uncertainty > 0 && uncertainty <= 4
 }
+
+/// Transfer a preference only with repeated, sufficiently strong agreement.
+/// The caller counts examples on the dominant side, sums their decayed
+/// weights as support, and subtracts the opposing weight for the margin.
+#[total]
+pub fn rank_transfer(enabled: bool, count: u64, support: u64, margin: u64) -> bool
+    ensures { result ≡ (((enabled && (not (ltb count 2) && not (ltb 30 count))) && (not (ltb support 16) && not (ltb 480 support))) && (not (ltb margin 12) && not (ltb support margin))) }
+    ensures consent { result ≡ true → enabled ≡ true }
+    ensures history { result ≡ true → (ltb count 2 || ltb 30 count) ≡ false }
+    ensures weight { result ≡ true → (ltb support 16 || ltb 480 support) ≡ false }
+    ensures agreement { result ≡ true → (ltb margin 12 || ltb support margin) ≡ false }
+{
+    enabled
+        && (count >= 2 && count <= 30)
+        && (support >= 16 && support <= 480)
+        && (margin >= 12 && margin <= support)
+}
