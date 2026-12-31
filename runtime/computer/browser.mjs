@@ -153,6 +153,12 @@ async function profileRequests(lines, dispatch) {
     if (invalid) return change({ grant, invalid: true })
     change({ grant, started, until, cutoff: performance.now() + (until - now), last: started, wall: now })
   }
+  function live(share, wall) {
+    // Record rollback even if the request itself looks future-dated.
+    if (wall < share.wall || wall >= share.until || performance.now() >= share.cutoff) share.invalid = true
+    share.wall = wall
+    return !share.invalid
+  }
   function approved(request) {
     const original = active
     const epoch = generation
@@ -165,19 +171,19 @@ async function profileRequests(lines, dispatch) {
         typeof snapshot !== 'string' || !Number.isSafeInteger(expires)) return null
     const issued = expires - 3000
     const now = Date.now()
-    if (issued <= original.last || issued > now || now >= expires) return null
+    if (!live(original, now) || issued <= original.last || issued > now || now >= expires) return null
     original.last = issued
     const deadline = Math.min(original.cutoff, performance.now() + (expires - now))
     const permitted = () => {
       if (!current()) return false
       const wall = Date.now()
-      if (wall < original.wall || wall >= original.until || performance.now() >= original.cutoff) {
-        original.invalid = true
-      }
-      original.wall = wall
-      return !original.invalid && wall < expires && performance.now() < deadline
+      return live(original, wall) && wall < expires && performance.now() < deadline
     }
-    permitted.remaining = () => Math.min(deadline - performance.now(), Math.min(original.until, expires) - Date.now())
+    permitted.remaining = () => {
+      const wall = Date.now()
+      if (!current() || !live(original, wall)) return 0
+      return Math.min(deadline - performance.now(), Math.min(original.until, expires) - wall)
+    }
     return permitted
   }
   try {
@@ -198,12 +204,19 @@ async function profileRequests(lines, dispatch) {
         save = true
         break
       }
+      const owner = active
       const guard = approved(request)
       if (++queued > 32) throw Error()
       pending = pending.then(async () => {
-        const reply = malformed ? { text: 'Invalid browser action.' } :
-          guard?.() ? await dispatch(request, guard, guard.remaining) : denied
-        console.log(JSON.stringify(guard?.() ? reply : denied))
+        let reply = denied
+        if (guard?.()) {
+          const result = malformed ? { text: 'Invalid browser action.' } : await dispatch(request, guard, guard.remaining)
+          if (guard()) reply = result
+        }
+        // Expiry in the queue or after dispatch bypasses the protocol's
+        // internal guard. Retire only the view owned by this same grant.
+        if (reply === denied && guard && owner && owner === active) void dispatch(null, () => false)
+        console.log(JSON.stringify(reply))
         queued--
       })
     }

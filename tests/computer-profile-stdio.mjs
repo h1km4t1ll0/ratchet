@@ -28,7 +28,7 @@ const revoke = { profile: 'revoke', grant: id }
 // never its contents. No browser binary or real user directory is involved.
 const playwright = `
 import { randomBytes } from 'node:crypto'
-import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 
@@ -37,6 +37,12 @@ Date.now = () => {
   if (existsSync('advance')) {
     clock = Number(readFileSync('advance', 'utf8'))
     unlinkSync('advance')
+  }
+  // Advance after the current check, before the next promise continuation.
+  if (existsSync('tick')) {
+    const next = Number(readFileSync('tick', 'utf8'))
+    unlinkSync('tick')
+    queueMicrotask(() => { clock = next })
   }
   return clock
 }
@@ -75,10 +81,16 @@ function context(directory) {
     on() {}, route() {}, routeWebSocket() {}, pages() { return [] },
     newPage() {
       return {
-        on() {}, setDefaultTimeout() {}, setContent() {},
+        on() {}, setDefaultTimeout() {}, setContent() {}, goto() {},
         async evaluateHandle() {
           await pageRead()
-          return { evaluate: fn => fn({ info }), dispose: async () => {} }
+          return {
+            evaluate: fn => fn({ info }),
+            async dispose() {
+              // The old handle is retired just before the protocol's final check.
+              if (existsSync('delivery')) renameSync('delivery', 'tick')
+            },
+          }
         },
       }
     },
@@ -158,7 +170,10 @@ async function adapter(root, { bootstrap, title, persist = false, site = origin,
         assert.ok(result?.text === '@handoff' && Object.keys(result).length === 1, 'Expected a private handoff')
       }
       const visible = async () => assert.ok(JSON.parse(await reply()).text.startsWith('Snapshot '), 'Expected a snapshot')
-      await exercise({ send, denied, visible, reads: async () => (await stat(join(root, 'reads'))).size })
+      const stale = async () => {
+        assert.ok(/^Stale browser snapshot/.test(JSON.parse(await reply()).text), 'Expected a stale snapshot')
+      }
+      await exercise({ send, denied, visible, stale, reads: async () => (await stat(join(root, 'reads'))).size })
     }
 
     child.stdin.end(persist ? line(save) : '')
@@ -224,12 +239,16 @@ async function replacement({ send, denied, visible, reads }) {
   await denied()
   await denied()
   assert.equal(await reads(), before + 1, 'A replacement grant inherited a queued read')
-  send({ ...inspect, grant: next })
+  send({ ...initial, grant: next })
+  await visible()
+  // An unrelated packet must not consume the replacement's fresh snapshot.
+  send(inspect, { ...pending, grant: next, input: 'open ' + origin + '/', snapshot: 's2' })
+  await denied()
   await visible()
   // Replaying the original grant after replacement must not restore access.
   send({ ...revoke, grant: next }, grant, inspect)
   await denied()
-  assert.equal(await reads(), before + 2)
+  assert.equal(await reads(), before + 3)
   send(revoke, local)
   await visible()
 }
@@ -263,6 +282,49 @@ async function restart({ send, denied, reads }) {
   send(inspect)
   await denied()
   assert.equal(await reads(), before, 'Restart restored a previous grant')
+}
+
+function expiredSnapshot(stage) {
+  return async ({ send, denied, visible, stale, reads }) => {
+    send(grant, initial)
+    await visible()
+    const before = await reads()
+    const delivery = stage === 'delivery'
+    await writeFile(join(root, stage), String(pending.expires))
+    send(delivery ? pending : { ...pending, input: 'open ' + origin + '/', snapshot: 's2' })
+    await denied()
+    const after = before + Number(delivery)
+    assert.equal(await reads(), after)
+    // Neither the old view nor a hidden successful read may authorize a retry.
+    const expires = pending.expires + 3000
+    send({ ...inspect, input: 'open ' + origin + '/', snapshot: delivery ? 's3' : 's2', expires: expires - 1 })
+    await stale()
+    assert.equal(await reads(), after)
+    // A request timeout alone still permits a fresh inspection.
+    send({ ...inspect, expires })
+    await visible()
+    send(revoke, local)
+    await visible()
+  }
+}
+
+async function rollback({ send, denied, visible, reads }) {
+  send(grant, initial)
+  await visible()
+  const before = await reads()
+  await writeFile(join(root, 'advance'), String(now - 10))
+  send(pending) // The issue time is now in the future.
+  await denied()
+  await writeFile(join(root, 'advance'), String(now))
+  send(inspect)
+  await denied()
+  assert.equal(await reads(), before)
+  send(revoke, local)
+  await visible()
+  // An old grant arriving after takeover must not discard the local view.
+  send(inspect, { input: 'open ' + origin + '/', snapshot: 's3' })
+  await denied()
+  await visible()
 }
 
 function expiry(share, deadline) {
@@ -303,6 +365,9 @@ try {
   await adapter(root, { bootstrap: start, title: 'Fresh', exercise: expiry(expiring, expiring.until) })
   await adapter(root, { bootstrap: start, title: 'Fresh', exercise: expiry(grant, inspect.expires) })
   await adapter(root, { bootstrap: start, title: 'Fresh', exercise: replacement })
+  for (const exercise of [rollback, expiredSnapshot('tick'), expiredSnapshot('delivery')]) {
+    await adapter(root, { bootstrap: start, title: 'Fresh', exercise })
+  }
   for (const signal of [
     { ...grant, started: now - 60000, until: now },
     { ...grant, started: now + 1, until: now + 60001 },
@@ -315,6 +380,7 @@ try {
   }
   console.log('PASS  Browser stdio isolates startup, private profile save and restart from ordinary actions')
   console.log('PASS  Profile takeover and deadlines suppress pending reads and queued inspections')
+  console.log('PASS  Clock rollback blocks reuse and timed-out snapshots cannot authorize retries')
   console.log('PASS  Rejected grants allow local recovery and explicit save after revocation')
 } finally {
   await rm(root, { recursive: true, force: true })
