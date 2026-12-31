@@ -208,6 +208,22 @@ class MailBridge(unittest.TestCase):
         self.imap.payload = b"x" * (bridge.HEADER_LIMIT + 1)
         self.assertEqual(self.request(), (502, {}))
 
+    def test_sender_preview_never_uses_an_address_from_a_display_name(self):
+        self.imap.ids = b"11"
+        at_limit = b"a" * 64 + b"@" + b"x" * 30 + b".test"
+        for sender, expected in [
+            (b'"Accounts orders@trusted.test" <sender@other.example>', "sender@other.example"),
+            (b"=?utf-8?Q?orders=EF=BC=A0trusted=2Etest?= <sender@other.example>", "sender@other.example"),
+            (b'"orders@trusted.test" <missing>', "(Unknown sender)"),
+            (at_limit, at_limit.decode()),
+            (at_limit + b".other", "(Unknown sender)"),
+        ]:
+            with self.subTest(sender=sender):
+                self.imap.payload = b"Subject: Report\r\nFrom: " + sender + b"\r\n\r\n"
+                row, = self.messages()
+                self.assertEqual(row["sender"], expected)
+                self.assertEqual(row["title"], "Report")
+
     def test_reject_extra_headers_and_ambiguous_data(self):
         for payload in [
             ENCODED + b"\r\nbody", ENCODED + b"Cc: hidden@example.org\r\n\r\n",

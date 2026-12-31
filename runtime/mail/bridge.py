@@ -150,8 +150,13 @@ def envelope(payload):
     title = plain(decoded(headers.get("Subject", "")), 180)
     name, address = parseaddr(headers.get("From", ""))
     sender = plain(decoded(name), 100)
-    if not sender and re.fullmatch(r"[a-z0-9_.+%-]+@[a-z0-9.-]+", address, re.I):
-        sender = address[:100]
+    # A display name can impersonate a different mailbox, even after MIME
+    # decoding. Never present it as an address or truncate a domain suffix.
+    if "@" in sender:
+        sender = ""
+    if (not sender and len(address) <= 100
+            and re.fullmatch(r"[a-z0-9_.+%-]+@[a-z0-9.-]+", address, re.I | re.ASCII)):
+        sender = address
     if not title and not sender:
         return None
     return {"title": title or "(No subject)", "sender": sender or "(Unknown sender)",
