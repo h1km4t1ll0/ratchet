@@ -2,14 +2,15 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
-import { browserAgent } from '../runtime/computer/browser-agent.mjs'
+import { browserAgent, browserProtocol } from '../runtime/computer/browser-agent.mjs'
 
 export async function checkBrowserAgent(browser) {
   const context = await browser.newContext({ acceptDownloads: false, serviceWorkers: 'block' })
   try {
     const fixture = 'https://fixture.invalid/'
     await context.route('**/*', route => route.request().url() === fixture
-      ? route.fulfill({ contentType: 'text/html', body: '<title>Offline fixture</title><button>Continue</button>' })
+      ? route.fulfill({ contentType: 'text/html', body:
+        '<title>Offline fixture</title><button>Continue</button><div style="height:3000px"></div>' })
       : route.abort())
     const page = await context.newPage()
     page.setDefaultTimeout(2000)
@@ -109,6 +110,17 @@ export async function checkBrowserAgent(browser) {
     assert.match(await send('inspect'), /^Snapshot s\d+/)
     assert.match(await send('open ' + fixture), /Offline fixture/)
     assert.doesNotMatch(await send('inspect'), /@e1 /)
+    assert.match(await execute({ checkpoint: 'capture' }), /unavailable/i)
+    const local = browserProtocol(page, value => value === fixture, new URL(fixture).origin)
+    await page.evaluate(() => window.scrollTo(0, 360))
+    const saved = await local({ checkpoint: 'capture' })
+    assert.deepEqual(saved, { url: fixture, top: 360 })
+    await page.goto('about:blank')
+    const restored = await local({ checkpoint: 'restore', ...saved })
+    assert.match(restored.text, /^Snapshot s1 · scroll 360\//)
+    assert.match(restored.text, /Offline fixture/)
+    assert.equal(await page.evaluate(() => window.scrollY), 360)
+    console.log('PASS  Local checkpoint reopens only the exact offline fixture at the saved scroll position')
     console.log('PASS  Stable browser refs, semantic actions, redaction, stale targets and offline isolation')
   } finally {
     await context.close()

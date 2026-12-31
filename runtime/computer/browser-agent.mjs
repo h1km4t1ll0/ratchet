@@ -1,4 +1,5 @@
-// The only browser input is a bounded command and the broker's last snapshot ID.
+// Broker input is a bounded command and the last snapshot ID. Only the local
+// terminal can request a checkpoint on an explicitly enabled origin.
 // Keep node identity inside Chromium. Text or selectors supplied by the page
 // cannot create a reference, and replacing a node never retargets an action.
 const stale = 'Stale browser snapshot or element. Use inspect before deciding what to do next.'
@@ -143,7 +144,27 @@ function rowText(id, row) {
   return parts.join(' ')
 }
 
+const checkpointError = 'Browser checkpoint unavailable. Inspect the paired page and try again.'
+
+function validTarget(url, origin, allowed) {
+  if (typeof url !== 'string' || url.length > 1024 || !origin.startsWith('https://') ||
+    !url.startsWith(origin + '/') || !allowed(url)) return false
+  const path = url.slice(origin.length + 1)
+  if (!path) return true
+  const parts = path.split('/')
+  if (parts.at(-1) === '') parts.pop()
+  return parts.every(part => /^[A-Za-z0-9._~-]+$/.test(part) && part !== '.' && part !== '..')
+}
+
+const validTop = top => Number.isInteger(top) && top >= 0 && top <= 10_000_000
+
+// Existing tool callers receive plain text and cannot enable the local protocol.
 export function browserAgent(page, allowed) {
+  const send = browserProtocol(page, allowed)
+  return async request => (await send(request)).text
+}
+
+export function browserProtocol(page, allowed, checkpointOrigin = '') {
   let current
   let sequence = 0
   let serial = 0
@@ -152,7 +173,7 @@ export function browserAgent(page, allowed) {
     if (frame === page.mainFrame()) generation++
   })
   const live = () => current?.generation === generation
-  async function inspect() {
+  async function inspect(position) {
     const prior = current
     const version = generation
     const view = await page.evaluateHandle(capture, { previous: live() ? prior.view : null, serial })
@@ -160,6 +181,7 @@ export function browserAgent(page, allowed) {
       const info = await view.evaluate(v => v.info)
       serial = info.serial
       if (version !== generation) return stale
+      if (position && (page.url() !== position.url || info.top !== position.top)) return checkpointError
       const snapshot = 's' + ++sequence
       const lines = [`Snapshot ${snapshot} · scroll ${info.top}/${info.bottom}`,
         'Page ' + JSON.stringify(info.title), 'Visible text ' + JSON.stringify(info.text)]
@@ -185,6 +207,35 @@ export function browserAgent(page, allowed) {
       if (current?.view !== view) await view.dispose().catch(() => {})
       else await prior?.view.dispose().catch(() => {})
     }
+  }
+
+  async function checkpoint(request) {
+    const failure = { text: checkpointError }
+    const size = Object.keys(request).length
+    if (!checkpointOrigin) return failure
+    if (request.checkpoint === 'capture' && size === 1) {
+      const version = generation
+      const url = page.url()
+      if (!validTarget(url, checkpointOrigin, allowed)) return failure
+      const offset = await page.evaluate(() => window.scrollY)
+      const top = typeof offset === 'number' ? Math.round(offset) : NaN
+      if (!validTop(top) || version !== generation || page.url() !== url) return failure
+      return { url, top }
+    }
+    const { url, top } = request
+    if (request.checkpoint !== 'restore' || size !== 3 ||
+      !validTarget(url, checkpointOrigin, allowed) || !validTop(top)) return failure
+    // Do not reuse a pre-restore snapshot, even if navigation fails.
+    generation++
+    const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 12000 })
+    if (!response?.ok() || response.request().redirectedFrom() ||
+      response.url() !== url || page.url() !== url) return failure
+    const version = generation
+    await page.evaluate(top => window.scrollTo({ top, behavior: 'instant' }), top)
+    if (version !== generation || page.url() !== url) return failure
+    const text = await inspect({ url, top })
+    if (!text.startsWith('Snapshot ') || version !== generation || page.url() !== url) return failure
+    return { text }
   }
 
   async function act({ input, snapshot }) {
@@ -237,10 +288,12 @@ export function browserAgent(page, allowed) {
     return inspect()
   }
   return async request => {
+    const local = request && Object.hasOwn(request, 'checkpoint')
     try {
-      return await act(request)
+      if (local) return await checkpoint(request)
+      return { text: await act(request) }
     } catch {
-      return live() ? unavailable : stale
+      return { text: local ? checkpointError : live() ? unavailable : stale }
     }
   }
 }
