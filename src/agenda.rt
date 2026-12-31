@@ -1,0 +1,146 @@
+// Private tasks run outside the tenant's shared task, memory and chat logs.
+// The worker has no route to workspace tools, browser grants or outbound mail.
+mod planning;
+use crate::{Res, db, http, json, scope};
+use crate::json::{Value, quote as q};
+
+const INVALID: &str = "Invalid private task.";
+
+fn flag(row: &Value, key: &str) -> bool {
+    matches!(row.get(key), Ok(Value::Scalar(s)) if s == "true")
+}
+
+#[unconfined]
+pub fn account(ticket: &str, request: &Value, identity: &Value) -> Res<String> {
+    let Value::Object(fields) = request else { return Err(INVALID.to_string()); };
+    if flag(request,"semantic") && identity.field("agendaRevision").unwrap_or("").is_empty()
+        && crate::config::get()?.provider != "codex" {
+        return Err("Select Codex before enabling private planning.".to_string());
+    }
+    let mut args = Vec::new();
+    for (name,value) in fields {
+        if name != "op" { args.push(format!("{}:{}",q(name),json::encode(value))); }
+    }
+    let raw = db::rpc("agenda",ticket,&format!("{{{}}}",args.join(",")))?;
+    let mut result = json::parse(&raw)?;
+    if let Ok(error) = result.field("error") { return Err(error.to_string()); }
+    let Value::Object(entries) = &mut result else { return Err(INVALID.to_string()); };
+    let paired = crate::codex::connected().is_ok() &&
+        matches!(crate::config::get(),Ok(cfg) if cfg.provider == "codex");
+    entries.push(("paired".to_string(),Value::Scalar(paired.to_string())));
+    Ok(json::encode(&result))
+}
+
+// Leave whole turns out rather than sending fragments of a credential,
+// local command, account identifier or URL. These are conservative filters,
+// not a guarantee of sensitivity detection.
+fn ordinary(input: &str) -> bool {
+    let text = input.trim();
+    if text.is_empty() || input.chars().count() > 500 || text.starts_with('/') ||
+        input.contains(['@','/','\\','\u{0}','{','}','\u{202e}','\u{2066}']) ||
+        !text.chars().any(|c| c.is_alphabetic()) { return false; }
+    let lower = text.to_lowercase();
+    let mut digits = 0;
+    for c in lower.chars() {
+        if c.is_ascii_digit() { digits += 1; }
+        else if !" -()+".contains(c) { digits = 0; }
+        if digits >= 8 { return false; }
+    }
+    for word in lower.split_whitespace() {
+        if word.chars().count() > 48 || word.starts_with("sk-") || word.starts_with("ghp_")
+            || word.starts_with("github_pat_") || word.contains("://") { return false; }
+    }
+    !lower.split(|c: char| !c.is_alphanumeric()).any(|s| matches!(s,
+        "password" | "passphrase" | "passcode" | "credentials" | "token" | "login" |
+        "apikey" | "key" | "authorization" | "bearer" | "auth" | "pwd" | "otp" |
+        "secret" | "passport" | "ssn" | "personal" | "confidential" |
+        "private" | "diagnosis" | "patient" | "medication" | "пароль" | "пароли" |
+        "пароля" | "секрет" | "ключ" | "ключи" | "логин" | "токен" |
+        "паспорт" | "диагноз" | "лекарства"))
+}
+
+#[unconfined]
+pub fn observe(identity: &Value, request: &Value, ticket: &str) {
+    let Ok(revision) = identity.field("agendaRevision") else { return; };
+    if revision.is_empty() || !flag(identity,"radarEnabled") ||
+        request.get("localOnly").is_ok() || request.get("intent").is_ok() ||
+        !request.field("device").unwrap_or("").is_empty() { return; }
+    let Ok(owner) = request.get("radarOwner") else { return; };
+    if owner.field("tenant").ok() != identity.field("tenant").ok() ||
+        owner.field("username").ok() != identity.field("username").ok() { return; }
+    let Ok(chat) = request.field("id") else { return; };
+    let Ok(input) = request.field("input") else { return; };
+    if !ordinary(input) || !matches!(crate::config::get(),Ok(cfg) if cfg.provider == "codex") { return; }
+    let data = format!("{{\"ticket\":{},\"expected\":{},\"revision\":{},\"chat\":{},\"text\":{}}}",
+        q(ticket),json::encode(owner),q(revision),q(chat),q(input));
+    // The ordinary conversation has already succeeded. Never resubmit it.
+    if db::rpc("agenda-worker","observe",&data).is_err() {
+        eprintln!("Could not record a private planning observation.");
+    }
+}
+
+fn actionable(title: &str) -> bool {
+    let text = title.to_lowercase();
+    if ["password","code","verification","sign-in","security","парол","подтвержден","код ",
+        "newsletter","unsubscribe","% off","sale ends","скидк","распродаж","рассылк"]
+        .iter().any(|s| text.contains(*s)) { return false; }
+    ["invoice","payment due","action required","approval required","deadline","due date",
+        "please review","please sign","signature requested","invitation:","meeting","rescheduled",
+        "appointment","expires soon","renewal","delivery","ready for pickup","flight change",
+        "счет","счёт","оплат","подписать","на подпись","согласова","срок","дедлайн",
+        "приглашение","встреч","перенос","перенес","перенёс","доставка","готов к выдаче","рейс"]
+        .iter().any(|s| text.contains(*s))
+}
+
+#[unconfined]
+fn check_mail(job: &Value) -> Res<String> {
+    let origin = http::env("RATCHET_MAIL","");
+    let credential = json::encode(job.get("credential")?);
+    let response = crate::mail::check(&origin,&credential)?;
+    let Value::Array(headers) = json::parse(&response)? else { return Err(INVALID.to_string()); };
+    let mut selected = Vec::new();
+    for row in headers.iter().take(5) {
+        if actionable(row.field("title")?) { selected.push(json::encode(row)); }
+    }
+    Ok(format!("\"messages\":[{}]",selected.join(",")))
+}
+
+#[unconfined]
+fn execute(job: &Value, key: &str) -> Res<()> {
+    let kind = job.field("kind")?;
+    let model = matches!(kind,"think" | "prepare");
+    if !model && kind != "mail" { return Err(INVALID.to_string()); }
+    scope::enter(job.field("tenant")?,"agenda")?;
+    let live = db::rpc("agenda-worker","check",&format!("{{{key}}}"))? == "allowed";
+    if !gate::radar::agenda_dispatch(live,model,flag(job,"semantic"),flag(job,"mail")) {
+        return Err(INVALID.to_string());
+    }
+    let result = if model { planning::run(job)? } else { check_mail(job)? };
+    let receipt = db::rpc("agenda-worker","finish",&format!("{{{key},{result}}}"))?;
+    if receipt != "saved" { return Err(INVALID.to_string()); }
+    Ok(())
+}
+
+#[unconfined]
+fn tick() -> Res<bool> {
+    let secret = http::env("RATCHET_KEY","");
+    if secret.len() < 32 { return Ok(false); }
+    let claim = format!("{{\"key\":{}}}",q(&secret));
+    let job = json::parse(&db::rpc("agenda-worker","claim",&claim)?)?;
+    let Ok(token) = job.field("token") else { return Ok(false); };
+    let key = format!("\"token\":{},\"kind\":{}",q(token),q(job.field("kind")?));
+    if execute(&job,&key).is_err() {
+        // Only this live lease may schedule another attempt. The database
+        // controls retries and counts failed model attempts against the cap.
+        db::rpc("agenda-worker","fail",&format!("{{{key}}}"))?;
+    }
+    Ok(true)
+}
+
+#[unconfined]
+pub fn run() {
+    loop {
+        let delay = match tick() { Ok(true) => 2, Ok(false) => 15, Err(_) => 60 };
+        std::thread::sleep(std::time::Duration::from_secs(delay));
+    }
+}

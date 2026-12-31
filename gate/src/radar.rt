@@ -55,3 +55,25 @@ pub fn radar_silence(enabled: bool, opened: bool, responded: bool, seconds: u64)
 {
     enabled && !opened && !responded && seconds >= 86400
 }
+
+/// One private worker lease authorizes exactly one source. A mailbox
+/// lease must never double as consent to send chat context to a model.
+#[total]
+pub fn agenda_dispatch(live: bool, model: bool, semantic: bool, mail: bool) -> bool
+    ensures { result ≡ (live && ((model && (semantic && not mail)) || (not model && (mail && not semantic)))) }
+    ensures current { result ≡ true → live ≡ true }
+    ensures separate { result ≡ true → (semantic && mail) ≡ false }
+{
+    live && ((model && (semantic && !mail)) || (!model && (mail && !semantic)))
+}
+
+/// Each task must cite between one and four distinct source messages.
+/// The caller checks the indices against the exact leased snapshot.
+#[total]
+pub fn agenda_evidence(valid: bool, count: usize, batch: usize) -> bool
+    ensures { result ≡ (((valid && ltb 0 count) && not (ltb 4 count)) && not (ltb 2 batch)) }
+    ensures grounded { result ≡ true → valid ≡ true }
+    ensures bounded { result ≡ true → ltb 2 batch ≡ false }
+{
+    valid && count > 0 && count <= 4 && batch <= 2
+}

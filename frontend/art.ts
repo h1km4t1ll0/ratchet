@@ -1,4 +1,6 @@
 const paths: Record<string, string> = {
+  calendar: 'M6 5h12q3 0 3 3v10q0 3-3 3H6q-3 0-3-3V8q0-3 3-3ZM3 10h18M8 3v4M16 3v4M8 15h2m4 0h2',
+  mail: 'M5 5h14q3 0 3 3v8q0 3-3 3H5q-3 0-3-3V8q0-3 3-3ZM3 7l9 6 9-6',
   expand: 'M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7',
   shrink: 'M20 10h-6V4m0 6 7-7M4 14h6v6m0-6-7 7',
   table: 'M3 4h18v16H3zM3 9h18M3 14h18M10 9v11',

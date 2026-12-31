@@ -1,0 +1,214 @@
+-- Private scheduling has its own consent, revision and lease. The
+-- account lock also serializes settings with Radar and mailbox revocation.
+CREATE TABLE IF NOT EXISTS ratchet_private.agenda_state (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  installation text NOT NULL, tenant text NOT NULL, username text NOT NULL,
+  UNIQUE(installation,tenant,username),
+  FOREIGN KEY(installation,tenant,username) REFERENCES ratchet_private.accounts ON DELETE CASCADE,
+  revision uuid NOT NULL DEFAULT gen_random_uuid(),
+  semantic boolean NOT NULL DEFAULT false, mail boolean NOT NULL DEFAULT false,
+  zone text NOT NULL DEFAULT 'UTC', enabled_at timestamptz,
+  processed bigint NOT NULL DEFAULT 0, think_after timestamptz NOT NULL DEFAULT '-infinity',
+  think_day date, think_count int NOT NULL DEFAULT 0, mail_due jsonb NOT NULL DEFAULT '{}',
+  claimed_at timestamptz, token uuid UNIQUE, lease_until timestamptz, dispatched boolean NOT NULL DEFAULT false,
+  job text, target text, batch bigint[]
+);
+CREATE TABLE IF NOT EXISTS ratchet_private.agenda_context (
+  owner uuid NOT NULL REFERENCES ratchet_private.agenda_state ON DELETE CASCADE,
+  seq bigint PRIMARY KEY REFERENCES ratchet_private.events(seq) ON DELETE CASCADE,
+  chat text NOT NULL, body text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS agenda_context_owner ON ratchet_private.agenda_context(owner,seq DESC);
+CREATE TABLE IF NOT EXISTS ratchet_private.agenda_entries (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner uuid NOT NULL REFERENCES ratchet_private.agenda_state ON DELETE CASCADE,
+  kind text NOT NULL CHECK(kind IN ('prepare','remind','calendar','mail')),
+  origin text NOT NULL, provider text, title text NOT NULL, detail text NOT NULL,
+  due timestamptz NOT NULL, ends_at timestamptz, created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  state text NOT NULL DEFAULT 'active' CHECK(state IN ('active','done','dismissed')),
+  prepared boolean NOT NULL DEFAULT false, retry_at timestamptz NOT NULL DEFAULT '-infinity',
+  sources jsonb NOT NULL DEFAULT '[]',
+  -- Keep confirmed sources after context eviction. Deleting any source
+  -- event (including a whole chat) must delete the dependent task.
+  ref1 bigint REFERENCES ratchet_private.events(seq) ON DELETE CASCADE,
+  ref2 bigint REFERENCES ratchet_private.events(seq) ON DELETE CASCADE,
+  ref3 bigint REFERENCES ratchet_private.events(seq) ON DELETE CASCADE,
+  ref4 bigint REFERENCES ratchet_private.events(seq) ON DELETE CASCADE,
+  UNIQUE(owner,kind,origin)
+);
+ALTER TABLE ratchet_private.agenda_entries
+  ADD COLUMN IF NOT EXISTS attempts smallint NOT NULL DEFAULT 0 CHECK(attempts BETWEEN 0 AND 3);
+ALTER TABLE ratchet_private.agenda_state
+  ADD COLUMN IF NOT EXISTS think_spent timestamptz[] NOT NULL DEFAULT '{}';
+CREATE INDEX IF NOT EXISTS agenda_ref1 ON ratchet_private.agenda_entries(ref1) WHERE ref1 IS NOT NULL;
+CREATE INDEX IF NOT EXISTS agenda_ref2 ON ratchet_private.agenda_entries(ref2) WHERE ref2 IS NOT NULL;
+CREATE INDEX IF NOT EXISTS agenda_ref3 ON ratchet_private.agenda_entries(ref3) WHERE ref3 IS NOT NULL;
+CREATE INDEX IF NOT EXISTS agenda_ref4 ON ratchet_private.agenda_entries(ref4) WHERE ref4 IS NOT NULL;
+REVOKE ALL ON ratchet_private.agenda_state,ratchet_private.agenda_entries,ratchet_private.agenda_context FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION ratchet_private.agenda_consent()
+RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+BEGIN
+  IF OLD.semantic AND NOT NEW.semantic THEN
+    DELETE FROM agenda_context WHERE owner=OLD.id;
+    DELETE FROM agenda_entries WHERE owner=OLD.id AND kind IN ('prepare','remind');
+    NEW.enabled_at := NULL;
+    NEW.processed := 0;
+  ELSIF NEW.semantic AND NOT OLD.semantic THEN
+    NEW.enabled_at := clock_timestamp();
+  END IF;
+  IF OLD.mail AND NOT NEW.mail THEN
+    DELETE FROM agenda_entries WHERE owner=OLD.id AND kind='mail';
+    NEW.mail_due := '{}';
+  END IF;
+  IF (OLD.semantic,OLD.mail,OLD.zone) IS DISTINCT FROM (NEW.semantic,NEW.mail,NEW.zone) THEN
+    NEW.token := NULL;
+    NEW.batch := NULL;
+    NEW.target := NULL;
+  END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.agenda_consent() FROM PUBLIC;
+CREATE OR REPLACE TRIGGER agenda_consent BEFORE UPDATE OF semantic,mail,zone ON ratchet_private.agenda_state
+  FOR EACH ROW EXECUTE FUNCTION ratchet_private.agenda_consent();
+
+CREATE OR REPLACE FUNCTION ratchet_private.agenda_revoke()
+RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+BEGIN
+  IF NEW.role='viewer' THEN
+    DELETE FROM agenda_state WHERE installation=OLD.installation AND tenant=OLD.tenant AND username=OLD.username;
+  ELSIF NOT NEW.radar_enabled AND OLD.radar_enabled THEN
+    UPDATE agenda_state SET semantic=false,revision=gen_random_uuid()
+      WHERE installation=OLD.installation AND tenant=OLD.tenant AND username=OLD.username AND semantic;
+  END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.agenda_revoke() FROM PUBLIC;
+CREATE OR REPLACE TRIGGER agenda_revoke AFTER UPDATE OF role,radar_enabled ON ratchet_private.accounts
+  FOR EACH ROW EXECUTE FUNCTION ratchet_private.agenda_revoke();
+
+CREATE OR REPLACE FUNCTION ratchet_private.agenda_unlink()
+RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE account_id uuid;
+BEGIN
+  UPDATE agenda_state SET revision=gen_random_uuid(),mail_due=mail_due-OLD.provider,
+      mail=mail AND EXISTS(SELECT FROM mail_links WHERE installation=OLD.installation
+        AND tenant=OLD.tenant AND username=OLD.username),
+      token=CASE WHEN job='mail' AND target=OLD.provider THEN NULL ELSE token END
+    WHERE installation=OLD.installation AND tenant=OLD.tenant AND username=OLD.username RETURNING id INTO account_id;
+  DELETE FROM agenda_entries WHERE owner=account_id AND provider=OLD.provider;
+  RETURN OLD;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.agenda_unlink() FROM PUBLIC;
+CREATE OR REPLACE TRIGGER agenda_unlink AFTER DELETE ON ratchet_private.mail_links
+  FOR EACH ROW EXECUTE FUNCTION ratchet_private.agenda_unlink();
+
+CREATE OR REPLACE FUNCTION ratchet_private.agenda_ms(stamp timestamptz)
+RETURNS bigint LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+  SELECT floor(extract(epoch FROM stamp)*1000)::bigint
+$$;
+REVOKE ALL ON FUNCTION ratchet_private.agenda_ms(timestamptz) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION ratchet_private.agenda_profile(a ratchet_private.agenda_state)
+RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $$
+  SELECT jsonb_build_object('revision',a.revision,'semantic',a.semantic,'mail',a.mail,'zone',a.zone,
+      'linked',(SELECT count(*) FROM mail_links WHERE installation=a.installation
+        AND tenant=a.tenant AND username=a.username),
+      'calendar',count(*) FILTER(WHERE kind='calendar'),
+      'entries',coalesce(jsonb_agg(jsonb_build_object('id',id,'kind',kind,'title',title,'detail',detail,
+        'sources',sources,'created',agenda_ms(created_at),'due',agenda_ms(due),
+        'status',CASE WHEN state='done' THEN 'done'
+          WHEN kind='prepare' AND NOT prepared AND attempts>=3
+            AND NOT (a.job='prepare' AND a.target=id::text AND a.token IS NOT NULL AND a.lease_until>clock_timestamp())
+            THEN 'failed'
+          WHEN kind='prepare' AND NOT prepared THEN 'queued'
+          WHEN kind='calendar' AND due>statement_timestamp()+interval '15 minutes' THEN 'queued'
+          WHEN kind='remind' AND due>statement_timestamp() THEN 'queued'
+          ELSE 'ready' END) ORDER BY created_at DESC,id DESC) FILTER(WHERE state<>'dismissed'),'[]'::jsonb))::text
+    FROM agenda_entries WHERE owner=a.id AND (ends_at IS NULL OR ends_at>=statement_timestamp())
+$$;
+REVOKE ALL ON FUNCTION ratchet_private.agenda_profile(ratchet_private.agenda_state) FROM PUBLIC;
+
+-- Validate the whole replacement before touching the previous calendar.
+-- Re-import preserves completion/dismissal for unchanged identifiers.
+CREATE OR REPLACE FUNCTION ratchet_private.agenda_calendar(account_id uuid,events jsonb)
+RETURNS boolean LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE
+  event jsonb;
+  ids text[] := '{}';
+  starts timestamptz;
+  ends timestamptz;
+BEGIN
+  IF jsonb_typeof(events) IS DISTINCT FROM 'array' THEN RETURN false; END IF;
+  IF jsonb_array_length(events)>100 THEN RETURN false; END IF;
+  FOR event IN SELECT * FROM jsonb_array_elements(events) LOOP
+    IF jsonb_typeof(event)<>'object' THEN RETURN false; END IF;
+    IF event-ARRAY['title','id','start','end']<>'{}'::jsonb OR NOT radar_label(event->'title',180)
+        OR NOT radar_label(event->'id',32) OR event->>'id' !~ '^[a-f0-9]{32}$' OR event->>'id'=ANY(ids)
+        OR jsonb_typeof(event->'start') IS DISTINCT FROM 'number' OR event->>'start' !~ '^[0-9]{1,14}$'
+        OR jsonb_typeof(event->'end') IS DISTINCT FROM 'number' OR event->>'end' !~ '^[0-9]{1,14}$' THEN
+      RETURN false;
+    END IF;
+    IF (event->>'end')::bigint < (event->>'start')::bigint THEN RETURN false; END IF;
+    ids := array_append(ids,event->>'id');
+  END LOOP;
+  DELETE FROM agenda_entries WHERE owner=account_id AND kind='calendar' AND NOT origin=ANY(ids);
+  FOR event IN SELECT * FROM jsonb_array_elements(events) LOOP
+    starts := to_timestamp((event->>'start')::bigint/1000.0);
+    ends := to_timestamp((event->>'end')::bigint/1000.0);
+    IF ends<statement_timestamp() THEN
+      DELETE FROM agenda_entries WHERE owner=account_id AND kind='calendar' AND origin=event->>'id';
+      CONTINUE;
+    END IF;
+    INSERT INTO agenda_entries(owner,kind,origin,title,detail,due,ends_at)
+      VALUES(account_id,'calendar',event->>'id',event->>'title','Calendar',starts,ends)
+      ON CONFLICT(owner,kind,origin) DO UPDATE SET title=excluded.title,due=excluded.due,ends_at=excluded.ends_at;
+  END LOOP;
+  RETURN true;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.agenda_calendar(uuid,jsonb) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION ratchet_private.agenda(ns text,ticket text,data jsonb)
+RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE
+  holder accounts%ROWTYPE := radar_holder(ns,ticket,data->'expected');
+  a agenda_state%ROWTYPE;
+  action text := data->>'action';
+  invalid constant text := '{"error":"Invalid agenda request."}';
+  stale constant text := '{"error":"Agenda changed. Refresh and try again."}';
+BEGIN
+  IF holder.installation IS NULL THEN RETURN '{"error":"AUTH"}'; END IF;
+  IF holder.role NOT IN ('admin','operator') THEN RETURN '{"error":"Insufficient permissions"}'; END IF;
+  INSERT INTO agenda_state(installation,tenant,username) VALUES(ns,holder.tenant,holder.username)
+    ON CONFLICT(installation,tenant,username) DO NOTHING;
+  SELECT * INTO a FROM agenda_state WHERE installation=ns AND tenant=holder.tenant AND username=holder.username
+    FOR UPDATE;
+  data := data-'expected';
+  IF data='{"action":"read"}'::jsonb THEN RETURN agenda_profile(a); END IF;
+  IF data->'revision' IS DISTINCT FROM to_jsonb(a.revision) THEN RETURN stale; END IF;
+  data := data-'revision';
+  IF data-ARRAY['semantic','mail','zone']='{"action":"settings"}'::jsonb THEN
+    IF jsonb_typeof(data->'semantic') IS DISTINCT FROM 'boolean'
+        OR jsonb_typeof(data->'mail') IS DISTINCT FROM 'boolean' OR NOT radar_label(data->'zone',80)
+        OR data->>'zone' !~ '^(UTC|GMT|[A-Za-z]+(/[A-Za-z0-9_+-]+)+)$'
+        OR data->>'zone' ~ '^(posix|right)/'
+        OR NOT EXISTS(SELECT FROM pg_timezone_names WHERE name=data->>'zone') THEN RETURN invalid; END IF;
+    IF data->>'semantic'='true' AND NOT holder.radar_enabled THEN RETURN '{"error":"Enable Radar first."}'; END IF;
+    IF data->>'mail'='true' AND NOT EXISTS(SELECT FROM mail_links WHERE installation=ns
+        AND tenant=holder.tenant AND username=holder.username) THEN RETURN '{"error":"Link a mailbox first."}'; END IF;
+    UPDATE agenda_state SET semantic=(data->>'semantic')::boolean,mail=(data->>'mail')::boolean,
+      zone=data->>'zone' WHERE id=a.id;
+  ELSIF data-'events'='{"action":"calendar"}'::jsonb THEN
+    IF NOT agenda_calendar(a.id,data->'events') THEN RETURN invalid; END IF;
+  ELSIF action IN ('done','dismiss') AND data-ARRAY['action','id']='{}'::jsonb THEN
+    UPDATE agenda_entries SET state=CASE WHEN action='done' THEN 'done' ELSE 'dismissed' END
+      WHERE owner=a.id AND id::text=data->>'id' AND state<>'dismissed' AND (state='active' OR action='dismiss');
+    IF NOT FOUND THEN RETURN stale; END IF;
+    UPDATE agenda_state SET token=NULL WHERE id=a.id AND job='prepare' AND target=data->>'id';
+  ELSE
+    RETURN invalid;
+  END IF;
+  UPDATE agenda_state SET revision=gen_random_uuid() WHERE id=a.id RETURNING * INTO a;
+  RETURN agenda_profile(a);
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.agenda(text,text,jsonb) FROM PUBLIC;

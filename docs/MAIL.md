@@ -1,6 +1,6 @@
 # Check unread mail in Hex
 
-**Mail** shows up to five recent unread messages in your personal Hex chat. You see the subject, sender and date. The inbox updates when you connect or choose **Check mail**. There is no background polling.
+**Mail** shows up to five recent unread messages in your personal Hex chat. You see the subject, sender and date. The inbox updates when you connect or choose **Check mail**. For optional background checks, enable **Check mail** in [Hex’s plan](AGENDA.md).
 
 ## Connect a mailbox
 
@@ -26,7 +26,7 @@ The bridge signs in to Gmail with the full address. For iCloud and Yandex it use
 - The bridge opens **INBOX** in read-only mode with IMAP `EXAMINE`. It searches for unread, undeleted messages and checks the five highest matching UIDs, in descending order. Sorting uses mailbox arrival order. A sender can supply an inaccurate date or display name.
 - It requests only the **Subject**, **From** and **Date** headers using `BODY.PEEK`. It skips malformed or truncated header blocks and messages already read or deleted when fetched. A preview can therefore contain fewer than five entries.
 - It never opens links, downloads message bodies or attachments, changes flags, moves messages or sends mail. Treat the displayed header text as untrusted.
-- Headers are transient. The reader sends them to the Rattle engine for display without adding them to conversation history, model prompts or shared workspace data. The opaque message ID uses the account, mailbox, UID validity and UID.
+- Manual previews are transient. With background checks enabled, Ratchet checks each linked mailbox every 30 minutes and keeps up to 60 matching tasks with the provider, sender, subject and opaque ID in private PostgreSQL rows. Disconnecting a mailbox removes its tasks. Headers stay out of shared chats and model prompts. The opaque message ID uses the account, mailbox, UID validity and UID.
 - PostgreSQL stores the address and app password together, encrypted with `RATCHET_KEY` through pgcrypto. It also stores the provider and last successful check time. Protect the host, key and backups. The running engine can decrypt the credentials to perform a refresh.
 
 ## Disconnect and revoke access
@@ -39,6 +39,6 @@ The bridge signs in to Gmail with the full address. For iCloud and Yandex it use
 
 The direct Compose commands are `docker compose --profile mail up -d --wait mail` and `docker compose --profile mail stop mail`. The engine contacts the reader over the private Compose network. Keep the internal HTTP endpoint on port 8094 private. It accepts credentials and has no independent user authentication.
 
-If **Mail** is unavailable, check `docker compose --profile mail ps mail`. A healthy container confirms that the reader is listening. Provider sign-in is checked only on connect and refresh. For a failed connection, verify the address, app password and IMAP settings before trying again.
+If **Mail** is unavailable, check `docker compose --profile mail ps mail`. A healthy container confirms that the reader is listening. The provider checks credentials at connection and on each manual or scheduled refresh. For a failed connection, verify the address, app password and IMAP settings before trying again.
 
 Run `python3 -IB tests/test_mail_bridge.py` for offline protocol and privacy tests with synthetic mail. The tests use a local HTTP server and a simulated IMAP connection.

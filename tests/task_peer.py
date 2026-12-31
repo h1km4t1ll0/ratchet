@@ -243,6 +243,11 @@ class Peer(BaseHTTPRequestHandler):
             # This installation has no personal watches. Keep rejecting
             # tenant-scoped scans, unexpected arguments and private writes.
             result = "[]"
+        elif (data == dict(op="agenda-worker", ns="test", k="claim", v=value)
+              and isinstance(value, str) and re.fullmatch(r'\{"key":"[a-zA-Z0-9_-]{32,128}"\}', value)):
+            # Keyed Codex fixtures also start the private agenda worker.
+            # They have no pending jobs and cannot submit worker receipts.
+            result = "{}"
         else:
             self.server.unexpected.append(op)
             return self.respond({}, 400)

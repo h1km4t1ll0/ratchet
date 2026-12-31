@@ -38,6 +38,7 @@ mod auth;
 mod personal;
 mod radar;
 mod mail;
+mod agenda;
 mod approval;
 mod scope;
 mod changes;
@@ -120,6 +121,7 @@ fn serve() -> Res<()> {
     tasks::startup()?;
     // Keep network waits separate from regular jobs and the request loop.
     std::thread::spawn_detached(|| crate::radar::run());
+    std::thread::spawn_detached(|| crate::agenda::run());
     std::thread::spawn_detached(|| loop {
         std::thread::sleep(std::time::Duration::from_secs(15));
         if let Ok(teams) = db::rpc("tenants", "", "") {

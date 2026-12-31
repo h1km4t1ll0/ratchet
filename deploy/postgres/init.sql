@@ -9,7 +9,6 @@ CREATE TABLE IF NOT EXISTS ratchet_private.objects (
 ALTER TABLE ratchet_private.objects ADD COLUMN IF NOT EXISTS run_guard uuid;
 UPDATE ratchet_private.objects SET run_guard=gen_random_uuid()
   WHERE run_guard IS NULL AND (starts_with(key,'jobs/') OR starts_with(key,'custom/') OR starts_with(key,'skills/'));
-
 CREATE TABLE IF NOT EXISTS ratchet_private.events (
     space text NOT NULL, key text NOT NULL,
     seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -36,20 +35,17 @@ CREATE TABLE IF NOT EXISTS ratchet_private.audit (
 \ir scout.psql
 \ir inbox.psql
 \ir mail.psql
+\ir agenda.psql
+\ir agenda_worker.psql
 CREATE OR REPLACE FUNCTION ratchet_private.auth(ns text, ticket text, data jsonb)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,ratchet_private AS $$
 DECLARE
   cmd text := data->>'op';
   team text := coalesce(data->>'tenant','default');
-  usr text := lower(trim(data->>'username'));
-  pass text := data->>'password';
-  level text := data->>'role';
-  tok text;
-  acc accounts%ROWTYPE;
-  out_data jsonb;
-  valid_names bool;
-  valid_password bool;
-  first_run bool;
+  usr text := lower(trim(data->>'username')); pass text := data->>'password';
+  level text := data->>'role'; tok text;
+  acc accounts%ROWTYPE; out_data jsonb;
+  valid_names bool; valid_password bool; first_run bool;
 BEGIN
   valid_names := coalesce(usr ~ '^[a-z0-9_-]{2,40}$' AND team ~ '^[a-z0-9_-]{1,32}$',false);
   valid_password := coalesce(length(pass)>=12 AND octet_length(pass)<=72,false);
@@ -104,7 +100,9 @@ BEGIN
   END IF;
   IF cmd='me' THEN
     RETURN jsonb_build_object('authenticated',true,'username',acc.username,'tenant',acc.tenant,
-      'role',acc.role,'radarEnabled',acc.radar_enabled,'inboxAvailable',true)::text;
+      'role',acc.role,'radarEnabled',acc.radar_enabled,'inboxAvailable',true,'agendaAvailable',true,
+      'agendaRevision',coalesce((SELECT a.revision::text FROM agenda_state a WHERE a.installation=ns
+        AND a.tenant=acc.tenant AND a.username=acc.username AND a.semantic),''))::text;
   END IF;
   IF acc.role<>'admin' THEN RETURN '{"error":"Administrator privileges required"}'; END IF;
   IF cmd='members' THEN
@@ -310,6 +308,8 @@ BEGIN
   END IF;
   CASE op
   WHEN 'auth' THEN result := ratchet_private.auth(ns,k,v::jsonb);
+  WHEN 'agenda' THEN result := ratchet_private.agenda(ns,k,v::jsonb);
+  WHEN 'agenda-worker' THEN result := ratchet_private.agenda_worker(ns,k,v);
   WHEN 'inbox' THEN result := ratchet_private.inbox(ns,k,v::jsonb);
   WHEN 'mail' THEN result := ratchet_private.mail(ns,k,v::jsonb);
   WHEN 'radar-history' THEN result := ratchet_private.radar_history(ns,k,v::jsonb);

@@ -305,6 +305,8 @@ With the Codex provider, **Ask Codex** sends one question, the recommendation, u
 
 **Learn from skipped suggestions** is optional. The app records a view after at least half the suggestion is visible for four continuous seconds in the focused window. Only views recorded with learning enabled count. After 24 hours without a link click, reply or vote, similar results can move down slightly in the ranking. The [Rattle rule](../gate/src/radar.rt) gates this adjustment. It never removes an eligible result on its own. A late response cancels the signal. Turning the option off clears the view timestamps.
 
+[Hex’s plan](AGENDA.md) can connect your new messages across chats and prepare a useful follow-up. Choose **Set up** for optional planning through Codex or background checks on linked mailboxes. Choose **Calendar** to preview and import an iCalendar snapshot.
+
 The envelope opens [Mail](MAIL.md). Connect a mailbox with an app password and check up to five unread headers on demand. Mail stays separate from Radar, web searches and Codex.
 
 ### Search the web for one topic

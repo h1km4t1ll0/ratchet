@@ -12,6 +12,8 @@ services:
       - ./deploy/postgres/scout.psql:/docker-entrypoint-initdb.d/scout.psql:ro
       - ./deploy/postgres/inbox.psql:/docker-entrypoint-initdb.d/inbox.psql:ro
       - ./deploy/postgres/mail.psql:/docker-entrypoint-initdb.d/mail.psql:ro
+      - ./deploy/postgres/agenda.psql:/docker-entrypoint-initdb.d/agenda.psql:ro
+      - ./deploy/postgres/agenda_worker.psql:/docker-entrypoint-initdb.d/agenda_worker.psql:ro
       - ./deploy/postgres/reports.psql:/docker-entrypoint-initdb.d/reports.psql:ro
     healthcheck:
       test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U postgres -d ratchet"]

@@ -4,6 +4,7 @@ import { tr } from '../i18n.js'
 import type { Inbox, InboxMessage, User } from '../types.js'
 import { observeInbox } from './inbox-focus.js'
 import { composer, delivery, empty, preferences, shell, validInbox } from './inbox-view.js'
+import { personalAgenda } from './agenda.js'
 import { mailSettings } from './mail.js'
 import type { Workspace } from './workspace.js'
 
@@ -26,6 +27,7 @@ function acknowledged(req: Mutation, data: Inbox) {
 // draft from this page is appended to the workspace thread or its history.
 export function personalInbox(app: Workspace) {
   const mail = mailSettings(app)
+  const agenda = personalAgenda(app, badge, mail.open)
   let owner: User | undefined
   let root: HTMLElement | undefined
   let data: Inbox | undefined
@@ -39,8 +41,9 @@ export function personalInbox(app: Workspace) {
   function badge() {
     const count = document.querySelector<HTMLElement>('#rail .inbox-link b')
     if (!count) return
-    count.hidden = !unread
-    count.textContent = unread ? String(unread) : ''
+    const total = unread + agenda.ready()
+    count.hidden = !total
+    count.textContent = total ? String(total) : ''
   }
   function stop() {
     unwatch?.()
@@ -48,6 +51,7 @@ export function personalInbox(app: Workspace) {
   }
   function leave() {
     ++generation
+    agenda.leave()
     reading = false
     writing = 0
     reconcile = false
@@ -59,6 +63,7 @@ export function personalInbox(app: Workspace) {
   function end() {
     leave()
     mail.end()
+    agenda.end()
     owner = undefined
     unread = 0
     badge()
@@ -120,7 +125,7 @@ export function personalInbox(app: Workspace) {
     }
     if (req?.action === 'reply') {
       root.querySelector(`[data-delivery="${req.id}"] .inbox-answer:last-child`)?.scrollIntoView({ block: 'nearest' })
-    } else if (atBottom) scroll.scrollTop = scroll.scrollHeight
+    } else if (atBottom && (previous || !agenda.ready())) scroll.scrollTop = scroll.scrollHeight
     unwatch = observeInbox(root, id => {
       if (visible() && id && data?.messages.some(row => row.id === id && !row.seen))
         void write({ action: 'expose', id })
@@ -129,6 +134,7 @@ export function personalInbox(app: Workspace) {
   async function refresh() {
     if (!owner || !enabled() || document.hidden || reading || writing ||
         (app.page === 'inbox' && !root?.querySelector('.inbox-thread'))) return
+    void agenda.refresh()
     const token = generation, request = ++step
     const expected = { tenant: owner.tenant, username: owner.username }
     reading = true
@@ -221,9 +227,10 @@ export function personalInbox(app: Workspace) {
   function paint() {
     leave()
     const view = required('#view')
-    view.innerHTML = shell(mail.button())
+    view.innerHTML = shell(mail.button(), app.user.agendaAvailable === true)
     root = required<HTMLElement>('#inbox', view)
     root.onclick = root.onauxclick = click
+    if (app.user.agendaAvailable === true) agenda.attach(root)
     root.onkeydown = e => {
       if (e.isTrusted && !e.isComposing && e.target instanceof HTMLTextAreaElement && e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault()
@@ -241,6 +248,7 @@ export function personalInbox(app: Workspace) {
     if (!owner || !enabled()) return
     if (document.hidden) {
       leave()
+      agenda.end()
       unread = 0
       badge()
     } else if (app.page === 'inbox') paint()

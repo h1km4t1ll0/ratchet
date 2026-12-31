@@ -27,7 +27,7 @@ export function validInbox(data: Inbox) {
 const btn = (key: string, title: string, glyph: string, extra = '') =>
   `<button type="button" data-inbox="${key}" ${extra}>${icon(glyph, 16)}${h(title)}</button>`
 
-export function shell(mail: string) {
+export function shell(mail: string, agenda: boolean) {
   return `<section id="inbox">
     <div class="inbox-bar">
       <span>${icon('shield', 16)}${h(tr('Private to you'))}</span>
@@ -36,7 +36,8 @@ export function shell(mail: string) {
       ${btn('preferences', '', 'settings', `aria-label="${h(tr('Settings'))}" aria-expanded="false"`)}
     </div>
     <div class="inbox-options" hidden></div>
-    <div class="scroll"><div class="inbox-thread"><p role="status">${h(tr('Loading…'))}</p></div></div>
+    ${agenda ? '<div class="agenda-tools"></div>' : ''}
+    <div class="scroll">${agenda ? '<section class="agenda-feed"></section>' : ''}<div class="inbox-thread"><p role="status">${h(tr('Loading…'))}</p></div></div>
     <div class="inbox-compose"></div>
   </section>`
 }

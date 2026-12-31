@@ -23,7 +23,7 @@ fn label(row: &Value, key: &str, limit: usize) -> Res<String> {
 }
 
 #[unconfined]
-fn check(origin: &str, credential: &str) -> Res<String> {
+pub fn check(origin: &str, credential: &str) -> Res<String> {
     if origin.is_empty() { return Err(UNAVAILABLE.to_string()); }
     let raw = http::post_limit(&format!("{origin}/unread"), credential, "", 32768)
         .map_err(|_| UNAVAILABLE.to_string())?;

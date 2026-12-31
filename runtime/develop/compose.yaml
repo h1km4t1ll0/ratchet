@@ -42,6 +42,16 @@ services:
         read_only: true
         bind: {create_host_path: false}
       - type: bind
+        source: ../../deploy/postgres/agenda.psql
+        target: /docker-entrypoint-initdb.d/agenda.psql
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ../../deploy/postgres/agenda_worker.psql
+        target: /docker-entrypoint-initdb.d/agenda_worker.psql
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
         source: ../../deploy/postgres/reports.psql
         target: /docker-entrypoint-initdb.d/reports.psql
         read_only: true

@@ -1,0 +1,283 @@
+-- Only a newly logged, ordinary user turn can become private context.
+-- Replays, commands, local requests and automated receipts are ineligible.
+CREATE OR REPLACE FUNCTION ratchet_private.agenda_observe(ns text,data jsonb)
+RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE
+  holder accounts%ROWTYPE := radar_holder(ns,data->>'ticket',data->'expected');
+  a agenda_state%ROWTYPE;
+  workspace text;
+  candidate record;
+  body jsonb;
+  pending boolean;
+BEGIN
+  IF holder.installation IS NULL OR NOT holder.radar_enabled OR holder.role NOT IN ('admin','operator')
+      OR data-ARRAY['ticket','expected','revision','chat','text']<>'{}'::jsonb
+      OR NOT radar_label(data->'chat',64) OR data->>'chat' !~ '^[A-Za-z0-9_-]+$'
+      OR data->>'chat'='mission' OR starts_with(data->>'chat','job-')
+      OR NOT inbox_text(data->'text',500) OR data->>'text' ~ '^[[:space:]]*/' THEN RETURN 'skipped'; END IF;
+  SELECT * INTO a FROM agenda_state WHERE installation=ns AND tenant=holder.tenant AND username=holder.username
+    AND semantic AND revision::text=data->>'revision' FOR UPDATE;
+  IF NOT FOUND THEN RETURN 'skipped'; END IF;
+  workspace := CASE WHEN holder.tenant='default' THEN ns ELSE ns||':'||holder.tenant END;
+  FOR candidate IN SELECT seq,value FROM events WHERE space=workspace AND key='sessions/'||(data->>'chat')
+      AND created_at>=a.enabled_at AND seq>a.processed ORDER BY seq DESC LIMIT 64
+  LOOP
+    IF octet_length(candidate.value)>8192 THEN CONTINUE; END IF;
+    IF candidate.value IS NOT JSON OBJECT WITH UNIQUE KEYS
+        OR NOT pg_input_is_valid(candidate.value,'jsonb') THEN CONTINUE; END IF;
+    body := candidate.value::jsonb;
+    IF body->>'role' IS DISTINCT FROM 'user' THEN CONTINUE; END IF;
+    IF body-ARRAY['time','content']<>'{"role":"user"}'::jsonb OR body->'content' IS DISTINCT FROM data->'text'
+      THEN RETURN 'skipped'; END IF;
+    PERFORM 1 FROM events WHERE seq=candidate.seq AND value=candidate.value FOR SHARE;
+    IF NOT FOUND THEN RETURN 'skipped'; END IF;
+    pending := EXISTS(SELECT FROM agenda_context WHERE owner=a.id AND seq>a.processed);
+    INSERT INTO agenda_context(owner,seq,chat,body) VALUES(a.id,candidate.seq,data->>'chat',data->>'text')
+      ON CONFLICT DO NOTHING;
+    IF NOT FOUND THEN RETURN 'skipped'; END IF;
+    -- Coalesce follow-up turns without extending the wait on every message.
+    IF NOT pending AND (a.token IS NULL OR a.lease_until<=clock_timestamp()) THEN
+      UPDATE agenda_state SET think_after=greatest(think_after,clock_timestamp()+interval '45 seconds')
+        WHERE id=a.id;
+    END IF;
+    DELETE FROM agenda_context WHERE seq IN (
+      SELECT seq FROM agenda_context WHERE owner=a.id ORDER BY seq DESC OFFSET 20);
+    RETURN 'added';
+  END LOOP;
+  RETURN 'skipped';
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.agenda_observe(text,jsonb) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION ratchet_private.agenda_sources(account_id uuid,ids bigint[])
+RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $$
+  SELECT coalesce(jsonb_agg(jsonb_build_object('chat',chat,'text',body)
+    ORDER BY array_position(ids,seq)),'[]'::jsonb)
+    FROM agenda_context WHERE owner=account_id AND seq=ANY(ids)
+$$;
+REVOKE ALL ON FUNCTION ratchet_private.agenda_sources(uuid,bigint[]) FROM PUBLIC;
+
+-- One short lease per owner. The next eligible time is persisted at
+-- claim, so even a worker crash spends its attempt and respects backoff.
+CREATE OR REPLACE FUNCTION ratchet_private.agenda_claim(ns text,data jsonb)
+RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE
+  pick record;
+  a agenda_state%ROWTYPE;
+  tick timestamptz := clock_timestamp();
+  local_time timestamp;
+  fields jsonb;
+  first_new int;
+  sent jsonb;
+  ids bigint[];
+  credential jsonb;
+BEGIN
+  IF data-'key'<>'{}'::jsonb OR jsonb_typeof(data->'key') IS DISTINCT FROM 'string' THEN RETURN '{}'; END IF;
+  SELECT s.id,j.kind,j.target INTO pick FROM agenda_state s JOIN accounts u USING(installation,tenant,username)
+  CROSS JOIN LATERAL (
+    SELECT 'think' AS kind,NULL::text AS target,s.think_after AS eligible
+      WHERE s.semantic AND u.radar_enabled AND
+        (s.think_day IS DISTINCT FROM (tick AT TIME ZONE s.zone)::date OR s.think_count<12)
+        AND (s.think_spent[12] IS NULL OR s.think_spent[12]<=tick-interval '24 hours')
+        AND EXISTS(SELECT FROM agenda_context WHERE owner=s.id AND seq>s.processed)
+    UNION ALL
+    SELECT 'prepare',t.id::text,greatest(t.due,t.retry_at) FROM agenda_entries t
+      WHERE t.owner=s.id AND s.semantic AND u.radar_enabled AND t.kind='prepare'
+        AND t.state='active' AND NOT t.prepared AND t.attempts<3
+    UNION ALL
+    SELECT 'mail',m.provider,to_timestamp(coalesce((s.mail_due->>m.provider)::bigint,0)/1000.0)
+      FROM mail_links m WHERE s.mail AND length(data->>'key')>=32
+        AND m.installation=ns AND m.tenant=s.tenant AND m.username=s.username
+  ) j
+    WHERE s.installation=ns AND u.role IN ('admin','operator') AND j.eligible<=tick
+      AND (s.token IS NULL OR s.lease_until<=tick)
+    ORDER BY s.claimed_at NULLS FIRST,j.eligible,s.id,j.target LIMIT 1 FOR UPDATE OF s SKIP LOCKED;
+  IF NOT FOUND THEN RETURN '{}'; END IF;
+  SELECT * INTO a FROM agenda_state WHERE id=pick.id;
+  local_time := tick AT TIME ZONE a.zone;
+  IF pick.kind='think' THEN
+    -- Keep source indices and local times aligned even when several
+    -- messages have identical timestamps or an older chat disappeared.
+    SELECT array_agg(seq ORDER BY seq),count(*) FILTER(WHERE seq<=a.processed),
+        jsonb_agg(to_char(created_at AT TIME ZONE a.zone,'YYYY-MM-DD HH24:MI') ORDER BY seq)
+      INTO ids,first_new,sent FROM (
+        SELECT c.seq,e.created_at FROM agenda_context c JOIN events e ON e.seq=c.seq
+          WHERE c.owner=a.id FOR KEY SHARE OF e
+      ) turns;
+    IF ids IS NULL OR first_new>=cardinality(ids) THEN RETURN '{}'; END IF;
+    fields := jsonb_build_object('semantic',true,'sources',agenda_sources(a.id,ids),
+      'firstNew',first_new,'sent',sent,
+      'titles',ARRAY(SELECT title FROM agenda_entries WHERE owner=a.id
+        AND kind IN ('prepare','remind') AND state='active' ORDER BY created_at DESC LIMIT 50));
+    UPDATE agenda_state SET think_after=tick+interval '5 minutes',
+      think_count=CASE WHEN think_day=local_time::date THEN think_count+1 ELSE 1 END,
+      think_spent=array_prepend(tick,think_spent[1:11]),think_day=local_time::date WHERE id=a.id;
+  ELSIF pick.kind='prepare' THEN
+    UPDATE agenda_entries SET attempts=attempts+1,retry_at=tick+interval '15 minutes'
+      WHERE owner=a.id AND id::text=pick.target AND state='active' AND NOT prepared AND attempts<3
+      RETURNING jsonb_build_object('semantic',true,'title',title,'detail',detail,'sources',sources) INTO fields;
+    IF NOT FOUND THEN RETURN '{}'; END IF;
+  ELSE
+    BEGIN
+      SELECT public.pgp_sym_decrypt(m.credential,data->>'key')::jsonb INTO credential
+        FROM mail_links m WHERE m.installation=ns AND m.tenant=a.tenant AND m.username=a.username
+          AND provider=pick.target;
+    EXCEPTION WHEN external_routine_invocation_exception OR data_exception THEN
+      credential := NULL;
+    END;
+    UPDATE agenda_state SET mail_due=mail_due||jsonb_build_object(pick.target,agenda_ms(tick+interval '30 minutes'))
+      WHERE id=a.id;
+    IF credential IS NULL THEN RETURN '{}'; END IF;
+    fields := jsonb_build_object('mail',true,'credential',credential);
+  END IF;
+  UPDATE agenda_state SET job=pick.kind,target=pick.target,token=gen_random_uuid(),batch=ids,
+    claimed_at=tick,lease_until=tick+interval '10 minutes',dispatched=false WHERE id=a.id RETURNING * INTO a;
+  RETURN (fields||jsonb_build_object('token',a.token,'kind',a.job,'tenant',a.tenant,'zone',a.zone,
+    'now',agenda_ms(tick),'local',to_char(local_time,'YYYY-MM-DD HH24:MI'),
+    'offset',(extract(epoch FROM local_time-(tick AT TIME ZONE 'UTC'))/60)::int))::text;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.agenda_claim(text,jsonb) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION ratchet_private.agenda_due(value jsonb,zone text,tick timestamptz)
+RETURNS timestamptz LANGUAGE plpgsql STABLE SET search_path=pg_catalog AS $$
+DECLARE
+  stamp timestamptz;
+  raw text := value#>>'{}';
+BEGIN
+  IF jsonb_typeof(value)='number' AND raw ~ '^[0-9]{1,14}$' THEN
+    IF raw='0' THEN RETURN tick; END IF;
+    stamp := to_timestamp(raw::bigint/1000.0);
+  ELSIF jsonb_typeof(value)='string' AND raw ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$' THEN
+    stamp := raw::timestamp AT TIME ZONE zone;
+    IF to_char(stamp AT TIME ZONE zone,'YYYY-MM-DD HH24:MI')<>raw THEN RETURN NULL; END IF;
+  ELSE RETURN NULL;
+  END IF;
+  IF stamp BETWEEN tick-interval '10 minutes' AND tick+interval '366 days' THEN RETURN stamp; END IF;
+  RETURN NULL;
+EXCEPTION WHEN data_exception THEN RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.agenda_due(jsonb,text,timestamptz) FROM PUBLIC;
+
+-- Validate the full model proposal inside a subtransaction. Never store
+-- model-authored evidence or accept a source outside the leased batch.
+CREATE OR REPLACE FUNCTION ratchet_private.agenda_plan(a ratchet_private.agenda_state,tasks jsonb)
+RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE
+  task jsonb;
+  ref jsonb;
+  ids bigint[];
+  stamp timestamptz;
+  topic text;
+BEGIN
+  IF jsonb_typeof(tasks) IS DISTINCT FROM 'array' OR jsonb_array_length(tasks)>2 THEN
+    RAISE invalid_parameter_value;
+  END IF;
+  FOR task IN SELECT * FROM jsonb_array_elements(tasks) LOOP
+    IF jsonb_typeof(task)<>'object' OR task-ARRAY['kind','title','detail','due','refs']<>'{}'::jsonb
+        OR coalesce(task->>'kind','') NOT IN ('prepare','remind') OR NOT radar_label(task->'title',180)
+        OR NOT inbox_text(task->'detail',600) OR jsonb_typeof(task->'refs') IS DISTINCT FROM 'array'
+        OR jsonb_array_length(task->'refs') NOT BETWEEN 1 AND 4 THEN RAISE invalid_parameter_value; END IF;
+    stamp := agenda_due(task->'due',a.zone,clock_timestamp());
+    IF stamp IS NULL OR (task->>'kind'='prepare' AND task->'due'<>'0'::jsonb)
+        OR (task->>'kind'='remind' AND stamp<=clock_timestamp()) THEN RAISE invalid_parameter_value; END IF;
+    ids := '{}';
+    FOR ref IN SELECT * FROM jsonb_array_elements(task->'refs') LOOP
+      IF jsonb_typeof(ref)<>'number' OR ref#>>'{}' !~ '^[0-9]{1,2}$' THEN RAISE invalid_parameter_value; END IF;
+      IF (ref#>>'{}')::int>=cardinality(a.batch) OR a.batch[(ref#>>'{}')::int+1]=ANY(ids)
+        THEN RAISE invalid_parameter_value; END IF;
+      ids := array_append(ids,a.batch[(ref#>>'{}')::int+1]);
+    END LOOP;
+    -- An unrelated new turn cannot authorize another task based solely
+    -- on evidence the planner already consumed.
+    IF (a.processed<ANY(ids)) IS NOT TRUE THEN RAISE invalid_parameter_value; END IF;
+    topic := lower(regexp_replace(trim(task->>'title'),'[[:space:]]+',' ','g'));
+    INSERT INTO agenda_entries(owner,kind,origin,title,detail,due,sources,ref1,ref2,ref3,ref4)
+      VALUES(a.id,task->>'kind',topic||'/'||(stamp AT TIME ZONE a.zone)::date,task->>'title',
+        task->>'detail',stamp,agenda_sources(a.id,ids),ids[1],ids[2],ids[3],ids[4])
+      ON CONFLICT DO NOTHING;
+  END LOOP;
+  DELETE FROM agenda_entries WHERE id IN (SELECT id FROM agenda_entries
+    WHERE owner=a.id AND kind IN ('prepare','remind') ORDER BY created_at DESC,id DESC OFFSET 50);
+  UPDATE agenda_state SET processed=a.batch[cardinality(a.batch)] WHERE id=a.id;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.agenda_plan(ratchet_private.agenda_state,jsonb) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION ratchet_private.agenda_headers(a ratchet_private.agenda_state,messages jsonb)
+RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE row_data jsonb;
+BEGIN
+  IF jsonb_typeof(messages) IS DISTINCT FROM 'array' OR jsonb_array_length(messages)>30 THEN
+    RAISE invalid_parameter_value;
+  END IF;
+  FOR row_data IN SELECT * FROM jsonb_array_elements(messages) LOOP
+    IF jsonb_typeof(row_data)<>'object' OR row_data-ARRAY['id','title','sender','date']<>'{}'::jsonb
+        OR NOT radar_label(row_data->'id',64) OR row_data->>'id' !~ '^[a-f0-9]{64}$'
+        OR NOT radar_label(row_data->'title',180)
+        OR (row_data->>'sender' IS DISTINCT FROM '' AND NOT radar_label(row_data->'sender',100))
+        OR (row_data->>'date' IS DISTINCT FROM '' AND NOT radar_label(row_data->'date',64))
+      THEN RAISE invalid_parameter_value; END IF;
+    INSERT INTO agenda_entries(owner,kind,origin,provider,title,detail,due)
+      VALUES(a.id,'mail',a.target||'/'||(row_data->>'id'),a.target,row_data->>'title',
+        concat_ws(' · ',a.target,nullif(row_data->>'sender','')),clock_timestamp())
+      ON CONFLICT DO NOTHING;
+  END LOOP;
+  DELETE FROM agenda_entries WHERE id IN (SELECT id FROM agenda_entries
+    WHERE owner=a.id AND kind='mail' ORDER BY created_at DESC,id DESC OFFSET 60);
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.agenda_headers(ratchet_private.agenda_state,jsonb) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION ratchet_private.agenda_worker(ns text,k text,v text)
+RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE
+  data jsonb := v::jsonb;
+  a agenda_state%ROWTYPE;
+  live boolean;
+BEGIN
+  IF jsonb_typeof(data) IS DISTINCT FROM 'object' THEN RETURN 'skipped'; END IF;
+  IF k='observe' THEN RETURN agenda_observe(ns,data); END IF;
+  IF k='claim' THEN RETURN agenda_claim(ns,data); END IF;
+  IF k NOT IN ('check','finish','fail') OR NOT radar_label(data->'token',36)
+      OR data->>'token' !~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN RETURN 'skipped'; END IF;
+  SELECT s.* INTO a FROM agenda_state s JOIN accounts u USING(installation,tenant,username)
+    WHERE s.installation=ns AND s.token=(data->>'token')::uuid AND s.job=data->>'kind'
+      AND u.role IN ('admin','operator') AND (s.job='mail' OR u.radar_enabled) FOR UPDATE OF s;
+  IF NOT FOUND OR a.lease_until<=clock_timestamp() THEN RETURN 'skipped'; END IF;
+  data := data-ARRAY['token','kind'];
+  IF k IN ('check','fail') AND data<>'{}'::jsonb THEN RETURN 'skipped'; END IF;
+  IF a.job='mail' THEN
+    live := a.mail AND EXISTS(SELECT FROM mail_links WHERE installation=ns AND tenant=a.tenant
+      AND username=a.username AND provider=a.target);
+  ELSIF a.job='prepare' THEN
+    PERFORM 1 FROM agenda_entries WHERE owner=a.id AND id::text=a.target AND state='active'
+      AND kind='prepare' AND NOT prepared FOR UPDATE;
+    live := a.semantic AND FOUND;
+  ELSE
+    PERFORM 1 FROM events WHERE seq=ANY(a.batch) FOR KEY SHARE;
+    PERFORM 1 FROM agenda_context WHERE owner=a.id AND seq=ANY(a.batch) FOR SHARE;
+    live := a.semantic AND cardinality(a.batch)=(SELECT count(*) FROM agenda_context
+      WHERE owner=a.id AND seq=ANY(a.batch));
+  END IF;
+  IF NOT live OR k='fail' THEN
+    UPDATE agenda_state SET token=NULL,batch=NULL,
+      think_after=CASE WHEN a.job='think' THEN clock_timestamp()+interval '10 minutes' ELSE think_after END
+      WHERE id=a.id;
+    IF live THEN RETURN 'saved'; END IF;
+    RETURN 'skipped';
+  END IF;
+  IF k='check' AND NOT a.dispatched THEN
+    UPDATE agenda_state SET dispatched=true WHERE id=a.id;
+    RETURN 'allowed';
+  END IF;
+  IF k<>'finish' OR NOT a.dispatched THEN RETURN 'skipped'; END IF;
+  IF a.job='think' AND data-'tasks'='{}'::jsonb THEN
+    PERFORM agenda_plan(a,data->'tasks');
+  ELSIF a.job='prepare' AND data-'answer'='{}'::jsonb AND inbox_text(data->'answer',3000) THEN
+    UPDATE agenda_entries SET prepared=true,detail=data->>'answer' WHERE owner=a.id AND id::text=a.target;
+  ELSIF a.job='mail' AND data-'messages'='{}'::jsonb THEN
+    PERFORM agenda_headers(a,data->'messages');
+  ELSE RETURN 'skipped';
+  END IF;
+  UPDATE agenda_state SET token=NULL,batch=NULL WHERE id=a.id;
+  RETURN 'saved';
+EXCEPTION WHEN invalid_parameter_value OR foreign_key_violation THEN RETURN 'skipped';
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.agenda_worker(text,text,text) FROM PUBLIC;

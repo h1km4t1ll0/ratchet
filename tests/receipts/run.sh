@@ -13,8 +13,8 @@ cd "$dir"
 mkdir -p scripts deploy/postgres workspace tenants build
 cp "$repo/compose.yaml" .
 cp "$repo/scripts/db" scripts/
-cp "$repo/deploy/postgres/init.sql" "$repo/deploy/postgres/personal.psql" "$repo/deploy/postgres/scout.psql" "$repo/deploy/postgres/inbox.psql" "$repo/deploy/postgres/mail.psql" "$repo/deploy/postgres/reports.psql" deploy/postgres/
-chmod 644 deploy/postgres/init.sql deploy/postgres/personal.psql deploy/postgres/scout.psql   deploy/postgres/inbox.psql   deploy/postgres/mail.psql deploy/postgres/reports.psql
+cp "$repo/deploy/postgres/init.sql" "$repo/deploy/postgres/personal.psql" "$repo/deploy/postgres/scout.psql" "$repo/deploy/postgres/inbox.psql" "$repo/deploy/postgres/mail.psql" "$repo/deploy/postgres/agenda.psql" "$repo/deploy/postgres/agenda_worker.psql" "$repo/deploy/postgres/reports.psql" deploy/postgres/
+chmod 644 deploy/postgres/init.sql deploy/postgres/personal.psql deploy/postgres/scout.psql deploy/postgres/inbox.psql deploy/postgres/mail.psql deploy/postgres/agenda.psql deploy/postgres/agenda_worker.psql deploy/postgres/reports.psql
 ln -s "$repo/build/runtime" build/runtime
 ln -s "$repo/build/proofkit" build/proofkit
 ln -s "$repo/src" src
@@ -55,6 +55,7 @@ docker exec -i "$database" psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < "$re
 docker exec -i "$database" psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < "$repo/tests/history.sql"
 docker exec -i "$database" psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < "$repo/tests/inbox.sql"
 docker exec -i "$database" psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < "$repo/tests/mail.sql"
+docker exec -i "$database" psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < "$repo/tests/agenda.sql"
 echo 'PASS  Radar privacy, provenance, history import and delivery'
 echo 'PASS  task revisions, atomic claims, competing receipts, stale clocks, namespace isolation and chat deletion'
 docker compose run --name "$ns-runner" -d --no-deps runner >/dev/null

@@ -7,6 +7,27 @@ export interface User {
   authenticated: true
   radarEnabled?: boolean
   inboxAvailable?: boolean
+  agendaAvailable?: boolean
+}
+export interface AgendaEntry {
+  id: string
+  kind: 'mail' | 'calendar' | 'prepare' | 'remind'
+  status: 'queued' | 'ready' | 'done' | 'failed'
+  title: string
+  detail: string
+  due: number
+  created: number
+  sources: { chat: string; text: string }[]
+}
+export interface Agenda {
+  paired?: boolean
+  revision: string
+  semantic: boolean
+  mail: boolean
+  zone: string
+  calendar: number
+  linked: number
+  entries: AgendaEntry[]
 }
 export interface InboxMessage extends RadarLink {
   context?: string[]
@@ -344,6 +365,7 @@ export interface Results {
   radar: Radar
   mail: MailResult
   inbox: Inbox
+  agenda: Agenda
   radarHistory: RadarHistory
   radarFollow: Radar
   stats: Stats

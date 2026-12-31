@@ -50,13 +50,14 @@ pub fn route(raw: &str, ticket: &str, out: &mut http::Live) -> Res<(String, Stri
     let role = identity.field("role").map_err(|_| "AUTH".to_string())?;
     if !matches!(role, "admin" | "operator" | "viewer") { return Err("AUTH".to_string()); }
     scope::enter(identity.field("tenant")?, role)?;
-    if matches!(op, "inbox" | "mail") {
+    if matches!(op, "inbox" | "mail" | "agenda") {
         let expected = request.get("expected")?;
         if role == "viewer" || expected.field("tenant")? != identity.field("tenant")?
             || expected.field("username")? != identity.field("username")? {
             return Err("Insufficient permissions".to_string());
         }
-        let result = if op == "mail" { crate::mail::account(ticket, &request)? }
+        let result = if op == "agenda" { crate::agenda::account(ticket, &request, &identity)? }
+            else if op == "mail" { crate::mail::account(ticket, &request)? }
             else { crate::radar::inbox::account(ticket, &request)? };
         return Ok((empty, result));
     }
@@ -69,6 +70,7 @@ pub fn route(raw: &str, ticket: &str, out: &mut http::Live) -> Res<(String, Stri
         let response = if request.field("stream").unwrap_or("") == "reasoning" {
             api::dispatch_to(&request, out)?
         } else { api::dispatch(&request)? };
+        crate::agenda::observe(&identity, &request, ticket);
         if let Some((implicit, record)) = candidate {
             // The chat is already complete. Never retry a turn to save an interest.
             let operation = if implicit { "radar-hint" } else { "radar-add" };
