@@ -60,23 +60,32 @@ export type Resume = 'resumeLocal' | 'resumeInterest'
 
 const webAllowed = (item: RadarItem, profile: Radar) => item.web === true && profile.webAvailable === true
 
+function option(action: Resume, label: string, glyph: string, detail: string) {
+  return `<button type="button" class="radar-resume" data-radar="${action}"
+      aria-labelledby="${action}-label" aria-describedby="${action}-detail">
+    ${icon(glyph, 18)}
+    <span><strong id="${action}-label">${h(label)}</strong>
+      <small id="${action}-detail">${h(detail)}</small></span>
+    ${icon('right', 16)}
+  </button>`
+}
+
 export function reviewPause(root: HTMLElement, profile: Radar, item: RadarItem) {
   const web = webAllowed(item, profile)
   const { revision } = profile
   const { id, query } = item
-  root.innerHTML = `<section class="radar-confirm">
-    <h3>${h(pauseReason(item))} · <bdi>${h(item.topic)}</bdi></h3>
+  const topic = query.toLowerCase() === item.topic.toLowerCase() ? '' : ` · <bdi>${h(item.topic)}</bdi>`
+  root.innerHTML = `<section class="radar-confirm radar-restart">
+    <h3>${h(pauseReason(item))}${topic}</h3>
     <div class="radar-permission radar-hold">
       <strong class="radar-query" dir="auto">${h(query)}</strong>
       ${evidence(item)}
     </div>
-    <p>${h(tr('Check the original query before resuming. Hex has not changed it.'))}</p>
-    <p>${h(tr('Resuming locally keeps web searches off for this topic.'))}</p>
-    ${web ? `<p>${h(tr('Resuming web searches uses the original query. Your correction stays private.'))}</p>` : ''}
-    <div class="radar-controls">
+    <div class="radar-restart-options">
       ${button('cancel', tr('Keep paused'), 'pause', 'secondary')}
-      ${button('resumeLocal', tr('Resume locally'), 'play', 'secondary')}
-      ${web ? button('resumeInterest', tr('Resume web searches'), 'globe', 'secondary') : ''}
+      ${option('resumeLocal', tr('Resume locally'), 'play', tr('Web searches stay off for this topic.'))}
+      ${web ? option('resumeInterest', tr('Resume web searches'), 'globe',
+        tr('Search the web with the original query. Your correction stays private.')) : ''}
     </div>
   </section>`
   const cancel = root.querySelector<HTMLButtonElement>('[data-radar=cancel]')

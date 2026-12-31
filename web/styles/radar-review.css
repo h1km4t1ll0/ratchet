@@ -1,0 +1,38 @@
+.radar-restart .radar-query { padding-bottom: 9px }
+.radar-restart .radar-hold { margin: 14px 0 }
+.radar-restart-options { display: grid; gap: 9px }
+#radar .radar-restart-options [data-radar=cancel] {
+  justify-self: start;
+  border-radius: 12px;
+  margin-bottom: 5px;
+}
+#radar .radar-resume {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  text-align: start;
+  padding: 14px;
+  border: 1px solid var(--radar-edge);
+  border-radius: 14px;
+  background: #191b1e;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+#radar .radar-resume > svg { color: var(--dim) }
+#radar .radar-resume > svg:first-child { color: var(--radar-warm) }
+#radar .radar-resume strong { font-size: 15px; font-weight: 580 }
+#radar .radar-resume small {
+  display: block;
+  line-height: 1.45;
+  font-size: 13px;
+  font-weight: 400;
+  margin-top: 3px;
+  color: #bfc2c9;
+}
+#radar .radar-resume:is(:hover, :focus-visible) { background: #282a2d; border-color: #777b82 }
+@media (prefers-reduced-motion: no-preference) {
+  #radar .radar-resume { transition: background-color .16s, border-color .16s }
+  .radar-resume > svg:last-child { transition: transform .16s }
+  .radar-resume:hover > svg:last-child { transform: translateX(3px) }
+}

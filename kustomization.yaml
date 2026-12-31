@@ -118,6 +118,7 @@ configMapGenerator:
     files:
       - web/styles/access.css
       - web/styles/radar.css
+      - web/styles/radar-review.css
       - web/styles/inbox.css
       - web/styles/agenda.css
       - web/styles/brain.css
