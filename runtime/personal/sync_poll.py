@@ -8,6 +8,7 @@ import time
 
 from . import sync_calendar, sync_drive, sync_github
 from .client import Problem, Revoked
+from .connect_store import check_grant, credential
 from .sync_api import config, digest, events, session, uuid
 from .sync_auth import authorize
 
@@ -16,7 +17,9 @@ def grant(store):
     record = store.read("grant.json", optional=True)
     if record is None:
         return None
-    if (set(record) != {"config", "source", "account", "consent", "running"}
+    if (set(record) - {"binding"} != {"config", "source", "account", "consent", "running"}
+            or ("binding" in record and (type(record["binding"]) is not str
+                                         or not re.fullmatch("[a-f0-9]{64}", record["binding"])))
             or config(record["config"]) != record["config"] or type(record["running"]) is not bool
             or not isinstance(record["account"], str) or not re.fullmatch("[a-f0-9]{64}", record["account"])
             or not isinstance(record["source"], str) or not re.fullmatch("[a-f0-9]{64}", record["source"])
@@ -28,21 +31,24 @@ def grant(store):
 def _active(store, record, credentials=None):
     if grant(store) != record or not record["running"]:
         raise Revoked("Local sync is off.")
+    check_grant(store, record)
     if config(store.read("config.json")) != record["config"]:
         raise Revoked("Configuration changed.")
-    if credentials is not None and store.read("provider.json") != credentials:
+    if credentials is not None and credential(store, record["config"], "provider") != credentials:
         raise Revoked("Credentials changed during verification.")
 
 
-def identify(cfg, credentials, before_read=None, expected=None):
-    api, account = authorize(cfg["service"], credentials)
+def identify(cfg, credentials, before_read=None, expected=None, *, connected=False, review=False):
+    auth_options = {"connected": True} if connected else {}
+    api, account = authorize(cfg["service"], credentials, **auth_options)
     if expected is not None and digest(cfg["service"], account) != expected:
         raise Revoked("Provider account changed.")
     api.before_read = before_read
     identity = cfg["identifier"]
     if cfg["service"] == "github":
-        identity = sync_github.resolve(api, identity)
-    elif expected is None:
+        options = {"public_owner": account} if connected else {}
+        identity = sync_github.resolve(api, identity, **options)
+    elif expected is None or review:
         # Verify the selected Google resource before asking for ongoing
         # consent. Subsequent scans recheck access on their own first page.
         reader = sync_calendar if cfg["service"] == "calendar" else sync_drive
@@ -50,11 +56,11 @@ def identify(cfg, credentials, before_read=None, expected=None):
     return api, account, identity, digest(cfg["service"], account, identity)
 
 
-def snapshot(api, cfg, source, identity, now):
+def snapshot(api, cfg, source, identity, now, public_owner=None):
     service = cfg["service"]
     args = (api, cfg["identifier"], now, cfg.get("days", 14))
     if service == "github":
-        rows = sync_github.collect(*args, expected_id=identity)
+        rows = sync_github.collect(*args, expected_id=identity, public_owner=public_owner)
     elif service == "calendar":
         rows = sync_calendar.collect(*args)
     else:
@@ -72,17 +78,18 @@ def poll(store, record):
         if not before["enabled"] or before["consent"] != record["consent"]:
             raise Revoked("Sync consent changed.")
         _active(store, record)
-        credentials = store.read("provider.json")
+        credentials = credential(store, cfg, "provider")
         try:
-            api, _, identity, source = identify(cfg, credentials, lambda: _active(store, record, credentials),
-                                                expected=record["account"])
+            connected = "binding" in record
+            api, account, identity, source = identify(cfg, credentials, lambda: _active(store, record, credentials),
+                                                      expected=record["account"], connected=connected)
             if source != record["source"]:
                 raise Revoked("Provider account or source changed.")
             _active(store, record, credentials)
             now = datetime.now(timezone.utc).replace(microsecond=0)
-            items = snapshot(api, cfg, source, identity, now)
+            items = snapshot(api, cfg, source, identity, now, account if connected else None)
             _active(store, record, credentials)
-            verified = snapshot(api, cfg, source, identity, now)
+            verified = snapshot(api, cfg, source, identity, now, account if connected else None)
             _active(store, record, credentials)
             if items != verified or time.monotonic() - started > 300:
                 raise Problem("Source changed during verification.")

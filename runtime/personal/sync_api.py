@@ -94,9 +94,13 @@ class SyncAgenda(Agenda):
         return result
 
 
-@contextmanager
 def session(store, cfg):
-    credentials = store.read("ratchet.json")
+    from .connect_store import credential
+    return authenticated(cfg, credential(store, cfg, "ratchet"))
+
+
+@contextmanager
+def authenticated(cfg, credentials):
     if (set(credentials) != {"password"} or not isinstance(credentials["password"], str)
             or len(credentials["password"]) < 12 or len(credentials["password"].encode()) > 72):
         raise Problem("Invalid local credentials.")

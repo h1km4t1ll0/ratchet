@@ -93,6 +93,18 @@ class Store:
             fd, self._fd = self._fd, None
             os.close(fd)
 
+    def identity(self):
+        with _protect():
+            info = os.fstat(self._fd)
+            _check(info, directory=True)
+            return info
+
+    def location(self):
+        with Store(self._path) as current:
+            if not os.path.samestat(self.identity(), current.identity()):
+                raise Problem("The private sync directory changed.")
+        return Path(self._path)
+
     def _folder(self, name, lock=False):
         if self._fd is None:
             raise Problem("Open the sync directory first.")
