@@ -90,9 +90,9 @@ Use a separate grant per service. Browser sign-in requests offline access and [`
 - [Calendar](https://developers.google.com/workspace/calendar/api/auth) adds `calendar.calendarlist.readonly` and `calendar.events.owned.readonly`. These cover your calendar list and events on calendars you own.
 - [Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) adds `drive.metadata.readonly`. This restricted permission covers file metadata beyond the chosen folder.
 
-#### GitHub
+#### GitHub OAuth App
 
-[Create a dedicated OAuth App](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app) with authorization callback URL `http://127.0.0.1/`. [GitHub accepts a temporary loopback port](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#loopback-redirect-urls). Ratchet accepts only an [empty scope grant](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps) for public data. Do not grant `repo` or `public_repo`. Use a fresh app if an earlier grant included permissions. The worker keeps the OAuth access token and rechecks the owner and public visibility. If your app issues [expiring tokens](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps), reconnect when access expires. Ratchet does not store the GitHub client secret or renew this token.
+[Create a dedicated OAuth App](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app) with authorization callback URL `http://127.0.0.1/`. [GitHub accepts a temporary loopback port](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#loopback-redirect-urls). Ratchet accepts only an [empty scope grant](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps) for public data. Do not grant `repo` or `public_repo`. Use a fresh app if an earlier grant included permissions. The worker keeps the OAuth access token and rechecks the owner and public visibility. If your app issues [expiring tokens](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps), [restore access](#restore-access) when the token expires. Ratchet does not store the GitHub client secret or renew this token.
 
 #### Sign in and review
 
@@ -170,9 +170,7 @@ Use a secret manager or private editor with history and backups disabled to writ
 2. Run `./ratchet personal sync once "$store"` to import **all** eligible entries for this source. Check the count with `./ratchet personal sync status "$store"` and review Hex’s plan. Status contacts only the local server.
 3. Run `./ratchet personal sync run "$store"` in the foreground or use the supervisor below. Keep the directory, including generated `grant.json` and `state.json`, for restarts. Only one worker can hold its lock.
 
-After a successful scan, expect `local` and `server` to be `enabled`, `matches` to be true and `result` to be `ok`. Check `stored` for the number of retained items, including dismissed or expired entries. Check `checked` for the last accepted scan (Unix milliseconds) and `next` for the scheduled poll (Unix seconds). Use the process supervisor to check whether the worker is running.
-
-Each poll checks consent, reads the source twice and submits matching results against the current source version. An accepted complete scan updates changed entries and removes missing ones, including closed issues and events outside the window. An empty scan clears that source. Done and dismissed states survive updates while the item remains in scope.
+The worker rechecks consent before provider requests, including each new page. Each poll reads the source twice and submits matching results against the current source version. An accepted complete scan updates changed entries and removes missing ones, including closed issues and events outside the window. An empty scan clears that source. Done and dismissed states survive updates while the item remains in scope.
 
 Incomplete, inconsistent or oversized scans (over 100 items) fail as a whole. Titles must fit within 180 characters including any added prefix. A scan older than five minutes is discarded. Two matching reads can still reflect a provider's stale view. The next poll reconciles later changes. After an interrupted write, check status because the server may have committed it. If the reply to `enable` was lost, local polling stays off. Verify both accounts and repeat interactive approval before managing the grant.
 
@@ -180,9 +178,35 @@ Ratchet stores titles, timestamps, service labels, hashed identifiers and sync s
 
 ### Review or stop a source in Hex
 
-Open **From Hex → Account sync**. Match the eight-character label to the `hint` in the terminal status. Review the stored item count and the last accepted scan. **Sync allowed** describes consent. Check the timestamp before relying on freshness, since the host can be offline.
+Open **From Hex → Account sync** and choose **Check**. Match the eight-character identifier to the `hint` from `./ratchet personal sync status "$store"`. **Sync allowed** records your consent. Check the foreground process or its supervisor to confirm that a worker is running.
 
-**Stop** blocks new uploads and keeps existing items. **Delete** removes this source and its mirrored items from the private agenda. Both actions require confirmation. An in-flight provider read may finish, but its result cannot update a revoked source. Stopping in the UI does not delete local files or revoke access at the provider. See [cleanup](#stop-or-remove-a-source).
+After a successful scan, expect `local` and `server` to be `enabled`, `matches` to be true and `result` to be `ok`. The `stored` count includes dismissed and expired entries. Use `checked` to see when Ratchet last accepted a complete scan, even if no items changed. Failed attempts leave this time and the stored items intact.
+
+Ratchet accepts reports only for the current owner, grant and source version. The optional `health` report contains only `status`, `seen` and `next`. It excludes provider errors, URLs and credentials. Ratchet records the report time in `seen` and estimates the next attempt in `health.next`. Both times and `checked` use the server clock in Unix **milliseconds**. The terminal's top-level `next` uses the host clock in Unix **seconds** and is null when local sync is off.
+
+| Report | What to do |
+| --- | --- |
+| Missing or null | Check the host if the terminal says `unknown`. Each approval starts without a report. Older workers and servers can still sync and update `checked` without reporting health. |
+| `ok` | The server accepted a complete scan. A single `once` also reports success and then exits. Start `run` for continuing updates. |
+| `retry` | The worker could not complete a scan. Leave `run` active to retry after the delay. |
+| `blocked` | No attempt is scheduled (`health.next` is zero). The grant remains visible in Hex, but the server reports `off` to workers and refuses scans until you [restore access](#restore-access). |
+
+The terminal shows `worker` as `recent` until the expected attempt. If that time passes without a new report, it shows `overdue`. Check the host, supervisor, network and local server. A stopped worker or unreachable server cannot refresh the report. If status is `unconfirmed`, verify the local server and your Ratchet login, then retry the check. If it says `mismatch`, a different grant is active. Verify the directory and account before changing anything.
+
+After a temporary failure, the worker saves the next attempt locally even if it cannot report to Ratchet. The delay starts at the configured interval and doubles up to six hours. Longer intervals stay at their configured value. Each retry adds up to five minutes of random delay. Restarting `run` preserves the schedule. Even `once` respects a pending retry. Success restores the normal interval.
+
+**Stop** blocks uploads, clears the report and keeps existing items. **Delete** removes this source and its mirrored items from the private agenda. Both actions require confirmation. If the connection changed, refresh and review it again before confirming. An in-flight provider read may finish, but its result cannot update a revoked source. Stopping in Hex leaves local files and provider access in place. See [cleanup](#stop-or-remove-a-source).
+
+### Restore access
+
+If provider access expires or the worker reports `suspended`, check the account and source before approving any further reads. A suspended worker stays off across restarts. Stop the foreground process and any supervisor. If `status` still shows `local` as `enabled`, run `./ratchet personal sync stop "$store"` first.
+
+- **Browser sign-in** — Run `./ratchet personal sync reconnect "$store"` in a private terminal on the original desktop. Review the destination, type `RECONNECT` and use the same provider account and permissions. Ratchet checks the account ID before fetching metadata for just the original source. Verify that source before typing `SAVE KEYCHAIN` or `SAVE FILES` for the [original storage method](#where-credentials-go). Enter your Ratchet password at the hidden prompt. This replaces saved credentials only. It leaves local sync off. Cancelling before saving leaves local credentials unchanged, though the provider may retain the new authorization.
+- **Manual setup** — Update the [private credential files](#provision-credentials) for the same accounts and source. Keep the existing configuration and file permissions. The browser reconnect command cannot update a manual connection.
+
+If the server reports a different consent or the original source disappeared, recovery stops without replacing credentials. Review the current source in Hex. Use a separate directory and a new connection to switch accounts or sources.
+
+To resume, run `./ratchet personal sync enable "$store"` separately. Type `READ`, check both accounts and the source, then type `ENABLE` only if you still want ongoing access. [Check the first import](#authorize-and-check-the-first-import) with `once` before restarting `run` or your supervisor. Neither credential replacement nor a supervisor can grant approval.
 
 ### Restart automatically on macOS
 
@@ -228,7 +252,7 @@ systemctl --user enable --now ratchet-work.service
 systemctl --user status ratchet-work.service
 ```
 
-The unit starts with the user manager. For operation across logouts and from boot, review [user lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html) with the host administrator. Transient errors trigger increasing delays with jitter. Restarts and `once` respect pending retries. If sync suspends after an authorization failure, check credentials and consent, repeat `enable` interactively and start the worker again.
+The unit starts with the user manager. For operation across logouts and from boot, review [user lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html) with the host administrator.
 
 ### Stop or remove a source
 
@@ -250,4 +274,4 @@ The unit starts with the user manager. For operation across logouts and from boo
 python3 -B -m unittest discover -s tests -p 'test_personal*.py'
 ```
 
-These offline tests use synthetic HTTP responses and temporary private directories to exercise browser consent, source selection, account changes, deletion, restart, interrupted writes, backoff and file permissions. They do not verify live provider access, native Keychain behavior or supervisor startup. Run [the database fixture](../tests/agenda_sync.sql) only on a disposable PostgreSQL instance after applying [the schema](../deploy/postgres/init.sql).
+These offline tests use synthetic HTTP responses and temporary private directories to exercise browser consent, source selection, account changes, deletion, health reports, mixed worker and server versions, recovery, restarts, interrupted writes, backoff and file permissions. They do not verify live provider access, native Keychain behavior or supervisor startup. Run [the database fixture](../tests/agenda_sync.sql) only on a disposable PostgreSQL instance after applying [the schema](../deploy/postgres/init.sql).
