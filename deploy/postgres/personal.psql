@@ -404,7 +404,8 @@ BEGIN
     ELSIF holder.radar_enabled AND data-ARRAY['item','preference']='{"op":"radar","action":"preference"}'::jsonb
         AND radar_label(data->'item',36) AND pg_input_is_valid(data->>'item','uuid')
         AND (data->'preference'='null'::jsonb OR interest_preference(data->'preference')) THEN
-      UPDATE radar_items SET preference=nullif(data->'preference','null'::jsonb),token=gen_random_uuid(),web_until=NULL
+      UPDATE radar_items i SET preference=nullif(data->'preference','null'::jsonb),token=gen_random_uuid(),
+          web_until=CASE WHEN web AND NOT scouting(holder,i) THEN web_until END
         WHERE installation=ns AND tenant=holder.tenant AND username=holder.username
           AND id::text=data->>'item' AND fingerprint IS NULL;
       IF NOT FOUND THEN RETURN stale; END IF;

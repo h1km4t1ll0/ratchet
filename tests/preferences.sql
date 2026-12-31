@@ -103,6 +103,23 @@ BEGIN
   ASSERT NOT pg_temp.job(ns,sibling) ? 'preference' AND NOT pg_temp.job(ns,peer) ? 'preference';
   ASSERT (SELECT ratchet_private.interests_snapshot(a) FROM ratchet_private.agenda_state a WHERE installation=ns)=snapshot;
 
+  -- Retiring a single-phrase request must not immediately queue a second
+  -- visit. This watch has no Scout attempt counter to provide a delay.
+  profile := pg_temp.api(ns,ticket,jsonb_build_object('action','web','enabled',true,
+    'item',sibling,'revision',profile->'revision'));
+  job := pg_temp.job(ns,sibling);
+  ASSERT public.ratchet('radar-check',ns,sibling,job->>'token')->>'value'='allowed';
+  SELECT to_jsonb(i) INTO STRICT prior FROM ratchet_private.radar_items i WHERE id=sibling::uuid;
+  profile := pg_temp.api(ns,ticket,edit||jsonb_build_object('item',sibling,'revision',profile->'revision'));
+  ASSERT profile @> '{"items":[{"query":"tripod","web":true,"preference":{"mode":"boost","term":"macro"}}]}';
+  ASSERT (SELECT token::text<>job->>'token' AND to_jsonb(web_until)=prior->'web_until'
+    FROM ratchet_private.radar_items WHERE id=sibling::uuid);
+  ASSERT pg_temp.finish(ns,job,'{}')='skipped' AND pg_temp.job(ns,sibling) IS NULL;
+  profile := pg_temp.api(ns,ticket,edit||jsonb_build_object('item',sibling,'preference',NULL,'revision',profile->'revision'));
+  ASSERT pg_temp.job(ns,sibling) IS NULL;
+  UPDATE ratchet_private.radar_items SET web_until=now()-interval '1 second' WHERE id=sibling::uuid;
+  ASSERT pg_temp.job(ns,sibling) @> '{"query":"tripod","web":true}';
+
   -- Only an explicit Scout grant enables a lease. An edit retires the retry
   -- with it while preserving both the approved phrase and the spent attempt.
   profile := pg_temp.api(ns,ticket,jsonb_build_object('action','scout','enabled',true,'instant',true,
@@ -136,7 +153,7 @@ BEGIN
   result := result||'{"preferenceApplied":true}';
   FOR bad IN SELECT * FROM jsonb_array_elements('[
     {"preferenceApplied":"true"},{"preferenceApplied":false},{"preferenceApplied":null},
-    {"hidden":null},{"hidden":0},{"hidden":-1},{"hidden":4},{"hidden":"2"},{"hidden":1.5},
+    {"hidden":null},{"hidden":0},{"hidden":-1},{"hidden":3},{"hidden":4},{"hidden":"2"},{"hidden":1.5},
     {"candidates":113},{"preference":{"mode":"hide","term":"sponsored"}}]')
   LOOP
     ASSERT pg_temp.finish(ns,job,result||bad)='skipped',bad::text;
