@@ -118,8 +118,44 @@ function setupDevice(modal: HTMLDialogElement, tenant: string) {
   update()
 }
 
+// The terminal owns the grant. This timer can disable a stale choice but
+// cannot extend a grant, renew one or submit a different device.
+function deviceChoices(modal: HTMLDialogElement, devices: Intent[], current: () => boolean) {
+  const rows = modal.querySelectorAll<HTMLButtonElement>('.device-row')
+  const wall = Date.now(), start = performance.now()
+  const timers = devices.map((device, i) => {
+    if (!('until' in device) && !device.label.startsWith('Chromium profile · ')) return
+    const until = 'until' in device && typeof device.until === 'number' ? device.until : 0
+    const duration = Number.isSafeInteger(until) && until <= wall + 300000 ? Math.max(0, until - wall) : 0
+    const time = document.createElement('time')
+    time.title = tr('Check time remaining')
+    rows[i].append(time)
+    return { time, duration }
+  })
+  const valid = () => current() && modal.open && modal.contains(rows[0])
+  let elapsed = 0
+  function render() {
+    if (!valid()) return
+    elapsed = Math.max(elapsed, performance.now() - start, Date.now() - wall)
+    let ticking = false
+    timers.forEach((timer, i) => {
+      if (!timer) return
+      const seconds = Math.max(0, Math.ceil((timer.duration - elapsed) / 1000))
+      const label = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+      if (timer.time.textContent !== label) timer.time.textContent = label
+      if (!seconds) rows[i].disabled = true
+      else ticking = true
+    })
+    if (ticking) window.setTimeout(render, 250)
+  }
+  if (rows.length) render()
+  return (index: number) => valid() && rows[index] && !rows[index].disabled &&
+    (!timers[index] || Math.max(elapsed, performance.now() - start, Date.now() - wall) < timers[index].duration)
+}
+
 export function controls({ api, modal, dialog, notice, user, readOnly }: Context & { user: () => User; readOnly: () => boolean }) {
   let lookup = 0
+  let canChoose: (index: number) => boolean = () => false
   let mode: Intent | null = null,
     devices: Intent[] = []
   function paint() {
@@ -183,9 +219,14 @@ export function controls({ api, modal, dialog, notice, user, readOnly }: Context
           <label>${h(tr('Profile name'))}<input data-profile value="work" autocomplete="off" spellcheck="false" autocapitalize="off">
             <small>a–z · 0–9 · _ · − &nbsp; (1–32)</small></label>
           <p>${h(tr('Enter the passphrase in the terminal. Sharing lets Hex and workspace admins use this site.'))}</p>
-          <p><code>/share</code> · ${h(tr('Share for five minutes'))}<br>
-            <code>/takeover</code> · ${h(tr('Take back control'))}<br>
-            <code>/save-exit</code> · ${h(tr('Save and close'))}</p>
+          <dl class="device-commands">
+            <dt><code>/share 5</code></dt><dd>${h(tr('Choose 1–5 whole minutes. Omit the number for 5 minutes.'))}</dd>
+            <dt><code>/confirm share</code></dt><dd>${h(tr('Review and confirm each grant. Sharing never renews automatically.'))}</dd>
+            <dt><code>/status</code></dt><dd>${h(tr('Check time remaining'))}</dd>
+            <dt><code>/takeover</code></dt><dd>${h(tr('Take back control'))}</dd>
+            <dt><code>/save-exit</code></dt><dd>${h(tr('Save and close'))}</dd>
+          </dl>
+          <p>${h(tr('After each grant, select the device again in chat and request a fresh inspection.'))}</p>
         </div>
       </div>
       <div class="device-options device-preview">
@@ -200,10 +241,12 @@ export function controls({ api, modal, dialog, notice, user, readOnly }: Context
       <div class="hex-bottom">${button('computer', 'refresh', tr('Refresh'), '', 'quiet')}${button('close', null, tr('Close'), '', 'primary')}</div></div>`,
       )
       setupDevice(modal, tenant)
+      canChoose = deviceChoices(modal, devices, () =>
+        lookup === seq && hash === location.hash && user() === owner && !readOnly())
     },
     chooseDevice: (index) => {
       const device = devices[+index]
-      if (!device) return
+      if (!device || !canChoose(+index)) return
       modal.close()
       choose(device)
     },

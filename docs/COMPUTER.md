@@ -26,16 +26,31 @@ Run from your Ratchet checkout in a private interactive terminal.
 RATCHET_TENANT=default ./ratchet computer browser https://example.org --profile work --watch
 ```
 
-As soon as you pair, tenant administrators can see the site and a fresh pairing code in the device label. The profile name stays local.
+The terminal advertises the profile device only while shared. The device list updates on the next heartbeat and refresh. Its label shows tenant administrators the site and pairing code. The profile name stays local.
 
 1. **Unlock locally.** Check the profile name, tenant and origin in the terminal. Create and confirm a separate passphrase of at least 12 characters at the hidden prompts. There is no recovery. On subsequent runs enter the same passphrase.
 2. **Open the site.** Every profile starts on the demo page under local control. Hex cannot inspect or act. Enter `inspect`, then `open https://example.org/`. Check the account shown on the site. Only sign-ins compatible with the [existing commands](#read-the-snapshot) and one origin can work. Password fields and cross-site sign-in redirects are unavailable. Keep credentials and codes out of commands and chat.
-3. **Share only if needed.** Enter `/share`, review the warning and type `/confirm share` within 60 seconds. In chat, match the site and pairing code to your terminal before approving a fresh inspection. For up to five minutes, tenant administrators and the selected model can receive authenticated page content through approved requests.
-4. **Take control.** Type `/takeover` to stop sharing early. An action in progress can finish. Previously shared content may remain in chat. Each new grant requires another review with `/share`, even if chat suggests `/resume`.
-5. **Save and close.** Under local control, enter `/save-exit`, then `/confirm save-exit` within 60 seconds. Wait for **Encrypted browser profile saved**. Use `/cancel` to cancel either review. Repeat the launch command and open the site to continue. Sites can expire sessions and session-only data may disappear on close.
-6. **Sign out.** Use the site's sign-out control, verify the result and repeat step 5 to keep the signed-out state.
+3. **Share only if needed.** Skip to step 6 to keep control. For two minutes of access, enter `/share 2`. Use a whole number from 1 to 5. Plain `/share` means `/share 5`. Review the site, tenant and duration, then enter `/confirm share` within 60 seconds or `/cancel` to stay local. Once confirmed, tenant administrators and the selected model can receive authenticated page content through approved requests.
+4. **Select the device again for every grant.** In chat, open **+ → Computer → Refresh**, match the site and pairing code to the terminal and check the time left beside the device. Select it and approve a fresh inspection before any action. Review each subsequent request.
+5. **Check or stop sharing.** Type `/status` for the remaining time in minutes and seconds (`mm:ss`). With `--watch`, the private preview also shows a countdown while live. Viewing, pausing or closing the preview never grants or revokes control. Enter `/takeover` in the terminal to withdraw access immediately, even while a request is pending.
+6. **Save and close.** Under local control, enter `/save-exit`, then `/confirm save-exit` within 60 seconds. Wait for **Encrypted browser profile saved**. Use `/cancel` to discard the review. Repeat the launch command and open the site to continue. Sites can expire sessions and session-only data may disappear on close.
+7. **Sign out when finished.** Under local control, use the site's sign-out control, verify the result and repeat step 6 to keep the signed-out state.
+
+The timer runs even when idle. Expiry and takeover return control to you. Hex loses access to inspections and actions, and queued requests are discarded. **An operation already sent to Chromium can still finish.** Taking control cannot undo it. Wait for any pending operation, then check the page locally with `inspect` before retrying. Previously shared content may remain in chat.
+
+An individual profile request has a three-second deadline after approval. If it times out, the adapter discards the reply. Check `/status` and inspect again before deciding whether to repeat an action. A request timing out does not extend or restart the grant.
+
+Grants never renew or survive a restart. To allow more time, wait for expiry or take control, then repeat steps 3–4. The `/resume` command cannot share a profile. Only a confirmed `/save-exit` saves changes.
 
 Ctrl+C or a crash before saving discards local changes. This leaves any completed actions on the site in effect. If a save was interrupted, check the account before sharing again. A pending write can block reuse until you forget the profile.
+
+### Try a one-minute grant without signing in
+
+Use the profile command above with a new name in a test tenant. Pairing requires DNS. Stay on the built-in demo page, skip `open` and use only sample text.
+
+1. Enter `/share 1`, then `/confirm share`. Check `/status` and the live preview. Leave the browser idle for one minute and check that `/status` reports local control.
+2. Repeat both sharing commands. Refresh the device list, select the device and ask Hex to inspect the demo page. Approve only that inspection. Enter `/takeover`, check `/status` and refresh the list to verify the device disappears.
+3. Enter `inspect` locally. Use the current references to fill **Note** with `Sample note` and click **Show**. Check the result in the preview. Press Ctrl+C to exit without saving.
 
 ### Storage and deletion
 
@@ -108,9 +123,9 @@ Use the references and actions in the latest snapshot. Large pages and lists may
 
 ## Take control in the terminal
 
-1. Type `/takeover` and press Enter in the foreground adapter terminal. An action already in progress can finish. Wait for **Local control** and the snapshot before entering commands. If you approved a handoff in chat, type `inspect` to see the page.
+1. Type `/takeover` and press Enter in the foreground adapter terminal. An action already in progress can finish. Wait for **Local control** and type `inspect` for the latest snapshot. Do the same after a handoff in chat.
 2. Enter one browser command per line, such as `fill @e1 Sample note` followed by `click @e2`. Type `/help` for the list. The terminal drives the same restricted browser. During local control the adapter rejects Hex's requests, including inspections. The read-only preview shows who has control with each fresh frame. Its **Pause** button only hides the preview. Use the terminal message to confirm that Hex has stopped.
-3. To share the page again, type `/resume` in temporary or checkpoint mode. For a [dedicated profile](#keep-a-dedicated-browser-profile), review `/share` and enter `/confirm share`. Hex needs a new approved inspection. Send a new message if its turn ended. To close the session without sharing the page, press Ctrl+C.
+3. To share the page again, type `/resume` in temporary or checkpoint mode. For a [dedicated profile](#keep-a-dedicated-browser-profile), review `/share`, enter `/confirm share` and select the device again in chat. Hex needs a new approved inspection. Send a new message if its turn ended. To close the session without sharing the page, press Ctrl+C.
 
 Local input requires both standard input and output to be terminals. A handoff with redirected streams stops browser requests until the adapter disconnects. Restart it interactively for manual control.
 

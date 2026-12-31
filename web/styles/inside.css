@@ -48,6 +48,13 @@ a.deep-link,
   text-align: left;
   margin-bottom: 8px;
 }
+.device-row time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  margin-left: auto;
+  color: #ffd2ad;
+}
 .devices { min-width: 0 }
 .devices details { padding-block: 14px; border-block: 1px solid var(--line) }
 .devices summary { font-size: 15px; font-weight: 580 }
@@ -138,7 +145,18 @@ a.deep-link,
 .device-fields p { grid-column: 1 / -1 }
 .device-fields p:first-of-type { color: #ffbc92 }
 .device-fields small { display: block; font-size: 11px; color: var(--dim); margin-top: 4px }
-.device-fields code { color: var(--ink); font-size: 12px }
+.device-commands {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 7px 12px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #b8bcc3;
+}
+.device-commands code { color: var(--ink); font-size: 12px; white-space: nowrap; user-select: all }
+.device-commands dd { margin: 0; overflow-wrap: anywhere }
 .devices .device-forget { border: 0; padding-block: 4px }
 .device-forget summary { font-size: 13px; font-weight: 500; color: var(--dim) }
 .device-forget code {
@@ -153,6 +171,8 @@ a.deep-link,
 .devices .hex-bottom { margin-top: 16px }
 @media (max-width: 400px) {
   .device-site .device-fields:not([hidden]) { grid-template-columns: minmax(0, 1fr) }
+  .device-commands { grid-template-columns: minmax(0, 1fr); gap: 0 }
+  .device-commands dt:not(:first-child) { margin-top: 7px }
   .device-targets button { padding: 5px 3px; font-size: 12px; hyphens: auto }
 }
 .thread .in-plan {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { requests } from './fixture.mjs'
+import { base, requests } from './fixture.mjs'
 
 // The fixture has a connected browser. Exploring setup must never select
 // that browser, send the draft, run a command or touch the system clipboard.
@@ -16,6 +16,7 @@ export async function checkDeviceSetup(page) {
   const mac = devices.locator('[data-target=mac]')
   const watch = devices.locator('[data-watch]')
   const privacy = devices.locator('#device-privacy')
+  const sharing = devices.locator('.device-commands')
   const pre = devices.locator('.snippet pre')
   const copy = devices.getByRole('button', { name: 'Copy command', exact: true })
   const copied = []
@@ -28,6 +29,7 @@ export async function checkDeviceSetup(page) {
       assert.equal(await watch.isChecked(), watching)
     }
     assert.equal(await privacy.isVisible(), watching)
+    assert.equal(await sharing.isVisible(), command.includes(' --profile '))
     if (watching) assert.match(await privacy.innerText(), /private link.*keep it secret.*page text may be visible/i)
     const expected = (command.includes(' --profile ') ? 'RATCHET_TENANT=default ' : '') +
       './ratchet computer ' + command + (watching ? ' --watch' : '')
@@ -65,6 +67,15 @@ export async function checkDeviceSetup(page) {
     const profile = devices.locator('[data-profile]')
     assert.ok(!await saved.isChecked())
     await saved.check()
+    assert.ok(await sharing.isVisible())
+    assert.deepEqual(await sharing.locator('code').allTextContents(),
+      ['/share 5', '/confirm share', '/status', '/takeover', '/save-exit'])
+    const help = await devices.locator('.device-fields').innerText()
+    assert.match(help, /Hex and workspace admins/)
+    assert.match(help, /1–5 whole minutes.*Omit the number for 5 minutes/)
+    assert.match(help, /Review and confirm each grant.*never renews automatically/)
+    assert.match(help, /Check time remaining/)
+    assert.match(help, /select the device again in chat and request a fresh inspection/)
     assert.ok(await copy.isDisabled())
     await origin.fill('https://news.example.org/')
     await profile.fill('reading')
@@ -98,7 +109,34 @@ export async function checkDeviceSetup(page) {
     assert.ok(await page.locator('#intent').isHidden())
     assert.equal(page.url(), url)
     assert.deepEqual(requests.slice(before).filter(op => !['state', 'taskStatus', 'approval'].includes(op)), [])
-    console.log('PASS  device setup copies only the chosen command and resets private preview without sending the draft')
+    const shared = { device: 'browser-' + 'a'.repeat(24), label: 'Chromium profile · https://fixture.invalid · 12ab34cd' }
+    const picker = async route => route.request().postDataJSON().op === 'devices'
+      ? route.fulfill({ json: { data: [{ ...shared, until: Date.now() + 58000 }, { ...shared, device: 'stale' }] } })
+      : route.fallback()
+    await page.route(base + '/api', picker)
+    try {
+      await devices.locator('[data-act=computer]').click()
+      const rows = devices.locator('.device-row')
+      await rows.first().locator('time').waitFor()
+      assert.match(await rows.first().innerText(), /0:5[0-8]/)
+      assert.ok(await rows.first().isEnabled())
+      assert.ok(await rows.last().isDisabled(), 'A profile without a valid deadline cannot be chosen')
+      await page.evaluate(() => {
+        window.originalDeviceTime = Date.now
+        Date.now = () => window.originalDeviceTime() + 61000
+      })
+      await rows.first().locator('time', { hasText: '0:00' }).waitFor()
+      assert.ok(await rows.first().isDisabled())
+      assert.ok(await page.locator('#intent').isHidden())
+      assert.equal(await draft.inputValue(), 'Keep this draft')
+    } finally {
+      await page.evaluate(() => {
+        if (window.originalDeviceTime) Date.now = window.originalDeviceTime
+        delete window.originalDeviceTime
+      })
+      await page.unroute(base + '/api', picker)
+    }
+    console.log('PASS  device setup explains time-limited sharing only for saved profiles and copies only the chosen command')
   } finally {
     await page.evaluate(() => { delete navigator.clipboard })
     await page.setViewportSize(size)
