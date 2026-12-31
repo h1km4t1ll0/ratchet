@@ -1,15 +1,17 @@
 // Guard only the top-level arguments. The bridge owns full JSON Schema validation.
 use crate::json::Value;
 
-fn unique_strings(items: &[Value], limit: usize) -> bool {
-    if items.len() > limit { return false; }
-    for (index, item) in items.iter().enumerate() {
+// A required list is an array, so it can exceed the parser's object field cap.
+// Sort borrowed names to detect duplicates without a quadratic scan.
+fn unique_strings(items: &[Value]) -> bool {
+    let mut names = Vec::new();
+    for item in items {
         let Value::Text(name) = item else { return false; };
-        if items[..index].iter().any(|v| matches!(v, Value::Text(s) if s == name)) {
-            return false;
-        }
+        names.push(name.as_str());
     }
-    true
+    names.sort();
+    names.dedup();
+    names.len() == items.len()
 }
 
 fn known_type(value: &Value) -> bool {
@@ -18,26 +20,29 @@ fn known_type(value: &Value) -> bool {
 }
 
 fn subschema(rule: &Value) -> bool {
-    match rule {
-        Value::Scalar(s) => matches!(s.as_str(), "true" | "false"),
-        Value::Object(_) => match rule.get("type") {
-            Err(_) => true,
-            Ok(Value::Array(types)) => !types.is_empty() && unique_strings(types, 7) &&
-                types.iter().all(known_type),
-            Ok(kind) => known_type(kind),
-        },
-        _ => false,
+    if let Value::Scalar(s) = rule { return matches!(s.as_str(), "true" | "false"); }
+    if !matches!(rule, Value::Object(_)) { return false; }
+    if let Ok(choices) = rule.get("enum") {
+        if !matches!(choices, Value::Array(_)) { return false; }
+    }
+    match rule.get("type") {
+        Err(_) => true,
+        Ok(Value::Array(types)) => !types.is_empty() && types.len() <= 7 && unique_strings(types) &&
+            types.iter().all(known_type),
+        Ok(kind) => known_type(kind),
     }
 }
 
 pub fn valid(schema: &Value) -> bool {
-    if schema.field("type").ok() != Some("object") { return false; }
+    if schema.field("type").ok() != Some("object") || !subschema(schema) { return false; }
     if let Ok(required) = schema.get("required") {
-        if !matches!(required, Value::Array(items) if unique_strings(items, 512)) { return false; }
+        if !matches!(required, Value::Array(items) if unique_strings(items)) { return false; }
     }
-    if let Ok(properties) = schema.get("properties") {
-        let Value::Object(fields) = properties else { return false; };
-        if !fields.iter().all(|(_, rule)| subschema(rule)) { return false; }
+    for key in ["properties", "patternProperties"] {
+        if let Ok(properties) = schema.get(key) {
+            let Value::Object(fields) = properties else { return false; };
+            if !fields.iter().all(|(_, rule)| subschema(rule)) { return false; }
+        }
     }
     if let Ok(extra) = schema.get("additionalProperties") { return subschema(extra); }
     true
@@ -75,6 +80,18 @@ fn has_type(kind: &Value, value: &Value) -> bool {
     }
 }
 
+// Reject incompatible JSON kinds and compare strings, booleans and null
+// exactly. The bridge handles composite equality and numeric equivalence.
+fn possible(choice: &Value, value: &Value) -> bool {
+    let numeric = |s: &str| !matches!(s, "true" | "false" | "null");
+    match (choice, value) {
+        (Value::Text(a), Value::Text(b)) => a == b,
+        (Value::Scalar(a), Value::Scalar(b)) => a == b || (numeric(a) && numeric(b)),
+        (Value::Array(_), Value::Array(_)) | (Value::Object(_), Value::Object(_)) => true,
+        _ => false,
+    }
+}
+
 fn allows(rule: &Value, value: &Value) -> bool {
     if let Value::Scalar(s) = rule { return s == "true"; }
     if let Ok(kind) = rule.get("type") {
@@ -85,31 +102,30 @@ fn allows(rule: &Value, value: &Value) -> bool {
             _ => if !has_type(kind, value) { return false; },
         }
     }
-    if let Ok(Value::Text(expected)) = rule.get("const") {
-        if !matches!(value, Value::Text(s) if s == expected) { return false; }
+    if let Ok(expected) = rule.get("const") {
+        if !possible(expected, value) { return false; }
     }
     if let Ok(Value::Array(choices)) = rule.get("enum") {
-        // String membership is exact. Defer non-string comparisons to the bridge.
-        return match value {
-            Value::Text(s) => choices.iter().any(|v| matches!(v, Value::Text(t) if t == s)),
-            _ => choices.iter().any(|v| !matches!(v, Value::Text(_))),
-        };
+        return choices.iter().any(|choice| possible(choice, value));
     }
     true
 }
 
 pub fn accepts(schema: &Value, arguments: &Value) -> bool {
     let Value::Object(fields) = arguments else { return false; };
-    if !valid(schema) { return false; }
+    if !valid(schema) || !allows(schema, arguments) { return false; }
     if let Ok(Value::Array(required)) = schema.get("required") {
+        if required.len() > fields.len() { return false; }
         for key in required {
             if !matches!(key, Value::Text(name) if arguments.get(name).is_ok()) { return false; }
         }
     }
     let properties = schema.get("properties").ok();
     // A pattern may admit an otherwise unlisted key. Do not evaluate remote regexes.
-    let extra = if schema.get("patternProperties").is_ok() { None }
-        else { schema.get("additionalProperties").ok() };
+    let extra = match schema.get("patternProperties") {
+        Ok(Value::Object(patterns)) if !patterns.is_empty() => None,
+        _ => schema.get("additionalProperties").ok(),
+    };
     for (name, value) in fields {
         let rule = properties.and_then(|p| p.get(name).ok()).or(extra);
         if let Some(rule) = rule {

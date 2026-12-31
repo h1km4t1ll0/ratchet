@@ -350,6 +350,45 @@ class NativeMcp(EngineFixture):
         self.assertEqual(error, 'MCP arguments do not match the listed tool. '
                                 'Reload the catalog and review the arguments.')
 
+    def assert_schema_rejection(self, arguments, **schema):
+        self.remote.schemas = {'find': dict(type='object', **schema)}
+        error, listing = self.rejected_proposal(arguments)
+        self.assertIn('"find"', listing)
+        self.assertEqual(error, 'MCP arguments do not match the listed tool. '
+                                'Reload the catalog and review the arguments.')
+
+    def test_mixed_enum_rejects_unlisted_boolean(self):
+        self.assert_schema_rejection(dict(query=True), properties={'query': {'enum': [False, None, 'true']}})
+
+    def test_false_constant_rejects_numeric_zero(self):
+        self.assert_schema_rejection(dict(query=0), properties={'query': {'const': False}})
+
+    def test_null_constant_rejects_false(self):
+        self.assert_schema_rejection(dict(query=False), properties={'query': {'const': None}})
+
+    def test_empty_patterns_do_not_reopen_closed_arguments(self):
+        self.assert_schema_rejection(dict(QUERY, extra=True), properties={'query': {}},
+                                     patternProperties={}, additionalProperties=False)
+
+    def test_large_hidden_required_array_does_not_hide_allowed_tools(self):
+        names = [f'key_{i}' for i in range(513)]
+        self.remote.schemas = {'blocked': dict(type='object', required=names)}
+        self.assertEqual(json.loads(self.api('mcpCatalog', id='docs')), [find_tool()])
+        self.assertFalse(self.db.requests)
+
+    def test_malformed_hidden_rules_stop_catalog_discovery(self):
+        for schema in (dict(enum=False), dict(properties={'query': {'enum': 'text'}}),
+                       dict(patternProperties=[]), dict(patternProperties={'^x': []})):
+            with self.subTest(schema=schema):
+                self.remote.calls.clear()
+                self.remote.schemas = {'blocked': dict(type='object', **schema)}
+                error = self.api('mcpCatalog', id='docs', reject=True)
+                self.assertEqual(error, 'The MCP tool catalog is invalid or too large.')
+                self.assertEqual([r['method'] for r, _ in self.remote.calls],
+                                 ['initialize', 'notifications/initialized', 'tools/list'])
+        self.assertFalse(self.db.requests)
+        self.assertIsNone(self.api('approval'))
+
     def test_missing_target_cannot_fall_back_to_direct_approval(self):
         self.remote.mode = 'missing-tool'
         error, listing = self.rejected_proposal(QUERY)
