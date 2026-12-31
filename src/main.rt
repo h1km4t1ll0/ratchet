@@ -35,6 +35,7 @@ mod config;
 mod codex;
 mod db;
 mod auth;
+mod personal;
 mod approval;
 mod scope;
 mod changes;

@@ -66,6 +66,8 @@ for (const role of ['operator', 'viewer']) {
   await (role === 'operator' ? operator : reader)('login', { username: role, password })
 }
 assert.equal((await root('members')).members.length, 3)
+const { testPersonal } = await import('./integration/personal.mjs')
+await testPersonal(root, other, operator, client())
 await assert.rejects(reader('chat', { input: '/list' }))
 await assert.rejects(operator('memory', { input: 'bad' }))
 await assert.rejects(operator('approve', { id: '1' }))

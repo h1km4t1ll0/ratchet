@@ -1,9 +1,11 @@
 import { tr } from '../i18n.js'
 import type { Workspace, Commands } from './workspace.js'
+import { personalSuggestions } from './personal.js'
 import * as access from '../access.js'
 
 export function accountActions(app: Workspace) {
   const { api, dialog, render } = app
+  const personal = personalSuggestions(app)
   function invite(operation: string, label: string) {
     return dialog(label, access.invite(operation))
   }
@@ -42,10 +44,12 @@ export function accountActions(app: Workspace) {
       return
     },
     async logout() {
+      personal.close()
       await api('logout')
       location.reload()
       return
     },
+    personal: (_, button) => personal.open(button),
     changePass: () => invite('changePass', tr('Change password')),
     createTenant: () => invite('createTenant', tr('Create tenant')),
     addMember: () => invite('addMember', tr('Add member')),

@@ -283,6 +283,16 @@ Open **Edit schedule** to set a weekly routine. Select the days and enter a time
 
 Cron accepts five numeric fields with lists, ranges and steps. Sunday is 0 or 7. The UTC offset is fixed at creation. Review schedules after daylight saving changes. Manual runs leave the next scheduled time intact. The schedule page lets you pause, edit, resume or delete a task. Results and errors appear in its own chat.
 
+## Personal suggestions
+
+Open your account, select **Personal suggestions** and choose **Enable**. This optional view ranks four starter prompts for planning, follow-ups, comparisons and decisions. **Copy** puts a prompt on your clipboard. It never sends a message or starts a task.
+
+Choose **Useful** or **Less relevant** to change the order for your account. Only explicit votes count. Reading, copying and ignoring a suggestion have no effect. Ratchet uses no chat history, model calls or background jobs here. Workspace prompts, permissions and mission priorities stay unchanged.
+
+PostgreSQL stores the two counters per prompt on your account. A vote applies once to the version you saw. If the connection drops, **Refresh** reads the latest state. Each counter stops at 255. **Turn off and erase votes** clears all eight counters after confirmation. Other workspace members cannot read your votes through Ratchet. Database operators and backups remain part of the trust boundary.
+
+The [Rattle comparator](../gate/src/lib.rt) compares the ratios `(useful + 1) / (useful + less relevant + 2)` by integer cross multiplication. Ties keep the original prompt order. The contract checks the comparison. User satisfaction, the database and the web interface are outside that proof.
+
 ## Memory and feedback
 
 Click the database icon on an answer, edit the proposed note and save. This administrative action needs no model call. Each line is a separate note. Start a line with `!` to prioritize it. The limit is 4 KiB per note and 64 KiB per tenant. The knowledge base retrieves up to eight distinct notes using local character trigram similarity. One- and two-character terms such as Go and CI match whole words regardless of case.

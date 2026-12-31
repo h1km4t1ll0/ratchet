@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS ratchet_private.sessions (
 CREATE TABLE IF NOT EXISTS ratchet_private.audit (
   at timestamptz DEFAULT now(), installation text, tenant text, actor text, action text, target text
 );
+\ir personal.psql
+
 CREATE OR REPLACE FUNCTION ratchet_private.auth(ns text, ticket text, data jsonb)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,ratchet_private AS $$
 DECLARE
@@ -82,6 +84,7 @@ BEGIN
   SELECT a.* INTO acc FROM accounts a JOIN sessions s USING(installation,tenant,username)
     WHERE s.hash=public.digest(ticket,'sha256') AND s.expires>now() AND s.installation=ns;
   IF NOT FOUND THEN RETURN jsonb_build_object('authenticated',false,'setup',first_run)::text; END IF;
+  IF cmd='personal' THEN RETURN ratchet_private.personal(acc,public.digest(ticket,'sha256'),data); END IF;
   IF cmd='logout' THEN
     DELETE FROM sessions WHERE hash=public.digest(ticket,'sha256');
     INSERT INTO audit VALUES(now(),ns,acc.tenant,acc.username,cmd,'');

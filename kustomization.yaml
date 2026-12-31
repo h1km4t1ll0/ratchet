@@ -34,6 +34,7 @@ configMapGenerator:
       - web/app/hex-viewer.js
       - web/app/memory.js
       - web/app/navigation.js
+      - web/app/personal.js
       - web/app/polling.js
       - web/app/settings.js
       - web/app/task-panel.js
@@ -131,4 +132,4 @@ configMapGenerator:
   - name: ratchet-nginx
     files: [deploy/nginx.conf]
   - name: ratchet-schema
-    files: [deploy/postgres/init.sql, deploy/postgres/reports.psql]
+    files: [deploy/postgres/init.sql, deploy/postgres/personal.psql, deploy/postgres/reports.psql]

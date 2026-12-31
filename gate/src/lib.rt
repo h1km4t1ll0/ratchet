@@ -484,5 +484,16 @@ pub fn event_quantity(minutes: u32, unit: u32, quantity: u32) -> bool
     minutes > 0 && (quantity as u64) * (unit as u64) == minutes as u64
 }
 
+/// Compare Beta(1,1) posterior means by exact cross multiplication.
+/// Products are at most 256 * 512. A tie keeps the earlier suggestion.
+#[total]
+pub fn personal_preference(up: u8, down: u8, prior_up: u8, prior_down: u8) -> bool
+    ensures { result ≡ ltb ((prior_up + 1) * (up + down + 2)) ((up + 1) * (prior_up + prior_down + 2)) }
+{
+    let candidate = (up as u32 + 1) * (prior_up as u32 + prior_down as u32 + 2);
+    let previous = (prior_up as u32 + 1) * (up as u32 + down as u32 + 2);
+    candidate > previous
+}
+
 pub mod reports;
 pub mod tasks;

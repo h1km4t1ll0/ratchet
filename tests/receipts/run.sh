@@ -13,8 +13,8 @@ cd "$dir"
 mkdir -p scripts deploy/postgres workspace tenants build
 cp "$repo/compose.yaml" .
 cp "$repo/scripts/db" scripts/
-cp "$repo/deploy/postgres/init.sql" "$repo/deploy/postgres/reports.psql" deploy/postgres/
-chmod 644 deploy/postgres/init.sql deploy/postgres/reports.psql
+cp "$repo/deploy/postgres/init.sql" "$repo/deploy/postgres/personal.psql" "$repo/deploy/postgres/reports.psql" deploy/postgres/
+chmod 644 deploy/postgres/init.sql deploy/postgres/personal.psql deploy/postgres/reports.psql
 ln -s "$repo/build/runtime" build/runtime
 ln -s "$repo/build/proofkit" build/proofkit
 ln -s "$repo/src" src
@@ -48,6 +48,8 @@ test "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postg
 for file in transitions task-revisions task-finish guards local-reports skill-reports faults; do
   docker exec -i "$database" psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < "$repo/tests/receipts/$file.sql"
 done
+docker exec -i "$database" psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < "$repo/tests/personal.sql"
+echo 'PASS  personal feedback isolation, consent, replay checks and erasure'
 echo 'PASS  task revisions, atomic claims, competing receipts, stale clocks, namespace isolation and chat deletion'
 docker compose run --name "$ns-runner" -d --no-deps runner >/dev/null
 sh "$repo/tests/launch-engine.sh" "$ns" -p 127.0.0.1::7000 >/dev/null

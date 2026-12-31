@@ -1,0 +1,55 @@
+// Only the session-bound account RPC can supply the four vote pairs.
+// No history, model calls, shared state or background execution.
+use crate::{Res, db, json};
+use crate::json::Value;
+
+const INVALID: &str = "Invalid personal ranking request.";
+
+fn count(value: &Value) -> Res<u8> {
+    let n = value.number()?;
+    if n > 255 { return Err(INVALID.to_string()); }
+    Ok(n as u8)
+}
+
+fn rank(profile: &Value) -> Res<String> {
+    let enabled = match profile.get("enabled")? {
+        Value::Scalar(s) if s == "true" => true,
+        Value::Scalar(s) if s == "false" => false,
+        _ => return Err(INVALID.to_string()),
+    };
+    let Value::Array(rows) = profile.get("counts")? else { return Err(INVALID.to_string()); };
+    if rows.len() != 4 { return Err(INVALID.to_string()); }
+
+    // Insert after all equally ranked entries so cold starts preserve the
+    // candidate order. Only the original indices can leave this boundary.
+    let mut ranked: Vec<(u8, u8, usize)> = Vec::new();
+    for (index, row) in rows.iter().enumerate() {
+        let Value::Array(pair) = row else { return Err(INVALID.to_string()); };
+        if pair.len() != 2 { return Err(INVALID.to_string()); }
+        let up = count(&pair[0])?;
+        let down = count(&pair[1])?;
+        if !enabled {
+            if up != 0 || down != 0 { return Err(INVALID.to_string()); }
+            continue;
+        }
+        let mut at = 0;
+        while at < ranked.len() && !gate::personal_preference(up, down, ranked[at].0, ranked[at].1) {
+            at += 1;
+        }
+        ranked.insert(at, (up, down, index));
+    }
+    if !enabled { return Ok("[]".to_string()); }
+    Ok(format!("[{},{},{},{}]", ranked[0].2, ranked[1].2, ranked[2].2, ranked[3].2))
+}
+
+#[unconfined]
+pub fn account(ticket: &str, raw: &str) -> Res<String> {
+    let reply = db::rpc("auth", ticket, raw)?;
+    let profile = json::parse(&reply)?;
+    if let Ok(e) = profile.field("error") { return Err(e.to_string()); }
+    if profile.get("authenticated").is_ok() { return Err("AUTH".to_string()); }
+    if !matches!(&profile, Value::Object(fields) if fields.len() == 3)
+        || profile.field("revision")?.len() != 36 { return Err(INVALID.to_string()); }
+    let order = rank(&profile)?;
+    Ok(format!("{{\"profile\":{reply},\"order\":{order}}}"))
+}

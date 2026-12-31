@@ -11,6 +11,14 @@ export interface Members {
   members: Member[]
   audit?: { actor: string; target: string; action: string; at: string }[] | null
 }
+export interface PersonalSuggestions {
+  profile: {
+    enabled: boolean
+    revision: string
+    counts: [number, number][]
+  }
+  order: number[]
+}
 export interface Stats {
   days: { day: string; runs: number }[]
   runs: number
@@ -242,6 +250,7 @@ export interface DevelopmentInfo {
 export interface Results {
   me: User | { authenticated: false; setup: boolean }
   members: Members
+  personal: PersonalSuggestions
   stats: Stats
   state: State
   messages: Message[]

@@ -22,6 +22,10 @@ pub fn route(raw: &str, ticket: &str, out: &mut http::Live) -> Res<(String, Stri
     let request = json::parse(raw)?;
     let op = request.field("op")?;
     let empty = String::new();
+    if op == "personal" {
+        // Account preferences never go through the shared workspace dispatcher.
+        return Ok((empty, crate::personal::account(ticket, raw)?));
+    }
     if matches!(op, "bootstrap" | "me" | "login" | "logout" | "password" | "createTenant" | "members" | "addMember" | "removeMember" | "changeRole" | "revokeSessions") {
         let reply = db::rpc("auth", ticket, raw)?;
         let data = json::parse(&reply)?;

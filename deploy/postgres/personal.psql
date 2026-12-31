@@ -1,0 +1,61 @@
+-- Feedback belongs to one account. Removing a member also removes their
+-- votes. No entry is written to the workspace object store or event log.
+ALTER TABLE ratchet_private.accounts
+  ADD COLUMN IF NOT EXISTS personal_enabled boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS personal_revision uuid NOT NULL DEFAULT gen_random_uuid(),
+  ADD COLUMN IF NOT EXISTS personal_counts smallint[][] NOT NULL DEFAULT '{{0,0},{0,0},{0,0},{0,0}}'
+    CHECK (array_dims(personal_counts)='[1:4][1:2]' AND 0<=ALL(personal_counts) AND 255>=ALL(personal_counts));
+
+CREATE OR REPLACE FUNCTION ratchet_private.personal(holder ratchet_private.accounts, session_hash bytea, data jsonb)
+RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE
+  enabled boolean;
+  revision uuid;
+  counts smallint[][];
+  valid_until timestamptz;
+  item_no int;
+  side int;
+BEGIN
+  -- The browser cookie may have changed in another tab. The expected
+  -- account is only an assertion. The authenticated session selects the row.
+  IF data->'expected' IS DISTINCT FROM jsonb_build_object('tenant',holder.tenant,'username',holder.username) THEN
+    RETURN '{"error":"AUTH"}';
+  END IF;
+  data := data-'expected';
+  -- Follow the account-then-session lock order used by password changes.
+  -- Recheck the session after any wait, including a concurrent revocation.
+  SELECT personal_enabled,personal_revision,personal_counts INTO enabled,revision,counts
+    FROM accounts WHERE installation=holder.installation AND tenant=holder.tenant
+      AND username=holder.username FOR UPDATE;
+  IF NOT FOUND THEN RETURN '{"error":"AUTH"}'; END IF;
+  SELECT expires INTO valid_until FROM sessions WHERE hash=session_hash
+    AND installation=holder.installation AND tenant=holder.tenant AND username=holder.username FOR SHARE;
+  IF NOT FOUND OR valid_until<=clock_timestamp() THEN RETURN '{"error":"AUTH"}'; END IF;
+
+  IF data<>'{"op":"personal","action":"read"}'::jsonb THEN
+    IF data->'revision' IS DISTINCT FROM to_jsonb(revision) THEN
+      RETURN '{"error":"Personal suggestions changed. Refresh and try again."}';
+    ELSIF NOT enabled AND data-'revision'='{"op":"personal","action":"enable"}'::jsonb THEN
+      enabled := true;
+    ELSIF data-'revision'='{"op":"personal","action":"reset"}'::jsonb THEN
+      enabled := false;
+      counts := '{{0,0},{0,0},{0,0},{0,0}}';
+    ELSIF enabled AND data-ARRAY['revision','item','useful']='{"op":"personal","action":"vote"}'::jsonb
+          AND jsonb_typeof(data->'item')='number' AND data->>'item' ~ '^[0-3]$'
+          AND jsonb_typeof(data->'useful')='boolean' THEN
+      item_no := (data->>'item')::int + 1;
+      side := CASE WHEN (data->>'useful')::boolean THEN 1 ELSE 2 END;
+      IF counts[item_no][side]>=255 THEN
+        RETURN '{"error":"Feedback limit reached for this suggestion."}';
+      END IF;
+      counts[item_no][side] := counts[item_no][side] + 1;
+    ELSE
+      RETURN '{"error":"Invalid personal feedback request."}';
+    END IF;
+    revision := gen_random_uuid();
+    UPDATE accounts SET personal_enabled=enabled, personal_revision=revision, personal_counts=counts
+      WHERE installation=holder.installation AND tenant=holder.tenant AND username=holder.username;
+  END IF;
+  RETURN jsonb_build_object('enabled',enabled,'revision',revision,'counts',counts)::text;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.personal(ratchet_private.accounts,bytea,jsonb) FROM PUBLIC;

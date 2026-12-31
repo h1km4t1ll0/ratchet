@@ -45,7 +45,8 @@ export function access(me: User, data: Members) {
     tr('Access'),
     tr('Members of a tenant share history, files, and memory.'),
     `<div class="card">${item('shield', me.username, roles[me.role] + ' · ' + me.tenant, button('logout', 'logout', tr('Log out')))}
- <div class="row">${button('changePass', 'key', tr('Change password'))}</div></div>
+ <div class="row">${button('changePass', 'key', tr('Change password'))}
+   ${button('personal', 'orbit', tr('Personal suggestions'))}</div></div>
  ${
    !admin
      ? ''

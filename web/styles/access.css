@@ -266,3 +266,110 @@ nav[hidden],
     padding-block: 14px;
   }
 }
+
+/* Personal prompts live in the account dialog, outside the shared conversation. */
+.page [data-act=personal] { max-width: 100% }
+.page [data-act=personal] svg { color: #ffac80 }
+.page [data-act=personal] .clip { white-space: normal; overflow-wrap: anywhere }
+#modal[open]:has(#personal) {
+  display: flex;
+  flex-direction: column;
+  width: min(568px, calc(100vw - 24px));
+  padding: clamp(14px, 3.8vw, 22px);
+  overflow-wrap: anywhere;
+}
+#modal:has(#personal) > .row:first-child {
+  flex: none;
+  flex-wrap: nowrap;
+  margin-bottom: 12px;
+}
+#modal:has(#personal) > .row h2 { min-width: 0; text-wrap: balance }
+#personal {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  font-variant-numeric: tabular-nums;
+}
+#personal button { min-height: 38px; max-width: 100%; text-align: center }
+#personal > :not(ol) { flex-shrink: 0 }
+#personal p { margin: 0 }
+.personal-privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid #70c9a026;
+  border-radius: 12px;
+  background: #70c9a008;
+}
+.personal-privacy svg { color: var(--green); margin-top: 1px }
+.personal-privacy p { font-size: 13px; color: #c4cfce }
+#personal ul, #personal ol { list-style: none; margin: 0; padding: 0 }
+.personal-preview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 178px), 1fr));
+  gap: 5px 16px;
+}
+.personal-preview li, #personal h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.personal-preview li { padding: 7px 4px; color: #dadbdf }
+.personal-preview svg, #personal h3 svg { color: #ffa776 }
+#personal [data-enable] { min-height: 43px }
+#personal ol {
+  overflow: auto;
+  scrollbar-color: #494a50 transparent;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  scroll-padding: 7px;
+  min-height: min(34dvh, 185px);
+}
+#personal [data-item] {
+  padding: 14px 5px;
+  border-top: 1px solid #ffffff13;
+}
+#personal [data-item]:first-child { padding-top: 5px; border-top: none }
+#personal [data-item]:last-child { padding-bottom: 5px }
+#personal [data-item] p {
+  color: #c1c4cb;
+  margin: 6px 0 9px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+#personal [data-item].personal-saved h3 svg { color: var(--green) }
+.personal-controls, .personal-confirm { display: flex; flex-wrap: wrap; gap: 6px }
+.personal-controls button {
+  gap: 5px;
+  padding: 7px 10px;
+  font-size: 13px;
+  line-height: 1.3;
+  color: #d3d5db;
+}
+.personal-controls button span { min-width: 0 }
+.personal-controls small { color: #b6bac1; font-size: 12px; margin-left: 2px }
+.personal-controls [data-vote] { background: #ffffff07; border: 1px solid #ffffff14 }
+.personal-controls [data-vote=useful] svg { color: var(--green) }
+.personal-controls [data-vote=less] svg { color: #ffc09d }
+.personal-controls [data-copy] { margin-left: auto }
+.personal-controls button:enabled:hover { background: #ffffff14; color: white }
+#personal [data-reset] { color: var(--dim); align-self: center; font-size: 13px }
+#personal [data-reset]:hover { color: #ffaba0 }
+#personal .personal-question { margin-bottom: 6px; color: var(--ink) }
+.personal-confirm { justify-content: flex-end; gap: 9px }
+.personal-confirm .danger { border-color: #ff948648; background: #ff948610 }
+@media (max-width: 480px) {
+  .personal-controls button { padding: 6px; font-size: 12px; gap: 3px }
+  #personal [data-copy] { min-width: 38px }
+  .personal-controls [data-copy] span { display: none }
+  .personal-confirm button { flex: 1 1 auto }
+  #personal .personal-privacy { padding: 10px; gap: 7px }
+  #personal .personal-privacy p { font-size: 12px }
+}
+@media (max-height: 520px) {
+  #personal { gap: 9px }
+  #personal .personal-privacy { padding: 7px; font-size: 12px }
+  #personal ol { overflow: visible; flex-shrink: 0 }
+}
