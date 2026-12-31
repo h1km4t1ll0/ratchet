@@ -1,0 +1,23 @@
+/// A private keyword can veto an admitted result. It cannot restore a
+/// result rejected by the evidence, freshness or feedback checks.
+#[total]
+pub fn visible(admitted: bool, matches: bool, hide: bool) -> bool
+    ensures { result ≡ (admitted && not (matches && hide)) }
+    ensures evidence { result ≡ true → admitted ≡ true }
+    ensures veto { (matches && hide) ≡ true → result ≡ false }
+    ensures unrelated { matches ≡ false → result ≡ admitted }
+{
+    admitted && !(matches && hide)
+}
+
+/// Only a matching keyword with one direction can change the order.
+/// A neutral or conflicting preference leaves the score alone.
+#[total]
+pub fn adjust(matches: bool, boost: bool, lower: bool) -> bool
+    ensures { result ≡ (matches && ((boost && not lower) || (not boost && lower))) }
+    ensures relevant { result ≡ true → matches ≡ true }
+    ensures selected { result ≡ true → (boost || lower) ≡ true }
+    ensures exclusive { result ≡ true → (boost && lower) ≡ false }
+{
+    matches && ((boost && !lower) || (!boost && lower))
+}

@@ -494,7 +494,7 @@ pub fn personal_preference(up: u8, down: u8, prior_up: u8, prior_down: u8) -> bo
     let previous = (prior_up as u32 + 1) * (up as u32 + down as u32 + 2);
     candidate > previous
 }
-
+pub mod preference;
 pub mod radar;
 pub mod reports;
 pub mod tasks;
