@@ -1,4 +1,4 @@
-// One temporary browser context. The model never supplies JavaScript or selectors.
+// One guarded page in an ephemeral context or an explicitly unlocked, dedicated profile.
 import chromium from '@sparticuz/chromium'
 import { chromium as engine } from 'playwright-core'
 import { createInterface } from 'node:readline'
@@ -8,8 +8,7 @@ import { browserProtocol } from './browser-agent.mjs'
 const origin = process.argv[2] || ''
 const pin = process.argv[3] || ''
 const { allowed, args: networkArgs } = browserNetwork(origin, pin)
-const browser = await engine.launch({
-  executablePath: await chromium.executablePath(),
+const launch = {
   args: [
     '--disable-gpu',
     '--disable-dev-shm-usage',
@@ -20,19 +19,41 @@ const browser = await engine.launch({
     '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
     ...networkArgs,
   ],
-})
-const ctx = await browser.newContext({ acceptDownloads: false, serviceWorkers: 'block', permissions: [] })
-const page = await ctx.newPage()
-ctx.on('page', (p) => {
-  if (p !== page) p.close().catch(() => {})
-})
-page.on('dialog', (d) => d.dismiss())
-page.setDefaultTimeout(5000)
-await ctx.route('**/*', (r) => (allowed(r.request().url()) ? r.continue() : r.abort()))
-await ctx.routeWebSocket('**/*', (s) => s.close())
-// A local surface for the first approved inspect, fill and click. Opening a
-// site still requires an explicit command, even when an origin is paired.
-await page.setContent(`<!doctype html><html lang="en"><title>Ratchet · Chromium</title>
+}
+
+const flags = process.argv.slice(4)
+const persistent = flags.includes('--profile')
+
+async function openSession(lines) {
+  const options = { ...launch, executablePath: await chromium.executablePath() }
+  if (persistent) {
+    // Bootstrap is a single private message before the broker is paired. It
+    // cannot be sent as a page action or replayed after the ready handshake.
+    if (!origin || flags.includes('--checkpoint')) throw Error()
+    const { startProfile } = await import('./browser-profile.mjs')
+    const first = await lines.next()
+    if (first.done || first.value.length > 23 * 1024 * 1024) throw Error()
+    return startProfile(engine, options, origin, JSON.parse(first.value))
+  }
+  const browser = await engine.launch(options)
+  const context = await browser.newContext({ acceptDownloads: false, serviceWorkers: 'block', permissions: [] })
+  return { context, close: () => browser.close() }
+}
+
+async function prepare(ctx) {
+  await ctx.route('**/*', (r) => (allowed(r.request().url()) ? r.continue() : r.abort()))
+  await ctx.routeWebSocket('**/*', (s) => s.close())
+  const initial = ctx.pages()
+  const page = await ctx.newPage()
+  for (const extra of initial) await extra.close()
+  ctx.on('page', (p) => {
+    if (p !== page) p.close().catch(() => {})
+  })
+  page.on('dialog', (d) => d.dismiss())
+  page.setDefaultTimeout(5000)
+  // A local surface for the first approved inspect, fill and click. Opening a
+  // site still requires an explicit command, even when an origin is paired.
+  await page.setContent(`<!doctype html><html lang="en"><title>Ratchet · Chromium</title>
 <style>
   * { box-sizing: border-box }
   body { margin: 0; min-height: 100vh; display: grid; place-items: center; color: #242323;
@@ -60,11 +81,11 @@ await page.setContent(`<!doctype html><html lang="en"><title>Ratchet · Chromium
 <label for="note">Note</label><div><input id="note" autocomplete="off">
 <button onclick="document.querySelector('p').textContent=document.querySelector('input').value">Show</button></div>
 <p aria-live="polite"></p></main></html>`)
-const flags = process.argv.slice(4)
-const dispatch = browserProtocol(page, allowed, flags.includes('--checkpoint') ? origin : '')
+  return page
+}
 
 // Only the opt-in local viewer reads stderr. The broker owns stdout.
-function watchPage() {
+function watchPage(page) {
   const prefix = 'RATCHET_FRAME '
   const maxBytes = 3 * Math.floor((524288 - prefix.length - 1) / 4)
   const fields = page.locator(
@@ -102,16 +123,39 @@ function watchPage() {
   return stop
 }
 
-console.log('ready')
-const stopWatching = flags.includes('--watch') ? watchPage() : undefined
-for await (const line of createInterface({ input: process.stdin })) {
+async function run() {
+  const input = createInterface({ input: process.stdin, crlfDelay: Infinity })
+  const lines = input[Symbol.asyncIterator]()
+  const session = await openSession(lines)
+  let stopWatching
+  let save = false
   try {
-    console.log(JSON.stringify(await dispatch(JSON.parse(line))))
-  } catch {
-    console.log(
-      JSON.stringify({ text: 'Action unavailable. Check the allowed origin and element IDs.' }),
-    )
+    const page = await prepare(session.context)
+    const dispatch = browserProtocol(page, allowed, flags.includes('--checkpoint') ? origin : '')
+    console.log('ready')
+    if (flags.includes('--watch')) stopWatching = watchPage(page)
+    for await (const line of lines) {
+      let request
+      try {
+        request = JSON.parse(line)
+      } catch {
+        console.log(JSON.stringify({ text: 'Invalid browser action.' }))
+        continue
+      }
+      if (persistent && request?.profile === 'save-exit' && Object.keys(request).length === 1) {
+        save = true
+        break
+      }
+      console.log(JSON.stringify(await dispatch(request)))
+    }
+  } finally {
+    stopWatching?.()
+    input.close()
+    const sealed = await session.close(save)
+    if (save && sealed) console.log(JSON.stringify({ sealed }))
   }
 }
-stopWatching?.()
-await browser.close()
+
+// Never echo bootstrap material, browser diagnostics, filesystem paths or page
+// content on a failed open/close. The host checks both ready and the exit code.
+run().catch(() => process.exit(1))
