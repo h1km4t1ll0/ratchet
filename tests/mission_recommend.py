@@ -114,7 +114,9 @@ class Recommend(Soak):
                 self.api("chat", id=name, input="I like " + name + ".", radarOwner=owner)
 
         def vote(card, value):
-            edit("inbox", "vote", id=card["id"], vote=value)
+            # Votes are one-shot writes on a card, independent of concurrent
+            # inbox deliveries. Settings edits require the collection revision.
+            self.api("inbox", action="vote", expected=owner, id=card["id"], vote=value)
 
         def expect(cards, topic, key):
             card = cards[topic]
