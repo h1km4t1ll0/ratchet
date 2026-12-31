@@ -1088,5 +1088,7 @@
   "Run this command on the computer hosting Ratchet.": "Kör kommandot på datorn där Ratchet körs.",
   "Enter your OAuth app details in the terminal. Review access in the browser.": "Ange uppgifterna för din OAuth-app i terminalen. Granska behörigheterna i webbläsaren.",
   "Approve the source and start sync. Then check for the first update here.": "Godkänn källan och starta synkroniseringen. Kontrollera sedan den första uppdateringen här.",
-  "No new connection yet.": "Ingen ny anslutning ännu."
+  "No new connection yet.": "Ingen ny anslutning ännu.",
+  "Google grants access to metadata across Drive. Ratchet syncs only the folder you choose.": "Google ger åtkomst till metadata i hela Drive. Ratchet synkroniserar bara mappen du väljer.",
+  "Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.": "Google ger åtkomst till din kalenderlista och händelser i kalendrar som du äger. Ratchet synkroniserar en kalender."
 }

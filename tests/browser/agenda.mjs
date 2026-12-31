@@ -282,16 +282,29 @@ export async function checkAgenda(page) {
     await fits(modal)
     const previous = writes().length
     await button('add-source').click()
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        writes: [], async writeText(text) { this.writes.push(text) },
+      } })
+    })
     for (const service of ['calendar', 'drive', 'github', 'manual']) {
       await modal.locator('[data-service="' + service + '"]').click()
       const command = './ratchet personal sync ' + (service === 'manual' ? 'setup' : 'connect ' + service)
       assert.equal(await modal.locator('.agenda-help').textContent(), command)
       assert.ok(await modal.getByRole('button', { name: 'Copy command' }).isVisible())
+      await button('copy-command').click()
+      assert.equal(await page.evaluate(() => navigator.clipboard.writes.at(-1)), command)
+      if (service === 'drive') assert.match(await modal.innerText(), /metadata across Drive/)
+      if (service === 'calendar') assert.match(await modal.innerText(), /events on calendars you own/)
       assert.equal(await modal.locator('input').count(), 0)
       await fits(modal)
       await button('pick-source').click()
     }
     await modal.locator('[data-service=calendar]').click()
+    await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw Error('Denied') } })
+    await button('copy-command').click()
+    assert.equal(await page.evaluate(() => window.getSelection()?.toString()), './ratchet personal sync connect calendar')
+    await page.evaluate(() => { delete navigator.clipboard })
     await button('check-source').click()
     await modal.getByText('No new connection yet.').waitFor()
     assert.equal(writes().length, previous)

@@ -1088,5 +1088,7 @@
   "Run this command on the computer hosting Ratchet.": "यह कमांड उस कंप्यूटर पर चलाएँ जहाँ Ratchet चल रहा है।",
   "Enter your OAuth app details in the terminal. Review access in the browser.": "टर्मिनल में अपने OAuth ऐप की जानकारी दर्ज करें। ब्राउज़र में अनुमतियाँ जाँचें।",
   "Approve the source and start sync. Then check for the first update here.": "स्रोत को मंज़ूरी दें और सिंक शुरू करें। फिर यहाँ पहला अपडेट जाँचें।",
-  "No new connection yet.": "अभी कोई नया कनेक्शन नहीं है।"
+  "No new connection yet.": "अभी कोई नया कनेक्शन नहीं है।",
+  "Google grants access to metadata across Drive. Ratchet syncs only the folder you choose.": "Google पूरे Drive के मेटाडेटा का ऐक्सेस देता है। Ratchet केवल आपका चुना हुआ फ़ोल्डर सिंक करता है।",
+  "Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.": "Google आपकी कैलेंडर सूची और आपके स्वामित्व वाले कैलेंडर के इवेंट का ऐक्सेस देता है। Ratchet एक कैलेंडर सिंक करता है।"
 }

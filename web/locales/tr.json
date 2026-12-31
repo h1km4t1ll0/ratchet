@@ -1088,5 +1088,7 @@
   "Run this command on the computer hosting Ratchet.": "Bu komutu Ratchet çalıştıran bilgisayarda yürütün.",
   "Enter your OAuth app details in the terminal. Review access in the browser.": "Terminalde OAuth uygulamanızın bilgilerini girin. Tarayıcıda izinleri gözden geçirin.",
   "Approve the source and start sync. Then check for the first update here.": "Kaynağı onaylayıp eşitlemeyi başlatın. Ardından ilk güncellemeyi burada kontrol edin.",
-  "No new connection yet.": "Henüz yeni bağlantı yok."
+  "No new connection yet.": "Henüz yeni bağlantı yok.",
+  "Google grants access to metadata across Drive. Ratchet syncs only the folder you choose.": "Google, Drive genelindeki meta verilere erişim verir. Ratchet yalnızca seçtiğiniz klasörü eşitler.",
+  "Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.": "Google, takvim listenize ve sahibi olduğunuz takvimlerdeki etkinliklere erişim verir. Ratchet bir takvimi eşitler."
 }

@@ -1,5 +1,5 @@
 import { icon } from '../art.js'
-import { date, h, ib } from '../controls.js'
+import { date, h } from '../controls.js'
 import { required } from '../dom.js'
 import { tr } from '../i18n.js'
 import type { Agenda, SyncSource } from '../types.js'
@@ -55,11 +55,15 @@ export function connections(sources: SyncSource[]) {
 
 function guide(id: Service) {
   const command = id === 'manual' ? 'setup' : 'connect ' + id
+  const scope = id === 'drive' ? tr('Google grants access to metadata across Drive. Ratchet syncs only the folder you choose.') :
+    id === 'calendar' ? tr('Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.') : ''
   return `<div class="sync-title">${badge(id)}<div>
     <strong>${h(serviceName(id))}</strong><small>${h(services[id][2]())}</small></div></div>
+    ${scope ? `<p class="agenda-hint">${h(scope)}</p>` : ''}
     <p>${h(tr('Run this command on the computer hosting Ratchet.'))}</p>
     <section class="snippet"><div class="row"><small class="grow">${h(tr('Terminal'))}</small>
-      ${ib('snippet', 'copy', tr('Copy command'))}</div><pre class="agenda-help">./ratchet personal sync ${command}</pre></section>
+      <button type="button" class="icon" data-agenda="copy-command" aria-label="${h(tr('Copy command'))}">
+        ${icon('copy', 16)}</button></div><pre class="agenda-help">./ratchet personal sync ${command}</pre></section>
     ${id === 'manual' ? '' : `<p>${h(tr('Enter your OAuth app details in the terminal. Review access in the browser.'))}</p>`}
     <p>${h(tr('Approve the source and start sync. Then check for the first update here.'))}</p>
     <div role="status"></div>
@@ -84,6 +88,23 @@ export function bindConnections(app: Workspace, box: HTMLElement, initial: Agend
     box.innerHTML = body
     app.modal.scrollTop = 0
     box.querySelector<HTMLElement>('input,button')?.focus({ preventScroll: true })
+  }
+  async function copyCommand() {
+    const seq = serial
+    const command = required('.agenda-help', box)
+    const status = required('[role=status]', box)
+    try {
+      await navigator.clipboard.writeText(command.textContent!)
+      if (alive() && seq === serial) status.textContent = tr('Copied')
+    } catch {
+      if (!alive() || seq !== serial) return
+      const range = document.createRange()
+      range.selectNodeContents(command)
+      const selection = window.getSelection()
+      selection?.removeAllRanges()
+      selection?.addRange(range)
+      status.textContent = tr('Copy the selected result manually.')
+    }
   }
   async function check() {
     const progress = required('[role=status]', box)
@@ -145,6 +166,7 @@ export function bindConnections(app: Workspace, box: HTMLElement, initial: Agend
     const sources = snapshot.connections || []
     if (key === 'cancel') close()
     else if (key === 'link') mail()
+    else if (key === 'copy-command' && selected) void copyCommand()
     else if (key === 'check-source') void check()
     else if (key === 'pick-source' || key === 'add-source') {
       selected = undefined

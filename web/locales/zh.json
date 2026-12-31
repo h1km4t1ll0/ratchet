@@ -1088,5 +1088,7 @@
   "Run this command on the computer hosting Ratchet.": "在运行 Ratchet 的计算机上执行这条命令。",
   "Enter your OAuth app details in the terminal. Review access in the browser.": "在终端输入 OAuth 应用信息，在浏览器中检查授权范围。",
   "Approve the source and start sync. Then check for the first update here.": "批准数据源并启动同步，然后在此检查首次更新。",
-  "No new connection yet.": "尚未发现新连接。"
+  "No new connection yet.": "尚未发现新连接。",
+  "Google grants access to metadata across Drive. Ratchet syncs only the folder you choose.": "Google 授予访问整个云端硬盘元数据的权限。Ratchet 只同步你选择的文件夹。",
+  "Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.": "Google 授予访问日历列表及你拥有的日历中日程的权限。Ratchet 只同步一个日历。"
 }

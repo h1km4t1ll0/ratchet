@@ -1088,5 +1088,7 @@
   "Run this command on the computer hosting Ratchet.": "Spusťte tento příkaz na počítači, kde běží Ratchet.",
   "Enter your OAuth app details in the terminal. Review access in the browser.": "V terminálu zadejte údaje aplikace OAuth. V prohlížeči zkontrolujte oprávnění.",
   "Approve the source and start sync. Then check for the first update here.": "Schvalte zdroj a spusťte synchronizaci. Pak zde zkontrolujte první aktualizaci.",
-  "No new connection yet.": "Nové připojení zatím není k dispozici."
+  "No new connection yet.": "Nové připojení zatím není k dispozici.",
+  "Google grants access to metadata across Drive. Ratchet syncs only the folder you choose.": "Google udělí přístup k metadatům celého Disku. Ratchet synchronizuje jen vybranou složku.",
+  "Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.": "Google udělí přístup k seznamu kalendářů a událostem v kalendářích, které vlastníte. Ratchet synchronizuje jeden kalendář."
 }

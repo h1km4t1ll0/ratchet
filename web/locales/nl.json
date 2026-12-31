@@ -1088,5 +1088,7 @@
   "Run this command on the computer hosting Ratchet.": "Voer deze opdracht uit op de computer waarop Ratchet draait.",
   "Enter your OAuth app details in the terminal. Review access in the browser.": "Voer de gegevens van je OAuth-app in de terminal in. Controleer de rechten in de browser.",
   "Approve the source and start sync. Then check for the first update here.": "Keur de bron goed en start de synchronisatie. Controleer hier dan de eerste update.",
-  "No new connection yet.": "Nog geen nieuwe verbinding."
+  "No new connection yet.": "Nog geen nieuwe verbinding.",
+  "Google grants access to metadata across Drive. Ratchet syncs only the folder you choose.": "Google geeft toegang tot metadata in heel Drive. Ratchet synchroniseert alleen de gekozen map.",
+  "Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.": "Google geeft toegang tot je agendalijst en afspraken in agenda’s waarvan je eigenaar bent. Ratchet synchroniseert één agenda."
 }

@@ -1088,5 +1088,7 @@
   "Run this command on the computer hosting Ratchet.": "Führe diesen Befehl auf dem Rechner aus, auf dem Ratchet läuft.",
   "Enter your OAuth app details in the terminal. Review access in the browser.": "Gib die Daten deiner OAuth-App im Terminal ein. Prüfe die Zugriffsrechte im Browser.",
   "Approve the source and start sync. Then check for the first update here.": "Bestätige die Quelle und starte die Synchronisierung. Prüfe dann hier die erste Aktualisierung.",
-  "No new connection yet.": "Noch keine neue Verbindung."
+  "No new connection yet.": "Noch keine neue Verbindung.",
+  "Google grants access to metadata across Drive. Ratchet syncs only the folder you choose.": "Google gewährt Zugriff auf die Metadaten in ganz Drive. Ratchet synchronisiert nur den gewählten Ordner.",
+  "Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.": "Google gewährt Zugriff auf deine Kalenderliste und Termine in deinen eigenen Kalendern. Ratchet synchronisiert einen Kalender."
 }
