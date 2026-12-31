@@ -21,6 +21,7 @@ fn ignored(word: &str) -> bool {
 // Restrict English to regular plurals. Avoid deriving verbs by truncation
 // (building, billing) and singulars from analysis, status or business.
 fn english(word: &str) -> String {
+    if !word.ends_with('s') { return word.to_string(); }
     if let Some(base) = word.strip_suffix("ies") {
         if base.len() >= 3 && !matches!(word, "series" | "species" | "movies" | "cookies" | "brownies") {
             return format!("{base}y");
@@ -31,7 +32,7 @@ fn english(word: &str) -> String {
             return word.strip_suffix("es").unwrap_or(word).to_string();
         }
     }
-    if word.len() >= 5 && word.ends_with('s') &&
+    if word.len() >= 5 &&
         !["ss", "us", "is", "ics", "ews", "ous"].iter().any(|ending| word.ends_with(*ending)) &&
         !matches!(word, "series" | "species" | "kubernetes" | "redis" | "postgres") {
         return word.strip_suffix('s').unwrap_or(word).to_string();
@@ -44,7 +45,7 @@ fn english(word: &str) -> String {
 fn russian(word: &str) -> &str {
     for ending in ["ий", "ие", "их", "им"] {
         if let Some(base) = word.strip_suffix(ending) {
-            if base.chars().count() >= 4 && (base.ends_with("ск") || base.ends_with("цк")) {
+            if base.chars().count() >= 4 && adjective_base(base) {
                 return base;
             }
         }
@@ -70,13 +71,17 @@ pub fn family(word: &str) -> String {
         if !word.contains(['a', 'e', 'i', 'o', 'u', 'y']) { return String::new(); }
         english(word)
     } else if word.chars().all(|c| matches!(c, 'а'..='я' | 'ё')) {
-        let folded = word.replace('ё', "е");
-        let base = russian(&folded);
+        let folded;
+        let normalized = if word.contains('ё') {
+            folded = word.replace('ё', "е");
+            folded.as_str()
+        } else { word };
+        let base = russian(normalized);
         if matches!(base, "парол" | "болезн" | "деньг" | "лекарств" | "анализ" | "зарплат" |
             "налог" | "ипотек" | "здоров" | "лечени" | "медицинск") { return String::new(); }
         base.to_string()
     } else { return String::new(); };
-    if ignored(&stem) || stem.chars().all(|c| stem.starts_with(c)) { return String::new(); }
+    if (stem != word && ignored(&stem)) || stem.chars().all(|c| stem.starts_with(c)) { return String::new(); }
     for prefix in ["http", "www", "password", "passcode", "secret", "apikey", "accesskey",
         "authtoken", "token", "bearer", "private", "парол", "логин", "секрет", "токен"] {
         if stem.starts_with(prefix) { return String::new(); }
@@ -84,25 +89,20 @@ pub fn family(word: &str) -> String {
     stem
 }
 
-// These are speculative dictionary probes. The caller must verify the
-// family of a hit. Misses need no further processing.
-pub fn probes(word: &str, stem: &str) -> Vec<String> {
-    let mut result = Vec::new();
-    if stem.is_empty() { return result; }
-    if stem != word { result.push(stem.to_string()); }
-    if stem.is_ascii() {
-        let plural = if let Some(base) = stem.strip_suffix('y') {
-            if base.ends_with(['a', 'e', 'i', 'o', 'u']) { format!("{stem}s") }
-            else { format!("{base}ies") }
-        } else if stem.ends_with(['s', 'x', 'z']) || stem.ends_with("ch") || stem.ends_with("sh") {
-            format!("{stem}es")
-        } else { format!("{stem}s") };
-        if plural != word { result.push(plural); }
-    } else {
-        for suffix in ["а", "ы", "и", "я", "е", "о", "ь", "й", "ый", "ий", "ие"] {
-            let probe = format!("{stem}{suffix}");
-            if probe != word { result.push(probe); }
-        }
-    }
-    result
+// English has one speculative plural. The caller must check that any
+// dictionary hit belongs to the same family.
+pub fn plural(stem: &str) -> String {
+    if let Some(base) = stem.strip_suffix('y') {
+        if base.ends_with(['a', 'e', 'i', 'o', 'u']) { format!("{stem}s") }
+        else { format!("{base}ies") }
+    } else if stem.ends_with(['s', 'x', 'z']) || stem.ends_with("ch") || stem.ends_with("sh") {
+        format!("{stem}es")
+    } else { format!("{stem}s") }
+}
+
+pub const ENDINGS: [&str; 11] = ["а", "ы", "и", "я", "е", "о", "ь", "й", "ый", "ий", "ие"];
+
+// Only these adjective bases lose the full -ий or -ие ending.
+pub fn adjective_base(base: &str) -> bool {
+    base.ends_with("ск") || base.ends_with("цк")
 }

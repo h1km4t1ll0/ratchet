@@ -108,25 +108,52 @@ fn add<'a>(values: &mut Vec<&'a str>, value: &'a str, limit: usize) {
     if !value.is_empty() && values.len() < limit && !values.contains(&value) { values.push(value); }
 }
 
-// Probe inflections only after an exact miss. A generated form must
-// already exist in the vocabulary. Never use a substring as a synonym.
-fn labels(word: &str, family: &str) -> (&'static str, &'static str, &'static str) {
+// Keep literal eligibility from the first lookup. Generated forms and
+// phrase-only entries can supply a concept but never a literal key.
+fn lookup(word: &str) -> (&'static str, &'static str, &'static str, bool) {
     let (domain, facet) = sense(word);
     let mut format = editorial(word);
+    let literal = !facet.is_empty() || !format.is_empty();
     if format.is_empty() { format = phrases::format("", word); }
-    if !domain.is_empty() || !facet.is_empty() || !format.is_empty() {
-        return (domain, facet, format);
+    (domain, facet, format, literal)
+}
+
+fn probe(form: &str, family: &str) -> Option<(&'static str, &'static str, &'static str, bool)> {
+    let (domain, facet, format, _) = lookup(form);
+    if (!domain.is_empty() || !facet.is_empty() || !format.is_empty()) &&
+        morphology::family(form) == family {
+        return Some((domain, facet, format, false));
     }
-    for form in morphology::probes(word, family) {
-        let (domain, facet) = sense(&form);
-        let mut format = editorial(&form);
-        if format.is_empty() { format = phrases::format("", &form); }
-        if (!domain.is_empty() || !facet.is_empty() || !format.is_empty()) &&
-            morphology::family(&form) == family {
-            return (domain, facet, format);
+    None
+}
+
+// Try a stem before generating its inflections. Stop at the first
+// verified hit and reuse one buffer for the remaining case endings.
+fn labels(word: &str, family: &str) -> (&'static str, &'static str, &'static str, bool) {
+    let exact = lookup(word);
+    if family.is_empty() || !exact.0.is_empty() || !exact.1.is_empty() || !exact.2.is_empty() {
+        return exact;
+    }
+    if family != word {
+        if let Some(hit) = probe(family, family) { return hit; }
+    }
+    if family.is_ascii() {
+        let plural = morphology::plural(family);
+        if plural != word {
+            if let Some(hit) = probe(&plural, family) { return hit; }
+        }
+    } else {
+        let mut form = String::new();
+        for suffix in morphology::ENDINGS {
+            if matches!(suffix, "ий" | "ие") && !morphology::adjective_base(family) { continue; }
+            form.clear();
+            form.push_str(family);
+            form.push_str(suffix);
+            if form == word { continue; }
+            if let Some(hit) = probe(&form, family) { return hit; }
         }
     }
-    ("", "", "")
+    exact
 }
 
 #[derive(Drop)]
@@ -148,7 +175,7 @@ pub fn topic(query: &str) -> Topic {
     for word in phrase.split_whitespace() {
         if previous == "machine" && word == "learning" { add(&mut domains, "ai", 2); }
         let family = morphology::family(word);
-        let (domain, facet, format) = labels(word, &family);
+        let (domain, facet, format, _) = labels(word, &family);
         add(&mut domains, domain, 2);
         add(&mut requested, facet, 32);
         add(&mut requested, format, 32);
@@ -184,8 +211,7 @@ fn qualified(previous: &str, word: &str) -> &'static str {
     }
 }
 
-fn starts_phrase(first: &str, second: &str) -> bool {
-    let format = qualified(first, second);
+fn paired(format: &str, second: &str) -> bool {
     !format.is_empty() && qualified("", second) != format
 }
 
@@ -196,7 +222,7 @@ pub fn components(title: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut prior = "";
     for word in text.split_whitespace() {
-        if !prior.is_empty() && starts_phrase(prior, word) {
+        if !prior.is_empty() && paired(qualified(prior, word), word) {
             words.push(prior.to_string());
             words.push(word.to_string());
         }
@@ -223,19 +249,30 @@ pub fn describe(topic: &Topic, site: &str, title: &str, adaptive: bool) -> Descr
     let mut rephrased = false;
     let mut additional = false;
     let tokens: Vec<&str> = title.split_whitespace().take(40).collect();
+    let query: Vec<&str> = topic.phrase.split_whitespace().collect();
+    // Resolve each adjacent pair once. Carry the label past skipped
+    // words so an overlapping pair has the same precedence as before.
+    let mut pending = "";
     for (index, &word) in tokens.iter().enumerate() {
-        let prior = if index > 0 { tokens[index - 1] } else { "" };
-        if index + 1 < tokens.len() && starts_phrase(word, tokens[index + 1]) { continue; }
-        if topic.phrase.split_whitespace().any(|q| q == word) || ambiguity::excluded(word) {
+        let phrase = if index == 0 { qualified("", word) } else { pending };
+        if index + 1 < tokens.len() {
+            let next = tokens[index + 1];
+            pending = qualified(word, next);
+            if paired(pending, next) { continue; }
+        }
+        if query.contains(&word) || ambiguity::excluded(word) {
             boundary(&mut result.families);
             continue;
         }
         let family = morphology::family(word);
-        let (domain, facet, single) = labels(word, &family);
-        let phrase = qualified(prior, word);
+        if topic.roots.contains(&family) {
+            rephrased = true;
+            boundary(&mut result.families);
+            continue;
+        }
+        let (domain, facet, single, literal) = labels(word, &family);
         let format = if phrase.is_empty() { single } else { phrase };
-        if topic.roots.contains(&family) { rephrased = true; }
-        if topic.roots.contains(&family) || topic.requested.contains(&facet) || topic.requested.contains(&format) {
+        if topic.requested.contains(&facet) || topic.requested.contains(&format) {
             boundary(&mut result.families);
             continue;
         }
@@ -245,7 +282,7 @@ pub fn describe(topic: &Topic, site: &str, title: &str, adaptive: bool) -> Descr
         add(&mut formats, format, 3);
         // Keep only existing literal dictionary entries as global keys.
         // Generated variants and multi-word formats never license literals.
-        if !sense(word).1.is_empty() || (!editorial(word).is_empty() && phrase.is_empty()) {
+        if literal && (!facet.is_empty() || phrase.is_empty()) {
             add(&mut terms, word, 4);
         }
         if collect && result.families.len() < 12 {
