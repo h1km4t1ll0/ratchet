@@ -65,4 +65,12 @@ def run(program, request, vote, evaluate):
     assert 0 < boundary["ranking"]["context"] < fresh["ranking"]["context"]
     assert repeated["ranking"] == fresh["ranking"]
     assert all(ambiguous["ranking"][name] == 0 for name in ("pairwise", "context", "explore"))
+    # A generic domain coordinate must not inherit the entire reward
+    # of a one-off title, making an unmatched headline equally attractive.
+    for domain in ("rust", "photography", "садоводство"):
+        for direction in (1, -1):
+            order = ["events", "kilnworks"] if direction > 0 else ["kilnworks", "events"]
+            only = request(domain, order, [vote(domain, "kilnwork", direction)])
+            row, = results([only])
+            assert row["title"] == f"{domain} {order[1]}", row
     print("PASS  sparse same-watch inflections, ambiguity, conflict, recency and deletion")

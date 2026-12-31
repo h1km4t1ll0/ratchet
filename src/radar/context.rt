@@ -30,6 +30,12 @@ pub fn fit(enabled: bool, query: &str, mut examples: Vec<learning::Example>) -> 
     for row in &mut examples {
         vocabulary.extend(&row.families, &mut row.keys);
         local.extend(&row.families, &mut row.keys);
+        // A single, distinctive word supports that word alone. Copying its
+        // full reward onto the topic and publisher would give an unrelated
+        // headline exactly the same prediction. Lexical priors still apply.
+        if row.keys.last().is_some_and(|key| key.starts_with("local:")) {
+            row.keys.retain(|key| !key.starts_with("topic:") && !key.starts_with("site:"));
+        }
     }
     examples.retain(|row| !row.keys.is_empty());
     Context {
