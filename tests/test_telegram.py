@@ -52,7 +52,8 @@ class Bot:
         self.sent.append(body)
         if self.failure:
             raise self.failure
-        return {"chat": CHAT, "date": self.date, "from": SENDER, "message_id": 100 + len(self.sent)}
+        return {"chat": CHAT, "date": self.date, "from": SENDER, "message_id": 100 + len(self.sent),
+                "text": body["text"]}
 
 
 class TestBridge(unittest.TestCase):

@@ -2,7 +2,8 @@
 
 from itertools import permutations
 
-from test_telegram import callback, card, command
+from runtime.telegram.transport import Backoff, Unavailable
+from test_telegram import NOW, callback, card, command
 from test_telegram_replies import ReplyFixture, reply
 
 
@@ -59,4 +60,72 @@ class ControlBatch(ReplyFixture):
         self.notice("Alerts paused.", callback(self.useful, 2), resume, command("/pause", 4))
         self.account.vote.assert_called_once_with(self.cards[0]["id"], 1)
         self.notice("Replies on.", command("/status", 5), dict(resume, update_id=6), command("/status", 7))
+        self.assertTrue(self.session.paused)
+
+    def test_future_resume_cannot_become_valid_after_rating_backoff(self):
+        original = self.bot.call
+
+        def limited(method, **body):
+            if method == "answerCallbackQuery":
+                raise Backoff(16)
+            return original(method, **body)
+
+        self.bot.call = limited
+        pause = command("/pause", 3)
+        resume = command("/resume", 4, date=NOW + 16)
+        with self.assertRaises(Backoff):
+            self.poll(callback(self.useful, 2), pause, resume)
+        self.assertTrue(self.session.paused)
+        self.clock = self.bot.date = NOW + 16
+        self.poll(pause, resume)
+        self.assertTrue(self.session.paused)
+
+    def test_retry_ignored_while_paused_cannot_release_a_later_uncertain_title(self):
+        self.notice("Alerts paused.", command("/pause", 2))
+        retry = command("/retry", 3, date=NOW + 6)
+        self.poll(retry)
+        self.clock = self.bot.date = NOW + 1
+        self.notice("Alerts active.", command("/resume", 4, date=self.clock))
+        self.clock = self.bot.date = NOW + 2
+        self.cards.append(card(2, title="New title", created=self.clock * 1000))
+        self.bot.failure = Unavailable()
+        self.poll()
+        self.assertIn("New title", self.bot.sent[-1]["text"])
+        self.bot.failure = None
+        before = len(self.bot.sent)
+        self.poll(dict(retry, update_id=5))
+        self.assertEqual(len(self.bot.sent), before)
+        self.poll(command("/retry", 6, date=self.clock))
+        self.assertEqual(len(self.bot.sent), before + 1)
+        self.assertIn("New title", self.bot.sent[-1]["text"])
+
+    def test_interrupted_button_cannot_repeat_a_write_under_another_update_id(self):
+        original = self.bot.call
+
+        def limited(method, **body):
+            if method == "answerCallbackQuery":
+                raise Backoff(10)
+            return original(method, **body)
+
+        self.account.vote.side_effect = Unavailable()
+        self.bot.call = limited
+        button = callback(self.useful, 2)
+        pause = command("/pause", 3)
+        with self.assertRaises(Backoff):
+            self.poll(button, pause)
+        self.bot.call = original
+        self.clock = self.bot.date = NOW + 10
+        self.poll(pause, dict(button, update_id=4))
+        self.assertTrue(self.session.paused)
+        self.account.vote.assert_called_once()
+        self.account.vote.side_effect = None
+        self.poll(callback(self.useful, 5))
+        self.assertEqual(self.account.vote.call_count, 2)
+
+    def test_unpaired_resume_cannot_reappear_after_link_in_the_same_second(self):
+        self.start(enabled=False)
+        old = command("/resume", 1, message_id=501)
+        self.poll(old, command("/link " + self.session.code, 2), command("/pause", 3))
+        self.assertTrue(self.session.paused)
+        self.poll(dict(old, update_id=4))
         self.assertTrue(self.session.paused)

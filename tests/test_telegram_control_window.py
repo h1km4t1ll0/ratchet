@@ -52,6 +52,53 @@ class ControlWindow(ReplyFixture):
         for field in ("title", "url", "id", "query", "source"):
             self.assertNotIn(row[field], str(self.bot.sent))
 
+    def test_newer_update_cannot_resume_with_a_command_sent_before_pause(self):
+        self.link()
+        self.advance(5)
+        self.poll(command("/pause", 2, date=self.clock))
+        self.poll(command("/resume", 3, date=self.clock - 1))
+        self.assertTrue(self.session.paused)
+        self.assertEqual(len(self.bot.sent), 2)
+
+    def test_resume_expires_during_read_before_any_notice(self):
+        self.pause()
+        self.advance(125)
+
+        def slow_read():
+            self.advance(2)
+            return self.cards
+
+        self.account.read.reset_mock()
+        self.account.read.side_effect = slow_read
+        self.poll(command("/resume", 3, date=self.clock - 119))
+        self.account.read.assert_called_once()
+        self.assertTrue(self.session.paused)
+        self.assertEqual(len(self.bot.sent), 2)
+
+    def test_resume_expires_waiting_for_notice_ack_and_warns_locally(self):
+        self.pause()
+        self.advance(125)
+        row = card(1)
+        self.cards.append(row)
+        self.session.report.reset_mock()
+        original = self.bot.call
+
+        def slow_ack(method, **body):
+            ack = original(method, **body)
+            if method == "sendMessage":
+                self.advance(2)
+            return ack
+
+        self.bot.call = slow_ack
+        self.poll(command("/resume", 3, date=self.clock - 119))
+        self.assertEqual(len(self.bot.sent), 3)
+        self.assertTrue(self.session.paused)
+        self.session.report.assert_called_once()
+        warning = self.session.report.call_args.args[0]
+        self.assertIn("/status", warning)
+        for field in ("title", "url", "id", "query", "source"):
+            self.assertNotIn(row[field], warning)
+
     def assert_revoked(self, *updates):
         before = len(self.bot.sent)
         self.account.read.reset_mock()
@@ -64,6 +111,10 @@ class ControlWindow(ReplyFixture):
     def test_paused_poll_still_detects_revocation(self):
         self.pause()
         self.assert_revoked()
+
+    def test_full_paused_poll_still_detects_revocation(self):
+        self.pause()
+        self.assert_revoked(*(command("unrelated", seq) for seq in range(3, 53)))
 
     def test_pause_checks_owner_before_notice(self):
         self.link()

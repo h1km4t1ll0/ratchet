@@ -16,12 +16,11 @@ def reply(question="why", seq=2, message_id=103, **target):
 
 
 class ReplyBot(Bot):
-    """Include the text Telegram returns and give each outgoing message a unique ID."""
+    """Model protected content, the inline keyboard and Telegram reply receipts."""
 
     def call(self, method, **body):
         result = super().call(method, **body)
         if method == "sendMessage":
-            result["text"] = body["text"]
             result["has_protected_content"] = True
             if "reply_markup" in body:
                 result["reply_markup"] = body["reply_markup"]
