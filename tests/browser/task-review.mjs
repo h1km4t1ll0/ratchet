@@ -1,6 +1,36 @@
 import assert from 'node:assert/strict'
 import { base, state, checkpoint } from './fixture.mjs'
 
+async function checkResumeCards(page) {
+  const failures = await page.evaluate(async () => {
+    const { taskCard } = await import('/chat/tasks.js')
+    const { tr } = await import('/i18n.js')
+    const task = { id: 'check', runId: 'a'.repeat(32), prompt: 'Check the source', status: 'interrupted',
+      completed: 2, phases: 3, updated: 1, error: '', callLimit: 6, callsUsed: 3 }
+    const approved = { ...task, reviewState: 'approved', reviewKey: 'b'.repeat(32),
+      reviewNote: 'Both sources agree.', repairs: 0, callsUsed: 6 }
+    const publication = tr('Resume posts the saved answer without calling the model.')
+    const card = document.createElement('template')
+    const failures = []
+    function check(name, checkpoint, resume = false, publish = false) {
+      card.innerHTML = taskCard(checkpoint, new Map())
+      const button = card.content.querySelector('[data-act=taskResume]')
+      if (!!button !== resume || card.content.textContent.includes(publication) !== publish) failures.push(name)
+    }
+    check('ordinary checkpoint', task, true)
+    check('approved with no attempts left', approved, true, true)
+    check('deleted chat', { ...approved, error: 'Task chat no longer exists.' })
+    check('orphan review key', { ...task, reviewKey: approved.reviewKey })
+    check('unknown review', { ...task, reviewState: 'unknown', reviewKey: approved.reviewKey })
+    check('early approval', { ...approved, completed: 1 })
+    check('missing review key', { ...approved, reviewKey: undefined })
+    check('partial budget', { ...task, callsUsed: undefined })
+    check('invalid budget', { ...task, callsUsed: -1 })
+    return failures
+  })
+  assert.deepEqual(failures, [], 'Resume and publication guidance must agree with the checkpoint')
+}
+
 export async function checkTaskReview(page) {
   const id = 'task-review', runId = 'c'.repeat(32), prompt = 'Compare both sources'
   const model = { ...state, config: { ...state.config, steps: '1' }, task: null, busy: false,
@@ -93,6 +123,7 @@ export async function checkTaskReview(page) {
     await checkpoint(page)
     await page.goto(base + '/#/chats/' + id)
     await page.reload()
+    await checkResumeCards(page)
     await open()
     assert.ok(await review.isDisabled() && !await review.isChecked())
     await page.keyboard.press('Escape')
@@ -135,8 +166,13 @@ export async function checkTaskReview(page) {
     await reports.nth(1).waitFor()
     assert.deepEqual(requests, [{ op: 'taskStart', id, prompt, phases: 3, callLimit: 6, review: 1 }])
     await draft.fill('Private next question')
+    // Missions focuses this panel when opening a review in chat.
+    const focusedReview = await panel.elementHandle()
+    await focusedReview.evaluate(el => { el.tabIndex = -1; el.focus({ preventScroll: true }) })
     update('checking', '2', { callsUsed: 3 })
     await stage('checking').waitFor()
+    assert.ok(await focusedReview.evaluate(el => el === document.activeElement), 'A review poll must preserve focus')
+    await focusedReview.dispose()
     const firstCheck = await panel.locator('strong').innerText()
     const before = reads
     await stop.focus()

@@ -3,7 +3,8 @@ import { base, checkpoint, state } from './fixture.mjs'
 
 export async function checkTaskOutage(page) {
   const id = 'task-outage', runId = 'a'.repeat(32), prompt = 'Compare samples'
-  const running = { id, runId, prompt, status: 'running', phases: 3, completed: 1, updated: 1, error: '',
+  const running = { id, runId, prompt, status: 'running', phases: 3, completed: 1, updated: 10, error: '',
+    reviewState: 'requested', reviewKey: 'b'.repeat(32), repairs: 0,
     outline: ['First sample', 'Second sample', 'Compare'], callLimit: 5, callsUsed: 2,
     meteredCalls: 2, reportedTokens: 48, phaseUsage: [2, 0, 0].map(callsUsed =>
       ({ callsUsed, meteredCalls: callsUsed, reportedTokens: callsUsed * 24 })) }
@@ -35,7 +36,7 @@ export async function checkTaskOutage(page) {
     changes.push(req)
     if (req.op === 'taskStop') {
       model.busy = false
-      model.task = { ...running, status: 'stopped', updated: 2 }
+      model.task = { ...running, status: 'stopped', updated: 11 }
     }
     return reply(model.task)
   }
@@ -89,6 +90,9 @@ export async function checkTaskOutage(page) {
       assert.equal(await status.count(), 1)
       assert.equal(await card.getAttribute('data-status'), 'running')
       assert.equal(await card.getAttribute('data-run'), runId)
+      assert.equal(await card.locator('.task-goal').textContent(), prompt)
+      assert.equal(await card.locator('.task-review').getAttribute('data-review-state'), 'requested')
+      assert.equal(await card.locator('[data-act=taskResume]').count(), 0)
       assert.ok(await stop.isVisible() && await stop.isEnabled())
       assert.equal(await busy.count(), 1)
       assert.deepEqual(await card.locator('progress').evaluate(el => [el.value, el.max]), [1, 3])
@@ -111,6 +115,31 @@ export async function checkTaskOutage(page) {
       await warning.waitFor({ state: 'hidden' })
       await unchanged()
     }
+
+    // A successful HTTP response can still belong to an older checkpoint.
+    // These snapshots would otherwise replace Stop or expose Resume for the wrong work.
+    const poll = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    const noReview = { reviewState: undefined, reviewKey: undefined, repairs: undefined }
+    for (const snapshot of [
+      { completed: 0, outline: undefined },
+      { updated: 9, callsUsed: 1, meteredCalls: 1, reportedTokens: 24, phaseUsage: undefined },
+      { id: 'outside' },
+      { prompt: 'Different assignment' },
+      { phases: 4, outline: undefined, phaseUsage: undefined },
+      noReview,
+      { ...noReview, completed: 2, updated: 11, phaseUsage: undefined },
+    ]) {
+      fault = { status: 200, json: { data: { ...running, status: 'interrupted', ...snapshot } } }
+      await poll()
+      await warning.waitFor()
+      assert.equal(await warning.innerText(), text)
+      await unchanged()
+      fault = undefined
+      await poll()
+      await warning.waitFor({ state: 'hidden' })
+      await unchanged()
+    }
+    console.log('PASS  stale and contradictory checkpoints preserve Stop, review, reports and the draft')
 
     fault = failure
     await warning.waitFor()
@@ -149,7 +178,7 @@ export async function checkTaskOutage(page) {
     assert.equal(await draft.inputValue(), 'Question for later')
 
     // Only a successful explicit null can remove a previously running card.
-    model.task = { ...running, updated: 3 }
+    model.task = { ...running, updated: 12 }
     model.busy = true
     await page.reload()
     await stop.waitFor()
