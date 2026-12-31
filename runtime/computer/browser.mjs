@@ -123,6 +123,91 @@ function watchPage(page) {
   return stop
 }
 
+// Only the foreground controller can write to this private pipe. Consume
+// revocations even while a Playwright operation is awaiting a response.
+// Regular requests remain serialized and retain the grant at enqueue time.
+async function profileRequests(lines, dispatch) {
+  const denied = { text: '@handoff' }
+  const used = new Set()
+  let active = null
+  let generation = 0
+  let pending = Promise.resolve()
+  let queued = 0
+  let save = false
+  function change(next) {
+    generation++
+    active = next
+    // Drop old element handles synchronously, including any local view.
+    void dispatch(null, () => false)
+  }
+  function release({ grant, started, until }) {
+    const now = Date.now()
+    if (active || typeof grant !== 'string' || !/^[0-9a-f]{24}$/.test(grant) || used.has(grant) ||
+        !Number.isSafeInteger(started) || !Number.isSafeInteger(until) || started > now || now >= until ||
+        ![1, 2, 3, 4, 5].includes((until - started) / 60000)) throw Error()
+    used.add(grant)
+    change({ grant, started, until, cutoff: performance.now() + (until - now), last: started, wall: now })
+  }
+  function approved(request) {
+    const original = active
+    const epoch = generation
+    const current = () => generation === epoch
+    if (!request || typeof request !== 'object') return original ? null : current
+    if (!original) return 'grant' in request || 'expires' in request ? null : current
+    const { grant, expires, input, snapshot } = request
+    if (Object.keys(request).length !== 4 || grant !== original.grant || typeof input !== 'string' ||
+        typeof snapshot !== 'string' || !Number.isSafeInteger(expires)) return null
+    const issued = expires - 3000
+    const now = Date.now()
+    if (issued <= original.last || issued > now || now >= expires) return null
+    original.last = issued
+    const deadline = Math.min(original.cutoff, performance.now() + (expires - now))
+    const permitted = () => {
+      if (!current()) return false
+      const wall = Date.now()
+      if (wall < original.wall || wall >= original.until || performance.now() >= original.cutoff) {
+        original.invalid = true
+      }
+      original.wall = wall
+      return !original.invalid && wall < expires && performance.now() < deadline
+    }
+    permitted.remaining = () => Math.min(deadline - performance.now(), Math.min(original.until, expires) - Date.now())
+    return permitted
+  }
+  try {
+    for await (const line of lines) {
+      let request, malformed = false
+      try { request = JSON.parse(line) } catch { malformed = true }
+      if (request?.profile === 'grant') {
+        if (Object.keys(request).length !== 4) throw Error()
+        release(request)
+        continue
+      }
+      if (request?.profile === 'revoke') {
+        if (!active || Object.keys(request).length !== 2 || request.grant !== active.grant) throw Error()
+        change(null)
+        continue
+      }
+      if (request?.profile === 'save-exit' && Object.keys(request).length === 1 && !active) {
+        save = true
+        break
+      }
+      const guard = approved(request)
+      if (++queued > 32) throw Error()
+      pending = pending.then(async () => {
+        const reply = malformed ? { text: 'Invalid browser action.' } :
+          guard?.() ? await dispatch(request, guard, guard.remaining) : denied
+        console.log(JSON.stringify(guard?.() ? reply : denied))
+        queued--
+      })
+    }
+  } finally {
+    if (active) change(null)
+    await pending
+  }
+  return save
+}
+
 async function run() {
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity })
   const lines = input[Symbol.asyncIterator]()
@@ -134,17 +219,14 @@ async function run() {
     const dispatch = browserProtocol(page, allowed, flags.includes('--checkpoint') ? origin : '')
     console.log('ready')
     if (flags.includes('--watch')) stopWatching = watchPage(page)
-    for await (const line of lines) {
+    if (persistent) save = await profileRequests(lines, dispatch)
+    else for await (const line of lines) {
       let request
       try {
         request = JSON.parse(line)
       } catch {
         console.log(JSON.stringify({ text: 'Invalid browser action.' }))
         continue
-      }
-      if (persistent && request?.profile === 'save-exit' && Object.keys(request).length === 1) {
-        save = true
-        break
       }
       console.log(JSON.stringify(await dispatch(request)))
     }

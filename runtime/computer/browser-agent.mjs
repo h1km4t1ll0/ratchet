@@ -161,7 +161,7 @@ const validTop = top => Number.isInteger(top) && top >= 0 && top <= 10_000_000
 // Existing tool callers receive plain text and cannot enable the local protocol.
 export function browserAgent(page, allowed) {
   const send = browserProtocol(page, allowed)
-  return async request => (await send(request)).text
+  return async (request, permitted) => (await send(request, permitted)).text
 }
 
 export function browserProtocol(page, allowed, checkpointOrigin = '') {
@@ -169,16 +169,20 @@ export function browserProtocol(page, allowed, checkpointOrigin = '') {
   let sequence = 0
   let serial = 0
   let generation = 0
+  let epoch = 0
   page.on('framenavigated', frame => {
     if (frame === page.mainFrame()) generation++
   })
   const live = () => current?.generation === generation
-  async function inspect(position) {
+  async function inspect(guard, position) {
+    guard()
     const prior = current
     const version = generation
     const view = await page.evaluateHandle(capture, { previous: live() ? prior.view : null, serial })
     try {
+      guard()
       const info = await view.evaluate(v => v.info)
+      guard()
       serial = info.serial
       if (version !== generation) return stale
       if (position && (page.url() !== position.url || info.top !== position.top)) return checkpointError
@@ -209,7 +213,7 @@ export function browserProtocol(page, allowed, checkpointOrigin = '') {
     }
   }
 
-  async function checkpoint(request) {
+  async function checkpoint(request, guard) {
     const failure = { text: checkpointError }
     const size = Object.keys(request).length
     if (!checkpointOrigin) return failure
@@ -217,7 +221,9 @@ export function browserProtocol(page, allowed, checkpointOrigin = '') {
       const version = generation
       const url = page.url()
       if (!validTarget(url, checkpointOrigin, allowed)) return failure
+      guard()
       const offset = await page.evaluate(() => window.scrollY)
+      guard()
       const top = typeof offset === 'number' ? Math.round(offset) : NaN
       if (!validTop(top) || version !== generation || page.url() !== url) return failure
       return { url, top }
@@ -226,29 +232,43 @@ export function browserProtocol(page, allowed, checkpointOrigin = '') {
     if (request.checkpoint !== 'restore' || size !== 3 ||
       !validTarget(url, checkpointOrigin, allowed) || !validTop(top)) return failure
     // Do not reuse a pre-restore snapshot, even if navigation fails.
+    guard()
     generation++
     const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 12000 })
+    guard()
     if (!response?.ok() || response.request().redirectedFrom() ||
       response.url() !== url || page.url() !== url) return failure
     const version = generation
+    guard()
     await page.evaluate(top => window.scrollTo({ top, behavior: 'instant' }), top)
+    guard()
     if (version !== generation || page.url() !== url) return failure
-    const text = await inspect({ url, top })
+    const text = await inspect(guard, { url, top })
+    guard()
     if (!text.startsWith('Snapshot ') || version !== generation || page.url() !== url) return failure
     return { text }
   }
 
-  async function act({ input, snapshot }) {
+  async function act({ input, snapshot }, guard, remaining) {
+    function budget(limit = 5000) {
+      guard()
+      if (!remaining) return limit
+      const time = Math.floor(remaining())
+      // Playwright treats zero as "no timeout".
+      if (!Number.isSafeInteger(time) || time < 1) throw Error()
+      return Math.min(limit, time)
+    }
     if (typeof input !== 'string' || Buffer.byteLength(input) > 2048 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(input))
       return unavailable
-    if (input === 'inspect' || input === 'observe') return inspect()
+    if (input === 'inspect' || input === 'observe') return inspect(guard)
     if (!live() || !snapshot || snapshot !== current.snapshot) return stale
     const [, verb, ref, argument] = input.match(/^(open|click|fill|check|uncheck|select|press|scroll) (\S+)(?: (.+))?$/u) || []
     if (!verb || Boolean(argument) !== ['fill', 'select'].includes(verb)) return unavailable
     if (verb === 'open') {
       if (!allowed(ref)) return unavailable
-      await page.goto(ref, { waitUntil: 'domcontentloaded', timeout: 12000 })
-      return inspect()
+      guard()
+      await page.goto(ref, { waitUntil: 'domcontentloaded', timeout: budget(12000) })
+      return inspect(guard)
     }
     let target
     if (verb === 'press') {
@@ -261,39 +281,91 @@ export function browserProtocol(page, allowed, checkpointOrigin = '') {
       target = current.ids.indexOf(Number(id))
       if (target < 0) return stale
     }
+    guard()
     const checked = await page.evaluateHandle(capture, { previous: current.view, target, verb, argument })
     let element
     let option
     try {
+      guard()
       const error = await checked.evaluate(v => v.error)
-      if (error || !live()) return error === 'blocked' ? unavailable : stale
+      guard()
+      if (error || !live() || current.snapshot !== snapshot) return error === 'blocked' ? unavailable : stale
       element = (await checked.getProperty('element')).asElement()
-      if (!element || !live()) return stale
-      if (verb === 'click') await element.click()
-      if (verb === 'fill') await element.fill(argument)
-      if (verb === 'check') await element.check()
-      if (verb === 'uncheck') await element.uncheck()
+      guard()
+      if (!element || !live() || current.snapshot !== snapshot) return stale
+      // Wait for actionability without committing the operation. In
+      // particular an overlay may disappear long after local takeover.
+      if (remaining && verb !== 'scroll') {
+        if (['click', 'check', 'uncheck'].includes(verb)) await element[verb]({ trial: true, timeout: budget() })
+        else await element.waitForElementState(verb === 'fill' ? 'editable' : 'visible', { timeout: budget() })
+        guard()
+        if (!live() || current.snapshot !== snapshot) return stale
+        // A newly enabled or relabeled control is no longer the action
+        // the administrator approved, even without a navigation event.
+        const fresh = await page.evaluateHandle(capture, { previous: current.view, target, verb, argument })
+        try {
+          guard()
+          if (await fresh.evaluate(v => v.error)) return stale
+        } finally {
+          await fresh.dispose().catch(() => {})
+        }
+        guard()
+        if (!live() || current.snapshot !== snapshot) return stale
+      }
+      if (verb === 'click') await element.click({ timeout: budget() })
+      if (verb === 'fill') await element.fill(argument, { timeout: budget() })
+      if (verb === 'check') await element.check({ timeout: budget() })
+      if (verb === 'uncheck') await element.uncheck({ timeout: budget() })
       if (verb === 'select') {
         option = (await checked.getProperty('option')).asElement()
-        if (!option) return stale
-        await element.selectOption(option)
+        guard()
+        if (!option || !live() || current.snapshot !== snapshot) return stale
+        await element.selectOption(option, { timeout: budget() })
       }
-      if (verb === 'press') await element.press(ref)
+      if (verb === 'press') await element.press(ref, { timeout: budget() })
       if (verb === 'scroll') await page.evaluate(top => window.scrollBy({ top, behavior: 'instant' }), ref === 'down' ? 600 : -600)
+      guard()
     } finally {
       await option?.dispose().catch(() => {})
       await element?.dispose().catch(() => {})
       await checked.dispose().catch(() => {})
     }
-    return inspect()
+    return inspect(guard)
   }
-  return async request => {
+  // The trusted host supplies a synchronous check bound to this request.
+  // Never read authority from page content or fields of the broker payload.
+  return async (request, permitted = () => true, remaining) => {
+    const started = epoch
+    let discarded
+    function guard() {
+      try {
+        if (started === epoch && permitted() === true) return
+      } catch {}
+      // Invalidate immediately, before any asynchronous cleanup. A delayed
+      // request from an older grant must not discard a newer local view.
+      if (started === epoch) {
+        epoch++
+        discarded = current
+        current = undefined
+      }
+      throw Error('Browser control revoked')
+    }
     const local = request && Object.hasOwn(request, 'checkpoint')
+    let result
     try {
-      if (local) return await checkpoint(request)
-      return { text: await act(request) }
+      guard()
+      result = local ? await checkpoint(request, guard) : { text: await act(request, guard, remaining) }
     } catch {
-      return { text: local ? checkpointError : live() ? unavailable : stale }
+      result = { text: local ? checkpointError : live() ? unavailable : stale }
+    }
+    // Cover late successes and exceptions alike, including expiry during
+    // handle cleanup.
+    try {
+      guard()
+      return result
+    } catch {
+      await discarded?.view.dispose().catch(() => {})
+      return { text: '@handoff' }
     }
   }
 }

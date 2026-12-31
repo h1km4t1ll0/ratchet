@@ -4,7 +4,126 @@ import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { browserAgent, browserProtocol } from '../runtime/computer/browser-agent.mjs'
 
+// Revoke at a chosen Playwright boundary. Each operation records its start,
+// so suppressing the reply alone cannot make these checks pass.
+function grantFixture() {
+  const url = 'https://fixture.invalid/'
+  const calls = []
+  let allowed = true
+  let stop
+  async function step(name, value) {
+    calls.push(name)
+    if (name === stop) allowed = false
+    return value
+  }
+  const dispose = async () => {}
+  const handle = {
+    dispose, asElement: () => handle,
+    click: () => step('click'), fill: () => step('fill'), check: () => step('check'),
+    uncheck: () => step('uncheck'), press: () => step('press'), selectOption: () => step('select'),
+  }
+  const info = {
+    title: 'Private page', text: 'Private text', top: 0, bottom: 0, serial: 1,
+    rows: [{ id: 1, focused: true, state: [], actions: ['click'], labels: [] }],
+  }
+  const page = {
+    on() {}, url: () => url,
+    goto: () => step('goto', { ok: () => true, request: () => ({ redirectedFrom: () => null }), url: () => url }),
+    evaluate: () => step('scroll', 0),
+    evaluateHandle: (_, { verb }) => verb ? step('locate', {
+      dispose, evaluate: () => step('validate'), getProperty: key => step(key, handle),
+    }) : step('inspect', { dispose, evaluate: () => step('read', info) }),
+  }
+  const send = browserProtocol(page, value => value === url, new URL(url).origin)
+  return {
+    page, send, calls, url, handle,
+    async revokeAt(name, request) {
+      stop = name
+      calls.length = 0
+      assert.deepEqual(await send(request, () => allowed), { text: '@handoff' })
+      assert.equal(calls.at(-1), name, calls.join(' → '))
+      assert.match((await send({ input: 'click 1', snapshot: 's1' })).text, /stale/i)
+      assert.equal(calls.at(-1), name)
+    },
+  }
+}
+
+export async function checkBrowserRevocation() {
+  const { page, send, calls } = grantFixture()
+  for (const denied of [() => false, () => { throw Error('private') }, () => Promise.resolve(false)]) {
+    assert.deepEqual(await send({ input: 'inspect' }, denied), { text: '@handoff' })
+    assert.equal(await browserAgent(page, () => true)({ input: 'inspect' }, denied), '@handoff')
+  }
+  assert.deepEqual(calls, [])
+  for (const boundary of ['locate', 'validate', 'element', 'option', 'select', 'inspect', 'read']) {
+    const fixture = grantFixture()
+    assert.match((await fixture.send({ input: 'inspect' })).text, /^Snapshot s1 /)
+    await fixture.revokeAt(boundary, { input: 'select 1 Label', snapshot: 's1' })
+  }
+  for (const input of ['click 1', 'fill 1 Text', 'press Tab', 'check 1', 'uncheck 1', 'scroll down']) {
+    const fixture = grantFixture()
+    await fixture.send({ input: 'inspect' })
+    await fixture.revokeAt('element', { input, snapshot: 's1' })
+  }
+  for (const boundary of ['goto', 'scroll', 'inspect', 'read']) {
+    const fixture = grantFixture()
+    await fixture.send({ input: 'inspect' })
+    await fixture.revokeAt(boundary, { checkpoint: 'restore', url: fixture.url, top: 0 })
+  }
+  const nav = grantFixture()
+  await nav.send({ input: 'inspect' })
+  await nav.revokeAt('goto', { input: 'open ' + nav.url, snapshot: 's1' })
+
+  // A grant can lapse as Playwright waits for an overlay to disappear.
+  // No real click may follow the trial. A zero timeout would disable limits.
+  for (const delay of [0, 60]) {
+    const trial = grantFixture()
+    let active = true
+    const options = []
+    trial.handle.click = async config => { options.push(config); active = false }
+    await trial.send({ input: 'inspect' })
+    const result = await trial.send({ input: 'click 1', snapshot: 's1' }, () => active, () => delay)
+    assert.deepEqual(options, delay ? [{ trial: true, timeout: delay }] : [])
+    assert(!result.text.startsWith('Snapshot'))
+  }
+  const ready = grantFixture()
+  const timers = [37, 12]
+  const steps = []
+  ready.handle.click = async options => steps.push(options)
+  await ready.send({ input: 'inspect' })
+  await ready.send({ input: 'click 1', snapshot: 's1' }, () => true, () => timers.shift())
+  assert.deepEqual(steps, [{ trial: true, timeout: 37 }, { timeout: 12 }])
+
+  // The pending observation belongs to an old grant even if a newer local
+  // inspection has already completed when its Playwright handle resolves.
+  const pending = Promise.withResolvers()
+  const evaluate = page.evaluateHandle
+  page.evaluateHandle = () => pending.promise
+  const old = send({ input: 'inspect' }, () => true)
+  page.evaluateHandle = evaluate
+  assert.deepEqual(await send(null, () => false), { text: '@handoff' })
+  assert.match((await send({ input: 'inspect' })).text, /^Snapshot s1 /)
+  calls.length = 0
+  pending.resolve(evaluate(null, {}))
+  assert.deepEqual(await old, { text: '@handoff' })
+  assert.deepEqual(calls, ['inspect'])
+  assert.match((await send({ input: 'click 1', snapshot: 's1' })).text, /^Snapshot s2 /)
+
+  // Expiry during disposal must also invalidate the unreturned new snapshot.
+  const late = grantFixture()
+  let live = true
+  const capture = late.page.evaluateHandle
+  late.page.evaluateHandle = async (...args) => ({
+    ...await capture(...args), dispose: async () => { live = false },
+  })
+  await late.send({ input: 'inspect' })
+  assert.deepEqual(await late.send({ input: 'observe' }, () => live), { text: '@handoff' })
+  assert.match((await late.send({ input: 'click 1', snapshot: 's2' })).text, /stale/i)
+  console.log('PASS  Browser grant revocation blocks further dispatch, stale refs and late replies')
+}
+
 export async function checkBrowserAgent(browser) {
+  await checkBrowserRevocation()
   const context = await browser.newContext({ acceptDownloads: false, serviceWorkers: 'block' })
   try {
     const fixture = 'https://fixture.invalid/'
@@ -135,6 +254,30 @@ export async function checkBrowserAgent(browser) {
       assert.match((await restore({ input: 'scroll down', snapshot: 's1' })).text, /stale/i)
     } finally {
       await fresh.close()
+    }
+    // Let Playwright start waiting for an obscured button. Neither a
+    // revoked grant nor a renamed target may commit the deferred click.
+    for (const revoked of [true, false]) {
+      await page.setContent(`<button onclick="document.title='clicked'">Continue</button>
+        <div style="position:fixed;inset:0"></div>`)
+      const step = browserProtocol(page, () => false)
+      const opening = await step({ input: 'inspect' })
+      assert.match(opening.text, /1 BUTTON @e1 button "Continue"/)
+      const trial = Promise.withResolvers()
+      let permitted = true
+      const action = step({ input: 'click @e1', snapshot: 's1' }, () => permitted, () => {
+        trial.resolve()
+        return 1800
+      })
+      assert.equal(await Promise.race([trial.promise.then(() => true), action.then(() => false)]), true,
+        'Expected a Playwright actionability check')
+      permitted = !revoked
+      await page.evaluate(rename => {
+        if (rename) document.querySelector('button').textContent = 'Different action'
+        document.querySelector('div').remove()
+      }, !revoked)
+      assert.match((await action).text, revoked ? /^@handoff$/ : /stale/i)
+      assert.notEqual(await page.title(), 'clicked')
     }
     console.log('PASS  Fresh Chromium context restores a checkpoint without cookies or site storage')
     console.log('PASS  Stable browser refs, semantic actions, redaction, stale targets and offline isolation')

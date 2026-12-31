@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { watch } from 'node:fs'
+import { copyFile, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { text } from 'node:stream/consumers'
@@ -14,13 +15,50 @@ const pin = '192.0.2.1'
 const start = { profile: 'start', scope: 'a'.repeat(64), key: randomBytes(32).toString('base64'), sealed: '' }
 const save = { profile: 'save-exit' }
 const marker = 'private synthetic profile marker'
+const now = Date.now()
+const id = randomBytes(12).toString('hex')
+const local = { input: 'inspect' }
+const inspect = { ...local, snapshot: '', grant: id, expires: now + 3000 }
+const initial = { ...inspect, expires: now + 2998 }
+const pending = { ...inspect, expires: now + 2999 }
+const grant = { profile: 'grant', grant: id, started: now - 1000, until: now + 59000 }
+const revoke = { profile: 'revoke', grant: id }
 
 // The marker is flushed only on close. A snapshot reveals its presence,
 // never its contents. No browser binary or real user directory is involved.
 const playwright = `
 import { randomBytes } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
+
+let clock = ${now}
+Date.now = () => clock
+
+// Hold the first inspection until the adapter receives a complete revoke
+// line. For deadline tests advance only the child's clock, inside the read.
+async function pageRead() {
+  appendFileSync('reads', '.')
+  if (!existsSync('delay')) return
+  const until = readFileSync('delay', 'utf8')
+  unlinkSync('delay')
+  if (until === 'revoke') {
+    await new Promise(resolve => {
+      let buffer = ''
+      function received(data) {
+        buffer += data
+        if (!buffer.endsWith('\\n') || !buffer.includes('"revoke"')) return
+        process.stdin.off('data', received)
+        resolve()
+      }
+      process.stdin.on('data', received)
+      writeFileSync('blocked', 'ready')
+    })
+  }
+  // Give the adapter a turn to enqueue the second line before expiring.
+  await setImmediate()
+  if (until !== 'revoke') clock = Number(until)
+}
 
 function context(directory) {
   const file = directory && join(directory, 'fixture')
@@ -32,7 +70,10 @@ function context(directory) {
     newPage() {
       return {
         on() {}, setDefaultTimeout() {}, setContent() {},
-        evaluateHandle() { return { evaluate: fn => fn({ info }), dispose: async () => {} } },
+        async evaluateHandle() {
+          await pageRead()
+          return { evaluate: fn => fn({ info }), dispose: async () => {} }
+        },
       }
     },
     async close() {
@@ -64,7 +105,7 @@ async function install(root) {
   }
 }
 
-async function adapter(root, { bootstrap, title, persist = false, site = origin, flags = ['--profile'] }) {
+async function adapter(root, { bootstrap, title, persist = false, site = origin, flags = ['--profile'], exercise }) {
   const child = spawn(process.execPath, ['browser.mjs', site, pin, ...flags], {
     cwd: root, env: { HOME: root, TMPDIR: root }, timeout: 5000,
   })
@@ -75,7 +116,7 @@ async function adapter(root, { bootstrap, title, persist = false, site = origin,
   async function reply() {
     const { value, done } = await replies.next()
     assert.ok(!done, 'Expected another adapter reply')
-    assert.ok(!value.includes(start.key) && !value.includes(marker), 'Private bootstrap or profile data leaked')
+    assert.ok(!value.includes(start.key) && !value.includes(marker) && !value.includes(id), 'Private data leaked')
     if (bootstrap?.sealed) assert.ok(!value.includes(bootstrap.sealed), 'Bootstrap archive echoed')
     return value
   }
@@ -104,6 +145,15 @@ async function adapter(root, { bootstrap, title, persist = false, site = origin,
     const snapshot = JSON.parse(await reply())
     assert.deepEqual(Object.keys(snapshot), ['text'])
     assert.ok(snapshot.text.startsWith('Snapshot s1 ') && snapshot.text.includes('Page "' + title + '"'))
+    if (exercise) {
+      const send = (...messages) => child.stdin.write(messages.map(line).join(''))
+      const denied = async () => {
+        const result = JSON.parse(await reply())
+        assert.ok(result?.text === '@handoff' && Object.keys(result).length === 1, 'Expected a private handoff')
+      }
+      const visible = async () => assert.ok(JSON.parse(await reply()).text.startsWith('Snapshot '), 'Expected a snapshot')
+      await exercise({ send, denied, visible, reads: async () => (await stat(join(root, 'reads'))).size })
+    }
 
     child.stdin.end(persist ? line(save) : '')
     let sealed
@@ -124,6 +174,60 @@ async function adapter(root, { bootstrap, title, persist = false, site = origin,
   }
 }
 
+async function takeover({ send, denied, visible, reads }) {
+  const before = await reads()
+  send(inspect, grant, local, { ...inspect, grant: 'b'.repeat(24) },
+    { ...inspect, expires: grant.started + 3000 }, { ...inspect, expires: now + 3001 })
+  for (let i = 0; i < 5; i++) await denied()
+  assert.equal(await reads(), before, 'Denied requests reached the page')
+  send(initial, initial)
+  await visible()
+  await denied()
+
+  // The second request is queued before the owner takes back the browser.
+  const blocked = join(root, 'blocked')
+  await writeFile(blocked, '')
+  await writeFile(join(root, 'delay'), 'revoke')
+  const watcher = watch(blocked)
+  try {
+    send(pending, inspect)
+    await once(watcher, 'change', { signal: AbortSignal.timeout(2000) })
+  } finally {
+    watcher.close()
+  }
+  send(revoke, inspect)
+  await denied()
+  await denied()
+  await denied()
+  assert.equal(await reads(), before + 2, 'A stale or queued request reached the page')
+  send(local)
+  await visible()
+}
+
+async function restart({ send, denied, reads }) {
+  const before = await reads()
+  send(inspect)
+  await denied()
+  assert.equal(await reads(), before, 'Restart restored a previous grant')
+}
+
+function expiry(share, deadline) {
+  return async ({ send, denied, visible, reads }) => {
+    const before = await reads()
+    await writeFile(join(root, 'delay'), String(deadline))
+    send(share, pending, inspect)
+    await denied()
+    await denied()
+    assert.equal(await reads(), before + 1, 'Expected one in-flight read and no queued read')
+    if (deadline === share.until) {
+      send({ ...inspect, expires: deadline + 3000 })
+      await denied()
+    }
+    send(revoke, local)
+    await visible()
+  }
+}
+
 const build = resolve('build')
 await mkdir(build, { recursive: true })
 const root = await mkdtemp(join(build, 'test-profile-stdio-'))
@@ -134,14 +238,18 @@ try {
   await adapter(root, { bootstrap: '{' + start.key })
   await adapter(root, { bootstrap: { ...start, key: start.key + '!' } })
   await adapter(root, { bootstrap: start, flags: ['--profile', '--checkpoint'] })
-  const sealed = await adapter(root, { bootstrap: start, title: 'Fresh', persist: true })
+  const sealed = await adapter(root, { bootstrap: start, title: 'Fresh', persist: true, exercise: takeover })
   const saved = { ...start, sealed }
   await adapter(root, { bootstrap: { ...saved, key: randomBytes(32).toString('base64') } })
   await adapter(root, { bootstrap: { ...saved, scope: 'b'.repeat(64) } })
   await adapter(root, { bootstrap: saved, site: 'https://other.invalid' })
-  await adapter(root, { bootstrap: saved, title: 'Reopened' })
+  await adapter(root, { bootstrap: saved, title: 'Reopened', exercise: restart })
   await adapter(root, { bootstrap: start, title: 'Fresh' })
+  const expiring = { ...grant, started: now - 58000, until: now + 2000 }
+  await adapter(root, { bootstrap: start, title: 'Fresh', exercise: expiry(expiring, expiring.until) })
+  await adapter(root, { bootstrap: start, title: 'Fresh', exercise: expiry(grant, inspect.expires) })
   console.log('PASS  Browser stdio isolates startup, private profile save and restart from ordinary actions')
+  console.log('PASS  Profile takeover and deadlines suppress pending reads and queued inspections')
 } finally {
   await rm(root, { recursive: true, force: true })
 }
