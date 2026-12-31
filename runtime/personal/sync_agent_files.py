@@ -58,7 +58,7 @@ def _private(info):
     if (info.st_uid != os.getuid() or info.st_mode != stat.S_IFREG | 0o600 or info.st_nlink != 1
             or not 0 < info.st_size <= _LIMIT):
         raise Problem("Expected an owned, single-link 0600 LaunchAgent plist.")
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
 def _validate(data):
@@ -119,30 +119,45 @@ class AgentFile:
     def _read(self):
         self.recheck()
         if len(self._tree) < 3:
-            return None, None
+            return None
         folder = self._tree[-1]
         try:
             info = os.stat(self._name, dir_fd=folder, follow_symlinks=False)
         except FileNotFoundError:
-            return None, None
-        # Reject special files before opening, and check the descriptor and
-        # directory entry still identify the same private file after reading.
-        before = _private(info)
+            return None
+        # Reject special files before opening and validate the actual descriptor.
+        identity = _private(info)
         fd = os.open(self._name, os.O_RDONLY | _FLAGS, dir_fd=folder)
         with os.fdopen(fd, "rb") as stream:
-            if _private(os.fstat(fd)) != before:
+            opened = os.fstat(fd)
+            if _private(opened) != identity:
                 raise Problem(_CHANGED)
             raw = stream.read(_LIMIT + 1)
-            if len(raw) != info.st_size or _private(os.fstat(fd)) != before:
+            after = os.fstat(fd)
+            if len(raw) != info.st_size or _private(after) != identity:
                 raise Problem(_CHANGED)
         self.recheck()
-        if _private(os.stat(self._name, dir_fd=folder, follow_symlinks=False)) != before:
-            raise Problem(_CHANGED)
-        return raw, before
+        return raw, identity, (info.st_ctime_ns, opened.st_ctime_ns, after.st_ctime_ns)
 
     def read(self) -> bytes | None:
+        # Extended attributes can advance ctime without changing the plist.
+        # Allow one stable reread of the same inode and exact bytes only.
+        previous = None
         with _protect():
-            return self._read()[0]
+            for _ in range(2):
+                snapshot = self._read()
+                if previous is not None and (snapshot is None or snapshot[:2] != previous):
+                    raise Problem(_CHANGED)
+                if snapshot is None:
+                    return None
+                raw, identity, times = snapshot
+                current = os.stat(self._name, dir_fd=self._tree[-1], follow_symlinks=False)
+                if _private(current) != identity:
+                    raise Problem(_CHANGED)
+                if all(t == current.st_ctime_ns for t in times):
+                    return raw
+                previous = raw, identity
+            raise Problem(_CHANGED)
 
     def create(self, data: bytes):
         _validate(data)
@@ -173,7 +188,6 @@ class AgentFile:
     def remove(self, expected: bytes):
         _validate(expected)
         with self._mutation() as folder:
-            data, before = self._read()
-            if data != expected or _private(os.stat(self._name, dir_fd=folder, follow_symlinks=False)) != before:
+            if self.read() != expected:
                 raise Problem(_CHANGED)
             os.unlink(self._name, dir_fd=folder)

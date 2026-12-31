@@ -4,6 +4,7 @@ from pathlib import Path
 import os
 import stat
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -224,3 +225,51 @@ class AgentFiles(TestCase):
             self.path.write_bytes(b"x" * 100000)
             with self.assertRaises(Problem):
                 agent.read()
+
+    def test_ctime_only_movement_rechecks_bytes_once_then_requires_stability(self):
+        inspect = os.stat
+
+        def drift(name, *args, **kwargs):
+            info = inspect(name, *args, **kwargs)
+            if name == self.path.name and (continuous or not changed):
+                changed.append(True)
+                fields = {k: getattr(info, k) for k in dir(info) if k.startswith("st_")}
+                return SimpleNamespace(**dict(fields, st_ctime_ns=info.st_ctime_ns - 1))
+            return info
+
+        with AgentFile(LABEL, create=True) as agent:
+            agent.create(DATA)
+            for continuous in (False, True):
+                changed = []
+                with patch("os.stat", side_effect=drift), patch("os.fdopen", wraps=os.fdopen) as opened:
+                    if continuous:
+                        with self.assertRaises(Problem):
+                            agent.remove(DATA)
+                    else:
+                        self.assertEqual(agent.read(), DATA)
+                    self.assertEqual(opened.call_count, 2)
+                self.assertEqual(self.path.read_bytes(), DATA)
+            continuous, changed = False, []
+            with patch("os.stat", side_effect=drift):
+                agent.remove(DATA)
+            self.assertFalse(self.path.exists())
+
+    def test_same_size_in_place_change_with_restored_mtime_blocks_removal(self):
+        with AgentFile(LABEL, create=True) as agent:
+            agent.create(DATA)
+            read = agent._read
+            replacement = b"!" * len(DATA)
+            original = self.path.stat()
+
+            def rewrite():
+                snapshot = read()
+                if self.path.read_bytes() == DATA:
+                    self.path.write_bytes(replacement)
+                    os.utime(self.path, ns=(original.st_atime_ns, original.st_mtime_ns))
+                return snapshot
+
+            with patch.object(agent, "_read", side_effect=rewrite), self.assertRaises(Problem):
+                agent.remove(DATA)
+            self.assertEqual(self.path.read_bytes(), replacement)
+            self.assertEqual(self.path.stat().st_ino, original.st_ino)
+            self.assertEqual(self.path.stat().st_mtime_ns, original.st_mtime_ns)
