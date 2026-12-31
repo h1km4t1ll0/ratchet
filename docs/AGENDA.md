@@ -36,6 +36,10 @@ Open **Hex Brain** in the sidebar. On the **Memory map**, pick a topic to trace 
 
 The **Activity log** shows up to eight completed checks per topic, starting with the newest. Select **Last checked** to focus on one topic. Expand a row to compare the original phrase and any retry, the candidate count, how many links got through and the reason for the top match. The count includes candidates handed to the ranker on both attempts, which may include duplicates. A check with zero matches sent no new message. Failed requests cannot produce a completed entry. Deleting a topic also removes its activity.
 
+For a delivered result, **Additional ranking points** shows how related concepts, comparisons between ratings, similar results and exploration changed the order. [How Radar ranks recommendations](RECOMMENDATIONS.md) explains the numbers and the limits of the synthetic evaluation.
+
+Turn off **Use my ratings to rank results** to stop using your votes across topics. This preserves existing messages, ratings, title rules and search permissions. New ratings are still saved. Turning it back on allows the most recent 30 votes to influence the order again. To erase a topic and its ratings, forget it in Radar.
+
 ### Correct how Hex ranks a topic
 
 Open **Hex Brain → Memory map**, select a confirmed topic and check the quotes that led to it. Under **Private title rule**, choose **Set up**. For example, if you want street photography tips for night walks, enter `night`, select **Rank higher** and choose **Save rule**. The rule applies only to future results for that topic. You can also change it while the topic is paused.
@@ -60,7 +64,7 @@ In **From Hex → Set up**, enable **Tasks from chats** and **Remember my intere
 
 For example, you might mention practicing street scenes with your camera in one conversation and your evening photography walks in another. Hex can infer *street photography*, keep both quotes, then find a guide to low-light photography. Open the topic to check the phrase and both source chats. Rate the result in **From Hex**. A positive rating on a low-light guide helps other relevant guides with similar titles rank higher.
 
-- **While planning**, Codex gets up to 20 active interest labels and counts of positive and negative ratings. If you choose to learn from silence, it also gets counts of unanswered suggestions. The summary excludes URLs, article text, account IDs and the older source transcripts. The current planning messages still follow the rules above.
+- **While planning**, Codex gets up to 20 active interest labels and counts of positive and negative ratings. These counts stay at zero while rating-based ranking is off. If you choose to learn from silence, it also gets counts of unanswered suggestions. The summary excludes URLs, article text, account IDs and the older source transcripts. The current planning messages still follow the rules above.
 - **Before remembering**, [Rattle](../src/agenda/interests.rt) checks the proposed phrase against two distinct messages from different chats. Each must contribute a word. At least one message must be new. A plan can add one topic of two to five words. The topic and both quotes survive rotation out of the planner’s 20-message window. A model can still misread the connection.
 - **During search**, the [isolated browser](GUIDE.md#let-hex-choose-where-to-look) receives the phrase and search mode. Public search providers see the phrase. Keep web alerts off if a personal topic should stay private. The [Rattle ranker](GUIDE.md#teach-hex-what-is-useful) compares the candidates with past ratings. An empty result produces no message.
 - **To stop**, pause web searches for a topic or forget it in Radar. Turning off memory removes planner-learned topics, their ratings and their inbox results. This leaves your other Radar topics and their web settings in place. Turning off Radar clears all watches. Requests already sent cannot be recalled.

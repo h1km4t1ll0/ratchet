@@ -208,6 +208,32 @@ def contextual(program):
     print("PASS  opposite preferences by domain and bounded 30-vote snapshot")
 
 
+def close_calls(program):
+    # News loses one point every twelve hours. Keep the two candidates in
+    # each contest lexically tied, then make the challenger a point older.
+    # A tie favors the newer story. Each claimed component has to matter.
+    history = training("guide", "opinion", 1)
+    pair = request("music", ["headlines", "tutorial"], history)
+    explore = request("rust", ["story", "vs peers"], history)
+    for row in (pair, explore):
+        row["web"][1]["created_at_i"] -= 12 * 3600
+    known = request("rust", ["story"], history)
+    sparse = request("cinema", ["essay"], [vote("cinema", "events", 1), vote("cinema", "guide", 1)])
+    winner, novel, familiar, one = [r for _, r in evaluate(program, [pair, explore, known, sparse])]
+    delta = winner["ranking"]
+    assert winner["title"] == "music tutorial" and winner["alternatives"][0]["title"] == "music headlines"
+    assert delta["semantic"] == delta["explore"] == 0
+    assert max(delta["pairwise"], delta["context"]) <= 1 < delta["pairwise"] + delta["context"]
+    assert novel["title"] == "rust vs peers" and novel["alternatives"][0]["title"] == "rust story"
+    for r in novel, familiar:
+        assert all(r["ranking"][k] == 0 for k in ("pairwise", "context", "semantic"))
+    assert novel["ranking"]["explore"] > 1 + familiar["ranking"]["explore"]
+    # Two lexical ratings, only one usable semantic vector. This must not
+    # generate an exploration receipt the store would have to reject.
+    assert one["ranking"]["votes"] == 1 and one["ranking"]["explore"] == 0
+    print("PASS  pairwise margin, contextual reward and relative confidence each change a winner")
+
+
 def controls(program):
     # Exercise selection after a private override, duplicate check or
     # topical admission veto. A trained favorite still has to be eligible.
@@ -282,3 +308,4 @@ if __name__ == "__main__":
         behavior(binary)
         controls(binary)
         contextual(binary)
+        close_calls(binary)
