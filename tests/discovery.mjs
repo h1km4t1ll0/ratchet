@@ -1,5 +1,5 @@
 // Run locally with Node. --live also starts disposable Docker Chromium and
-// sends two synthetic topics to Google News and the English/Russian Wikipedias.
+// exercises fixed references, public search and Drom with synthetic topics.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
@@ -8,7 +8,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 
 const send = (base, body, headers = {}) => fetch(base + '/search', {
   method: 'POST', headers: { 'Content-Type': 'application/json', ...headers },
-  body: JSON.stringify(body), signal: AbortSignal.timeout(21000),
+  body: JSON.stringify(body), signal: AbortSignal.timeout(body?.mode === 'scout' ? 41000 : 21000),
 })
 
 async function offline() {
@@ -19,6 +19,7 @@ async function offline() {
     'in\u200Bvisible', 'only\u202E', 'a'.repeat(101), '123456789'])
     assert.equal(topic({ query: value }), null)
 
+  assert.equal(topic({ query: 'машину до 2,5 млн ₽', mode: 'scout' }), 'машину до 2,5 млн ₽')
   const item = { title: 'Topic', id: 'Story_9-4', date: new Date(50000).toUTCString(),
     link: 'https://news.google.com/rss/articles/Story_9-4', publisher: 'Original' }
   const fresh = stories([item, { ...item, link: item.link + '?oc=5' }], 51)
@@ -61,6 +62,7 @@ async function offline() {
     assert.equal((await fetch(base + '/health')).status, 200)
     assert.equal((await fetch(base + '/search?query=tulips')).status, 404)
     for (const body of [null, [], { ...arg, id: 'owner' }, { ...arg, url: 'https://localhost' },
+      { ...arg, mode: 'scout' }, { ...arg, mode: 'manual' }, { ...arg, mode: 'scout', url: 'https://localhost' },
       { query: 'tulips'.repeat(500) }]) assert.equal((await send(base, body)).status, 400)
     for (const header of [{ Cookie: 'sample=123' }, { Origin: 'https://localhost' }, { Authorization: 'test' }])
       assert.equal((await send(base, arg, header)).status, 400)
@@ -111,6 +113,22 @@ async function live() {
     assert.ok(hits.some(row => row.site === 'news.google.com'))
     console.log('PASS  Docker Chromium', lang, 'Wikipedia and Google News', hits.length, 'results')
   }
+  const listings = await send(base, { mode: 'scout', query: 'toyota camry в москве до 2,5 млн от 2018 года' })
+  assert.equal(listings.status, 200)
+  const { route, hits } = await listings.json()
+  assert.equal(route, 'cars')
+  assert.ok(hits.length && hits.length <= 3)
+  for (const hit of hits) {
+    assert.match(hit.url, /^https:\/\/auto\.drom\.ru\/moscow\/toyota\/camry\/[1-9]\d{4,14}\.html$/)
+    assert.ok(hit.price > 0 && hit.price <= 2500000 && hit.year >= 2018)
+  }
+  console.log('PASS  Drom listing pages', hits.length)
+  const pages = await send(base, { mode: 'scout', query: 'astronomy' })
+  assert.equal(pages.status, 200)
+  const results = await pages.json()
+  assert.ok(['reference', 'web'].includes(results.route) && results.hits.length)
+  for (const row of results.hits) assert.equal(new URL(row.url).hostname, row.site)
+  console.log('PASS  Public search', results.route, results.hits.map(item => item.site).join(', '))
 }
 
 function docker(bundle) {
@@ -122,13 +140,14 @@ function docker(bundle) {
     '--tmpfs', '/tmp:rw,exec,nosuid,nodev,size=550m', '-e', 'HOME=/tmp',
     '-e', 'AWS_EXECUTION_ENV=AWS_Lambda_nodejs22.x', '-e', 'LD_LIBRARY_PATH=/opt/hex/lib',
     '-v', bundle + '/lib:/opt/hex/lib:ro', '-v', bundle + '/node_modules:/opt/hex/node_modules:ro',
-    '-v', resolve('runtime/computer/discovery.mjs') + ':/opt/hex/discovery.mjs:ro',
+    ...['discovery', 'scout', 'scout-transport', 'drom'].flatMap(name =>
+      ['-v', resolve('runtime/computer/' + name + '.mjs') + ':/opt/hex/' + name + '.mjs:ro']),
     '-v', resolve('tests/discovery.mjs') + ':/opt/hex/test.mjs:ro',
     '-w', '/opt/hex', 'ubuntu:24.04', node, 'discovery.mjs',
   ], { encoding: 'utf8' }).trim()
   assert.match(id, /^[a-f0-9]{64}$/)
   try {
-    execFileSync('docker', ['exec', id, node, 'test.mjs', '--inside'], { timeout: 80000, stdio: 'inherit' })
+    execFileSync('docker', ['exec', id, node, 'test.mjs', '--inside'], { timeout: 145000, stdio: 'inherit' })
     assert.equal(execFileSync('docker', ['logs', id]).length, 0)
   } finally { execFileSync('docker', ['stop', '--time', '3', id]) }
 }

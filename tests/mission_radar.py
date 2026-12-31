@@ -1,4 +1,4 @@
-"""Use the verified engine and real database. Only the headlines and model are fixtures."""
+"""Use the verified engine and real database with a scripted model, feed and browser."""
 
 import json
 import os
@@ -6,6 +6,26 @@ import time
 from http.client import HTTPConnection
 
 from mission_soak import Fixture, Soak, main, require
+
+
+def car_listings():
+    def listing(identifier, year, price):
+        amount = f"{price:,}".replace(",", " ")
+        return dict(site="auto.drom.ru", url=f"https://auto.drom.ru/moscow/toyota/camry/{identifier}.html",
+                    title=f"Toyota Camry, {year} · {amount} ₽", excerpt="Москва · 124 401 км",
+                    created_at_i=0, year=year, price=price,
+                    priceMin=0, priceMax=2_500_000, yearMin=2018, yearMax=0)
+
+    # The browser can return a stale price or repeat a listing. The engine
+    # must independently enforce both bounds and keep three distinct URLs.
+    first = listing(51000101, 2020, 2_020_000)
+    return [
+        listing(51000001, 2022, 2_500_001),
+        listing(51000002, 2017, 1_900_000),
+        first, first,
+        listing(51000102, 2018, 1_800_000),
+        listing(51000103, 2021, 2_500_000),
+    ]
 
 
 class Feed(Fixture):
@@ -63,7 +83,15 @@ class Feed(Fixture):
             result("irrelevant", "An unrelated film", 0),
             dict(result("bad", "Street photography", 0), url="https://other.invalid/private"),
         ]
-        body = json.dumps(dict(hits=candidates)).encode()
+        payload = dict(hits=candidates)
+        if request == {"query": "astronomy", "mode": "scout"}:
+            page = dict(site="www.nasa.gov", url="https://www.nasa.gov/astronomy/",
+                        title="Astronomy", excerpt="An introduction to observing the night sky.", created_at_i=0)
+            payload = dict(route="web", hits=[dict(page, title="Unrelated topic"),
+                                              dict(page, url="https://other.invalid/private"), page])
+        elif request.get("mode") == "scout":
+            payload = dict(route="cars", hits=car_listings())
+        body = json.dumps(payload).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -78,7 +106,7 @@ class Radar(Soak):
         self.peer.reads = []
         self.peer.searches = []
         self.peer.probes = 0
-        self.peer.answers = ["I am interested in Rust."] * 24
+        self.peer.answers = ["I am interested in Rust."] * 32
         self.launch(first=True)
         # A stale tab must receive the ordinary session-expired response
         # before the engine contacts the optional browser.
@@ -187,6 +215,77 @@ class Radar(Soak):
         require(self.peer.searches == [({"query": "street photography"}, None, None)] * 4,
                 "Unexpected external disclosure or duplicate request")
         print("PASS  two chats, topic consent, isolated browser request and opposite rankings after restart")
+
+        # User and assistant messages stay in the chat. The browser only
+        # receives the narrowed search phrase after explicit Scout consent.
+        edit("enable")
+        car = "Думаю купить Toyota Camry"
+        constraints = "В Москве до 2,5 млн от 2018 года"
+        query = "toyota camry в москве до 2,5 млн от 2018 года"
+        searches = len(self.peer.searches)
+        chat("cars", car)
+        watch, = profile()["items"]
+        require(watch["query"] == "toyota camry" and not watch["web"] and not watch["scout"],
+                "Unexpected initial purchase query or permission")
+        chat("cars", constraints)
+        refined, = profile()["items"]
+        require(refined["id"] == watch["id"] and refined["query"] == query,
+                "Follow-up constraints did not narrow a single watch")
+        require(refined["firstSource"] == car and refined["source"] == constraints
+                and refined["firstChat"] == refined["chat"] == "cars", "Missing purchase provenance")
+        require(len(self.peer.searches) == searches, "Sent the purchase to a browser before approval")
+        messages = self.api("messages", id="cars")
+        calls = len(self.peer.arrivals)
+        reads = len(self.peer.reads)
+        edit("scout", enabled=True, hour=0, zone="UTC")
+        self.kill()
+        self.launch()
+        digest = result()
+        require(self.peer.searches[searches:] == [({"query": query, "mode": "scout"}, None, None)],
+                "Scout sent extra fields, credentials, the original query or duplicate requests")
+        require(len(self.peer.reads) == reads, "The car search also fetched unrelated headlines")
+        require(len(self.peer.arrivals) == calls and messages == self.api("messages", id="cars"),
+                "Scout called a model or wrote to the source chat")
+        require(digest["id"] == refined["id"] and digest["web"] and digest["scout"] and digest["bundle"]
+                and not digest["seen"] and digest["nextRun"] == 0, "Incorrect Scout delivery state")
+        require(query in digest["reason"] and "Drom" in digest["reason"], "Missing listing explanation")
+        rows = [digest, *digest["alternatives"]]
+        expected = car_listings()
+        require(len(rows) == 3, "Expected a primary listing and two alternatives")
+        for actual, listing in zip(rows, (expected[2], expected[4], expected[5])):
+            require(all(actual[k] == listing[k] for k in ("site", "url", "title", "excerpt")),
+                    "Out-of-budget, old, duplicate or unverified listing made the digest")
+        require(watch["id"] not in json.dumps(self.api("state")), "Published a private car digest")
+        edit("vote", item=digest["id"], url=digest["url"], useful=True)
+        rated, = profile()["items"]
+        require(rated["rated"] == 1 and rated["lastVote"] == 1 and rated["status"] == "watching"
+                and not rated["alternatives"] and not rated["bundle"] and rated["nextRun"] > rated["created"],
+                "A rating lost the watch or left a stale digest")
+        edit("scout", enabled=False, hour=0, zone="UTC")
+        stopped, = profile()["items"]
+        require(not stopped["web"] and not stopped["scout"] and stopped["nextRun"] == 0,
+                "Stopping Scout granted a separate web permission")
+        edit("reset")
+        print("PASS  purchase follow-up, private Scout restart, three bounded Drom listings and rating")
+
+        edit("enable")
+        edit("scout", enabled=True, hour=0, zone="UTC")
+        chat("ideas", "Что думаешь про Toyota Camry?")
+        chat("elsewhere", constraints)
+        hint, = profile()["items"]
+        require(hint["query"] == "toyota camry" and hint["status"] == "noticed" and not hint["web"],
+                "A different chat supplied the budget or a question started a search")
+        searches = len(self.peer.searches)
+        chat("stars", "I love astronomy.")
+        self.kill()
+        self.launch()
+        story = result()
+        require(story["url"] == "https://www.nasa.gov/astronomy/" and story["title"] == "Astronomy"
+                and not story["alternatives"], "Failed to verify a public page")
+        require(self.peer.searches[searches:] == [({"query": "astronomy", "mode": "scout"}, None, None)],
+                "Sent a clue or extra account data to the browser")
+        edit("reset")
+        print("PASS  automatic discovery for a future interest, same-chat isolation and topic checks")
 
 
 if __name__ == "__main__":

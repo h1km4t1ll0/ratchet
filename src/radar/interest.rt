@@ -1,6 +1,6 @@
 // Radar only sees a new message from the signed-in author. Treat a short
 // first-person declaration as evidence. External search needs its own grant.
-fn excluded(word: &str) -> bool {
+pub fn excluded(word: &str) -> bool {
     matches!(word,
         "no" | "not" | "never" | "none" | "neither" | "stop" | "forget" | "avoid" |
         "except" | "without" | "don" | "doesn" | "didn" | "isn" | "cannot" |

@@ -7,6 +7,12 @@ export interface User {
   authenticated: true
   radarEnabled?: boolean
 }
+export interface RadarLink {
+  title: string
+  url: string
+  site: string
+  excerpt: string
+}
 export interface RadarItem {
   id: string
   topic: string
@@ -19,6 +25,10 @@ export interface RadarItem {
   firstCreated?: number
   status: 'noticed' | 'watching' | 'found'
   web?: boolean
+  scout?: boolean
+  nextRun?: number
+  bundle?: boolean
+  alternatives?: RadarLink[]
   site?: string
   excerpt?: string
   rated?: number
@@ -32,6 +42,10 @@ export interface RadarItem {
 export interface Radar {
   enabled: boolean
   webAvailable?: boolean
+  scout?: boolean
+  hour?: number
+  zone?: string
+  nextRun?: number
   revision: string
   items: RadarItem[]
 }

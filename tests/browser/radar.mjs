@@ -46,7 +46,7 @@ export async function checkRadar(page) {
       await Promise.all(node.getAnimations().filter(a => a.playState === 'running').map(a => a.finished))
       const box = node.getBoundingClientRect()
       return box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight &&
-        [node, ...node.querySelectorAll('#radar,.radar-map,.radar-source,.radar-result')].every(el => el.scrollWidth <= el.clientWidth + 1)
+        [node, ...node.querySelectorAll('#radar,.radar-map,.radar-source,.radar-result,.radar-scout,.radar-confirm,.radar-pick')].every(el => el.scrollWidth <= el.clientWidth + 1)
     })
     assert.ok(fits, 'The map should fit without horizontal page scroll')
   }
@@ -251,7 +251,153 @@ export async function checkRadar(page) {
     await button('refresh').click()
     await button('useful').waitFor()
     assert.deepEqual(calls.slice(-2).map(r => r.action), ['vote', 'read'])
+    // One opt-in covers future topics, including an empty Radar. Opening
+    // or cancelling the editor never sends the displayed search terms.
+    assert.equal(await button('scout').count(), 0, 'Legacy profiles have no automatic search')
     await close()
+    const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
+    const auto = (revision, items = [], scout = true, hour = 19) => ({
+      ...profile(revision, true, items), webAvailable: true, scout, hour, zone, nextRun: 0,
+    })
+    answer = { ...auto(22, [], false), zone: '' }
+    await trigger.click()
+    await button('scout').click()
+    const hour = panel.locator('#radar-hour')
+    assert.equal(await hour.inputValue(), '19')
+    const terms = await panel.innerText()
+    for (const word of [zone, 'Bing', 'Drom', 'Google News', 'Wikipedia', 'budget', 'city', 'future']) assert.ok(terms.includes(word))
+    await fits()
+    await button('cancel').click()
+    assert.equal(calls.at(-1).action, 'read')
+    await button('scout').click()
+    await hour.press('ArrowRight')
+    assert.equal(await hour.getAttribute('aria-valuetext'), '20:00')
+    await button('confirm').evaluate(el => el.click())
+    assert.equal(calls.at(-1).action, 'read')
+    const nextRun = now + 86400000
+    answer = { ...auto(23, [], true, 20), nextRun }
+    await button('confirm').click()
+    await button('stopScout').waitFor()
+    const schedule = { op: 'radar', expected: expected.expected, action: 'scout', enabled: true, hour: 20, zone }
+    assert.deepEqual(calls.at(-1), { ...schedule, revision: uuid(22) })
+    assert.equal(await panel.locator('.radar-scout time').getAttribute('datetime'), new Date(nextRun).toISOString())
+    await button('scout').click()
+    assert.equal(await hour.inputValue(), '20')
+    await hour.press('Home')
+    // New revision without the chosen hour cannot confirm the write.
+    answer = auto(24, [], true, 20)
+    await button('confirm').click()
+    await panel.locator('[role=alert]').waitFor()
+    assert.deepEqual(calls.at(-1), { ...schedule, revision: uuid(23), hour: 0 })
+    await button('refresh').click()
+    await button('stopScout').waitFor()
+    answer = auto(25, [], false, 20)
+    await button('stopScout').click()
+    await button('stopScout').waitFor({ state: 'hidden' })
+    assert.deepEqual(calls.at(-1), { ...schedule, revision: uuid(24), enabled: false })
+    await close()
+    const car = (id, price) => ({
+      title: 'Toyota Camry, 2021 · ' + price + ' ₽', excerpt: 'Новосибирск · 75 000 км', site: 'auto.drom.ru',
+      url: 'https://auto.drom.ru/novosibirsk/toyota/camry/' + id + '.html',
+    })
+    const lead = car(795769216, '2 350 000')
+    const other = car(795769217, '2 470 000')
+    const web = { title: '<img data-probe src=x>', excerpt: '<script data-probe>fake</script>',
+      site: 'www.toyota.com', url: 'https://www.toyota.com/camry/' }
+    const daily = { ...result, ...lead, topic: 'Toyota Camry', source: 'Private budget message', query: 'Toyota Camry до 2,5 млн ₽',
+      scout: true, bundle: true, checked: now + 1000, nextRun: 0, alternatives: [other, web] }
+    answer = auto(26, [{ ...found, checked: now }, daily])
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await notice.waitFor()
+    const preview = await notice.innerText()
+    for (const word of [lead.site, '2 350 000 ₽', '+2']) assert.ok(preview.includes(word))
+    assert.ok(!preview.includes(daily.source))
+    assert.equal(await notice.locator('a, [data-probe]').count(), 0)
+    await notice.click()
+    const links = panel.locator('.radar-result')
+    await links.last().waitFor()
+    assert.deepEqual(await links.evaluateAll(nodes => nodes.map(a => [a.href, a.target, a.rel])),
+      [lead, other, web].map(card => [card.url, '_blank', 'noopener noreferrer']))
+    assert.equal(await links.first().locator('strong').textContent(), '2 350 000 ₽')
+    assert.ok((await panel.innerText()).includes(web.excerpt))
+    assert.equal(await panel.locator('[data-probe]').count(), 0)
+    assert.equal(await panel.locator('.radar-source').isVisible(), false)
+    assert.ok((await panel.locator('.radar-read').innerText()).includes('next update'))
+    await panel.locator('.radar-trace summary').click()
+    assert.ok((await panel.innerText()).includes(daily.source))
+    await fits()
+    const paused = { ...daily, scout: false, web: false }
+    answer = auto(27, [paused])
+    await button('web').click()
+    await button('resumeScout').waitFor()
+    assert.deepEqual(calls.at(-1), { ...expected, action: 'web', enabled: false, revision: uuid(26) })
+    assert.equal(await links.count(), 3, 'Turning off a topic retains its saved digest')
+    answer = auto(28, [daily])
+    await button('resumeScout').click()
+    await button('web').waitFor()
+    assert.deepEqual(calls.at(-1), { ...expected, action: 'resumeScout', revision: uuid(27) })
+    const foreign = zone === 'UTC' ? 'Asia/Tokyo' : 'UTC'
+    answer = { ...auto(29, [daily]), zone: foreign }
+    await button('refresh').click()
+    await button('scout').click()
+    assert.ok((await panel.innerText()).includes(foreign))
+    await panel.locator('#radar-local').check()
+    await hour.press('End')
+    answer = auto(30, [daily], true, 23)
+    await button('confirm').click()
+    await button('stopScout').waitFor()
+    assert.deepEqual(calls.at(-1), { ...schedule, revision: uuid(29), hour: 23 })
+    // An ordinary result cannot opt into arbitrary hosts. A valid batch
+    // must not make unrelated, malformed or duplicate URLs clickable.
+    const rejected = [
+      { ...daily, bundle: false },
+      { ...daily, url: web.url },
+      { ...web, url: 'https://user@www.toyota.com/camry/' },
+      { ...web, url: 'https://www.toyota.com:443/camry/' },
+      { ...web, url: web.url + '../other' },
+      { ...web, url: web.url + '%2f' },
+      { ...web, url: web.url + '#test' },
+      { ...web, url: web.url + 'checkout/' },
+      { ...web, url: web.url + '\n' },
+      { ...web, site: 'router.local', url: 'https://router.local/path' },
+      { ...web, site: '127.0.0.1', url: 'https://127.0.0.1/path' },
+      { ...lead, url: lead.url + '?tracking=1' },
+      { ...wiki, url: wiki.url + '#unsafe' },
+    ]
+    const badItems = rejected.map((row, i) => ({ ...daily, ...row, id: uuid(100 + i), topic: 'Bad ' + i }))
+    answer = auto(31, [{ ...daily, alternatives: [lead, rejected[3]] }, ...badItems])
+    await button('refresh').click()
+    await panel.locator('[data-item="' + uuid(100) + '"]').waitFor()
+    assert.equal(await links.count(), 1)
+    assert.equal(await panel.locator('[data-new=true]').count(), 1)
+    await panel.locator('[data-item="' + uuid(100) + '"]').click()
+    assert.equal(await panel.locator('.radar-result, [data-radar=useful], [data-radar=less]').count(), 0)
+    for (const invalid of [{ zone: 'Not/A_Timezone' }, { hour: 24 }, { items: [{ ...daily, alternatives: [lead, other, web] }] }]) {
+      answer = { ...auto(32), ...invalid }
+      await button('refresh').click()
+      await panel.locator('[role=alert]').waitFor()
+      assert.equal(await button('scout').count(), 0)
+    }
+    await close()
+    await page.evaluate(() => localStorage.setItem('ratchet.language', 'ru'))
+    await checkpoint(page)
+    await page.reload()
+    answer = auto(33, [daily])
+    await trigger.click()
+    await button('stopScout').waitFor()
+    assert.ok((await panel.innerText()).includes('Ежедневная подборка'))
+    await fits()
+    answer = auto(34, [{ ...daily, seen: true, nextRun }])
+    await button('seen').click()
+    await button('seen').waitFor({ state: 'hidden' })
+    assert.deepEqual(calls.at(-1), { ...expected, action: 'seen', revision: uuid(33) })
+    assert.equal(await panel.locator('.radar-lookup time').getAttribute('datetime'), new Date(nextRun).toISOString())
+    assert.equal(await links.count(), 3)
+    await button('scout').click()
+    assert.ok((await panel.innerText()).includes('Дром'))
+    await fits()
+    await close()
+    await page.evaluate(() => localStorage.setItem('ratchet.language', 'en'))
     await checkpoint(page)
     await page.reload()
     await trigger.waitFor()

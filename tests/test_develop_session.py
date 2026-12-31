@@ -40,7 +40,7 @@ class SessionTests(unittest.TestCase):
         self.workspace.mkdir()
         (self.workspace / "input").write_text("only this")
         for path in ("runtime/develop/compose.yaml", "runtime/codex/bridge.py",
-                     "deploy/postgres/init.sql", "deploy/postgres/personal.psql", "deploy/postgres/reports.psql",
+                     "deploy/postgres/init.sql", "deploy/postgres/personal.psql", "deploy/postgres/scout.psql", "deploy/postgres/reports.psql",
                      "build/runtime/ratchet"):
             target = self.root / path
             target.parent.mkdir(parents=True, exist_ok=True)

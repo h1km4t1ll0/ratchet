@@ -4,11 +4,15 @@ import { required } from '../dom.js'
 import { tr } from '../i18n.js'
 import type { Radar, RadarItem, User } from '../types.js'
 import type { Workspace } from './workspace.js'
+import {
+  alternatives, button, changeHour, consent, digest, listing, nextCheck, publication, schedule, validScout, type ScoutAction,
+} from './scout.js'
 
 type Request =
+  | ScoutAction
   | { action: 'read' }
   | { action: 'enable' | 'reset'; revision: string }
-  | { action: 'dismiss' | 'seen'; revision: string; item: string }
+  | { action: 'dismiss' | 'seen' | 'resumeScout'; revision: string; item: string }
   | { action: 'web'; revision: string; item: string; enabled: boolean }
   | { action: 'vote'; revision: string; item: string; url: string; useful: boolean }
 
@@ -18,7 +22,7 @@ const uuid = (value: string) => typeof value === 'string' &&
 function valid(profile: Radar) {
   if (!profile || !uuid(profile.revision) || typeof profile.enabled !== 'boolean' ||
       (profile.webAvailable !== undefined && typeof profile.webAvailable !== 'boolean') ||
-      !Array.isArray(profile.items) || (!profile.enabled && profile.items.length) ||
+      !Array.isArray(profile.items) || !validScout(profile) || (!profile.enabled && profile.items.length) ||
       new Set(profile.items.map(item => item.id)).size !== profile.items.length) return false
   return profile.items.every(item =>
     ((item.firstSource === undefined && item.firstChat === undefined && item.firstCreated === undefined) ||
@@ -36,23 +40,14 @@ function valid(profile: Radar) {
     typeof item.seen === 'boolean' && (item.status === 'watching' || item.status === 'found' || item.status === 'noticed'))
 }
 
-// A saved result remains readable after web access is withdrawn. Match
-// both fields against the same destination before showing a link or vote.
-function publication({ status, url, site }: RadarItem) {
-  if (status !== 'found' || url.length > 1024) return ''
-  if ((!site || site === 'news.ycombinator.com') &&
-      /^https:\/\/news\.ycombinator\.com\/item\?id=[1-9]\d{0,18}$/.exec(url)?.[0] === url) return 'Hacker News'
-  if (site === 'news.google.com' && /^https:\/\/news\.google\.com\/rss\/articles\/[A-Za-z0-9_-]+$/.exec(url)?.[0] === url)
-    return 'Google News'
-  const wiki = /^https:\/\/((?:en|ru)\.wikipedia\.org)\/\?curid=[1-9]\d*$/.exec(url)
-  return wiki && wiki[0] === url && wiki[1] === site ? 'Wikipedia' : ''
-}
 const linked = (item: RadarItem) => !!publication(item)
 const unread = (item: RadarItem) => linked(item) && !item.seen
+// Older unread topics may precede the latest delivery in creation order.
+function latest(items: RadarItem[]) {
+  return items.filter(unread).sort((a, b) => b.checked - a.checked)[0]
+}
 const label = (item: RadarItem) => item.status === 'noticed' ? tr('One mention') : !linked(item) ? tr('Watching') :
   item.seen ? publication(item) : tr('New match')
-const button = (action: string, text: string, glyph: string, style = 'quiet') =>
-  `<button type="button" class="${style}" data-radar="${action}">${icon(glyph, 16)}${h(text)}</button>`
 
 // Draw the evidence from the private account response. Never treat a stored
 // excerpt or a public headline as Markdown, a command or a navigation target.
@@ -67,40 +62,44 @@ function source(text: string, chat: string, created: number) {
 function canSearch(item: RadarItem) {
   const q = item.query
   return item.status !== 'noticed' && q.length <= 200 && q.trim() === q && [...q].length >= 2 &&
-    [...q].length <= 100 && /\p{L}/u.test(q) && /^[\p{L}\p{M}\p{N} +#'’.-]+$/u.test(q)
+    [...q].length <= 100 && /\p{L}/u.test(q) && /^[\p{L}\p{M}\p{N} +#'’,.₽-]+$/u.test(q)
 }
 
-function watch(item: RadarItem, available: boolean, admin: boolean) {
+function watch(item: RadarItem, profile: Radar, admin: boolean) {
+  const available = profile.webAvailable === true
   if (item.status === 'noticed') return `<div class="radar-node radar-hint">
     <b>${icon('chat', 16)}${h(tr('One mention'))}</b>
     <p>${h(tr('Hex will watch this topic if you bring it up again within seven days.'))}</p>
   </div>`
+  const resume = available && profile.scout && !item.scout && canSearch(item)
+  const next = item.scout && nextCheck(item.nextRun, profile.zone)
+  const title = item.scout ? tr('Daily web digest') : item.web ? tr('Hacker News and web search') : tr('Search Hacker News for')
   return `<div class="radar-node radar-watch">
     <div class="radar-lookup">
-      <b>${icon(item.web ? 'globe' : 'search', 16)}${h(item.web ? tr('Hacker News and web search') : tr('Search Hacker News for'))}</b>
+      <b>${icon(item.web ? 'globe' : 'search', 16)}${h(title)}</b>
       <strong dir="auto">${h(item.query)}</strong>
-      <small>${item.checked ? h(tr('Last checked')) + ' · ' + h(date(item.checked)) : h(tr('Waiting for the first check'))}</small>
+      <small>${next || (item.checked ? h(tr('Last checked')) + ' · ' + h(date(item.checked)) : h(tr('Waiting for the first check')))}</small>
     </div>
-    ${item.web || (available && canSearch(item)) ? button('web', item.web ? tr('Stop web searches') : tr('Add web search'),
-      item.web ? 'pause' : 'globe', item.web ? 'quiet' : 'secondary') : ''}
-    ${!available && item.web !== undefined ? `<small class="radar-unavailable">${h(tr('Web search is unavailable on this server.'))}
+    ${resume ? button('resumeScout', tr('Resume daily searches'), 'play', 'secondary') : ''}
+    ${item.web ? button('web', tr('Stop web searches'), 'pause') :
+      !resume && available && canSearch(item) ? button('web', tr('Add web search'), 'globe', 'secondary') : ''}
+    ${!available && profile.scout === undefined && item.web !== undefined ? `<small class="radar-unavailable">${h(tr('Web search is unavailable on this server.'))}
       ${admin ? `<span>${h(tr('Start the Docker browser'))} <code>./ratchet discovery</code></span>` : ''}</small>` : ''}
   </div>`
 }
 
-function feedback(item: RadarItem) {
+function feedback(item: RadarItem, multiple: boolean) {
   if (item.rated === undefined) return ''
   return `<div class="radar-feedback">
-    <small>${h(tr('A rating hides this result and helps Hex pick the next one.'))}</small>
+    <small>${h(multiple ? tr('Rate the first match to improve future picks and clear this digest.') :
+      tr('A rating hides this result and helps Hex pick the next one.'))}</small>
     <div>${button('useful', tr('Useful'), 'thumbUp', 'secondary')}
       ${button('less', tr('Not for me'), 'thumbDown', 'secondary')}</div>
   </div>`
 }
 
-function map(item: RadarItem, available: boolean, admin: boolean) {
-  const site = publication(item)
-  return `<section class="radar-map">
-    <div class="radar-branch">
+function map(item: RadarItem, profile: Radar, admin: boolean) {
+  const evidence = `<div class="radar-branch">
       <div class="radar-node">
         <b>${icon('chat', 16)}${h(tr('Your message'))}</b>
         ${item.firstSource && item.firstChat && item.firstCreated !== undefined ?
@@ -113,25 +112,34 @@ function map(item: RadarItem, available: boolean, admin: boolean) {
         ${item.rated ? `<div class="radar-rated" tabindex="-1">${h(tr('Your ratings'))} · ${item.rated}
           ${item.lastVote ? `<span>${h(tr('Last rating'))} · ${h(item.lastVote > 0 ? tr('Useful') : tr('Not for me'))}</span>` : ''}</div>` : ''}
       </div>
-    </div>
-    ${watch(item, available, admin)}
-    ${site ? `<div class="radar-node radar-hit">
-      <b>${icon('bolt', 16)}${!item.seen ? h(tr('New match')) + ' · ' : ''}${h(site)}</b>
-      <a class="radar-result" href="${h(item.url)}" rel="noopener noreferrer" target="_blank">
-        <span dir="auto">${h(item.title)}</span>${icon('expand', 15)}
-      </a>
-      ${item.excerpt ? `<p class="radar-excerpt" dir="auto">${h(item.excerpt)}</p>` : ''}
-      ${item.reason ? `<div class="radar-reason">${h(tr('Why this matched'))}</div><p dir="auto">${h(item.reason)}</p>` : ''}
-      ${feedback(item)}
+    </div>`
+  const extra = alternatives(item)
+  const bundle = item.bundle && linked(item)
+  const mark = unread(item) ? button('seen', tr('Mark as read'), 'check') : ''
+  const reason = item.reason ? `<p dir="auto">${h(item.reason)}</p>` : ''
+  return `<section class="radar-map">
+    ${bundle ? '' : evidence + watch(item, profile, admin)}
+    ${linked(item) ? `<div class="radar-node radar-hit">
+      ${listing(item, extra)}
+      ${reason && !bundle ? `<div class="radar-reason">${h(tr('Why this matched'))}</div>${reason}` : ''}
+      ${feedback(item, extra.length > 0)}
     </div>` : ''}
+    ${item.scout && mark ? `<div class="radar-read">
+      <small>${h(tr('Mark as read or rate a match to get the next update.'))}</small>${mark}
+    </div>` : ''}
+    ${bundle ? `<details class="radar-trace">
+      <summary>${icon('route', 17)}${h(tr('Why this matched'))}</summary>
+      ${reason}${evidence}
+    </details>${watch(item, profile, admin)}` : ''}
     <div class="radar-controls">
-      ${unread(item) ? button('seen', tr('Mark as read'), 'check', 'quiet') : ''}
+      ${item.scout ? '' : mark}
       ${button('dismiss', tr('Forget topic'), 'trash')}
     </div>
   </section>`
 }
 
-function topics(items: RadarItem[], available: boolean, admin: boolean, current?: RadarItem) {
+function topics(profile: Radar, admin: boolean, current?: RadarItem) {
+  const { items } = profile
   if (!current) return `<p class="radar-empty">${icon('chat', 22)}${h(tr('Talk about a topic in chat to start tracking it.'))}</p>`
   return `<div class="radar-body"><section class="radar-list">
     <h3>${h(tr('Interests'))}<small>${items.length}</small></h3>
@@ -140,7 +148,7 @@ function topics(items: RadarItem[], available: boolean, admin: boolean, current?
         data-new="${unread(row)}">
         <span dir="auto">${h(row.topic)}</span><small>${h(label(row))}</small>
       </button>`).join('')}</div>
-    </section>${map(current, available, admin)}</div>`
+    </section>${map(current, profile, admin)}</div>`
 }
 
 function intro() {
@@ -148,7 +156,7 @@ function intro() {
     <div class="radar-emblem">${icon('orbit', 32)}</div>
     <h3>${h(tr('Follow your interests'))}</h3>
     <p>${h(tr('Hex checks Hacker News for interests you mention or ask about twice in new messages.'))}</p>
-    <p>${h(tr('Hex ranks results locally using your ratings. Each topic needs separate permission for web searches.'))}</p>
+    <p>${h(tr('Hex ranks results locally using your ratings. Web searches are optional.'))}</p>
     ${button('enable', tr('Turn on Radar'), 'play', 'primary')}
   </div>`
 }
@@ -211,7 +219,7 @@ export function personalRadar(app: Workspace) {
   function update(profile: Radar, announce: boolean) {
     enabled = profile.enabled
     if (owner) owner.radarEnabled = enabled
-    const item = profile.items.find(unread)
+    const item = latest(profile.items)
     // A vote in another tab can replace the result without changing its topic.
     const id = item ? item.id + '/' + item.url : ''
     const fresh = id && unreadId !== id
@@ -221,10 +229,14 @@ export function personalRadar(app: Workspace) {
     if (!item || !fresh || !announce || app.page !== 'chat' || document.hidden || modal.open) return
     hide()
     // Keep the notification outside the thread and the workspace state.
+    const more = alternatives(item).length
+    const detail = item.bundle ? item.excerpt : item.title
+    const heading = item.bundle ? tr('Daily web digest') + ' · ' + publication(item) + (more ? ' +' + more : '') : tr('Hex found a match')
     required('main').insertAdjacentHTML('beforeend',
       `<div class="radar-notice" role="status"><button type="button" data-act="radar">
-        ${icon('orbit', 20)}<span><b>${h(tr('Hex found a match'))}</b>
-        <span class="radar-preview"><strong dir="auto">${h(item.topic)}</strong> · <bdi>${h(item.title)}</bdi></span>
+        ${icon('orbit', 20)}<span><b>${h(heading)}</b>
+        <span class="radar-preview"><strong dir="auto">${h(item.bundle ? item.title : item.topic)}</strong>
+          ${detail ? ' · <bdi>' + h(detail) + '</bdi>' : ''}</span>
         </span>${icon('right', 16)}</button></div>`)
     toastTimer = window.setTimeout(hide, 12000)
   }
@@ -233,9 +245,11 @@ export function personalRadar(app: Workspace) {
     const result = await app.api('radar', { ...body, expected })
     if (!valid(result) || (body.action !== 'read' && (body.revision === result.revision ||
       result.enabled !== (body.action !== 'reset')))) throw Error()
-    if (body.action === 'vote' || body.action === 'web') {
+    if (body.action === 'scout' && (result.scout !== body.enabled || result.hour !== body.hour || result.zone !== body.zone))
+      throw Error()
+    if (body.action === 'vote' || body.action === 'web' || body.action === 'resumeScout') {
       const item = result.items.find(row => row.id === body.item)
-      if (!item || (body.action === 'web' && item.web !== body.enabled) ||
+      if (!item || (body.action === 'resumeScout' && !item.scout) || (body.action === 'web' && item.web !== body.enabled) ||
           (body.action === 'vote' && (!item.rated || item.lastVote !== (body.useful ? 1 : -1) || item.url === body.url)))
         throw Error()
     }
@@ -288,12 +302,12 @@ export function personalRadar(app: Workspace) {
         if (trigger.closest('.radar-notice') || !trigger.isConnected) document.querySelector<HTMLButtonElement>(triggerSelector)?.focus()
       }
     }, { once: true })
-    let selected = '', confirm: 'reset' | 'dismiss' | 'web' | undefined, profile: Radar | undefined
+    let selected = '', confirm: 'reset' | 'dismiss' | 'web' | 'scout' | undefined, profile: Radar | undefined
     let busy = false
     function show(focus?: string) {
       if (!profile || !validDialog()) return
       const { enabled, items } = profile
-      const item = items.find(row => row.id === selected) ?? items.find(unread) ?? items[0]
+      const item = items.find(row => row.id === selected) ?? latest(items) ?? items[0]
       const before = root.querySelector('.radar-topics')
       const position = before && [before.scrollLeft, before.scrollTop]
       selected = item?.id ?? ''
@@ -301,8 +315,8 @@ export function personalRadar(app: Workspace) {
         <span>${icon('shield', 16)}${h(tr('Private to you'))}</span>
         ${enabled ? button('refresh', tr('Refresh'), 'refresh') : ''}
       </div>`}
-      ${confirm === 'web' ? confirmWeb(item) : confirm ? confirmErase(confirm === 'dismiss') :
-        enabled ? topics(items, profile.webAvailable === true, account.role === 'admin', item) : intro()}
+      ${confirm === 'scout' ? consent(profile) : confirm === 'web' ? confirmWeb(item) : confirm ? confirmErase(confirm === 'dismiss') :
+        enabled ? digest(profile, account.role === 'admin') + topics(profile, account.role === 'admin', item) : intro()}
       ${enabled && !confirm ? `<div class="radar-foot">${button('reset', tr('Turn off and erase Radar'), 'trash')}</div>` : ''}`
       if (position) root.querySelector('.radar-topics')?.scrollTo(position[0], position[1])
       else root.querySelector('[data-radar=topic][aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -315,7 +329,7 @@ export function personalRadar(app: Workspace) {
       busy = true
       root.setAttribute('aria-busy', 'true')
       if (!profile) root.innerHTML = `<p role="status">${h(tr('Loading…'))}</p>`
-      for (const control of root.querySelectorAll('button')) control.disabled = true
+      for (const control of root.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button,input')) control.disabled = true
       try {
         if (writing) await writing.catch(() => {})
         if (!validDialog()) return
@@ -328,7 +342,8 @@ export function personalRadar(app: Workspace) {
         profile = result
         confirm = undefined
         if (body.action === 'vote') show('.radar-rated')
-        else if (body.action === 'web') show('[data-radar=web]')
+        else if (body.action === 'scout') show('[data-radar=scout]')
+        else if (body.action === 'web' || body.action === 'resumeScout') show('[data-radar=web], [data-radar=resumeScout]')
         else show(body.action !== 'read' ? '[data-radar=topic][aria-pressed=true], [data-radar=enable], [data-radar=reset]' : undefined)
       } catch {
         if (!validDialog()) return
@@ -339,6 +354,9 @@ export function personalRadar(app: Workspace) {
         busy = false
         root.removeAttribute('aria-busy')
       }
+    }
+    root.oninput = e => {
+      if (!busy && confirm === 'scout' && e.target instanceof HTMLInputElement && e.target.id === 'radar-hour') changeHour(e.target)
     }
     root.onclick = e => {
       if (!(e.target instanceof Element) || !e.isTrusted || e.detail > 1 || busy || !validDialog()) return
@@ -356,6 +374,14 @@ export function personalRadar(app: Workspace) {
         if (item && linked(item) && item.rated !== undefined) void load({
           action: 'vote', item: selected, revision, url: item.url, useful: action === 'useful',
         })
+      } else if (action === 'scout' && profile.webAvailable && profile.scout !== undefined) {
+        confirm = action
+        show('[data-radar=cancel]')
+      } else if (action === 'stopScout') {
+        const request = schedule(root, profile, false)
+        if (request) void load(request)
+      } else if (action === 'resumeScout' && item && !item.scout && profile.webAvailable && profile.scout && canSearch(item)) {
+        void load({ action, item: selected, revision })
       } else if (action === 'web' && item && item.status !== 'noticed') {
         if (item.web) return void load({ action, item: selected, enabled: false, revision })
         if (!profile.webAvailable || !canSearch(item)) return
@@ -369,7 +395,10 @@ export function personalRadar(app: Workspace) {
         confirm = undefined
         show('[data-radar=' + previous + ']')
       } else if (action === 'confirm' && confirm) {
-        if (confirm === 'web') {
+        if (confirm === 'scout') {
+          const request = schedule(root, profile, true)
+          if (request) void load(request)
+        } else if (confirm === 'web') {
           if (profile.webAvailable && item && canSearch(item) && !item.web)
             void load({ action: 'web', item: selected, enabled: true, revision })
         } else void load(confirm === 'reset' ? { action: 'reset', revision } : { action: 'dismiss', item: selected, revision })

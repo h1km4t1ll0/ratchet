@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS ratchet_private.audit (
   at timestamptz DEFAULT now(), installation text, tenant text, actor text, action text, target text
 );
 \ir personal.psql
-
+\ir scout.psql
 CREATE OR REPLACE FUNCTION ratchet_private.auth(ns text, ticket text, data jsonb)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,ratchet_private AS $$
 DECLARE

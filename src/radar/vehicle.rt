@@ -1,0 +1,99 @@
+// Treat a purchase and a short follow-up budget as one search. The
+// browser parses catalog names and units again before choosing a site.
+use super::interest;
+use crate::json::Value;
+
+pub fn vehicle(query: &str) -> bool {
+    query.split_whitespace().any(|word| matches!(word.trim_end_matches(','),
+        "car" | "cars" | "машина" | "машину" | "машины" | "тачку" | "тачки" | "авто" |
+        "автомобиль" | "автомобили" | "toyota" | "тойота" | "тойоту" | "тойоты" | "camry" |
+        "камри" | "кэмри" | "кемри" | "corolla" | "короллу" | "rav4" | "рав4" | "приус" |
+        "honda" | "хонду" | "хонда" | "nissan" | "ниссан" | "hyundai" | "хендай" | "хундай" |
+        "kia" | "киа" | "лада" | "ладу" | "lada" | "ваз" | "volkswagen" | "vw" | "фольксваген" |
+        "skoda" | "шкода" | "шкоду" | "bmw" | "бмв" | "audi" | "ауди" | "mercedes" | "мерседес" |
+        "mercedes-benz" | "lexus" | "лексус" | "mazda" | "мазда" | "мазду" | "mitsubishi" |
+        "мицубиси" | "renault" | "рено" | "ford" | "форд" | "subaru" | "субару" | "suzuki" |
+        "chery" | "geely" | "джили" | "haval" | "tesla" | "тесла" | "теслу" | "porsche" |
+        "volvo" | "вольво" | "chevrolet" | "opel" | "peugeot" | "хавал"))
+}
+
+fn clean(text: &str) -> Option<String> {
+    let source = text.trim();
+    if source.chars().count() > 160 { return None; }
+    let lower = source.trim_end_matches(['.', '!', '?']).to_lowercase();
+    let mut previous = false;
+    let mut decimal = false;
+    for c in lower.chars() {
+        if decimal && !c.is_ascii_digit() { return None; }
+        decimal = c == '.';
+        if decimal && !previous { return None; }
+        if !c.is_alphabetic() && !c.is_ascii_digit() && !" ,.-₽".contains(c) { return None; }
+        previous = c.is_ascii_digit();
+    }
+    if decimal || lower.split(|c: char| !c.is_alphanumeric()).any(|s| interest::excluded(s)
+        || matches!(s, "или" | "or" | "but" | "но" | "без" | "sk" | "ghp" | "продать" |
+            "заказ" | "номер" | "улица" | "дом" | "тел" | "вин" | "vin" | "sell" | "number")
+        || s.chars().count() > 24) { return None; }
+    // Never pass a phone-sized string of digits even when grouped with
+    // spaces or dashes. A second bound needs a separator such as "from".
+    for sequence in lower.split(|c: char| c.is_alphabetic() || c == '₽') {
+        if sequence.chars().filter(|c| c.is_ascii_digit()).count() > 9 { return None; }
+    }
+    Some(lower.split_whitespace().collect::<Vec<&str>>().join(" "))
+}
+
+pub fn purchase(text: &str) -> Option<(String, String, String)> {
+    let body = clean(text)?;
+    let words: Vec<&str> = body.split_whitespace().collect();
+    let start = if words.first() == Some(&"я") { 1 } else { 0 };
+    let skip = match &words[start..] {
+        ["планирую" | "подумываю" | "думаю" | "хочу", "купить" | "взять" | "найти" | "приобрести" | "подобрать", ..] => 2,
+        ["ищу" | "присматриваю" | "куплю" | "нужна" | "нужен" | "хочу" | "найди" | "подбери", ..] => 1,
+        ["i", "am", "looking", "for", ..] | ["i", "want", "to", "buy", ..] => 4,
+        ["looking", "for", ..] | ["i", "need", ..] => 2,
+        _ => return None,
+    };
+    let query = words[start + skip..].join(" ");
+    if !vehicle(&query) || query.chars().count() > 100 { return None; }
+    Some((query.clone(), query, text.trim().to_string()))
+}
+
+// An exploratory question alone does not grant a watch. Keep the model
+// name so the next budget can refer to it without repeating the make.
+pub fn question(text: &str) -> Option<(String, String, String)> {
+    let body = clean(text)?;
+    let words: Vec<&str> = body.split_whitespace().collect();
+    let skip = match words.as_slice() {
+        ["как", "тебе", ..] | ["стоит", "брать" | "покупать", ..] => 2,
+        ["что", "думаешь" | "скажешь", "о" | "об" | "про", ..] |
+        ["стоит", "ли", "брать" | "покупать", ..] | ["should", "i", "buy", ..] => 3,
+        ["what", "do", "you", "think", "of" | "about", ..] => 5,
+        _ => return None,
+    };
+    let query = words[skip..].join(" ");
+    if !vehicle(&query) || query.chars().count() > 100 { return None; }
+    Some((query.clone(), query, text.trim().to_string()))
+}
+
+pub fn constraint(text: &str) -> Option<String> {
+    let body = clean(text)?;
+    let first = body.split_whitespace().next()?;
+    if !matches!(first, "в" | "до" | "от" | "бюджет" | "цена" | "пробег" | "in" | "under" |
+        "up" | "from" | "budget" | "москва" | "спб" | "moscow") || vehicle(&body)
+        || !body.bytes().any(|c| c.is_ascii_digit()) { return None; }
+    Some(body)
+}
+
+pub fn narrow(profile: &Value, chat: &str, extra: &str, now: u64) -> Option<(String, String)> {
+    let Value::Array(items) = profile.get("items").ok()? else { return None; };
+    let mut prior = None;
+    for item in items {
+        if item.field("chat").ok()? != chat || !vehicle(item.field("query").ok()?) { continue; }
+        if prior.is_some() || item.get("firstSource").is_ok() || item.field("status").ok()? == "found" ||
+            now.saturating_sub(item.get("created").ok()?.number().ok()?) > 3600000 { return None; }
+        let query = format!("{} {extra}", item.field("query").ok()?);
+        if query.chars().count() > 100 { return None; }
+        prior = Some((item.field("id").ok()?.to_string(), query));
+    }
+    prior
+}

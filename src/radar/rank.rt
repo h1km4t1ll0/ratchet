@@ -24,7 +24,21 @@ fn decimal(id: &str) -> bool {
     !id.is_empty() && id.len() <= 19 && !id.starts_with('0') && id.bytes().all(|c| c.is_ascii_digit())
 }
 
-fn article(row: &Value, now: u64, web: bool, query: &str) -> Option<Article> {
+fn listing(row: &Value, url: &str, title: &str) -> Option<()> {
+    let path = url.strip_prefix("https://auto.drom.ru/")?.strip_suffix(".html")?;
+    let parts: Vec<&str> = path.split('/').collect();
+    if parts.len() != 4 || parts[..3].iter().any(|name| name.is_empty() || name.len() > 60 ||
+        !name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')) ||
+        !decimal(parts[3]) || parts[3].len() < 5 || parts[3].len() > 15 { return None; }
+    let price = row.get("price").ok()?.number().ok()?;
+    let year = row.get("year").ok()?.number().ok()?;
+    if !gate::radar::radar_bounds(price, row.get("priceMin").ok()?.number().ok()?, row.get("priceMax").ok()?.number().ok()?) ||
+        !gate::radar::radar_bounds(year, row.get("yearMin").ok()?.number().ok()?, row.get("yearMax").ok()?.number().ok()?) ||
+        !title.replace(' ', "").ends_with(format!(",{year}·{price}₽").as_str()) { return None; }
+    Some(())
+}
+
+fn article(row: &Value, now: u64, web: bool, query: &str, route: &str) -> Option<Article> {
     let title = label(row, "title", 280)?;
     let date = row.get("created_at_i").ok()?.number().ok()?;
     if title.is_empty() || date > now { return None; }
@@ -46,7 +60,18 @@ fn article(row: &Value, now: u64, web: bool, query: &str) -> Option<Article> {
     let site = row.field("site").ok()?;
     let excerpt = label(row, "excerpt", 320)?;
     if url.len() > 1024 { return None; }
-    let (base, evidence) = match site {
+    let (base, evidence) = if route == "cars" {
+        if site != "auto.drom.ru" || excerpt.is_empty() { return None; }
+        listing(row, url, &title)?;
+        (65, "Drom · price and year checked on the listing".to_string())
+    } else if route == "web" {
+        if site.len() > 80 || !site.contains('.') || !site.bytes().all(|b| b.is_ascii_lowercase() ||
+            b.is_ascii_digit() || b == b'.' || b == b'-') || !url.starts_with(format!("https://{site}/").as_str()) ||
+            url.contains(['?', '#', '@', '\\']) || matches!(site, "auto.drom.ru" | "news.google.com" |
+                "en.wikipedia.org" | "ru.wikipedia.org" | HN) ||
+            excerpt.chars().count() < 36 || (date != 0 && age > 31536000) { return None; }
+        (54, format!("Bing · opened {site} and checked the page title"))
+    } else { match site {
         "news.google.com" => {
             let code = url.strip_prefix("https://news.google.com/rss/articles/")?;
             if code.is_empty() || !code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
@@ -59,7 +84,7 @@ fn article(row: &Value, now: u64, web: bool, query: &str) -> Option<Article> {
             (35, "Wikipedia · reference article".to_string())
         },
         _ => return None,
-    };
+    } };
     Some(Article { title, date, excerpt, eligible: true, site: site.to_string(), url: url.to_string(), base, evidence })
 }
 
@@ -130,35 +155,51 @@ fn list<'a>(item: &'a Value, key: &str) -> Res<&'a [Value]> {
     }
 }
 
-pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64) -> Res<String> {
+pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str) -> Res<String> {
     let query = job.field("query")?;
     let blocked = list(job, "exclude")?;
     let profile = train(list(job, "history")?);
-    let mut highest = 0;
-    let mut latest = 0;
-    let mut winner = String::new();
+    let mut ranked: Vec<(u64, u64, String, String)> = Vec::new();
+    let limit = if route.is_empty() { 1 } else { 3 };
+    let mut urls = Vec::new();
+    let cars = route == "cars";
     for (external, rows) in [(false, feed), (true, web)] {
         for row in rows.iter().take(if external { 12 } else { 100 }) {
-            let Some(item) = article(row, now, external, query) else { continue; };
-            let headline = !external || interest::related(query, &item.title);
+            let Some(item) = article(row, now, external, query, route) else { continue; };
+            let headline = !external || cars || interest::related(query, &item.title);
             let matched = headline || (item.site.ends_with(".wikipedia.org") && interest::related(query, &item.excerpt));
-            if !matched { continue; }
+            if !matched || urls.contains(&item.url) { continue; }
             let title = interest::normalize(&item.title);
             let novel = !blocked.iter().any(|v| matches!(v, Value::Text(s) if s.as_str() == item.url.as_str()))
-                && !profile.iter().any(|sample| sample.title == title);
+                && (cars || !profile.iter().any(|sample| sample.title == title));
             let (up, down) = preference(&profile, query, &item);
             let support = item.base + up + if headline { 8 } else { 0 };
             if !gate::radar::radar_pick(matched, item.eligible, novel, support, down + 24) { continue; }
             let score = support.saturating_sub(down);
-            if score < highest || (score == highest && item.date <= latest) { continue; }
-            highest = score;
-            latest = item.date;
-            let source = if headline { "Headline" } else { "Article" };
+            // Preserve source order on ties. In particular, equally ranked
+            // listings keep the browser's order even with no publish date.
+            let mut at = 0;
+            while at < ranked.len() && (ranked[at].0 > score ||
+                (ranked[at].0 == score && ranked[at].1 >= item.date)) { at += 1; }
+            if at >= limit { continue; }
+            let source = if cars { "Listing" } else if headline { "Headline" } else { "Article" };
             let mut reason = format!("{source} matched “{query}” · {}", item.evidence);
             if up > down { reason.push_str(" · Ranked higher by your ratings on similar stories"); }
             if down > up { reason.push_str(" · Ranked lower by your ratings on similar stories"); }
-            winner = format!(",\"title\":{},\"url\":{},\"site\":{},\"reason\":{},\"excerpt\":{}",
-                q(&item.title), q(&item.url), q(&item.site), q(&reason), q(&item.excerpt));
+            let fields = format!("\"title\":{},\"url\":{},\"site\":{},\"excerpt\":{}",
+                q(&item.title), q(&item.url), q(&item.site), q(&item.excerpt));
+            urls.push(item.url.clone());
+            ranked.insert(at, (score, item.date, fields, reason));
+            if ranked.len() > limit { ranked.pop(); }
+        }
+    }
+    let mut winner = String::new();
+    if let Some((_, _, fields, reason)) = ranked.first() {
+        winner = format!(",{fields},\"reason\":{}", q(reason));
+        if !route.is_empty() {
+            let others: Vec<String> = ranked.iter().skip(1).take(2)
+                .map(|row| format!("{{{}}}", row.2)).collect();
+            winner.push_str(&format!(",\"alternatives\":[{}]", others.join(",")));
         }
     }
     Ok(format!("{{\"token\":{}{winner}}}", q(job.field("token")?)))

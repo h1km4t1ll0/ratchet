@@ -37,6 +37,7 @@ configMapGenerator:
       - web/app/personal.js
       - web/app/radar.js
       - web/app/polling.js
+      - web/app/scout.js
       - web/app/settings.js
       - web/app/task-panel.js
       - web/app/tool-removal.js
@@ -134,4 +135,4 @@ configMapGenerator:
   - name: ratchet-nginx
     files: [deploy/nginx.conf]
   - name: ratchet-schema
-    files: [deploy/postgres/init.sql, deploy/postgres/personal.psql, deploy/postgres/reports.psql]
+    files: [deploy/postgres/init.sql, deploy/postgres/personal.psql, deploy/postgres/scout.psql, deploy/postgres/reports.psql]

@@ -301,13 +301,27 @@ On a Docker Compose installation, start the optional browser alongside Ratchet w
 
 The [browser](../runtime/computer/discovery.mjs) returns up to 12 candidates. News must be less than seven days old. Reference articles may be undated. Results are untrusted text. Hex cannot use them to trigger commands or instruct the model. Opening a result takes you to the source in your own browser.
 
+### Let Hex choose where to look
+
+Open **Daily web digest → Set up** in Radar. Pick an hour (19:00 by default), check the time zone and choose **Allow web searches**. This separate, account-wide permission applies to existing and future confirmed interests. An old single-topic permission never enables it. A lone question stays private.
+
+Try “Думаю купить Toyota Camry” and then “В Москве до 2,5 млн от 2018 года” in the same chat. A short purchase statement can start a watch on its own. [Hex](../src/radar/vehicle.rt) can add one follow-up to a single open car search in that chat within an hour. It keeps both quotes on the map. A phrase you previously approved individually stays fixed.
+
+- For supported car searches, Hex translates make, model, city, price, year and mileage into [Drom filters](../runtime/computer/drom.mjs). It checks individual listings before delivery. A limited catalog covers common Russian cities and models. Unsupported filters can leave a search empty. Hex never contacts sellers.
+- For other topics, [Hex](../runtime/computer/scout.mjs) looks for relevant Bing results, checks pages from up to four distinct sites and falls back to Google News and Wikipedia if it finds no usable pages. The search provider receives the phrase, potentially including your budget and city. Sites see requests and your server's network address. On networks using synthetic DNS, the browser checks discovered hostnames via Cloudflare DNS.
+- The [Docker browser](../runtime/computer/scout-transport.mjs) reads public HTTPS documents in disposable contexts. It blocks redirects, private addresses, sign-ins, scripts and subresources. Pages requiring JavaScript, authentication or challenges may yield no matches.
+
+After the chosen hour Hex makes one successful check per eligible topic per local day. A late start can catch up that day. A failed request can retry after five and then fifteen minutes. An empty successful search ends that day's check. You get a private in-app notice with up to three links per topic. Open the map to inspect the quotes, query and sources. Ratings apply to the first result. Hex waits for you to read or rate a digest before replacing it and remembers up to 24 recent links per watch.
+
+Stop one topic to exclude it from automatic searches until you resume it. Stopping the whole digest restores any separate single-topic permissions. Turn off and erase Radar to withdraw both.
+
 ### Teach Hex what is useful
 
 **Useful** and **Not for me** rate the displayed story, clear it and queue the next search. **Mark as read** keeps it without training. For example, rating a story about film cameras can change which photography article wins next. There is one current result per watch. An unanswered suggestion stays put.
 
-The [Rattle ranker](../src/radar/rank.rt) compares the candidates with your 30 most recent ratings across topics. Shared title terms outside the search phrase carry more weight than the site or topic alone. Recent votes count more. A new account starts with topic match, source quality signals and freshness. A [Rattle contract](../gate/src/radar.rt) checks the permission and ranking decisions on the supplied inputs. It cannot prove the phrase captures your intent or that a story is accurate. Neither matching nor ranking makes a model call.
+The [Rattle ranker](../src/radar/rank.rt) compares the candidates with your 30 most recent ratings across topics. Shared title terms outside the search phrase carry more weight than the site or topic alone. Recent votes count more. A new account starts with topic match, source quality signals and freshness. A [Rattle contract](../gate/src/radar.rt) checks permission, ranking and inclusive price and year limits on the supplied inputs. The parser and the website supply those inputs. It cannot prove the phrase captures your intent or that a story is accurate. Neither matching nor ranking makes a model call.
 
-The scheduler checks for work roughly twice a minute and revisits unmatched topics after 15 minutes. A failed search leaves the previous check time unchanged. A two-minute database lease prevents concurrent browser requests for the same watch. Each account has up to 20 topics. Unconfirmed clues expire after seven days. Up to 256 URL fingerprints per watch prevent repeats beyond the training window.
+The scheduler checks for work roughly twice a minute. Outside the daily digest it revisits unmatched topics after 15 minutes. A failed search leaves the previous check time unchanged. A two-minute database lease prevents concurrent browser requests for the same watch. Each account has up to 20 topics. Unconfirmed clues expire after seven days. Up to 256 URL fingerprints per watch prevent repeats beyond the training window.
 
 Deleting either source chat removes the linked watch and feedback. **Forget topic** does the same and mutes the topic with a fingerprint (up to 20). **Turn off and erase Radar** also removes the mute list. Database administrators and backups remain inside the trust boundary.
 

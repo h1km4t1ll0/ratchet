@@ -27,6 +27,11 @@ services:
         read_only: true
         bind: {create_host_path: false}
       - type: bind
+        source: ../../deploy/postgres/scout.psql
+        target: /docker-entrypoint-initdb.d/scout.psql
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
         source: ../../deploy/postgres/reports.psql
         target: /docker-entrypoint-initdb.d/reports.psql
         read_only: true

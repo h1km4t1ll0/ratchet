@@ -31,3 +31,15 @@ pub fn radar_pick(matched: bool, eligible: bool, novel: bool, support: u64, pena
 {
     matched && eligible && novel && support > penalty
 }
+
+/// Check each measured value against inclusive search limits. A zero
+/// upper bound means no maximum. A missing measurement fails even then.
+#[total]
+pub fn radar_bounds(value: u64, floor: u64, ceiling: u64) -> bool
+    ensures { result ≡ ((ltb 0 value && not (ltb value floor)) && (eqb ceiling 0 || not (ltb ceiling value))) }
+    ensures measured { result ≡ true → ltb 0 value ≡ true }
+    ensures minimum { result ≡ true → ltb value floor ≡ false }
+    ensures maximum { result ≡ true → (eqb ceiling 0 || not (ltb ceiling value)) ≡ true }
+{
+    value > 0 && value >= floor && (ceiling == 0 || value <= ceiling)
+}

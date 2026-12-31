@@ -9,6 +9,7 @@ services:
       - ./.pgdata:/var/lib/postgresql/data
       - ./deploy/postgres/init.sql:/docker-entrypoint-initdb.d/ratchet.sql:ro
       - ./deploy/postgres/personal.psql:/docker-entrypoint-initdb.d/personal.psql:ro
+      - ./deploy/postgres/scout.psql:/docker-entrypoint-initdb.d/scout.psql:ro
       - ./deploy/postgres/reports.psql:/docker-entrypoint-initdb.d/reports.psql:ro
     healthcheck:
       test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U postgres -d ratchet"]
@@ -99,6 +100,9 @@ services:
       - ./.toolchain/computer/node_modules:/opt/hex/node_modules:ro
       - ./.toolchain/computer/lib:/opt/hex/lib:ro
       - ./runtime/computer/discovery.mjs:/opt/hex/discovery.mjs:ro
+      - ./runtime/computer/scout-transport.mjs:/opt/hex/scout-transport.mjs:ro
+      - ./runtime/computer/scout.mjs:/opt/hex/scout.mjs:ro
+      - ./runtime/computer/drom.mjs:/opt/hex/drom.mjs:ro
     networks:
       discovery:
         aliases: [radar-browser.invalid]
