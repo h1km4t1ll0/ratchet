@@ -1125,5 +1125,11 @@
   "Review details": "Результати перевірки",
   "View search in Hex Brain": "Переглянути пошук у Hex Brain",
   "This search is no longer in the activity log.": "Цього пошуку більше немає в журналі дій.",
-  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "На Mac запропонована команда покаже налаштування синхронізації під час входу в систему. Для встановлення потрібне окреме підтвердження."
+  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "На Mac запропонована команда покаже налаштування синхронізації під час входу в систему. Для встановлення потрібне окреме підтвердження.",
+  "The MCP tool changed. Reload the catalog and review the call again.": "Інструмент MCP змінився. Оновіть каталог і ще раз перевірте виклик.",
+  "MCP arguments do not match the listed tool. Reload the catalog and review the arguments.": "Аргументи MCP не відповідають інструменту з каталогу. Оновіть каталог і перевірте аргументи.",
+  "The MCP tool catalog is invalid or too large.": "Каталог інструментів MCP некоректний або завеликий.",
+  "The MCP bridge does not list this tool.": "Цього інструмента немає в списку, який надає міст MCP.",
+  "Back to task": "Повернутися до завдання",
+  "Open latest report": "Відкрити останній звіт"
 }

@@ -1125,5 +1125,11 @@
   "Review details": "İncelemeyi gör",
   "View search in Hex Brain": "Aramayı Hex Brain’de gör",
   "This search is no longer in the activity log.": "Bu arama artık etkinlik günlüğünde yok.",
-  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "macOS’te önerilen komutla oturum açıldığında eşitleme ayarlarını önizleyin. Kurulum için onay gerekir."
+  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "macOS’te önerilen komutla oturum açıldığında eşitleme ayarlarını önizleyin. Kurulum için onay gerekir.",
+  "The MCP tool changed. Reload the catalog and review the call again.": "MCP aracı değişti. Kataloğu yeniden yükleyin ve çağrıyı tekrar kontrol edin.",
+  "MCP arguments do not match the listed tool. Reload the catalog and review the arguments.": "MCP bağımsız değişkenleri listedeki araçla eşleşmiyor. Kataloğu yeniden yükleyin ve bağımsız değişkenleri kontrol edin.",
+  "The MCP tool catalog is invalid or too large.": "MCP araç kataloğu geçersiz veya çok büyük.",
+  "The MCP bridge does not list this tool.": "MCP köprüsü bu aracı listelemiyor.",
+  "Back to task": "Göreve dön",
+  "Open latest report": "Son raporu aç"
 }

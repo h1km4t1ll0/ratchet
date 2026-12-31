@@ -1125,5 +1125,11 @@
   "Review details": "Visa granskningen",
   "View search in Hex Brain": "Visa sökningen i Hex Brain",
   "This search is no longer in the activity log.": "Sökningen finns inte längre i aktivitetsloggen.",
-  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "På macOS visar det föreslagna kommandot en förhandsvisning av synkronisering vid inloggning. Du måste bekräfta installationen."
+  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "På macOS visar det föreslagna kommandot en förhandsvisning av synkronisering vid inloggning. Du måste bekräfta installationen.",
+  "The MCP tool changed. Reload the catalog and review the call again.": "MCP-verktyget har ändrats. Läs in katalogen på nytt och kontrollera anropet igen.",
+  "MCP arguments do not match the listed tool. Reload the catalog and review the arguments.": "MCP-argumenten stämmer inte med verktyget i listan. Läs in katalogen på nytt och kontrollera argumenten.",
+  "The MCP tool catalog is invalid or too large.": "Katalogen med MCP-verktyg är ogiltig eller för stor.",
+  "The MCP bridge does not list this tool.": "MCP-bryggan listar inte det här verktyget.",
+  "Back to task": "Tillbaka till uppgiften",
+  "Open latest report": "Öppna senaste rapporten"
 }

@@ -1125,5 +1125,11 @@
   "Review details": "查看复核结果",
   "View search in Hex Brain": "在 Hex Brain 中查看搜索记录",
   "This search is no longer in the activity log.": "活动日志中已无此搜索记录。",
-  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "在 macOS 上，使用建议的命令预览登录时的同步设置。安装需要单独确认。"
+  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "在 macOS 上，使用建议的命令预览登录时的同步设置。安装需要单独确认。",
+  "The MCP tool changed. Reload the catalog and review the call again.": "MCP 工具已更改。请重新加载目录，再次核对调用内容。",
+  "MCP arguments do not match the listed tool. Reload the catalog and review the arguments.": "MCP 参数与目录中列出的工具不匹配。请重新加载目录并核对参数。",
+  "The MCP tool catalog is invalid or too large.": "MCP 工具目录无效或过大。",
+  "The MCP bridge does not list this tool.": "MCP 网桥未列出此工具。",
+  "Back to task": "返回任务",
+  "Open latest report": "打开最新报告"
 }

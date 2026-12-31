@@ -1125,5 +1125,11 @@
   "Review details": "レビューを表示",
   "View search in Hex Brain": "Hex Brain で検索の詳細を見る",
   "This search is no longer in the activity log.": "この検索はアクティビティログに残っていません。",
-  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "macOS では、表示されたコマンドでログイン時の同期設定を確認できます。インストールには確認が必要です。"
+  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "macOS では、表示されたコマンドでログイン時の同期設定を確認できます。インストールには確認が必要です。",
+  "The MCP tool changed. Reload the catalog and review the call again.": "MCP ツールが変更されました。カタログを再読み込みし、呼び出し内容をもう一度確認してください。",
+  "MCP arguments do not match the listed tool. Reload the catalog and review the arguments.": "MCP の引数がカタログに記載されたツールと一致しません。カタログを再読み込みし、引数を確認してください。",
+  "The MCP tool catalog is invalid or too large.": "MCP ツールのカタログが無効であるか、サイズが大きすぎます。",
+  "The MCP bridge does not list this tool.": "MCP ブリッジの一覧にこのツールがありません。",
+  "Back to task": "タスクに戻る",
+  "Open latest report": "最新のレポートを開く"
 }

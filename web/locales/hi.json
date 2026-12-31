@@ -1125,5 +1125,11 @@
   "Review details": "समीक्षा देखें",
   "View search in Hex Brain": "Hex Brain में खोज देखें",
   "This search is no longer in the activity log.": "यह खोज अब गतिविधि लॉग में नहीं है।",
-  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "macOS पर सुझाई गई कमांड से लॉगिन के समय सिंक का पूर्वावलोकन करें। इंस्टॉल करने के लिए पुष्टि आवश्यक है।"
+  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "macOS पर सुझाई गई कमांड से लॉगिन के समय सिंक का पूर्वावलोकन करें। इंस्टॉल करने के लिए पुष्टि आवश्यक है।",
+  "The MCP tool changed. Reload the catalog and review the call again.": "MCP टूल बदल गया है। कैटलॉग फिर से लोड करें और कॉल दोबारा जाँचें।",
+  "MCP arguments do not match the listed tool. Reload the catalog and review the arguments.": "MCP आर्ग्युमेंट सूची में दिए गए टूल से मेल नहीं खाते। कैटलॉग फिर से लोड करें और आर्ग्युमेंट जाँचें।",
+  "The MCP tool catalog is invalid or too large.": "MCP टूल का कैटलॉग अमान्य है या बहुत बड़ा है।",
+  "The MCP bridge does not list this tool.": "MCP ब्रिज की सूची में यह टूल नहीं है।",
+  "Back to task": "कार्य पर वापस जाएँ",
+  "Open latest report": "नवीनतम रिपोर्ट खोलें"
 }

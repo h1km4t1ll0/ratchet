@@ -1125,5 +1125,11 @@
   "Review details": "Voir l’avis du modèle",
   "View search in Hex Brain": "Voir la recherche dans Hex Brain",
   "This search is no longer in the activity log.": "Cette recherche ne figure plus dans le journal d’activité.",
-  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "Sous macOS, la commande proposée permet de vérifier le lancement de la synchronisation à la connexion. L’installation demande confirmation."
+  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "Sous macOS, la commande proposée permet de vérifier le lancement de la synchronisation à la connexion. L’installation demande confirmation.",
+  "The MCP tool changed. Reload the catalog and review the call again.": "L’outil MCP a changé. Rechargez le catalogue et vérifiez à nouveau l’appel.",
+  "MCP arguments do not match the listed tool. Reload the catalog and review the arguments.": "Les arguments MCP ne correspondent pas à l’outil répertorié. Rechargez le catalogue et vérifiez les arguments.",
+  "The MCP tool catalog is invalid or too large.": "Le catalogue des outils MCP est invalide ou trop volumineux.",
+  "The MCP bridge does not list this tool.": "La passerelle MCP ne répertorie pas cet outil.",
+  "Back to task": "Retour à la tâche",
+  "Open latest report": "Ouvrir le dernier rapport"
 }
