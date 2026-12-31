@@ -67,6 +67,11 @@ class Telegram:
         conn = http.client.HTTPSConnection("api.telegram.org", timeout=18, context=self._tls)
         status, response, _ = exchange(conn, self._prefix + method, body, {}, 2 * 1024**2)
         if status == 429:
+            # Backoff may repeat a send. A conflicting receipt could mean it already succeeded.
+            code = response.get("error_code", 429)
+            if (response.get("ok", False) is not False or "result" in response
+                    or type(code) is not int or code != 429):
+                raise Disconnected("Conflicting Telegram rate limit response.")
             limits = response.get("parameters")
             wait = limits.get("retry_after") if isinstance(limits, dict) else None
             if type(wait) is int and 1 <= wait <= 120:

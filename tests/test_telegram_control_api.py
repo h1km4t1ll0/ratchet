@@ -8,9 +8,9 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from runtime.telegram.bridge import Bridge
-from runtime.telegram.transport import Disconnected, Ratchet
+from runtime.telegram.transport import Backoff, Disconnected, Ratchet, Telegram
 from test_telegram import BOT, NOW, USER, card, command
-from test_telegram_api import COOKIE, IDENTITY, OWNER, logged_in, response, success
+from test_telegram_api import COOKIE, IDENTITY, OWNER, TOKEN, logged_in, response, success
 from test_telegram_replies import ReplyBot
 
 
@@ -91,3 +91,25 @@ class ControlApiTests(TestCase):
     def test_paused_poll_still_detects_session_loss(self):
         self.poll("/pause")
         self.poll(denied=[success(dict(IDENTITY, authenticated=False))])
+
+
+class RateLimitTests(TestCase):
+    def send(self, **fields):
+        with patch("runtime.telegram.transport.http.client.HTTPSConnection") as connection:
+            payload = dict(parameters={"retry_after": 15}, **fields)
+            connection.return_value.getresponse.return_value = response(payload, status=429)
+            Telegram(TOKEN).call("sendMessage", chat_id=USER, text="Alerts paused.")
+
+    def test_explicit_rate_limit_allows_backoff(self):
+        for fields in ({}, dict(ok=False, error_code=429, description="Too Many Requests")):
+            with self.assertRaises(Backoff) as retry:
+                self.send(**fields)
+            self.assertEqual(retry.exception.seconds, 15)
+
+    def test_conflicting_rate_limit_cannot_trigger_automatic_redelivery(self):
+        for fields in (dict(ok=True), dict(result={"message_id": 102}), dict(ok=False, result=None),
+                       dict(error_code=403), dict(error_code=429.0), dict(ok=0)):
+            with self.subTest(fields=fields):
+                with self.assertRaises(Disconnected) as stopped:
+                    self.send(description="canary-error", **fields)
+                self.assertNotIn("canary-error", str(stopped.exception))
