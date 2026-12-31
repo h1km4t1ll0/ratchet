@@ -285,11 +285,25 @@ pub fn complete(messages: &str) -> Res<String> {
 #[unconfined]
 pub fn complete_with_effort(messages: &str, effort: &str, out: &mut Live, tools: &str,
     task: Option<&crate::tasks::budget::Attempt>) -> Res<(String,Option<calls::Call>)> {
+    complete_for(messages, effort, out, tools, task, false)
+}
+
+// A private reply has consent for Codex only. Check the same settings
+// snapshot used for dispatch so a concurrent provider change fails closed.
+#[unconfined]
+pub fn private_codex(messages: &str) -> Res<String> {
+    Ok(complete_for(messages, "off", &mut silent(), "", None, true)?.0)
+}
+
+#[unconfined]
+fn complete_for(messages: &str, effort: &str, out: &mut Live, tools: &str,
+    task: Option<&crate::tasks::budget::Attempt>, codex_only: bool) -> Res<(String,Option<calls::Call>)> {
     if messages.len() > MAX_CONTEXT { return Err("context budget exhausted".to_string()); }
     // A background tool must never fall through to an unmetered call.
     if crate::scope::task() != task.is_some() { return Err("Missing task budget.".to_string()); }
     crate::relay::cancelled()?;
     let cfg = crate::config::get()?;
+    if codex_only && cfg.provider != "codex" { return Err("Connect Codex first.".to_string()); }
     if cfg.provider == "relay" {
         if let Some(attempt) = task { attempt.reserve(&cfg, "")?; }
         return Ok((crate::relay::ask(messages)?,None));

@@ -192,7 +192,7 @@ function confirmErase(topic: boolean) {
 
 const triggerSelector = '#top [data-act="radar"]'
 
-export function personalRadar(app: Workspace) {
+export function personalRadar(app: Workspace, refreshInbox: () => void) {
   const { modal } = app
   let owner: User | undefined
   let enabled = false, unreadId = '', generation = 0, checking = false, toastTimer = 0
@@ -229,6 +229,7 @@ export function personalRadar(app: Workspace) {
     unreadId = id
     mark()
     if (!id) hide()
+    if (fresh && announce) refreshInbox()
     if (!item || !fresh || !announce || app.page !== 'chat' || document.hidden || modal.open) return
     hide()
     // Keep the notification outside the thread and the workspace state.
@@ -293,7 +294,12 @@ export function personalRadar(app: Workspace) {
   }
   function open(trigger?: HTMLButtonElement) {
     if (!owner || !active() || modal.open || !trigger?.isConnected || trigger.closest('[inert]') ||
-        !trigger.matches(triggerSelector + ', .radar-notice button') || document.hidden) return
+        !trigger.matches(triggerSelector + ', .radar-notice button, #inbox [data-act="radar"]') || document.hidden) return
+    if (owner.inboxAvailable && trigger.closest('.radar-notice')) {
+      hide()
+      void app.render('inbox').catch(() => app.notice(tr('Could not refresh Radar. Try again.')))
+      return
+    }
     const account = owner
     const hash = location.hash
     const token = ++generation
@@ -301,10 +307,11 @@ export function personalRadar(app: Workspace) {
     app.dialog(tr('Hex Radar'), '<section id="radar"></section>')
     const root = required('#radar', modal)
     const validDialog = () => active() && token === generation && modal.open &&
-      modal.contains(root) && hash === location.hash && app.page === 'chat'
+      modal.contains(root) && hash === location.hash && ['chat', 'inbox'].includes(app.page)
     modal.addEventListener('close', () => {
       if (!modal.open) {
         root.remove()
+        if (app.page === 'inbox') refreshInbox()
         if (trigger.closest('.radar-notice') || !trigger.isConnected) document.querySelector<HTMLButtonElement>(triggerSelector)?.focus()
       }
     }, { once: true })

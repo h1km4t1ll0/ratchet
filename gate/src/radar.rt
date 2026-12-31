@@ -43,3 +43,15 @@ pub fn radar_bounds(value: u64, floor: u64, ceiling: u64) -> bool
 {
     value > 0 && value >= floor && (ceiling == 0 || value <= ceiling)
 }
+
+/// Only the owner can opt into learning from an impression. Opening the
+/// source or responding overrides silence, including after the first day.
+#[total]
+pub fn radar_silence(enabled: bool, opened: bool, responded: bool, seconds: u64) -> bool
+    ensures { result ≡ (((enabled && not opened) && not responded) && not (ltb seconds 86400)) }
+    ensures consent { result ≡ true → enabled ≡ true }
+    ensures passive { result ≡ true → (opened || responded) ≡ false }
+    ensures delay { result ≡ true → ltb seconds 86400 ≡ false }
+{
+    enabled && !opened && !responded && seconds >= 86400
+}

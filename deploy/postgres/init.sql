@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS ratchet_private.audit (
 );
 \ir personal.psql
 \ir scout.psql
+\ir inbox.psql
+\ir mail.psql
 CREATE OR REPLACE FUNCTION ratchet_private.auth(ns text, ticket text, data jsonb)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,ratchet_private AS $$
 DECLARE
@@ -102,7 +104,7 @@ BEGIN
   END IF;
   IF cmd='me' THEN
     RETURN jsonb_build_object('authenticated',true,'username',acc.username,'tenant',acc.tenant,
-      'role',acc.role,'radarEnabled',acc.radar_enabled)::text;
+      'role',acc.role,'radarEnabled',acc.radar_enabled,'inboxAvailable',true)::text;
   END IF;
   IF acc.role<>'admin' THEN RETURN '{"error":"Administrator privileges required"}'; END IF;
   IF cmd='members' THEN
@@ -145,13 +147,10 @@ BEGIN
   RETURN '{"ok":true}';
 END $$;
 REVOKE ALL ON FUNCTION ratchet_private.auth(text,text,jsonb) FROM PUBLIC;
-
 \ir reports.psql
-
--- Publish a saved phase or approved answer under the task-write lock. Keep the
--- original JSON for storage. Only the comparison copies need a substitute
--- for NUL, which PostgreSQL jsonb cannot represent. Protect escaped
--- backslashes first so a literal \u0000 stays distinct from a NUL.
+-- Publish under the task-write lock. Keep the original JSON for storage.
+-- Replace NUL only in comparison copies because jsonb cannot store it.
+-- Protect escaped backslashes so a literal \u0000 stays distinct from NUL.
 CREATE OR REPLACE FUNCTION ratchet_private.task_publish(ns text, expected text, batch text, reviewed boolean)
 RETURNS text LANGUAGE plpgsql SET search_path = pg_catalog, ratchet_private AS $$
 DECLARE
@@ -301,8 +300,7 @@ $$;
 REVOKE ALL ON FUNCTION ratchet_private.task_publish(text,text,text) FROM PUBLIC;
 CREATE OR REPLACE FUNCTION public.ratchet(op text, ns text, k text, v text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, ratchet_private AS $$
-DECLARE result text; previous_note objects%ROWTYPE; next_text text;
-  task_record jsonb;
+DECLARE result text; previous_note objects%ROWTYPE; next_text text; task_record jsonb;
 BEGIN
   IF ns = '' OR length(ns) > 80 OR length(k) > 160 OR octet_length(v)>2097152 THEN
     RAISE EXCEPTION 'Invalid record';
@@ -312,6 +310,8 @@ BEGIN
   END IF;
   CASE op
   WHEN 'auth' THEN result := ratchet_private.auth(ns,k,v::jsonb);
+  WHEN 'inbox' THEN result := ratchet_private.inbox(ns,k,v::jsonb);
+  WHEN 'mail' THEN result := ratchet_private.mail(ns,k,v::jsonb);
   WHEN 'radar-history' THEN result := ratchet_private.radar_history(ns,k,v::jsonb);
   WHEN 'radar-add','radar-hint','radar-due','radar-check','radar-finish' THEN result := ratchet_private.radar_worker(op,ns,k,v);
   WHEN 'task-publish' THEN result := ratchet_private.task_publish(ns,k,v);

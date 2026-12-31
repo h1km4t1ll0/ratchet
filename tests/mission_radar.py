@@ -4,6 +4,7 @@ import json
 import os
 import time
 from http.client import HTTPConnection
+from uuid import uuid4
 
 from mission_soak import Fixture, Soak, main, require
 
@@ -64,6 +65,17 @@ class Feed(Fixture):
         self.wfile.write(body)
 
     def do_POST(self):
+        if self.path == "/unread":
+            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.server.mail.append((request, self.headers.get("Authorization"), self.headers.get("Cookie")))
+            body = json.dumps(dict(messages=[dict(id="e"*64, title="Private header", sender="Tester",
+                                                 date="Today", body="Forbidden field")])).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path != "/search":
             return super().do_POST()
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -103,6 +115,8 @@ class Radar(Soak):
     def run(self):
         os.environ["RATCHET_TLS"] = f"http://127.0.0.1:{self.peer.server_port}"
         os.environ["RATCHET_DISCOVERY"] = os.environ["RATCHET_TLS"]
+        os.environ["RATCHET_MAIL"] = os.environ["RATCHET_TLS"]
+        self.peer.mail = []
         self.peer.reads = []
         self.peer.searches = []
         self.peer.probes = 0
@@ -143,6 +157,33 @@ class Radar(Soak):
                 require(response.status == 400 and "error" in json.loads(response.read()), "Allowed a stale or forged review")
             finally:
                 connection.close()
+
+        mail = dict(expected=owner, provider="gmail")
+        credential = dict(address="fixture@gmail.com", password="fixture-app-password")
+        mailbox = self.api("mail", action="read", **mail)
+        require(mailbox["available"] and not mailbox["linked"] and not self.peer.mail, "Unexpected account")
+        rejected("mail", action="link", revision="old", **mail, **credential)
+        rejected("mail", action="prepare", revision=mailbox["revision"], **mail)
+        rejected("mail", action="read", provider="gmail", expected=dict(owner, username="other"))
+        linked_mail = self.api("mail", action="link", revision=mailbox["revision"], **mail, **credential)
+        require(linked_mail["linked"] and linked_mail["address"] == credential["address"]
+                and linked_mail["messages"][0]["title"] == "Private header", "Missing private header")
+        self.kill()
+        self.launch()
+        stored = self.api("mail", action="read", **mail)
+        require(stored["linked"] and not stored["messages"], "Lost link or persisted headers")
+        refreshed = self.api("mail", action="refresh", revision=stored["revision"], **mail)
+        require(refreshed["messages"] == linked_mail["messages"] and
+                self.peer.mail == [(dict(credential, provider="gmail"), None, None)] * 2, "Wrong IMAP request")
+        cleared = self.api("mail", action="disconnect", revision=refreshed["revision"], **mail)
+        require(not cleared["linked"] and not cleared["address"], "Disconnect left a mailbox")
+        for secret in (credential["password"], "Forbidden field"):
+            require(secret not in json.dumps([linked_mail, stored, refreshed, cleared]), "Leaked a mail secret")
+        require("Private header" not in json.dumps(self.api("state")), "Published mail to workspace")
+        print("PASS  mail link, encrypted restart, limited headers, private refresh and disconnect")
+
+        def inbox(action="read", **args):
+            return self.api("inbox", action=action, expected=owner, **args)
 
         chat("before", "I am interested in Rust.")
         chat("before2", "I love astronomy.")
@@ -290,7 +331,29 @@ class Radar(Soak):
             require(all(actual[k] == listing[k] for k in ("site", "url", "title", "excerpt")),
                     "Out-of-budget, old, duplicate or unverified listing made the digest")
         require(watch["id"] not in json.dumps(self.api("state")), "Published a private car digest")
+        box = inbox()
+        card, = box["messages"]
+        require(card["item"] == digest["id"] and card["alternatives"] == digest["alternatives"]
+                and not card["seen"] and not box["passive"], "Missing or pre-read private delivery")
+        enabled = inbox("passive", revision=box["revision"], enabled=True)
+        shown = inbox("expose", id=card["id"])
+        require(shown["passive"] and shown["messages"][0]["seen"]
+                and not shown["messages"][0]["ignored"], "Treated immediate exposure as a skip")
+        reply = dict(action="reply", input="почему?", id=card["id"], revision=shown["revision"], nonce=str(uuid4()))
+        rejected("inbox", **reply, expected=owner, answer="forged", vote=1)
+        rejected("inbox", **reply, expected=owner, codex=True)
+        rejected("inbox", **dict(reply, revision=box["revision"]), expected=owner)
+        answered = inbox(**reply)
+        turns = answered["messages"][0]["replies"]
+        require(len(turns) == 1 and constraints in turns[0]["answer"] and car in turns[0]["answer"]
+                and "nonce" not in turns[0], "Did not explain the two source messages")
+        require(len(self.peer.arrivals) == calls and messages == self.api("messages", id="cars"),
+                "Private question reached the shared chat or another model")
         edit("vote", item=digest["id"], url=digest["url"], useful=True)
+        self.kill()
+        self.launch()
+        archived, = inbox()["messages"]
+        require(archived["vote"] == 1 and archived["replies"] == turns, "Lost chat after rating and restart")
         rated, = profile()["items"]
         require(rated["rated"] == 1 and rated["lastVote"] == 1 and rated["status"] == "watching"
                 and not rated["alternatives"] and not rated["bundle"] and rated["nextRun"] > rated["created"],
@@ -300,6 +363,7 @@ class Radar(Soak):
         require(not stopped["web"] and not stopped["scout"] and stopped["nextRun"] == 0,
                 "Stopping Scout granted a separate web permission")
         edit("reset")
+        require(not inbox()["messages"] and not inbox()["passive"], "Reset left private activity")
         print("PASS  purchase follow-up, private Scout restart, three bounded Drom listings and rating")
 
         edit("enable")
@@ -315,6 +379,17 @@ class Radar(Soak):
         require(linked["query"] == "toyota camry до 2,5 млн в москве" and linked["firstChat"] == "ideas"
                 and linked["chat"] == "budget" and linked["source"] == named,
                 "A named cross-chat budget did not retain both source messages")
+        self.kill()
+        self.launch()
+        result()
+        current = inbox()
+        delivery, = current["messages"]
+        require(delivery["firstChat"] == "ideas" and delivery["chat"] == "budget", "Lost linked conversations")
+        revised = inbox("reply", revision=current["revision"], id=delivery["id"],
+                        input="дороговато, давай до двух", nonce=str(uuid4()))
+        require(profile()["items"][0]["query"] == "toyota camry до 2000000 в москве"
+                and revised["messages"][0]["query"] == linked["query"], "Budget reply lost city or rewrote history")
+        print("PASS  private delivery, delayed feedback, provenance, restart and cross-chat price adjustment")
         edit("reset")
         edit("enable")
         chat("model1", "Что скажешь про Toyota Camry?")

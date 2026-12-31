@@ -62,8 +62,14 @@ for key in RATCHET_PG_PASSWORD RATCHET_GATEWAY_PASSWORD RATCHET_KEY; do
 done
 mkdir -p "${RATCHET_TENANTS:-.tenants}" "${RATCHET_WORK:-workspace}"
 case "${1:-up}" in
-  down) exec docker compose --profile project --profile discovery down ;;
-  logs) exec docker compose --profile project --profile discovery logs --tail 100 ;;
+  down) exec docker compose --profile project --profile discovery --profile mail down ;;
+  logs) exec docker compose --profile project --profile discovery --profile mail logs --tail 100 ;;
+  mail)
+    case "${2:-on}" in
+      on) exec docker compose --profile mail up -d --no-deps --wait --wait-timeout 60 mail ;;
+      off) exec docker compose --profile mail rm -sf mail ;;
+      *) echo 'Usage: ./ratchet mail [on|off]' >&2; exit 2 ;;
+    esac ;;
   discovery)
     case "${2:-on}" in
       on)

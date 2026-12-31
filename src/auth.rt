@@ -50,6 +50,16 @@ pub fn route(raw: &str, ticket: &str, out: &mut http::Live) -> Res<(String, Stri
     let role = identity.field("role").map_err(|_| "AUTH".to_string())?;
     if !matches!(role, "admin" | "operator" | "viewer") { return Err("AUTH".to_string()); }
     scope::enter(identity.field("tenant")?, role)?;
+    if matches!(op, "inbox" | "mail") {
+        let expected = request.get("expected")?;
+        if role == "viewer" || expected.field("tenant")? != identity.field("tenant")?
+            || expected.field("username")? != identity.field("username")? {
+            return Err("Insufficient permissions".to_string());
+        }
+        let result = if op == "mail" { crate::mail::account(ticket, &request)? }
+            else { crate::radar::inbox::account(ticket, &request)? };
+        return Ok((empty, result));
+    }
     let view = matches!(op, "state" | "messages" | "recall" | "skill" | "stats");
     let run = role == "operator" && matches!(op, "chat" | "stop");
     if !scope::admin() && !view && !run { return Err("Insufficient permissions".to_string()); }

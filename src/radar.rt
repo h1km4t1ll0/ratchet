@@ -2,6 +2,8 @@
 // The web client renders a result only inside its owner's authenticated view.
 mod interest;
 pub mod history;
+pub mod inbox;
+mod budget;
 mod vehicle;
 mod rank;
 use crate::{Res, db, http, json, now_ms};

@@ -37,6 +37,7 @@ mod db;
 mod auth;
 mod personal;
 mod radar;
+mod mail;
 mod approval;
 mod scope;
 mod changes;

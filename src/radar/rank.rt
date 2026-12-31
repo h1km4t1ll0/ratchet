@@ -148,6 +148,28 @@ fn preference(profile: &[Sample], query: &str, item: &Article) -> (u64, u64) {
     (90 * positive / scale, 90 * negative / scale)
 }
 
+// Silence can break a tie, never disqualify an eligible result. Avoid
+// penalizing the whole topic when several cars share the same website.
+fn ignored(job: &Value, query: &str, item: &Article) -> u64 {
+    let enabled = matches!(job.get("passive"), Ok(Value::Scalar(s)) if s == "true");
+    let Ok(Value::Array(rows)) = job.get("ignored") else { return 0; };
+    let mut penalty: u64 = 0;
+    let labels = terms(&item.title, query);
+    for row in rows.iter().take(10) {
+        let opened = !matches!(row.get("opened"), Ok(Value::Scalar(s)) if s == "false");
+        let replied = !matches!(row.get("responded"), Ok(Value::Scalar(s)) if s == "false");
+        let age = row.get("age").and_then(|v| v.number()).unwrap_or(0);
+        if !gate::radar::radar_silence(enabled, opened, replied, age) { continue; }
+        let Ok(title) = row.field("title") else { continue; };
+        let Ok(topic) = row.field("query") else { continue; };
+        let words = terms(title, topic);
+        let overlap = labels.iter().any(|term| words.contains(term));
+        if overlap { penalty += 2; }
+        if topic == query && row.field("site").ok() == Some(item.site.as_str()) { penalty += 1; }
+    }
+    penalty.min(6)
+}
+
 fn list<'a>(item: &'a Value, key: &str) -> Res<&'a [Value]> {
     match item.get(key)? {
         Value::Array(values) => Ok(values),
@@ -175,7 +197,8 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str)
             let (up, down) = preference(&profile, query, &item);
             let support = item.base + up + if headline { 8 } else { 0 };
             if !gate::radar::radar_pick(matched, item.eligible, novel, support, down + 24) { continue; }
-            let score = support.saturating_sub(down);
+            let silence = ignored(job, query, &item);
+            let score = support.saturating_sub(down + silence);
             // Preserve source order on ties. In particular, equally ranked
             // listings keep the browser's order even with no publish date.
             let mut at = 0;
@@ -186,6 +209,7 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str)
             let mut reason = format!("{source} matched “{query}” · {}", item.evidence);
             if up > down { reason.push_str(" · Ranked higher by your ratings on similar stories"); }
             if down > up { reason.push_str(" · Ranked lower by your ratings on similar stories"); }
+            if silence > 0 && reason.chars().count() <= 240 { reason.push_str(" · Similar results went unanswered"); }
             let fields = format!("\"title\":{},\"url\":{},\"site\":{},\"excerpt\":{}",
                 q(&item.title), q(&item.url), q(&item.site), q(&item.excerpt));
             urls.push(item.url.clone());

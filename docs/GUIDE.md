@@ -295,6 +295,18 @@ To bring in an earlier interest, choose **Review past chats**. Hex looks for phr
 
 Radar checks a common feed of up to 100 Hacker News stories through [Algolia](https://hn.algolia.com/api). It compares topics locally. No account data or topic is sent to that feed. A match must be at most 48 hours old with at least five points. A new match appears in a private notice in chat. Unread results stay on the map when you are away.
 
+### Reply to Hex
+
+Open **From Hex** in the sidebar. Hex posts new Radar matches there even while you are away. The thread belongs to your account in this workspace. The original chats keep their existing visibility. Admins and operators can use this feature.
+
+Expand a suggestion to see the source messages, search phrase and related interests. Hex compares terms in your active watches across chats. Choose **Reply** on a result. Try “why?”, “my interests”, “more like this” or “less like this”. On a current Drom result, “up to 2 million” changes the ceiling for subsequent searches and preserves the original card. These short English and Russian replies run locally.
+
+With the Codex provider, **Ask Codex** sends one question, the recommendation, up to four previous exchanges about that suggestion and your watched topic names across chats. The answer has no tools and cannot update a watch or vote. The checkbox starts off each time. Hex keeps up to 50 suggestions and ten exchanges per suggestion. Forgetting the underlying topic also removes its conversation.
+
+**Learn from skipped suggestions** is optional. The app records a view after at least half the suggestion is visible for four continuous seconds in the focused window. Only views recorded with learning enabled count. After 24 hours without a link click, reply or vote, similar results can move down slightly in the ranking. The [Rattle rule](../gate/src/radar.rt) gates this adjustment. It never removes an eligible result on its own. A late response cancels the signal. Turning the option off clears the view timestamps.
+
+The envelope opens [Mail](MAIL.md). Connect a mailbox with an app password and check up to five unread headers on demand. Mail stays separate from Radar, web searches and Codex.
+
 ### Search the web for one topic
 
 On a Docker Compose installation, start the optional browser alongside Ratchet with `./ratchet discovery`. The first run may download the pinned Chromium bundle and its system libraries. The browser has no published port, workspace, host browser profile or database connection. Kubernetes and custom installations need a separately provisioned browser. The service stays optional.

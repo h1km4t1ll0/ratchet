@@ -19,6 +19,7 @@ import { skillEditor } from './chat/skills.js'
 import { client } from './app/client.js'
 import { modelSettings } from './app/settings.js'
 import { accountActions } from './app/account.js'
+import { personalInbox } from './app/inbox.js'
 import { personalRadar } from './app/radar.js'
 import { toolRemoval } from './app/tool-removal.js'
 import { memoryActions } from './app/memory.js'
@@ -44,7 +45,7 @@ const drafts = new Map<string, string>()
 
 const api = client({
   authenticated: () => !!me?.authenticated,
-  onSessionEnd: () => { radar.end(); missions.close(); missions.session() },
+  onSessionEnd: () => { inbox.end(); radar.end(); missions.close(); missions.session() },
   onProgress(chat) {
     if (page === 'chat' && chat === id) thread()
   },
@@ -60,7 +61,8 @@ const workspace: Workspace = {
   get pending() { return run.pending },
 }
 const settings = modelSettings(workspace)
-const radar = personalRadar(workspace)
+const inbox = personalInbox(workspace)
+const radar = personalRadar(workspace, inbox.refresh)
 const hex = flows({
   messages: () => messages,
   state: () => s,
@@ -111,7 +113,7 @@ const { thread, chrome: paintChrome, restrict, holdEditor, togglePanel, syncPane
 function chrome() {
   paintChrome()
   missions.paint()
-  if (!viewerTab) radar.paint()
+  if (!viewerTab) { radar.paint(); inbox.badge() }
 }
 const skills = skillEditor(workspace, hex.wait, commandAllowed, () => quick.close())
 function redraw() {
@@ -176,7 +178,9 @@ let pageData: { messages?: Message[]; members?: Members; stats?: Stats; patches?
   renderId = 0,
   settingsTab = 'model'
 async function render(next = page, reset = false, destination?: string) {
-  if (me.role !== 'admin' && !['chat', 'access', 'stats', 'history'].includes(next)) next = 'history'
+  if (next === 'inbox') {
+    if (me.inboxAvailable !== true || me.role === 'viewer' || viewerTab) next = 'history'
+  } else if (me.role !== 'admin' && !['chat', 'access', 'stats', 'history'].includes(next)) next = 'history'
   if (next !== page || reset) { quick.close(); missions.close() }
   const n = ++renderId,
     same = page === next && !reset,
@@ -249,6 +253,7 @@ async function render(next = page, reset = false, destination?: string) {
   const y = same ? scroller?.scrollTop || 0 : 0
   if (!reset && $<HTMLFormElement>('#compose')) draft = required<HTMLTextAreaElement>('#compose textarea').value
   if (page !== next) modes.choose(null)
+  if (page === 'inbox' && next !== page) inbox.leave()
   page = next
   keepTaskUsage(state.task, s?.task)
   s = state
@@ -264,7 +269,8 @@ async function render(next = page, reset = false, destination?: string) {
 function paint(same: boolean, y: number) {
   const extra = pageData
   chrome()
-  if (page === 'chat') {
+  if (page === 'inbox') inbox.paint()
+  else if (page === 'chat') {
     const keep = same && $('#feed') && $<HTMLFormElement>('#compose')
     if (keep) dismissMcpMatches()
     else {
@@ -423,7 +429,7 @@ function redrawLanguage() {
   // The editor is inserted after rendering. Exclude its fields and details
   // from the positional snapshot so its title cannot replace a chat draft.
   const restoreEditor = holdEditor()
-  const fields = 'textarea, input:not([type=checkbox]), select'
+  const fields = 'textarea:not(#inbox textarea), input:not([type=checkbox]), select'
   const values = Array.from(view.querySelectorAll<HTMLTextAreaElement | HTMLInputElement | HTMLSelectElement>(fields), (field) => field.value)
   const open = [...view.querySelectorAll('details')].map((el) => el.open)
   const agentOpen = $<HTMLDetailsElement>('.agent-nav')?.open
@@ -464,7 +470,7 @@ async function init() {
   if (me.role === 'admin' && !viewerTab) await api('autoLocal').catch(() => {})
   await routes.follow()
   document.body.classList.remove('locked')
-  if (!viewerTab) radar.start()
+  if (!viewerTab) { radar.start(); inbox.start() }
 }
 
 const routes = navigation(workspace, action, hex.editJob, missions)

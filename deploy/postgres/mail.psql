@@ -1,0 +1,78 @@
+-- Only a private account can request a mailbox. No headers are persisted.
+ALTER TABLE ratchet_private.accounts ADD COLUMN IF NOT EXISTS mail_revision uuid NOT NULL DEFAULT gen_random_uuid();
+CREATE TABLE IF NOT EXISTS ratchet_private.mail_links(
+  installation text NOT NULL, tenant text NOT NULL, username text NOT NULL,
+  provider text NOT NULL CHECK(provider IN ('gmail','icloud','yandex')),
+  credential bytea NOT NULL, checked timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY(installation,tenant,username,provider),
+  FOREIGN KEY(installation,tenant,username) REFERENCES ratchet_private.accounts ON DELETE CASCADE
+);
+REVOKE ALL ON ratchet_private.mail_links FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION ratchet_private.mail_revoke() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+BEGIN
+  DELETE FROM mail_links WHERE installation=OLD.installation AND tenant=OLD.tenant AND username=OLD.username;
+  NEW.mail_revision := gen_random_uuid();
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.mail_revoke() FROM PUBLIC;
+CREATE OR REPLACE TRIGGER mail_revoke BEFORE UPDATE OF role ON ratchet_private.accounts
+  FOR EACH ROW WHEN (NEW.role='viewer') EXECUTE FUNCTION ratchet_private.mail_revoke();
+
+-- The bridge runs outside any transaction. Recheck owner and revision
+-- before saving a verified link or returning headers from a refresh.
+CREATE OR REPLACE FUNCTION ratchet_private.mail(ns text,ticket text,data jsonb)
+RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE
+  holder accounts%ROWTYPE;
+  service text := data->>'provider';
+  op text := data->>'action';
+  pass text := data->>'key';
+  link mail_links%ROWTYPE;
+  secret jsonb;
+  stale constant text := '{"error":"Mailbox changed. Reopen Mail."}';
+  invalid constant text := '{"error":"Invalid mailbox request."}';
+BEGIN
+  holder := radar_holder(ns,ticket,data->'expected');
+  IF holder.username IS NULL THEN RETURN '{"error":"AUTH"}'; END IF;
+  IF holder.role NOT IN ('admin','operator') THEN RETURN '{"error":"Insufficient permissions"}'; END IF;
+  IF service IS NULL OR service NOT IN ('gmail','icloud','yandex')
+      OR op IS NULL OR op NOT IN ('read','prepare','link','refresh','disconnect')
+      OR pass IS NULL OR length(pass)<32 THEN RETURN invalid; END IF;
+  IF op<>'read' AND data->>'revision' IS DISTINCT FROM holder.mail_revision::text THEN RETURN stale; END IF;
+  SELECT * INTO link FROM mail_links WHERE installation=ns AND tenant=holder.tenant
+    AND username=holder.username AND provider=service FOR UPDATE;
+  IF op='disconnect' THEN
+    IF link.credential IS NULL THEN RETURN stale; END IF;
+    DELETE FROM mail_links WHERE installation=ns AND tenant=holder.tenant
+      AND username=holder.username AND provider=service;
+    link := NULL;
+  ELSIF op='link' THEN
+    IF link.credential IS NOT NULL THEN RETURN stale; END IF;
+    secret := data->'credential';
+    IF NOT radar_label(secret->'address',254) OR NOT radar_label(secret->'password',128)
+        OR secret->>'provider' IS DISTINCT FROM service OR secret-ARRAY['provider','address','password']<>'{}'::jsonb
+        THEN RETURN invalid; END IF;
+    INSERT INTO mail_links(installation,tenant,username,provider,credential)
+      VALUES(ns,holder.tenant,holder.username,service,public.pgp_sym_encrypt(secret::text,pass,'cipher-algo=aes256'))
+      RETURNING * INTO link;
+  ELSIF link.credential IS NOT NULL THEN
+    secret := public.pgp_sym_decrypt(link.credential,pass)::jsonb;
+    IF op='prepare' THEN RETURN jsonb_build_object('credential',secret)::text; END IF;
+    IF op='refresh' THEN
+      UPDATE mail_links SET checked=clock_timestamp() WHERE installation=ns AND tenant=holder.tenant
+        AND username=holder.username AND provider=service RETURNING * INTO link;
+    END IF;
+  ELSIF op<>'read' THEN RETURN stale;
+  END IF;
+  IF op<>'read' THEN
+    UPDATE accounts SET mail_revision=gen_random_uuid()
+      WHERE installation=ns AND tenant=holder.tenant AND username=holder.username
+      RETURNING mail_revision INTO holder.mail_revision;
+  END IF;
+  RETURN jsonb_build_object('linked',link.credential IS NOT NULL,'provider',service,'revision',holder.mail_revision,
+    'checked',coalesce(floor(extract(epoch FROM link.checked)*1000)::bigint,0),
+    'address',coalesce(secret->>'address',''))::text;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.mail(text,text,jsonb) FROM PUBLIC;

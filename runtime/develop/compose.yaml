@@ -32,6 +32,16 @@ services:
         read_only: true
         bind: {create_host_path: false}
       - type: bind
+        source: ../../deploy/postgres/inbox.psql
+        target: /docker-entrypoint-initdb.d/inbox.psql
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ../../deploy/postgres/mail.psql
+        target: /docker-entrypoint-initdb.d/mail.psql
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
         source: ../../deploy/postgres/reports.psql
         target: /docker-entrypoint-initdb.d/reports.psql
         read_only: true

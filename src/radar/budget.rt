@@ -1,0 +1,74 @@
+// A direct reply is already bound to one delivery. Change only a
+// recognizable price ceiling and preserve city, year and mileage.
+fn magnitude(unit: &str) -> Option<u64> {
+    match unit {
+        "млн" | "миллион" | "миллионов" | "миллиона" | "ляма" | "лямов" | "m" | "million" => Some(1000000),
+        "тыс" | "тысяч" | "k" | "thousand" => Some(1000),
+        _ => None,
+    }
+}
+
+fn price(words: &[&str]) -> Option<(u64,usize)> {
+    let first = *words.first()?;
+    let mut digits = first.split([',','.']);
+    let whole = digits.next()?;
+    if whole.len() > 8 || whole.is_empty() || !whole.bytes().all(|b| b.is_ascii_digit()) { return None; }
+    let mut number = whole.parse::<u64>().ok()?;
+    let mut count = 1;
+    let fraction = digits.next();
+    if let Some(scale) = words.get(1).and_then(|w| magnitude(w)) {
+        number *= scale;
+        if let Some(part) = fraction {
+            if part.is_empty() || part.len() > 3 || !part.bytes().all(|b| b.is_ascii_digit()) ||
+                digits.next().is_some() { return None; }
+            let divisor = if part.len() == 1 { 10 } else if part.len() == 2 { 100 } else { 1000 };
+            number += part.parse::<u64>().ok()? * scale / divisor;
+        }
+        count += 1;
+    } else {
+        if fraction.is_some() { return None; }
+        while count < words.len() && count < 3 && words[count].len() == 3 &&
+            words[count].bytes().all(|b| b.is_ascii_digit()) {
+            number = number * 1000 + words[count].parse::<u64>().ok()?;
+            count += 1;
+        }
+    }
+    if number < 10000 || number > 99999999 { return None; }
+    if matches!(words.get(count).copied(), Some("км" | "km" | "год" | "года" | "year")) { return None; }
+    if matches!(words.get(count).copied(), Some("₽" | "руб" | "рублей" | "rub" | "rubles")) { count += 1; }
+    Some((number,count))
+}
+
+pub fn revise(query: &str, input: &str) -> Option<String> {
+    let body = input.trim_end_matches(['.','!']).to_lowercase();
+    let mut tail = body.as_str();
+    for prefix in ["дороговато, ", "дорого, ", "давай ", "бюджет ", "тогда ", "only "] {
+        if let Some(rest) = tail.strip_prefix(prefix) { tail = rest; }
+    }
+    let mut inclusive = true;
+    let phrase = if let Some(rest) = tail.strip_prefix("до ") { rest }
+        else if let Some(rest) = tail.strip_prefix("up to ") { rest }
+        else if let Some(rest) = tail.strip_prefix("under ") { inclusive = false; rest }
+        else { return None; };
+    let words: Vec<&str> = query.split_whitespace().collect();
+    let mut previous = None;
+    for (i,word) in words.iter().enumerate() {
+        if !matches!(*word,"до" | "under" | "max" | "за" | "to") { continue; }
+        if let Some((old, n)) = price(&words[i+1..]) {
+            if previous.is_some() { return None; }
+            let start = if i > 0 && *word == "to" && words[i-1] == "up" { i-1 } else { i };
+            previous = Some((start,i+1+n,old));
+        }
+    }
+    let (begin,end,old) = previous.unwrap_or((words.len(),words.len(),0));
+    let value = if phrase == "двух" && old >= 1000000 { 2000000 } else {
+        let amount: Vec<&str> = phrase.split_whitespace().collect();
+        let (limit, consumed) = price(&amount)?;
+        if consumed != amount.len() { return None; }
+        if inclusive { limit } else { limit - 1 }
+    };
+    if value == old { return None; }
+    let result = format!("{} до {value} {}", words[..begin].join(" "),words[end..].join(" "));
+    if result.trim().chars().count() > 100 { return None; }
+    Some(result.trim().to_string())
+}

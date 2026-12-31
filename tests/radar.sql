@@ -110,7 +110,8 @@ BEGIN
   ASSERT (SELECT count(*) FROM ratchet_private.objects WHERE space=ns)=1;
   due := (public.ratchet('radar-due',ns,'','')->>'value')::jsonb;
   ASSERT due=jsonb_build_array(jsonb_build_object('id',first_id,'query','rust','created',item->'created',
-    'token',(due->0->>'token')::uuid,'web',false,'scout',false,'history','[]'::jsonb,'exclude','[]'::jsonb));
+    'token',(due->0->>'token')::uuid,'web',false,'scout',false,'history','[]'::jsonb,
+    'ignored','[]'::jsonb,'exclude','[]'::jsonb));
   ASSERT due->0->>'token' IS NOT NULL AND NOT item ? 'token';
   ASSERT public.ratchet('radar-due',ns||'_other','','')->>'value'='[]';
   ASSERT pg_temp.finish_radar(ns||'_other',first_id,article)='skipped';
@@ -273,7 +274,8 @@ BEGIN
   ASSERT NOT EXISTS(SELECT FROM ratchet_private.radar_items WHERE installation=ns AND fingerprint IS NOT NULL);
   due := (public.ratchet('radar-due',ns,'','')->>'value')::jsonb;
   ASSERT due=jsonb_build_array(jsonb_build_object('id',item->'id','query','rust','created',item->'created',
-    'token',(due->0->>'token')::uuid,'web',false,'scout',false,'history','[]'::jsonb,'exclude','[]'::jsonb));
+    'token',(due->0->>'token')::uuid,'web',false,'scout',false,'history','[]'::jsonb,
+    'ignored','[]'::jsonb,'exclude','[]'::jsonb));
   ASSERT pg_temp.finish_radar(ns,item->>'id',article)='found';
   PERFORM public.ratchet('delete-chat',ns,'one','');
   profile := pg_temp.radar(ns,ticket,req);

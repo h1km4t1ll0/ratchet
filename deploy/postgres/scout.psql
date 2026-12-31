@@ -113,6 +113,7 @@ BEGIN
     END IF;
     RETURN radar_access(ns,k,data,true);
   ELSIF operation='radar-due' AND k='' AND v='' THEN
+    PERFORM inbox_release(ns,requested_at);
     DELETE FROM radar_items WHERE installation=ns AND fingerprint IS NOT NULL
       AND created_at<requested_at-interval '168 hours';
     -- If a worker disappeared, recover its lease with a new token. A late
@@ -121,8 +122,10 @@ BEGIN
       WHERE installation=ns AND web_until<=requested_at;
     SELECT jsonb_agg(jsonb_build_object('id',r.id,'query',r.query,'web',r.web OR r.scout,
         'scout',r.scout,'token',r.token,
+        'ignored',CASE WHEN r.inbox_passive THEN inbox_signals(ns,r.tenant,r.username,requested_at)
+          ELSE '[]'::jsonb END,
         'history',coalesce((
-          SELECT jsonb_agg(jsonb_build_object('query',i.query,'url',v.url,'title',v.title,
+          SELECT jsonb_agg(jsonb_build_object('query',coalesce(v.search_phrase,i.query),'url',v.url,'title',v.title,
               'site',v.site,'vote',v.vote) ORDER BY v.seq DESC)
             FROM radar_items i JOIN radar_votes v ON v.item=i.id
             WHERE i.installation=ns AND i.tenant=r.tenant AND i.username=r.username
@@ -134,13 +137,16 @@ BEGIN
           SELECT unnest(i.recent_links[1:CASE WHEN i.id=r.id THEN 24 ELSE 3 END]) FROM radar_items i
             WHERE i.installation=ns AND i.tenant=r.tenant AND i.username=r.username
           UNION
+          SELECT m.url FROM inbox_messages m WHERE m.item=r.id AND (r.scout OR m.vote=0)
+          UNION
           SELECT v.url FROM radar_items i JOIN radar_votes v ON v.item=i.id
             WHERE i.installation=ns AND i.tenant=r.tenant AND i.username=r.username
           ORDER BY 1),
-        'created',floor(extract(epoch FROM r.created_at)*1000)::bigint) ORDER BY r.queued,r.id)
+        'created',floor(extract(epoch FROM r.created_at)*1000)::bigint)
+        || CASE WHEN r.inbox_passive THEN '{"passive":true}'::jsonb ELSE '{}'::jsonb END ORDER BY r.queued,r.id)
       INTO due FROM (
         SELECT i.id,i.tenant,i.username,i.query,i.web,i.token,i.created_at,scouting(a,i) AS scout,
-          coalesce(i.checked_at,i.created_at) AS queued
+          a.inbox_passive,coalesce(i.checked_at,i.created_at) AS queued
         FROM radar_items i JOIN accounts a USING(installation,tenant,username)
         WHERE i.installation=ns AND radar_ready(a,i,requested_at)
         ORDER BY queued,i.id LIMIT 32
@@ -191,7 +197,8 @@ BEGIN
     FOR link IN SELECT * FROM jsonb_array_elements(links) LOOP
       IF NOT radar_link(link,item.web OR scout,scout) OR link->>'url'=ANY(urls) THEN RETURN 'skipped'; END IF;
       urls := array_append(urls,link->>'url');
-      IF NOT EXISTS(SELECT FROM radar_items WHERE installation=ns AND tenant=item.tenant
+      IF NOT EXISTS(SELECT FROM inbox_messages m WHERE m.item=item.id AND m.url=link->>'url')
+          AND NOT EXISTS(SELECT FROM radar_items WHERE installation=ns AND tenant=item.tenant
           AND username=item.username AND (url=link->>'url' OR link->>'url'=ANY(recent_links)
             OR public.digest(link->>'url','sha256')=ANY(rated_urls))) THEN
         fresh := fresh||jsonb_build_array(link);
@@ -218,8 +225,10 @@ BEGIN
       title=data->>'title',url=data->>'url',reason=data->>'reason',site=data->>'site',excerpt=data->>'excerpt',
       scout_checked_at=CASE WHEN scout THEN item.scout_attempt_at ELSE scout_checked_at END,
       bundle=scout,alternatives=fresh-0,
-      recent_links=CASE WHEN scout THEN (urls||recent_links)[1:24] ELSE recent_links END WHERE id=item.id;
-  UPDATE accounts SET radar_revision=gen_random_uuid()
+      recent_links=CASE WHEN scout THEN (urls||recent_links)[1:24] ELSE recent_links END
+    WHERE id=item.id RETURNING * INTO item;
+  PERFORM inbox_deliver(item);
+  UPDATE accounts SET radar_revision=gen_random_uuid(),inbox_revision=gen_random_uuid()
     WHERE installation=ns AND tenant=item.tenant AND username=item.username;
   RETURN 'found';
 END $$;

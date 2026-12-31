@@ -6,6 +6,41 @@ export interface User {
   tenant: string
   authenticated: true
   radarEnabled?: boolean
+  inboxAvailable?: boolean
+}
+export interface InboxMessage extends RadarLink {
+  context?: string[]
+  id: string
+  item: string
+  created: number
+  topic: string
+  query: string
+  source: string
+  chat: string
+  firstSource?: string
+  firstChat?: string
+  reason: string
+  alternatives: RadarLink[]
+  bundle: boolean
+  seen: boolean
+  opened: boolean
+  vote: -1 | 0 | 1
+  ignored: boolean
+  replies: { input: string; answer: string; created: number }[]
+}
+export interface Inbox {
+  messages: InboxMessage[]
+  passive: boolean
+  revision: string
+}
+export interface MailResult {
+  available: boolean
+  revision: string
+  linked: boolean
+  provider?: string
+  address?: string
+  checked?: number
+  messages: Array<{id: string, title: string, sender: string, date: string}>
 }
 export interface RadarLink {
   title: string
@@ -307,6 +342,8 @@ export interface Results {
   members: Members
   personal: PersonalSuggestions
   radar: Radar
+  mail: MailResult
+  inbox: Inbox
   radarHistory: RadarHistory
   radarFollow: Radar
   stats: Stats

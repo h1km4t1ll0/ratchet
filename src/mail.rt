@@ -1,0 +1,79 @@
+// Passwords stay on the path from an authenticated link request to the
+// fixed reader and encrypted storage. Never echo a bridge response, include
+// it in a model prompt, or record it in the shared workspace.
+use crate::{Res, db, http, json};
+use crate::json::{Value, quote as q};
+
+const INVALID: &str = "Invalid mailbox request.";
+const UNAVAILABLE: &str = "Could not read the mailbox.";
+
+#[unconfined]
+fn storage(ticket: &str, body: &str) -> Res<Value> {
+    let reply = db::rpc("mail", ticket, body).map_err(|_| UNAVAILABLE.to_string())?;
+    let result = json::parse(&reply)?;
+    if let Ok(error) = result.field("error") { return Err(error.to_string()); }
+    Ok(result)
+}
+
+fn label(row: &Value, key: &str, limit: usize) -> Res<String> {
+    let text = row.field(key)?;
+    if text.chars().count() > limit || text.chars().any(|c| c.is_control() ||
+        matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')) { return Err(INVALID.to_string()); }
+    Ok(q(text))
+}
+
+#[unconfined]
+fn check(origin: &str, credential: &str) -> Res<String> {
+    if origin.is_empty() { return Err(UNAVAILABLE.to_string()); }
+    let raw = http::post_limit(&format!("{origin}/unread"), credential, "", 32768)
+        .map_err(|_| UNAVAILABLE.to_string())?;
+    let data = json::parse(&raw)?;
+    let Value::Array(rows) = data.get("messages")? else { return Err(INVALID.to_string()); };
+    let mut results = Vec::new();
+    if rows.len() > 5 { return Err(INVALID.to_string()); }
+    for row in rows {
+        let id = row.field("id")?;
+        if id.len() != 64 || !id.bytes().all(|c| c.is_ascii_hexdigit()) { return Err(INVALID.to_string()); }
+        results.push(format!("{{\"id\":{},\"title\":{},\"sender\":{},\"date\":{}}}",
+            q(id), label(row,"title",180)?, label(row,"sender",100)?, label(row,"date",64)?));
+    }
+    Ok(format!("[{}]", results.join(",")))
+}
+
+#[unconfined]
+pub fn account(ticket: &str, request: &Value) -> Res<String> {
+    let origin = http::env("RATCHET_MAIL", "");
+    let key = http::env("RATCHET_KEY", "");
+    if key.len() < 32 { return Err(UNAVAILABLE.to_string()); }
+    let provider = request.field("provider")?;
+    let action = request.field("action")?;
+    if !matches!(provider, "gmail" | "icloud" | "yandex")
+        || !matches!(action, "read" | "link" | "refresh" | "disconnect") { return Err(INVALID.to_string()); }
+    let owner = json::encode(request.get("expected")?);
+    let common = format!("\"expected\":{owner},\"provider\":{},\"key\":{}", q(provider), q(&key));
+    let revision = request.field("revision").unwrap_or("");
+    let args = format!("{common},\"revision\":{}",q(revision));
+    let mut credentials = String::new();
+    let mut messages = "[]".to_string();
+    if action == "link" {
+        let current = storage(ticket, &format!("{{{common},\"action\":\"read\"}}"))?;
+        if current.field("revision")? != revision ||
+            !matches!(current.get("linked"), Ok(Value::Scalar(s)) if s == "false") {
+            return Err(INVALID.to_string());
+        }
+        let address = label(request, "address", 254)?;
+        let password = label(request, "password", 128)?;
+        let credential = format!("{{\"provider\":{},\"address\":{address},\"password\":{password}}}",q(provider));
+        messages = check(&origin, &credential)?;
+        credentials = format!(",\"credential\":{credential}");
+    } else if action == "refresh" {
+        let saved = storage(ticket, &format!("{{{args},\"action\":\"prepare\"}}"))?;
+        messages = check(&origin, &json::encode(saved.get("credential")?))?;
+    }
+    let result = storage(ticket, &format!("{{{args},\"action\":{}{credentials}}}",q(action)))?;
+    let linked = matches!(result.get("linked"), Ok(Value::Scalar(s)) if s == "true");
+    let available = !origin.is_empty() && (matches!(action, "link" | "refresh")
+        || http::models(&format!("{origin}/health"), "").is_ok());
+    Ok(format!("{{\"available\":{available},\"linked\":{linked},\"provider\":{},\"revision\":{},\"address\":{},\"checked\":{},\"messages\":{messages}}}",
+        q(provider), q(result.field("revision")?), label(&result,"address",254)?,result.get("checked")?.number()?))
+}

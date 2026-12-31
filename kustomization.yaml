@@ -39,6 +39,10 @@ configMapGenerator:
       - web/app/radar-history.js
       - web/app/polling.js
       - web/app/scout.js
+      - web/app/mail.js
+      - web/app/inbox.js
+      - web/app/inbox-view.js
+      - web/app/inbox-focus.js
       - web/app/settings.js
       - web/app/task-panel.js
       - web/app/tool-removal.js
@@ -106,6 +110,8 @@ configMapGenerator:
     files:
       - web/styles/access.css
       - web/styles/radar.css
+      - web/styles/inbox.css
+      - web/styles/mail.css
       - web/styles/base.css
       - web/styles/choices.css
       - web/styles/composer.css
@@ -136,4 +142,4 @@ configMapGenerator:
   - name: ratchet-nginx
     files: [deploy/nginx.conf]
   - name: ratchet-schema
-    files: [deploy/postgres/init.sql, deploy/postgres/personal.psql, deploy/postgres/scout.psql, deploy/postgres/reports.psql]
+    files: [deploy/postgres/init.sql, deploy/postgres/personal.psql, deploy/postgres/scout.psql, deploy/postgres/inbox.psql, deploy/postgres/mail.psql, deploy/postgres/reports.psql]

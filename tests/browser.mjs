@@ -34,6 +34,8 @@ import { checkTaskPanel } from './browser/task-panel.mjs'
 import { checkTaskSetup } from './browser/task-setup.mjs'
 import { checkMcp } from './browser/mcp.mjs'
 import { checkPersonal } from './browser/personal.mjs'
+import { checkInbox } from './browser/inbox.mjs'
+import { checkMail } from './browser/mail.mjs'
 import { checkRadar } from './browser/radar.mjs'
 
 async function check(page, click) {
@@ -68,6 +70,8 @@ async function check(page, click) {
   await checkMcp(page)
   await checkPersonal(page)
   await checkRadar(page)
+  await checkInbox(page)
+  await checkMail(page)
   await checkDevelop(page)
   report([...coverage, ...await page.coverage.stopJSCoverage()])
 }

@@ -1,0 +1,265 @@
+-- A delivery is a private snapshot. Its watch owns its lifetime and its
+-- audience. Neither the digest nor replies enter shared chat history.
+CREATE TABLE IF NOT EXISTS ratchet_private.inbox_messages (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  item uuid NOT NULL REFERENCES ratchet_private.radar_items(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL,
+  topic text NOT NULL, query text NOT NULL, source text NOT NULL, chat text NOT NULL,
+  first_source text, first_chat text,
+  title text NOT NULL, url text NOT NULL, site text NOT NULL, excerpt text NOT NULL, reason text NOT NULL,
+  alternatives jsonb NOT NULL, bundle boolean NOT NULL,
+  seen boolean NOT NULL DEFAULT false, opened boolean NOT NULL DEFAULT false, exposed_at timestamptz,
+  vote smallint NOT NULL DEFAULT 0 CHECK (vote IN (-1,0,1)),
+  replies jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_array_length(replies)<=10),
+  UNIQUE(item,url)
+);
+REVOKE ALL ON ratchet_private.inbox_messages FROM PUBLIC;
+-- A later conversation can change the active search. Keep the phrase
+-- behind each explicit training example intact.
+ALTER TABLE ratchet_private.radar_votes ADD COLUMN IF NOT EXISTS search_phrase text;
+UPDATE ratchet_private.radar_votes v SET search_phrase=i.query
+  FROM ratchet_private.radar_items i WHERE v.item=i.id AND v.search_phrase IS NULL;
+
+CREATE OR REPLACE FUNCTION ratchet_private.inbox_deliver(watch ratchet_private.radar_items)
+RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+BEGIN
+  INSERT INTO inbox_messages(item,created_at,topic,query,source,chat,first_source,first_chat,
+      title,url,site,excerpt,reason,alternatives,bundle,seen)
+    VALUES(watch.id,coalesce(watch.checked_at,watch.created_at),watch.topic,watch.query,watch.source,watch.chat,
+      watch.first_source,watch.first_chat,watch.title,watch.url,watch.site,watch.excerpt,watch.reason,
+      watch.alternatives,watch.bundle,watch.seen)
+    ON CONFLICT(item,url) DO NOTHING;
+  IF NOT FOUND THEN RETURN; END IF;
+  -- Keep all currently displayed results (at most twenty watches) even
+  -- when a single busy topic would otherwise evict another unread notice.
+  DELETE FROM inbox_messages WHERE id IN (
+    SELECT m.id FROM inbox_messages m JOIN radar_items i ON i.id=m.item
+      WHERE i.installation=watch.installation AND i.tenant=watch.tenant AND i.username=watch.username
+      ORDER BY coalesce(i.url=m.url,false) DESC,m.created_at DESC,m.id DESC OFFSET 50);
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.inbox_deliver(ratchet_private.radar_items) FROM PUBLIC;
+
+-- Upgrade only existing, still-visible deliveries. Do not recover erased
+-- results from old votes or infer impressions from prior read status.
+DO $$
+DECLARE watch ratchet_private.radar_items%ROWTYPE;
+BEGIN
+  FOR watch IN SELECT i.* FROM ratchet_private.radar_items i
+      WHERE i.url IS NOT NULL AND i.title IS NOT NULL AND i.reason IS NOT NULL
+        AND NOT EXISTS(SELECT FROM ratchet_private.inbox_messages m WHERE m.item=i.id AND m.url=i.url)
+  LOOP
+    PERFORM ratchet_private.inbox_deliver(watch);
+  END LOOP;
+END $$;
+
+-- Exposure is an explicit client event after visibility, never a read.
+-- A later click, reply or rating removes the weak signal immediately.
+CREATE OR REPLACE FUNCTION ratchet_private.inbox_ignored(m ratchet_private.inbox_messages,at_time timestamptz)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+  SELECT m.seen AND NOT m.opened AND m.vote=0 AND m.replies='[]'::jsonb AND m.exposed_at IS NOT NULL
+    AND m.exposed_at<=at_time-interval '24 hours'
+$$;
+REVOKE ALL ON FUNCTION ratchet_private.inbox_ignored(ratchet_private.inbox_messages,timestamptz) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION ratchet_private.inbox_signals(ns text,team text,person text,at_time timestamptz)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $$
+  SELECT coalesce(jsonb_agg(jsonb_build_object('query',s.query,'site',s.site,'title',s.title,
+      'opened',s.opened,'responded',s.vote<>0 OR s.replies<>'[]'::jsonb,
+      'age',floor(extract(epoch FROM at_time-s.exposed_at))::bigint)
+      ORDER BY s.exposed_at DESC,s.id DESC),'[]'::jsonb)
+    FROM (SELECT m.* FROM inbox_messages m JOIN radar_items i ON i.id=m.item
+      WHERE i.installation=ns AND i.tenant=team AND i.username=person AND inbox_ignored(m,at_time)
+      ORDER BY m.exposed_at DESC,m.id DESC LIMIT 10) s
+$$;
+REVOKE ALL ON FUNCTION ratchet_private.inbox_signals(text,text,text,timestamptz) FROM PUBLIC;
+
+-- A fully elapsed impression may release a watch for its next scheduled
+-- check. Recheck under the same account lock as consent and feedback.
+CREATE OR REPLACE FUNCTION ratchet_private.inbox_release(ns text,at_time timestamptz)
+RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE owner accounts%ROWTYPE;
+BEGIN
+  FOR owner IN SELECT a.* FROM accounts a WHERE a.installation=ns AND a.radar_enabled AND a.inbox_passive
+      AND a.role IN ('admin','operator') AND EXISTS(
+        SELECT FROM radar_items i JOIN inbox_messages m ON m.item=i.id AND m.url=i.url
+          WHERE i.installation=ns AND i.tenant=a.tenant AND i.username=a.username
+            AND NOT i.seen AND inbox_ignored(m,at_time))
+      FOR UPDATE SKIP LOCKED
+  LOOP
+    -- Single-topic searches require an empty result slot. Retain the
+    -- suggestion in the private chat, including the option to rate it.
+    UPDATE radar_items i SET token=gen_random_uuid(),seen=true,title=NULL,url=NULL,
+      reason=NULL,site='',excerpt='',bundle=false,alternatives='[]'
+    FROM inbox_messages m
+      WHERE i.installation=ns AND i.tenant=owner.tenant AND i.username=owner.username AND NOT i.seen
+        AND i.id=m.item AND i.url=m.url AND inbox_ignored(m,at_time) AND NOT scouting(owner,i);
+    UPDATE radar_items i SET seen=true FROM inbox_messages m
+      WHERE i.installation=ns AND i.tenant=owner.tenant AND i.username=owner.username AND NOT i.seen
+        AND i.id=m.item AND i.url=m.url AND inbox_ignored(m,at_time);
+    UPDATE accounts SET radar_revision=gen_random_uuid()
+      WHERE installation=ns AND tenant=owner.tenant AND username=owner.username;
+  END LOOP;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.inbox_release(text,timestamptz) FROM PUBLIC;
+
+-- Shared by explicit votes in Radar and in the private chat. A vote on
+-- an older message cannot consume the current result or its browser lease.
+CREATE OR REPLACE FUNCTION ratchet_private.inbox_rate(watch ratchet_private.radar_items,target text,rating int)
+RETURNS boolean LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE message inbox_messages%ROWTYPE;
+BEGIN
+  UPDATE inbox_messages SET seen=true,vote=rating,exposed_at=NULL
+    WHERE item=watch.id AND url=target AND vote=0 RETURNING * INTO message;
+  IF NOT FOUND THEN RETURN false; END IF;
+  INSERT INTO radar_votes(item,url,title,site,vote,search_phrase)
+    VALUES(watch.id,message.url,message.title,message.site,rating,message.query);
+  DELETE FROM radar_votes WHERE seq IN (
+    SELECT v.seq FROM radar_votes v JOIN radar_items i ON i.id=v.item
+      WHERE i.installation=watch.installation AND i.tenant=watch.tenant AND i.username=watch.username
+      ORDER BY v.seq DESC OFFSET 30);
+  UPDATE radar_items SET rated_urls=array_prepend(public.digest(target,'sha256'),rated_urls[1:255])
+    WHERE id=watch.id;
+  UPDATE radar_items SET checked_at=NULL,web_until=NULL,seen=true,title=NULL,url=NULL,reason=NULL,site='',excerpt='',
+      bundle=false,alternatives='[]',token=gen_random_uuid()
+    WHERE id=watch.id AND url=target;
+  RETURN true;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.inbox_rate(ratchet_private.radar_items,text,int) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION ratchet_private.inbox_read(owner ratchet_private.accounts)
+RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $$
+  SELECT jsonb_build_object('passive',owner.inbox_passive,'revision',owner.inbox_revision,
+    'messages',coalesce(jsonb_agg(jsonb_build_object(
+      'id',m.id,'item',m.item,'created',floor(extract(epoch FROM m.created_at)*1000)::bigint,
+      'topic',m.topic,'query',m.query,'source',m.source,'chat',m.chat,'title',m.title,'url',m.url,
+      'site',m.site,'excerpt',m.excerpt,'reason',m.reason,'alternatives',m.alternatives,'bundle',m.bundle,
+      'seen',m.seen,'opened',m.opened,'vote',m.vote,
+      'ignored',owner.inbox_passive AND inbox_ignored(m,statement_timestamp()),
+      'replies',coalesce((SELECT jsonb_agg(entry-ARRAY['nonce','vote','query'] ORDER BY n)
+          FROM jsonb_array_elements(m.replies) WITH ORDINALITY AS replies(entry,n)),'[]'::jsonb))
+      || CASE WHEN m.first_chat IS NULL THEN '{}'::jsonb ELSE
+        jsonb_build_object('firstChat',m.first_chat,'firstSource',m.first_source) END
+      ORDER BY m.created_at DESC,m.id DESC),'[]'::jsonb))::text
+    FROM inbox_messages m JOIN radar_items i ON i.id=m.item
+    WHERE owner.radar_enabled AND i.installation=owner.installation AND i.tenant=owner.tenant
+      AND i.username=owner.username
+$$;
+REVOKE ALL ON FUNCTION ratchet_private.inbox_read(ratchet_private.accounts) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION ratchet_private.inbox_text(value jsonb,maximum int)
+RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,ratchet_private AS $$
+  SELECT jsonb_typeof(value)='string' AND ratchet_private.radar_label(
+    to_jsonb(translate(value#>>'{}',E'\n\r\t','   ')),maximum)
+$$;
+REVOKE ALL ON FUNCTION ratchet_private.inbox_text(jsonb,int) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION ratchet_private.inbox(ns text,ticket text,data jsonb)
+RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE
+  owner accounts%ROWTYPE := radar_holder(ns,ticket,data->'expected');
+  watch radar_items%ROWTYPE;
+  message inbox_messages%ROWTYPE;
+  prior record;
+  action text := data->>'action';
+  valid_vote boolean := jsonb_typeof(data->'vote')='number' AND data->>'vote' IN ('1','-1');
+  turn jsonb;
+  phrase text;
+  invalid constant text := '{"error":"Invalid inbox request."}';
+  stale constant text := '{"error":"Inbox changed. Refresh and try again."}';
+BEGIN
+  IF owner.installation IS NULL THEN RETURN '{"error":"AUTH"}'; END IF;
+  IF owner.role NOT IN ('admin','operator') THEN RETURN '{"error":"Insufficient permissions"}'; END IF;
+  data := data-'expected';
+  IF data='{"action":"read"}'::jsonb THEN RETURN inbox_read(owner); END IF;
+  IF NOT owner.radar_enabled THEN RETURN stale; END IF;
+  IF action='passive' THEN
+    IF data-ARRAY['enabled','revision']<>'{"action":"passive"}'::jsonb
+        OR jsonb_typeof(data->'enabled') IS DISTINCT FROM 'boolean' THEN RETURN invalid; END IF;
+    IF data->'revision' IS DISTINCT FROM to_jsonb(owner.inbox_revision) THEN RETURN stale; END IF;
+    owner.inbox_passive := (data->>'enabled')::boolean;
+    IF NOT owner.inbox_passive THEN
+      UPDATE inbox_messages m SET exposed_at=NULL FROM radar_items i
+        WHERE i.installation=ns AND i.tenant=owner.tenant AND i.username=owner.username
+          AND m.item=i.id AND m.exposed_at IS NOT NULL;
+      IF FOUND THEN
+        -- A worker may already hold a profile with the retired signals.
+        UPDATE radar_items SET token=gen_random_uuid(),web_until=NULL
+          WHERE installation=ns AND tenant=owner.tenant AND username=owner.username;
+      END IF;
+    END IF;
+  ELSE
+    IF jsonb_typeof(data->'id') IS DISTINCT FROM 'string' THEN RETURN invalid; END IF;
+    SELECT i.* INTO watch FROM radar_items i JOIN inbox_messages m ON m.item=i.id
+      WHERE i.installation=ns AND i.tenant=owner.tenant AND i.username=owner.username
+        AND m.id::text=data->>'id' FOR UPDATE OF i;
+    IF NOT FOUND THEN RETURN stale; END IF;
+    SELECT * INTO message FROM inbox_messages WHERE id::text=data->>'id' AND item=watch.id FOR UPDATE;
+    IF NOT FOUND THEN RETURN stale; END IF;
+
+    IF action IN ('expose','open') AND data-ARRAY['id','action']='{}'::jsonb THEN
+      IF action='expose' THEN
+        UPDATE inbox_messages SET seen=true,
+          exposed_at=CASE WHEN owner.inbox_passive THEN clock_timestamp() END
+          WHERE id=message.id AND NOT seen;
+      ELSE
+        UPDATE inbox_messages SET seen=true,opened=true,exposed_at=NULL WHERE id=message.id AND NOT opened;
+        UPDATE radar_items SET seen=true WHERE id=watch.id AND url=message.url AND NOT seen;
+        IF FOUND THEN
+          UPDATE accounts SET radar_revision=gen_random_uuid()
+            WHERE installation=ns AND tenant=owner.tenant AND username=owner.username;
+        END IF;
+      END IF;
+      RETURN inbox_read(owner);
+    ELSIF action='vote' AND data-ARRAY['id','action','vote']='{}'::jsonb AND valid_vote THEN
+      IF NOT inbox_rate(watch,message.url,(data->>'vote')::int) THEN RETURN stale; END IF;
+    ELSIF action='reply' THEN
+      turn := data-ARRAY['action','id','revision'];
+      IF jsonb_typeof(data->'revision') IS DISTINCT FROM 'string'
+          OR turn-ARRAY['input','answer','nonce','vote','query']<>'{}'::jsonb
+          OR NOT inbox_text(turn->'input',500) OR NOT inbox_text(turn->'answer',2000)
+          OR NOT radar_label(turn->'nonce',36)
+          OR turn->>'nonce' !~ '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'
+          OR (turn ? 'vote' AND NOT valid_vote) THEN RETURN invalid; END IF;
+      -- A client may retry a completed turn after losing its response.
+      -- The same nonce cannot append another turn or change another topic.
+      SELECT m.id,r.entry INTO prior FROM inbox_messages m JOIN radar_items i ON i.id=m.item
+          CROSS JOIN LATERAL jsonb_array_elements(m.replies) r(entry)
+        WHERE i.installation=ns AND i.tenant=owner.tenant AND i.username=owner.username
+          AND r.entry->>'nonce'=turn->>'nonce' LIMIT 1;
+      IF FOUND THEN
+        IF prior.id<>message.id OR prior.entry-ARRAY['created','answer']<>turn-'answer' THEN RETURN invalid; END IF;
+        RETURN inbox_read(owner);
+      END IF;
+      IF data->'revision' IS DISTINCT FROM to_jsonb(owner.inbox_revision) THEN RETURN stale; END IF;
+      IF jsonb_array_length(message.replies)>=10 THEN RETURN '{"error":"Reply limit reached."}'; END IF;
+      IF turn ? 'query' THEN
+        IF NOT radar_label(turn->'query',100) THEN RETURN invalid; END IF;
+        phrase := lower(regexp_replace(trim(turn->>'query'),'[[:space:]]+',' ','g'));
+        IF watch.url IS DISTINCT FROM message.url OR watch.query<>message.query OR watch.web OR watch.fixed_query
+            OR public.digest(phrase,'sha256')=ANY(owner.radar_muted)
+            OR EXISTS(SELECT FROM radar_items WHERE installation=ns AND tenant=owner.tenant
+              AND username=owner.username AND query=phrase) THEN RETURN stale; END IF;
+      END IF;
+      IF turn ? 'vote' AND NOT inbox_rate(watch,message.url,(turn->>'vote')::int) THEN RETURN stale; END IF;
+      UPDATE inbox_messages SET seen=true,exposed_at=NULL,
+          replies=replies||jsonb_build_array(turn||jsonb_build_object(
+            'created',floor(extract(epoch FROM clock_timestamp())*1000)::bigint))
+        WHERE id=message.id;
+      IF phrase IS NOT NULL THEN
+        UPDATE radar_items SET query=phrase,topic=phrase,token=gen_random_uuid(),seen=true,
+            title=NULL,url=NULL,site='',reason=NULL,excerpt='',bundle=false,alternatives='[]',
+            checked_at=NULL,web_until=NULL,scout_attempt_at=NULL,scout_checked_at=NULL,scout_attempts=0
+          WHERE id=watch.id;
+      ELSE
+        UPDATE radar_items SET seen=true WHERE id=watch.id AND url=message.url AND NOT seen;
+      END IF;
+    ELSE
+      RETURN invalid;
+    END IF;
+  END IF;
+  UPDATE accounts SET inbox_passive=owner.inbox_passive,inbox_revision=gen_random_uuid(),
+      radar_revision=CASE WHEN action IN ('vote','reply') THEN gen_random_uuid() ELSE radar_revision END
+    WHERE installation=ns AND tenant=owner.tenant AND username=owner.username RETURNING * INTO owner;
+  RETURN inbox_read(owner);
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.inbox(text,text,jsonb) FROM PUBLIC;

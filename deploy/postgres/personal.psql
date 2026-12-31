@@ -65,6 +65,8 @@ REVOKE ALL ON FUNCTION ratchet_private.personal(ratchet_private.accounts,bytea,j
 -- Removing either source chat also erases its watch and ratings.
 ALTER TABLE ratchet_private.accounts
   ADD COLUMN IF NOT EXISTS radar_enabled boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS inbox_passive boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS inbox_revision uuid NOT NULL DEFAULT gen_random_uuid(),
   ADD COLUMN IF NOT EXISTS radar_revision uuid NOT NULL DEFAULT gen_random_uuid(),
   ADD COLUMN IF NOT EXISTS radar_scout boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS radar_hour smallint NOT NULL DEFAULT 19 CHECK (radar_hour BETWEEN 0 AND 23),
@@ -150,6 +152,8 @@ CREATE OR REPLACE FUNCTION ratchet_private.radar_revoke()
 RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
 BEGIN
   DELETE FROM radar_items WHERE installation=OLD.installation AND tenant=OLD.tenant AND username=OLD.username;
+  NEW.inbox_passive := false;
+  NEW.inbox_revision := gen_random_uuid();
   NEW.radar_enabled := false;
   NEW.radar_scout := false;
   NEW.radar_hour := 19;
@@ -367,6 +371,8 @@ BEGIN
       holder.radar_enabled := true;
     ELSIF data='{"op":"radar","action":"reset"}'::jsonb THEN
       DELETE FROM radar_items WHERE installation=ns AND tenant=holder.tenant AND username=holder.username;
+      holder.inbox_passive := false;
+      holder.inbox_revision := gen_random_uuid();
       holder.radar_enabled := false;
       holder.radar_muted := '{}';
       holder.radar_scout := false;
@@ -392,8 +398,10 @@ BEGIN
       IF NOT FOUND THEN RETURN stale; END IF;
     ELSIF holder.radar_enabled AND data-'item'='{"op":"radar","action":"seen"}'::jsonb THEN
       UPDATE radar_items SET seen=true WHERE installation=ns AND tenant=holder.tenant
-        AND username=holder.username AND id::text=data->>'item' AND url IS NOT NULL AND NOT seen;
+        AND username=holder.username AND id::text=data->>'item' AND url IS NOT NULL AND NOT seen
+        RETURNING * INTO prior;
       IF NOT FOUND THEN RETURN stale; END IF;
+      UPDATE inbox_messages SET seen=true WHERE item=prior.id AND url=prior.url;
     ELSIF holder.radar_enabled AND data-ARRAY['item','enabled']='{"op":"radar","action":"web"}'::jsonb
         AND jsonb_typeof(data->'enabled')='boolean' THEN
       UPDATE radar_items SET web=(data->>'enabled')::boolean,token=gen_random_uuid(),web_until=NULL,
@@ -410,23 +418,16 @@ BEGIN
       SELECT * INTO prior FROM radar_items WHERE installation=ns AND tenant=holder.tenant
         AND username=holder.username AND id::text=data->>'item' AND url=data->>'url' FOR UPDATE;
       IF NOT FOUND THEN RETURN stale; END IF;
-      INSERT INTO radar_votes(item,url,title,site,vote)
-        VALUES(prior.id,prior.url,prior.title,prior.site,CASE WHEN (data->>'useful')::boolean THEN 1 ELSE -1 END);
-      DELETE FROM radar_votes WHERE seq IN (
-        SELECT v.seq FROM radar_votes v JOIN radar_items i ON i.id=v.item
-          WHERE i.installation=ns AND i.tenant=holder.tenant AND i.username=holder.username
-          ORDER BY v.seq DESC OFFSET 30);
-      -- Keep 256 short URL fingerprints per watch for deduplication
-      -- beyond the account's 30 training examples. Forgetting erases both.
-      UPDATE radar_items SET checked_at=NULL,web_until=NULL,seen=true,title=NULL,url=NULL,reason=NULL,site='',excerpt='',
-          bundle=false,alternatives='[]',token=gen_random_uuid(),
-          rated_urls=array_prepend(public.digest(prior.url,'sha256'),rated_urls[1:255])
-        WHERE id=prior.id;
+      IF NOT inbox_rate(prior,prior.url,CASE WHEN (data->>'useful')::boolean THEN 1 ELSE -1 END) THEN
+        RETURN stale;
+      END IF;
+      holder.inbox_revision := gen_random_uuid();
     ELSIF holder.radar_enabled AND data-'item'='{"op":"radar","action":"dismiss"}'::jsonb THEN
       DELETE FROM radar_items WHERE installation=ns AND tenant=holder.tenant
         AND username=holder.username AND id::text=data->>'item' RETURNING public.digest(query,'sha256') INTO muted;
       IF NOT FOUND THEN RETURN stale; END IF;
       -- Keep only bounded fingerprints, never a dismissed excerpt or match.
+      holder.inbox_revision := gen_random_uuid();
       holder.radar_muted := array_prepend(muted,holder.radar_muted[1:19]);
     ELSE
       RETURN invalid;
@@ -434,6 +435,7 @@ BEGIN
     holder.radar_revision := gen_random_uuid();
     UPDATE accounts SET radar_enabled=holder.radar_enabled,radar_revision=holder.radar_revision,
         radar_muted=holder.radar_muted,radar_scout=holder.radar_scout,
+        inbox_passive=holder.inbox_passive,inbox_revision=holder.inbox_revision,
         radar_hour=holder.radar_hour,radar_zone=holder.radar_zone
       WHERE installation=ns AND tenant=holder.tenant AND username=holder.username;
     IF adding THEN RETURN outcome; END IF;

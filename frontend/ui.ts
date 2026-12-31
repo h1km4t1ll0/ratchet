@@ -8,6 +8,7 @@ import { h, button, ib, date, field, submit, item } from './controls.js'
 
 export const nav: Record<string, string> = localized(() => ({
   history: tr('All chats'),
+  inbox: tr('From Hex'),
   tool: tr('Tools'),
   skill: tr('Skills'),
   memory: tr('Knowledge base'),
@@ -80,6 +81,10 @@ export function rail(s: State, page: string, id: string, me: User) {
   return `<div class="brand"><img src="/mark.svg" alt="">Ratchet<button class="icon mobile" data-act="menu" aria-label="${tr('Close')}">${i('close')}</button></div>
     <button class="new" data-act="new">${i('plus', 20)}${tr('New chat')}<kbd>⌘ K</kbd></button>
     ${button('page', 'search', tr('All chats'), 'history', page === 'history' ? 'active' : '')}
+    ${me.inboxAvailable === true && me.role !== 'viewer' ?
+      `<button class="inbox-link ${page === 'inbox' ? 'active' : ''}" data-act="page" data-id="inbox">
+        <span class="hex" aria-hidden="true" data-pose="found"></span><span class="clip">${h(nav.inbox)}</span><b hidden></b>${i('shield', 15)}
+      </button>` : ''}
     <div class="navtitle">${tr('Recent chats')}</div>
     <div class="recent">${
       s.sessions
