@@ -154,6 +154,27 @@ class AgentConsent(TestCase):
                 with self.subTest(position=position, changed=changed), self.assertRaises(Problem):
                     consent.verify(self.store, self.record)
 
+    def test_keychain_prompt_cannot_outlive_server_revocation(self):
+        self.bind()
+        reached_provider = []
+
+        def read(key):
+            if self.keychain.call_count == 3:
+                self.local.sync.return_value = dict(STATUS, enabled=False)
+            return json.dumps(dict(binding=self.record["binding"], provider=PROVIDER, ratchet=PASSWORD)).encode()
+
+        def guarded_login(service, credentials, before_read, **kwargs):
+            before_read()
+            reached_provider.append(True)
+            return self.api, SUBJECT
+
+        self.keychain.side_effect = read
+        self.authorize.side_effect = guarded_login
+        with self.assertRaises(Revoked):
+            consent.verify(self.store, self.record)
+        self.assertFalse(reached_provider)
+        self.metadata.assert_not_called()
+
     def test_password_change_while_waiting_for_server_prevents_next_provider_read(self):
         def status(*args):
             if self.local.sync.call_count == 2:

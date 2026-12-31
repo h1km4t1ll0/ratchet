@@ -61,6 +61,12 @@ def verify(store, record):
                 raise Problem("Sync changed during login job verification.")
             # A local stop or credential replacement can race an HTTP response.
             check_local()
+            # A Keychain prompt may outlive permission from the server.
+            # Finish with one local-only check after the fresh status call.
+            if bound and bound["backend"] == "keychain":
+                if status() != original:
+                    raise Problem("Sync changed while checking Keychain access.")
+                ready(store, record)
 
         _, _, _, source = identify(cfg, provider, before_read=before_read, expected=record["account"],
                                    connected=bound is not None, review=True)
