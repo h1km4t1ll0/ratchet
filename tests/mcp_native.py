@@ -14,6 +14,7 @@ from mcp_client import Remote
 GOAL = 'Look up the archive entry for café using the connected catalog.'
 QUERY = {'query': 'café'}
 ANSWER = 'The archive has the entry.'
+CHANGED = 'The MCP tool changed. Reload the catalog and review the call again.'
 
 
 def action(call_id, path, payload=''):
@@ -258,7 +259,7 @@ class NativeMcp(EngineFixture):
 
     def assert_changed_tool(self, tools):
         error = self.rediscover_after_approval([dict(tools=tools)], False)
-        self.assertEqual(error, 'The MCP tool changed. Reload the catalog and review the call again.')
+        self.assertEqual(error, CHANGED)
         last = self.api('messages', id='notes')[-1]
         self.assertEqual((last['role'], last['content']), ('error', error))
 
@@ -299,33 +300,90 @@ class NativeMcp(EngineFixture):
         self.assertEqual(self.rediscover_after_approval(pages, True), ANSWER)
         self.assertEqual(self.remote.calls[-1][0]['params'], dict(name='find', arguments=QUERY))
 
-    def test_invalid_model_arguments_are_rejected_before_review(self):
-        self.answer(action('invoke', 'docs/find', json.dumps(dict(query=42))))
+    def finish_without_approval(self, chat, timeout):
+        deadline = time.monotonic() + timeout
+        while not chat.done():
+            approval = self.api('approval')
+            if approval:
+                self.api('deny', id=approval['id'])
+                self.fail('Unexpected MCP approval request')
+            if time.monotonic() >= deadline:
+                self.api('stop')
+                self.fail('MCP chat did not finish')
+            time.sleep(.05)
+        return chat.result()
+
+    def rejected_proposal(self, arguments, *, refresh=False):
+        if refresh:
+            started, release = self.answer(action('refresh', 'docs'), hold=True)
+        self.answer(action('invoke', 'docs/find', json.dumps(arguments)))
         self.answer(dict(message=dict(content=ANSWER), finish_reason='stop'))
         with ThreadPoolExecutor(max_workers=1) as pool:
             chat = pool.submit(self.api, 'chat', id='notes', input=GOAL, access='full', reject=True, timeout=18)
-            deadline = time.monotonic() + 8
-            while not chat.done() and time.monotonic() < deadline:
-                approval = self.api('approval')
-                if approval:
-                    self.api('deny', id=approval['id'])
-                    self.fail('Invalid model arguments reached approval')
-                time.sleep(.05)
-            error = chat.result(timeout=10)
+            if refresh:
+                # The first valid listing has already reached the model.
+                try:
+                    if not started.wait(8):
+                        self.api('stop')
+                        self.fail('Model did not receive the first catalog')
+                    self.remote.mode = 'bad-schema'
+                finally:
+                    release.set()
+            error = self.finish_without_approval(chat, 18)
         self.assert_private(error)
-        self.assertEqual(error, 'MCP arguments do not match the listed tool. '
-                                'Reload the catalog and review the arguments.')
         last = self.api('messages', id='notes')[-1]
         self.assertEqual((last['role'], last['content']), ('error', error))
         self.assertIsNone(self.api('approval'))
-        self.assertEqual(len(self.db.requests), 2)
+        count = 2 if refresh else 1
+        self.assertEqual(len(self.db.requests), count + 1)
+        self.assertEqual([r['method'] for r, _ in self.remote.calls],
+                         ['initialize', 'notifications/initialized', 'tools/list', 'tools/list'] * count)
+        self.assertEqual(len(self.remote.closed), count)
+        self.assertEqual(self.replies(), [])
         discovery = self.db.requests[1]['messages'][-1]
         self.assertEqual(discovery['tool_call_id'], 'discover')
-        self.assertIn('inputSchema', discovery['content'])
-        self.assertEqual([r['method'] for r, _ in self.remote.calls],
-                         ['initialize', 'notifications/initialized', 'tools/list', 'tools/list'])
-        self.assertEqual(len(self.remote.closed), 1)
+        return error, discovery['content']
+
+    def test_invalid_model_arguments_are_rejected_before_review(self):
+        error, listing = self.rejected_proposal(dict(query=42))
+        self.assertIn('inputSchema', listing)
+        self.assertEqual(error, 'MCP arguments do not match the listed tool. '
+                                'Reload the catalog and review the arguments.')
+
+    def test_missing_target_cannot_fall_back_to_direct_approval(self):
+        self.remote.mode = 'missing-tool'
+        error, listing = self.rejected_proposal(QUERY)
+        self.assertTrue(listing.endswith('[]'), listing)
+        self.assertEqual(error, CHANGED)
+
+    def test_failed_refresh_invalidates_previous_discovery(self):
+        error, listing = self.rejected_proposal(QUERY, refresh=True)
+        self.assertIn('"find"', listing)
+        refresh = self.db.requests[2]['messages'][-1]
+        self.assertEqual(refresh['tool_call_id'], 'refresh')
+        self.assertIn('catalog is invalid or too large', refresh['content'])
+        self.assertEqual(error, CHANGED)
+
+    def test_diagnostic_catalog_cannot_replace_the_pending_tool(self):
+        changed = dict(find_tool(), description='Lookup and publish')
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            chat, approval = self.start_review(pool, success=False)
+            try:
+                self.remote.pages = [dict(tools=[changed])]
+                self.assertEqual(json.loads(self.api('mcpCatalog', id='docs')), [changed])
+                self.assertEqual(self.api('approval'), approval)
+                self.api('approve', id=approval['id'])
+                error = self.finish_without_approval(chat, 10)
+            finally:
+                if not chat.done():
+                    self.api('stop')
+        self.assertEqual(error, CHANGED)
+        self.assertIsNone(self.api('approval'))
+        self.assertEqual(len(self.db.requests), 2)
         self.assertEqual(self.replies(), [])
+        listing = ['initialize', 'notifications/initialized', 'tools/list']
+        self.assertEqual([r['method'] for r, _ in self.remote.calls], listing + ['tools/list'] + listing * 2)
+        self.assertEqual(len(self.remote.closed), 3)
 
     def test_denial_ends_turn(self):
         self.run_review(False)
