@@ -12,7 +12,7 @@ import { deskBudget } from './desk-budget.js'
 import { deskHistory, type OpenTarget } from './desk-history.js'
 import { deskPhases } from './desk-phases.js'
 import { confirmedReport } from './desk-receipts.js'
-import { deskStatus } from './desk-status.js'
+import { deskStatus, hasTaskChat } from './desk-status.js'
 import type { Workspace, Action } from './workspace.js'
 
 function launch(computer = false) {
@@ -28,20 +28,21 @@ function timeline(task: BackgroundTask) {
   const report = task.status === 'completed' ? tr('View result') : tr('Last report')
   return `<section class="desk-run" data-tone="${tone}" data-run="${h(task.runId)}">
     <div class="desk-status">
-      <strong role="status">${label}</strong>
-      <span>${updated}</span>
+      <strong role="status"><span class="desk-label">${label}</span>
+        <span class="desk-outage">${h(tr('Task updates unavailable. Retrying…'))}</span></strong>
+      <span class="desk-updated">${updated}</span>
     </div>
     <h2><bdi>${h(shortGoal(missionGoal(task) || task.prompt.trim()))}</bdi></h2>
     <div class="desk-advice">
       ${next ? `<p>${h(next)}</p>` : ''}
       ${error && error !== next ? `<p class="danger"><bdi>${h(error)}</bdi></p>` : ''}
     </div>
-    <div class="desk-actions">
+    <div class="desk-actions">${hasTaskChat(task) ? `
       <a class="deep-link" data-desk-target="run" href="#/chats/${h(task.id)}">${icon('chat', 17)}${h(tr('Open chat'))}</a>
       ${task.completed ? `<button type="button" data-desk-target="report">${icon('log', 16)}${h(report)}</button>` : ''}
       ${review ? `<button type="button" data-desk-target="review">${icon('shield', 16)}${h(tr('Review details'))}</button>` : ''}
-    </div>
-    <div class="desk-progress"><span>${h(tr('Phases completed'))}</span><b>${task.completed} / ${task.phases}</b></div>
+    ` : ''}</div>
+    <div class="desk-progress" role="status"><span>${h(tr('Phases completed'))}</span><b>${task.completed} / ${task.phases}</b></div>
     <progress max="${task.phases}" value="${task.completed}" aria-label="${h(tr('Phases completed'))}"></progress>
     <div class="desk-ledger">${deskPhases(task)}${budget}</div>
     ${taskActive(task) ? '' : `<div class="desk-restart">${launch()}</div>`}
@@ -73,10 +74,19 @@ function paintCheckpoint(root: HTMLElement, area: HTMLElement, html: string) {
     for (const [i, child] of children.entries()) {
       const current = old.children[i]
       if (!current) old.append(child)
-      else if (current instanceof HTMLProgressElement && child instanceof HTMLProgressElement) {
+      else if (current.isEqualNode(child)) continue
+      else if (current.matches('.desk-status')) {
+        // Leave the live region mounted, including on timestamp-only updates.
+        for (const selector of ['.desk-label', '.desk-updated']) {
+          const prior = required(selector, current), incoming = required(selector, child)
+          if (!prior.isEqualNode(incoming)) prior.replaceWith(incoming)
+        }
+      } else if (current.matches('.desk-progress')) {
+        required('b', current).textContent = required('b', child).textContent
+      } else if (current instanceof HTMLProgressElement && child instanceof HTMLProgressElement) {
         current.max = child.max
         current.value = child.value
-      } else if (!current.isEqualNode(child)) current.replaceWith(child)
+      } else current.replaceWith(child)
     }
     while (old.children.length > children.length) old.lastElementChild!.remove()
     if (focused && !focused.isConnected && focused.dataset.deskTarget) {
@@ -140,7 +150,7 @@ function supervise(app: Workspace, root: HTMLElement, content: HTMLElement, curr
     void open(task.id, () => {
       const fresh = app.state.task
       const card = document.querySelector<HTMLElement>('#feed .task-card')
-      if (!fresh || !validTaskStatus(fresh) || fresh.id !== task.id || fresh.runId !== task.runId ||
+      if (!fresh || !validTaskStatus(fresh) || !hasTaskChat(fresh) || fresh.id !== task.id || fresh.runId !== task.runId ||
           fresh.phases !== task.phases || fresh.prompt !== task.prompt || fresh.completed < task.completed ||
           card?.dataset.run !== task.runId) return null
       if (target === 'review') return sameReview(fresh, task) ? card.querySelector<HTMLElement>('.task-review') : null

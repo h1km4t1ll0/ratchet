@@ -61,6 +61,14 @@
   background: currentColor;
   box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 11%, transparent);
 }
+/* The chat poller owns the retry state in the persistent header. */
+.desk-outage { display: none }
+#top:has(.task-link .task-offline:not(:empty)) + #view .desk-run {
+  --signal: #ffd58c;
+  & .desk-outage { display: inline }
+  & .desk-label, & .desk-plan .current small { display: none }
+  & .desk-plan .current > span { background: #ffffff0d; color: var(--dim) }
+}
 .desk-run h2 { font-size: clamp(19px, 3cqi, 24px); text-wrap: pretty }
 .desk-advice p { margin-top: 6px; color: #d3d5da }
 .desk-advice .danger { color: #ffafa3 }
@@ -70,6 +78,7 @@
   gap: 6px;
   margin: 16px 0 22px;
 }
+.desk-actions:empty { display: none }
 .desk-actions a.deep-link {
   display: inline-flex;
   align-items: center;
@@ -196,7 +205,7 @@
   .desk-run progress::-moz-progress-bar { transition: width 320ms ease-out }
   .desk-actions a, .desk-results button > svg:last-child { transition: background .16s, transform .2s ease-out }
   .desk-results button:hover > svg:last-child { transform: translateX(3px) }
-  .desk-plan .current > span { animation: desk-step 260ms ease-out }
+  .desk-run[data-tone=active] .desk-status strong::before { animation: desk-step 260ms ease-out }
   @keyframes desk-step {
     from { transform: scale(.85); opacity: .6 }
     to { transform: scale(1); opacity: 1 }

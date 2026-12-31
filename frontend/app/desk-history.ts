@@ -4,6 +4,7 @@ import { errorMessage, required } from '../dom.js'
 import { locale, tr } from '../i18n.js'
 import { missionGoal, missionSessions, shortGoal, validTaskStatus } from '../chat/mission.js'
 import { deskReceipts } from './desk-receipts.js'
+import { hasTaskChat } from './desk-status.js'
 import type { Workspace } from './workspace.js'
 
 type Receipt = ReturnType<typeof deskReceipts>[number]
@@ -37,8 +38,9 @@ function reportRow(report: Receipt, index: number) {
 export function deskHistory(app: Workspace, content: HTMLElement, current: () => boolean, open: OpenTarget) {
   const { sessions } = app.state
   const task = validTaskStatus(app.state.task ?? null) ? app.state.task : null
-  const chats = missionSessions(sessions, task).filter(chat => /^[a-zA-Z0-9_-]{1,64}$/.test(chat.id))
-  if (task && task.error !== 'Task chat no longer exists.' && !chats.some(row => row.id === task.id))
+  const chats = missionSessions(sessions, task).filter(chat => /^[a-zA-Z0-9_-]{1,64}$/.test(chat.id) &&
+    (task?.id !== chat.id || hasTaskChat(task)))
+  if (task && hasTaskChat(task) && !chats.some(row => row.id === task.id))
     chats.unshift({ id: task.id, title: shortGoal(missionGoal(task) || task.prompt.trim()) })
   if (!chats.length) return
   const options = chats.map(chat => `<option value="${h(chat.id)}">${h(chat.title || chat.id)}</option>`)

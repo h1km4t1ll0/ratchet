@@ -7,11 +7,13 @@ import { validDeskBudget } from './desk-budget.js'
 
 type Tone = 'active' | 'waiting' | 'blocked' | 'paused' | 'done'
 
+export const hasTaskChat = (task: BackgroundTask) => task.error !== 'Task chat no longer exists.'
+
 function lastUpdate(updated: number) {
   const value = new Date(updated)
   if (updated <= 0 || !Number.isFinite(value.getTime())) return ''
   const local = value.toLocaleString(locale, {
-    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit',
   })
   return h(tr('Task updated')) + ' · <time datetime="' + value.toISOString() + '">' + h(local) + '</time>'
 }
@@ -44,7 +46,7 @@ export function deskStatus(task: BackgroundTask) {
   if (task.reviewState === 'rejected') return status('blocked', tr('Model rejected the answer'))
   if (legacyFeedback(task.reviewNote))
     return status('blocked', tr('This review used a multiline reason. Start a new task.'))
-  if (task.workerCalls || task.error === 'Task chat no longer exists.')
+  if (task.workerCalls || !hasTaskChat(task))
     return status('blocked', tr('Task cannot be resumed.'))
 
   if (task.callLimit !== undefined || task.callsUsed !== undefined) {
