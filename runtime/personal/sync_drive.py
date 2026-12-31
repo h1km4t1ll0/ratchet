@@ -3,7 +3,7 @@
 from datetime import datetime
 import re
 
-from .client import Problem, Remote
+from .client import Problem, Remote, Revoked
 from .sources import FOLDER, SHORTCUT, Row, _records, _text
 
 
@@ -19,9 +19,13 @@ def _identifier(value):
     return value
 
 
-def _folder(api, identifier):
+def verify(api, identifier):
+    identifier = _identifier(identifier)
     data = api.get("/drive/v3/files/" + identifier, supportsAllDrives="true",
                    fields="id,mimeType,trashed,version,driveId,capabilities(canListChildren)")
+    if isinstance(data, dict) and isinstance(data.get("capabilities"), dict) and (
+            data["capabilities"].get("canListChildren") is False or data.get("trashed") is True):
+        raise Revoked("Drive folder access was lost.")
     if (not isinstance(data, dict) or "error" in data or data.get("id") != identifier
             or data.get("mimeType") != FOLDER or data.get("trashed") is not False
             or not isinstance(data.get("capabilities"), dict)
@@ -58,7 +62,7 @@ def _file(item, parent):
 def collect(api: Remote, identifier: str, now: datetime, days: int) -> tuple[Row, ...]:
     """Collect all visible files. Calendar windows do not apply to Drive."""
     identifier = _identifier(identifier)
-    initial = _folder(api, identifier)
+    initial = verify(api, identifier)
     _, drive = initial
     query = f"'{identifier}' in parents and trashed = false"
     query += "".join(f" and mimeType != '{mime}'" for mime in _EXCLUDED)
@@ -86,7 +90,7 @@ def collect(api: Remote, identifier: str, now: datetime, days: int) -> tuple[Row
             previous = modified
             rows[row.identifier] = row
         if "nextPageToken" not in data:
-            if _folder(api, identifier) != initial:
+            if verify(api, identifier) != initial:
                 raise Problem("Drive folder changed during sync.")
             # Provider order is unspecified for ties in modifiedTime.
             return tuple(rows[key] for key in sorted(rows))

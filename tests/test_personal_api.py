@@ -7,7 +7,7 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from runtime.personal.__main__ import options
-from runtime.personal.client import Agenda, Problem, Remote
+from runtime.personal.client import Agenda, Problem, Remote, Revoked
 from runtime.personal.sources import calendar_sources, github_source
 
 
@@ -87,6 +87,26 @@ class PersonalAPI(TestCase):
                        lambda: github.query("mutation Write {}", {}), lambda: Remote("drive", TOKEN+"\nX: y")):
             with self.assertRaises(Problem):
                 action()
+        self.HTTPSConnection.assert_not_called()
+
+    def test_ambiguous_remote_collection_cannot_erase_a_snapshot(self):
+        response = reply({})
+        response.read.return_value = b'{"files":[{"id":"private"}],"files":[]}'
+        self.tls.getresponse.return_value = response
+        with self.assertRaises(Problem) as failure:
+            Remote("drive", TOKEN).get("/drive/v3/files")
+        self.assertNotIn("private", str(failure.exception))
+
+    def test_login_refusal_stops_polling_but_an_outage_can_retry(self):
+        self.local.getresponse.side_effect = [
+            reply({"error": "Check your login details or try again in five minutes"}, 400),
+            reply({"error": "Database unavailable"}, 400),
+        ]
+        with self.assertRaises(Revoked):
+            self.account.login("synthetic-login")
+        with self.assertRaises(Problem) as failure:
+            self.account.login("synthetic-login")
+        self.assertNotIsInstance(failure.exception, Revoked)
         self.HTTPSConnection.assert_not_called()
 
     def test_agenda_single_private_replacement_then_logout(self):

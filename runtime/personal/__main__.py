@@ -1,4 +1,4 @@
-"""One interactive snapshot. Every source starts off. No scheduler or model."""
+"""Preview one interactive snapshot or explicitly manage a persistent source."""
 
 import argparse
 from datetime import datetime, timezone
@@ -14,13 +14,14 @@ from .sources import calendar_sources, drive_source, github_source, load, rechec
 
 
 def options(argv=None):
-    parser = argparse.ArgumentParser(prog='./ratchet personal', description="Review personal sources and optionally replace your Hex calendar.",
-                                     allow_abbrev=False)
+    parser = argparse.ArgumentParser(prog='./ratchet personal', allow_abbrev=False,
+                                     description="Review sources and optionally replace the manual Hex calendar.",
+                                     epilog="For ongoing read-only sync, see ./ratchet personal sync --help.")
     parser.add_argument("--calendar", action="store_true", help="choose an owned Google Calendar")
     parser.add_argument("--days", type=int, default=14, help="Google Calendar window in days (1 to 90)")
     parser.add_argument("--drive", metavar="FOLDER_ID", help="inspect direct file metadata in a Drive folder")
     parser.add_argument("--github", metavar="OWNER/REPO", help="inspect open issue titles in one GitHub repository")
-    parser.add_argument("--save", action="store_true", help="offer to replace the private Hex calendar snapshot")
+    parser.add_argument("--save", action="store_true", help="offer to replace the manual Hex calendar snapshot")
     parser.add_argument("--username")
     parser.add_argument("--tenant")
     parser.add_argument("--port", type=int, default=7341, help="Ratchet port on 127.0.0.1")
@@ -123,7 +124,7 @@ def run(args, ask=input, secret=getpass.getpass, show=print, now=None):
     try:
         account.login(secret("Local Ratchet password: "))
         before = account.read()
-        show(f"This replaces the complete calendar snapshot ({before['calendar']} events). All times are UTC.")
+        show(f"This replaces the manual calendar snapshot ({before['calendar']} events). Synced sources stay separate. All times are UTC.")
         for event in events:
             show(f"{_utc(event['start'])} to {_utc(event['end'])} · {event['title']}")
         for _, snapshot, count in previews:
@@ -131,7 +132,7 @@ def run(args, ask=input, secret=getpass.getpass, show=print, now=None):
             warning = " Later pages are excluded." if snapshot.more else ""
             show(f"{source.service} · {source.label} · Selected {count} of {len(snapshot.rows)} shown.{warning}")
         challenge = f"REPLACE {before['calendar']} WITH {len(events)}"
-        if ask(f"Type {challenge} to replace the entire calendar snapshot. Anything else cancels. ") != challenge:
+        if ask(f"Type {challenge} to replace the manual calendar snapshot. Anything else cancels. ") != challenge:
             show("Cancelled. No changes.")
             return
         for api, snapshot, _ in previews:
@@ -149,6 +150,9 @@ def run(args, ask=input, secret=getpass.getpass, show=print, now=None):
 
 
 def main():
+    if sys.argv[1:2] == ["sync"]:
+        from .sync import main as sync_main
+        return sync_main(sys.argv[2:])
     args = options()
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         print("Use a private interactive terminal.", file=sys.stderr)

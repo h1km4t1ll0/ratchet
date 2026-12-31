@@ -7,7 +7,7 @@ import re
 import ssl
 from urllib.parse import urlencode
 
-from .client import Problem, Remote, Revoked
+from .client import Problem, Remote, Revoked, unique_fields
 
 
 _SCOPES = {
@@ -18,13 +18,6 @@ _SCOPES = {
 _DENIED = ("invalid_grant", "invalid_client", "invalid_scope", "unauthorized_client",
            "access_denied", "invalid_token", "deleted_client", "disabled_client")
 _LIMIT = 16384
-
-
-def _unique(pairs):
-    record = dict(pairs)
-    if len(record) != len(pairs):
-        raise Problem("Ambiguous Google authorization response.")
-    return record
 
 
 def _google(host, method, path, headers, body=None):
@@ -41,7 +34,7 @@ def _google(host, method, path, headers, body=None):
         raw = response.read(_LIMIT + 1)
         if len(raw) > _LIMIT:
             raise Problem("Google authorization response too large.")
-        data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
         if not isinstance(data, dict):
             raise Problem("Unexpected Google authorization response.")
         if response.status in (400, 403) and data.get("error") in _DENIED:

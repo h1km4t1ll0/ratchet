@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import re
 from urllib.parse import quote
 
-from .client import Problem, Remote
+from .client import Problem, Remote, Revoked
 from .sources import Row, _boundary, _records, _text, _zone, timestamp
 
 
@@ -13,8 +13,15 @@ _MAX_ROWS = 100
 _FIELDS = "accessRole,timeZone,updated,nextPageToken,nextSyncToken,items(id,status,summary,start,end)"
 
 
-def _calendar_zone(api, identifier, encoded):
+def verify(api, identifier):
+    if (not re.fullmatch(r"[A-Za-z0-9_@.+#~-]+", _text(identifier, 512))
+            or identifier.lower() in ("primary", ".") or ".." in identifier):
+        raise Problem("Use an explicit Google Calendar ID.")
+    encoded = quote(identifier, safe="")
     entry = api.get("/calendar/v3/users/me/calendarList/" + encoded, fields="id,accessRole,timeZone,deleted")
+    if isinstance(entry, dict) and (entry.get("deleted") is True
+                                   or entry.get("accessRole") in ("reader", "writer", "freeBusyReader")):
+        raise Revoked("Calendar owner access is required.")
     if (not isinstance(entry, dict) or entry.get("id") != identifier or entry.get("accessRole") != "owner"
             or entry.get("deleted", False) is not False):
         raise Problem("Calendar unavailable or access changed.")
@@ -52,9 +59,6 @@ def _row(event, identifier, zone, lower, upper):
 
 def collect(api: Remote, identifier: str, now: datetime, days: int) -> tuple[Row, ...]:
     """Fail the whole read on incomplete, inconsistent or oversized results."""
-    if (not re.fullmatch(r"[A-Za-z0-9_@.+#~-]+", _text(identifier, 512))
-            or identifier.lower() in ("primary", ".") or ".." in identifier):
-        raise Problem("Use an explicit Google Calendar ID.")
     if (type(days) is not int or not 1 <= days <= 90
             or not isinstance(now, datetime) or now.utcoffset() is None):
         raise Problem("Invalid calendar window.")
@@ -65,8 +69,8 @@ def collect(api: Remote, identifier: str, now: datetime, days: int) -> tuple[Row
     except (ValueError, OverflowError):
         raise Problem("Invalid calendar window.") from None
     lower, upper = int(start.timestamp()) * 1000, int(until.timestamp()) * 1000
+    zone = verify(api, identifier)
     encoded = quote(identifier, safe="")
-    zone = _calendar_zone(api, identifier, encoded)
     path = "/calendar/v3/calendars/" + encoded + "/events"
     params = dict(timeMin=start.isoformat(), timeMax=until.isoformat(), singleEvents="true",
                   showDeleted="false", orderBy="startTime", maxResults=_MAX_ROWS, fields=_FIELDS)

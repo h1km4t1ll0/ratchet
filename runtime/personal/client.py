@@ -1,4 +1,4 @@
-"""Outbound requests for a single preview. No cookies cross authority boundaries."""
+"""Outbound requests for personal sources. No cookies cross authority boundaries."""
 
 import http.client
 import json
@@ -15,6 +15,13 @@ class Revoked(Problem):
     """Authentication failed. Require fresh consent before polling again."""
 
 
+def unique_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise Problem("Ambiguous response.")
+    return result
+
+
 def _exchange(conn, method, path, headers, body=None, limit=2 * 1024**2):
     try:
         data = None if body is None else json.dumps(body, ensure_ascii=False).encode()
@@ -24,12 +31,18 @@ def _exchange(conn, method, path, headers, body=None, limit=2 * 1024**2):
         response = conn.getresponse()
         if response.status == 401:
             raise Revoked("Access expired or was revoked.")
+        # A bad local password is a permanent refusal. A database outage can
+        # also produce a 400, so only classify Ratchet's known denial here.
+        if response.status == 400 and isinstance(body, dict) and body.get("op") == "login":
+            error = json.loads(response.read(4096).decode("utf-8"), object_pairs_hook=unique_fields)
+            if error == {"error": "Check your login details or try again in five minutes"}:
+                raise Revoked("Ratchet login failed.")
         if response.status != 200:
             raise Problem("Request refused. Check the source, permissions and current login.")
         raw = response.read(limit + 1)
         if len(raw) > limit:
             raise Problem("Response too large. Narrow the selection.")
-        result = json.loads(raw)
+        result = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
         if not isinstance(result, dict):
             raise Problem("Unexpected response.")
         return result, response.getheader("Set-Cookie", "").partition(";")[0]
@@ -47,6 +60,7 @@ class Remote:
         self._headers = {"Authorization": "Bearer " + token, "User-Agent": "Ratchet-local-preview/1"}
         self._tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         self._tls.load_default_certs()
+        self.before_read = None
 
     def get(self, path, **params):
         from urllib.parse import urlencode
@@ -54,6 +68,8 @@ class Remote:
         if (self._service == "github" or not path.startswith("/" + self._service + "/v3/")
                 or ".." in path or "?" in path or "#" in path):
             raise Problem("Unexpected Google source.")
+        if self.before_read:
+            self.before_read()
         conn = http.client.HTTPSConnection("www.googleapis.com", timeout=15, context=self._tls)
         data, _ = _exchange(conn, "GET", path + "?" + urlencode(params), self._headers)
         if "error" in data:
@@ -63,6 +79,8 @@ class Remote:
     def query(self, document, variables):
         if self._service != "github" or not document.startswith("query ") or "mutation" in document:
             raise Problem("Unexpected GitHub request.")
+        if self.before_read:
+            self.before_read()
         conn = http.client.HTTPSConnection("api.github.com", timeout=15, context=self._tls)
         data, _ = _exchange(conn, "POST", "/graphql", {**self._headers, "Content-Type": "application/json"},
                             {"query": document, "variables": variables})
@@ -111,11 +129,14 @@ class Agenda:
     def login(self, password):
         self._post("login", **self._owner, password=password)
 
-    def read(self):
+    def check_identity(self):
         me = self._post("me")
         if (not isinstance(me, dict) or me.get("authenticated") is not True or me.get("role") not in ("operator", "admin")
                 or me.get("agendaAvailable") is not True or any(me.get(k) != v for k, v in self._owner.items())):
-            raise Problem("Account or access changed. Open a fresh preview.")
+            raise Revoked("Account or access changed. Open a fresh preview.")
+
+    def read(self):
+        self.check_identity()
         return _snapshot(self._post("agenda", action="read", expected=self._owner))
 
     def replace(self, before, events):
