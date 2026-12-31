@@ -1,0 +1,55 @@
+// Alternate spellings can point only to an existing supported private
+// family. Never train on a predicted spelling, or invent a new model key.
+use super::super::semantic::orthography;
+use super::Example;
+
+fn surface<'a>(family: &'a str, i: usize, forms: &'a [(usize, String)]) -> &'a str {
+    if let Some((_, original)) = forms.iter().find(|(pos, _)| *pos == i) { original }
+    else { family }
+}
+
+// Bound work by the original 30 x 12 positions. Check all observed words,
+// including contested ones, so an unresolved collision cannot transfer.
+pub fn fit(rows: &[Example], mut eligible: Vec<String>) -> Vec<(String, String)> {
+    if eligible.is_empty() { return Vec::new(); }
+    eligible.sort();
+    eligible.dedup();
+    let mut surfaces = Vec::new();
+    for row in rows.iter().take(30) {
+        for (i, family) in row.families.iter().take(12).enumerate() {
+            if family.is_empty() || family.starts_with('@') { continue; }
+            let word = surface(family, i, &row.forms);
+            if word.is_ascii() || family.starts_with('~') { surfaces.push((word, family)); }
+        }
+    }
+    surfaces.sort();
+    surfaces.dedup();
+    let mut aliases = Vec::new();
+    for (word, family) in surfaces {
+        let shape = orthography::shape(word);
+        if !shape.is_empty() { aliases.push((shape, family)); }
+    }
+    aliases.sort();
+    aliases.dedup();
+    let mut result = Vec::new();
+    for (i, (shape, family)) in aliases.iter().enumerate() {
+        if i > 0 && aliases[i - 1].0 == *shape { continue; }
+        if i + 1 < aliases.len() && aliases[i + 1].0 == *shape { continue; }
+        if eligible.binary_search(family).is_ok() { result.push((shape.clone(), (*family).clone())); }
+    }
+    result
+}
+
+// A spelling match is a hypothesis, never a new word in a training
+// phrase. Only an otherwise unsupported single term can supply it.
+pub fn resolve<'a>(aliases: &'a [(String, String)], seen: &[String], families: &[String],
+    forms: &[(usize, String)], query: &[String]) -> Option<&'a String> {
+    let [family] = families else { return None; };
+    if aliases.is_empty() || family.is_empty() || family.starts_with('@') ||
+        seen.binary_search(family).is_ok() { return None; }
+    if !family.is_ascii() && !family.starts_with('~') { return None; }
+    let shape = orthography::shape(surface(family, 0, forms));
+    if shape.is_empty() || query.contains(&shape) { return None; }
+    let index = aliases.binary_search_by(|(form, _)| form.cmp(&shape)).ok()?;
+    Some(&aliases[index].1)
+}

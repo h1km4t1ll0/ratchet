@@ -1,0 +1,153 @@
+// Secondary spelling keys for corroborated private vocabulary only. Never
+// substitute these forms in discovery, title rules, admission or receipts.
+use super::morphology;
+
+// Canonical Latin pairs for seven common combining marks. Each column
+// pairs a base with its composed character. Subsequent marks can act on
+// the result only when the combination itself has a canonical spelling.
+fn accent(base: char, mark: char) -> Option<char> {
+    let (bases, letters) = match mark {
+        '\u{0300}' => ("aeinouwyAEINOUWYÂÊÔÜâêôü", "àèìǹòùẁỳÀÈÌǸÒÙẀỲẦỀỒǛầềồǜ"),
+        '\u{0301}' => ("acegiklmnoprsuwyzACEGIKLMNOPRSUWYZÂÅÇÊÏÔÕÜâåçêïôõüŨũ",
+            "áćéǵíḱĺḿńóṕŕśúẃýźÁĆÉǴÍḰĹḾŃÓṔŔŚÚẂÝŹẤǺḈẾḮỐṌǗấǻḉếḯốṍǘṸṹ"),
+        '\u{0302}' => ("aceghijosuwyzACEGHIJOSUWYZ", "âĉêĝĥîĵôŝûŵŷẑÂĈÊĜĤÎĴÔŜÛŴŶẐ"),
+        '\u{0303}' => ("aeinouvyAEINOUVYÂÊÔâêô", "ãẽĩñõũṽỹÃẼĨÑÕŨṼỸẪỄỖẫễỗ"),
+        '\u{0308}' => ("aehiotuwxyAEHIOUWXYÕõ", "äëḧïöẗüẅẍÿÄËḦÏÖÜẄẌŸṎṏ"),
+        '\u{030a}' => ("auwyAU", "åůẘẙÅŮ"),
+        '\u{0327}' => ("cdeghklnrstCDEGHKLNRSTĆć", "çḑȩģḩķļņŗşţÇḐȨĢḨĶĻŅŖŞŢḈḉ"),
+        _ => return None,
+    };
+    for (source, target) in bases.chars().zip(letters.chars()) {
+        if source == base { return Some(target); }
+    }
+    None
+}
+
+// Run only before private semantic tokenization. An unsupported mark
+// remains in place so the tokenizer keeps its original word boundary.
+pub fn compose(raw: &str) -> String {
+    if !raw.as_bytes().contains(&0xcc) { return raw.to_string(); }
+    let mut result = String::new();
+    let mut pending = None;
+    for c in raw.chars() {
+        if let Some(previous) = pending {
+            if let Some(letter) = accent(previous, c) {
+                pending = Some(letter);
+                continue;
+            }
+            result.push(previous);
+        }
+        pending = Some(c);
+    }
+    if let Some(last) = pending { result.push(last); }
+    result
+}
+
+// Input has already been lowercased. Accept a bounded Latin alphabet,
+// without transliterating lookalikes, combining marks or identifiers.
+fn latin(word: &str) -> String {
+    let mut folded = String::new();
+    for c in word.chars() {
+        let letter = match c {
+            'a'..='z' => c,
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' | 'ǎ' | 'ǻ' |
+            'ạ' | 'ả' | 'ấ' | 'ầ' | 'ẩ' | 'ẫ' | 'ậ' | 'ắ' | 'ằ' | 'ẳ' | 'ẵ' | 'ặ' => 'a',
+            'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => 'c',
+            'ď' | 'đ' | 'ḍ' => 'd',
+            'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' |
+            'ẹ' | 'ẻ' | 'ẽ' | 'ế' | 'ề' | 'ể' | 'ễ' | 'ệ' => 'e',
+            'ĝ' | 'ğ' | 'ġ' | 'ģ' => 'g',
+            'ĥ' | 'ħ' | 'ḥ' => 'h',
+            'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' | 'ǐ' | 'ỉ' | 'ị' => 'i',
+            'ĵ' => 'j',
+            'ķ' => 'k',
+            'ĺ' | 'ļ' | 'ľ' | 'ł' | 'ḷ' => 'l',
+            'ñ' | 'ń' | 'ņ' | 'ň' | 'ṅ' | 'ṇ' => 'n',
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ŏ' | 'ő' | 'ơ' | 'ǒ' |
+            'ọ' | 'ỏ' | 'ố' | 'ồ' | 'ổ' | 'ỗ' | 'ộ' | 'ớ' | 'ờ' | 'ở' | 'ỡ' | 'ợ' => 'o',
+            'ŕ' | 'ŗ' | 'ř' | 'ṛ' => 'r',
+            'ś' | 'ŝ' | 'ş' | 'š' | 'ș' | 'ṣ' => 's',
+            'ţ' | 'ť' | 'ț' | 'ṭ' => 't',
+            'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' | 'ư' | 'ǔ' |
+            'ụ' | 'ủ' | 'ứ' | 'ừ' | 'ử' | 'ữ' | 'ự' => 'u',
+            'ŵ' | 'ẁ' | 'ẃ' | 'ẅ' => 'w',
+            'ý' | 'ÿ' | 'ŷ' | 'ỳ' | 'ỵ' | 'ỷ' | 'ỹ' => 'y',
+            'ź' | 'ż' | 'ž' => 'z',
+            'æ' => { folded.push('a'); 'e' }
+            'œ' => { folded.push('o'); 'e' }
+            'ß' => { folded.push('s'); 's' }
+            _ => return String::new(),
+        };
+        folded.push(letter);
+    }
+    folded
+}
+
+// Inspect the original ending. Removing the regular plural first would
+// make "leaves" indistinguishable from the verb "leave". Keep ordinary
+// -ve plurals (e.g. archives, sleeves) outside the narrow alternation.
+fn irregular(word: &str) -> Option<String> {
+    let base = word.strip_suffix("ves")?;
+    if base.ends_with("ni") || base.ends_with("wi") || (base.len() == 2 && base.ends_with("li")) {
+        return Some(format!("{base}fe"));
+    }
+    let liquid = base.ends_with("el") || (base.len() == 3 && (base.ends_with("al") || base.ends_with("ol")));
+    if base.len() >= 3 && (liquid || base.ends_with("ea") || base.ends_with("oa") ||
+        base.ends_with("oo") || base.ends_with("ie") || base.ends_with("ar")) {
+        return Some(format!("{base}f"));
+    }
+    None
+}
+
+// Rewrite at most one complete ending. Preserve derivation (an organiser
+// matches an organizer, not an organization) and avoid short roots.
+fn regional(stem: &str) -> Option<String> {
+    if stem.len() < 5 { return None; }
+    if stem.ends_with("tre") || stem.ends_with("ibre") || stem.ends_with("abre") {
+        let base = stem.strip_suffix("re")?;
+        return Some(format!("{base}er"));
+    }
+    if stem.len() >= 7 && (stem.ends_with("fence") || stem.ends_with("cence") || stem.ends_with("tence")) {
+        let base = stem.strip_suffix("ce")?;
+        return Some(format!("{base}se"));
+    }
+    if stem.len() < 6 || !stem.ends_with(['e', 'd', 'g', 'r', 'l', 's', 'n']) { return None; }
+    for (ending, replacement) in [
+        ("our", "or"), ("oured", "ored"), ("ouring", "oring"), ("ourite", "orite"),
+        ("ourful", "orful"), ("ourless", "orless"), ("ourable", "orable"),
+        ("ise", "ize"), ("ised", "ized"), ("ising", "izing"), ("iser", "izer"),
+        ("isable", "izable"), ("isation", "ization"), ("isational", "izational"),
+        ("yse", "yze"), ("ysed", "yzed"), ("ysing", "yzing"), ("yser", "yzer"),
+        ("elled", "eled"), ("elling", "eling"), ("eller", "eler"),
+        ("logue", "log"), ("gramme", "gram")
+    ] {
+        if let Some(base) = stem.strip_suffix(ending) {
+            if base.len() < 3 { return None; }
+            return Some(format!("{base}{replacement}"));
+        }
+    }
+    None
+}
+
+// Compare nonempty keys from normalized original tokens only. Reapply the
+// existing privacy and word filters after accent folding and any rewrite.
+pub fn shape(word: &str) -> String {
+    if word.len() > 64 || word.len() < 4 { return String::new(); }
+    let folded;
+    let text = if word.is_ascii() {
+        if !word.bytes().all(|c| c.is_ascii_lowercase()) { return String::new(); }
+        word
+    } else {
+        if word.chars().count() < 4 { return String::new(); }
+        folded = latin(word);
+        folded.as_str()
+    };
+    let stem = morphology::family(text);
+    if stem.is_empty() { return stem; }
+    for marker in ["token", "password", "passphrase", "passcode", "secret", "apikey", "credential"] {
+        if stem.ends_with(marker) || stem.starts_with(marker) { return String::new(); }
+    }
+    if let Some(changed) = irregular(text) { return morphology::family(&changed); }
+    if let Some(changed) = regional(&stem) { return morphology::family(&changed); }
+    stem
+}
