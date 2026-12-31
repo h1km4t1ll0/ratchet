@@ -98,7 +98,7 @@ class SyncAgenda(Agenda):
 def session(store, cfg):
     credentials = store.read("ratchet.json")
     if (set(credentials) != {"password"} or not isinstance(credentials["password"], str)
-            or not 12 <= len(credentials["password"]) or len(credentials["password"].encode()) > 72):
+            or len(credentials["password"]) < 12 or len(credentials["password"].encode()) > 72):
         raise Problem("Invalid local credentials.")
     account = SyncAgenda(cfg["port"], cfg["tenant"], cfg["username"])
     account.login(credentials["password"])

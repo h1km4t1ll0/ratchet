@@ -178,6 +178,13 @@ class SyncCLI(TestCase):
         self.invoke("once", success=False)
         self.assertEqual(self.calls, [])
 
+    def test_invalid_cli_usage_never_echoes_arbitrary_arguments(self):
+        output = StringIO()
+        with redirect_stderr(output), self.assertRaises(SystemExit):
+            sync.main(["run", str(self.directory), "--token", TOKEN])
+        self.assertNotIn(TOKEN, output.getvalue())
+        self.assertEqual(self.calls, [])
+
     def test_read_only_consent_never_persists_or_imports(self):
         self.invoke("enable", "READ", "", tty=True)
         self.assertEqual(self.calls, ["viewer", "repository", "login", "me", "sync-status", "logout"])

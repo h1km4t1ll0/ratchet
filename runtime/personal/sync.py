@@ -10,6 +10,12 @@ from .sync_poll import grant, identify, state, worker
 from .sync_store import Store
 
 
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        # A mistyped credential flag must not be echoed into supervisor logs.
+        super().error("Use an action and the absolute private directory. See --help.")
+
+
 def enable(store):
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         raise Problem("Use a private interactive terminal to enable sync.")
@@ -64,6 +70,8 @@ def status(store):
     report = {"local": "enabled" if record["running"] else "off", "service": cfg["service"],
               "hint": record["source"][:8],
               **state(store, record)}
+    if not record["running"]:
+        report["next"] = None
     try:
         with session(store, cfg) as local:
             result = local.sync("status", record["source"], cfg["service"])
@@ -108,7 +116,7 @@ def revoke(store, action):
 
 
 def main(argv):
-    parser = argparse.ArgumentParser(prog="./ratchet personal sync", allow_abbrev=False,
+    parser = _Parser(prog="./ratchet personal sync", allow_abbrev=False,
                                      description="Manage one private, read-only account source.")
     parser.add_argument("action", choices=("setup", "enable", "once", "run", "status", "stop", "remove", "launchd"))
     parser.add_argument("directory", nargs="?", help="absolute path of the private source directory (omit for setup)")
