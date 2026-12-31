@@ -100,7 +100,31 @@ class Interests(Agenda):
                 "Unrelated or explicitly disliked material reached the inbox")
         require(len(self.requests) == 1 and not read("agenda")["entries"], "Unexpected extra model job")
         require("example.org" not in json.dumps(self.api("messages", id="practice")), "Shared thread leakage")
+        # A standalone change of plan in another conversation needs no second planner job.
+        cancel = "Please stop tracking street photography."
+        chat("other", cancel)
+        paused, = learned()
+        require(paused["intentPaused"] and paused["intentReason"] == "cancelled" and paused["intentChat"] == "other"
+                and paused["intentSource"] == cancel and paused["nextRun"] == 0 and not paused["scout"]
+                and posts() == [message], "Cancellation lost its source or changed an existing delivery")
+        edit("radar", "resumeInterest", item=watch["id"])
+        resumed, = learned()
+        require(not resumed["intentPaused"] and "intentSource" not in resumed and resumed["scout"],
+                "Explicit resume did not restore the existing schedule")
+        edit("radar", "scout", enabled=False, hour=0, zone="UTC")
+        chat("car", "Хочу купить Toyota Camry.")
+        changed = "Пока отложил покупку Камри."
+        chat("trip", changed)
+        car, = [item for item in read("radar")["items"] if item["query"] == "toyota camry"]
+        require(car["intentPaused"] and car["intentReason"] == "postponed" and car["intentSource"] == changed
+                and car["intentChat"] == "trip" and not car["web"], "The model alias did not match the purchase")
+        require(len(self.requests) == 1 and all(q["query"] in ("astronomy", "street photography")
+                for q, _, _ in self.peer.searches), "A pause triggered a planner or browser request")
+        print("PASS  local cancellation, manual resume and cross-chat purchase postponement")
         edit("agenda", "settings", semantic=True, memory=False, mail=False, zone="UTC")
+        car, = [item for item in read("radar")["items"] if item["id"] == car["id"]]
+        require(car["intentPaused"] and "intentSource" not in car, "Opt-out restored work or retained evidence")
+        edit("radar", "dismiss", item=car["id"])
         require(not posts() and not learned() and len(read("radar")["items"]) == 1, "Wrong erasure scope")
         print("PASS  restart, one relevant result, private delivery, feedback veto and opt-out")
 

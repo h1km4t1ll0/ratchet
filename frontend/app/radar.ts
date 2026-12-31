@@ -15,12 +15,21 @@ type Request =
   | { action: 'read' }
   | { action: 'follow'; revision: string; row: RadarSuggestion }
   | { action: 'enable' | 'reset'; revision: string }
-  | { action: 'dismiss' | 'seen' | 'resumeScout'; revision: string; item: string }
+  | { action: 'dismiss' | 'seen' | 'resumeScout' | 'resumeInterest'; revision: string; item: string }
   | { action: 'web'; revision: string; item: string; enabled: boolean }
   | { action: 'vote'; revision: string; item: string; url: string; useful: boolean }
 
 const uuid = (value: string) => typeof value === 'string' &&
   /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value)
+
+function validIntent({ intentPaused, intentReason, intentChat, intentSource, status, scout, nextRun, web }: RadarItem) {
+  const empty = intentReason === undefined && intentChat === undefined && intentSource === undefined
+  if (intentPaused !== true) return empty && (intentPaused === undefined || intentPaused === false)
+  return status !== 'noticed' && scout === false && nextRun === 0 && typeof web === 'boolean' &&
+    (empty || ((intentReason === 'postponed' || intentReason === 'cancelled') && typeof intentChat === 'string' &&
+      /^[a-zA-Z0-9_-]{1,64}$/.test(intentChat) && typeof intentSource === 'string' && !!intentSource.trim() &&
+      [...intentSource].length <= 160))
+}
 
 export function validRadar(profile: Radar) {
   if (!profile || !uuid(profile.revision) || typeof profile.enabled !== 'boolean' ||
@@ -28,7 +37,7 @@ export function validRadar(profile: Radar) {
       (profile.webAvailable !== undefined && typeof profile.webAvailable !== 'boolean') ||
       !Array.isArray(profile.items) || !validScout(profile) || (!profile.enabled && profile.items.length) ||
       new Set(profile.items.map(item => item.id)).size !== profile.items.length) return false
-  return profile.items.every(item =>
+  return profile.items.every(item => validIntent(item) &&
     (item.learned === undefined || item.learned === false || item.learned === true && !!item.firstSource && item.firstChat !== item.chat) &&
     ((item.firstSource === undefined && item.firstChat === undefined && item.firstCreated === undefined) ||
       (typeof item.firstSource === 'string' && typeof item.firstChat === 'string' &&
@@ -51,27 +60,40 @@ const unread = (item: RadarItem) => linked(item) && !item.seen
 function latest(items: RadarItem[]) {
   return items.filter(unread).sort((a, b) => b.checked - a.checked)[0]
 }
-const label = (item: RadarItem) => item.status === 'noticed' ? tr('One mention') : !linked(item) ? tr('Watching') :
+export const pauseReason = (item: RadarItem) => item.intentReason === 'postponed' ? tr('Purchase postponed') :
+  item.intentReason === 'cancelled' ? tr('Search cancelled') : tr('Paused')
+const label = (item: RadarItem) => item.intentPaused ? tr('Paused') :
+  item.status === 'noticed' ? tr('One mention') : !linked(item) ? tr('Watching') :
   item.seen ? publication(item) : tr('New match')
 
 // Draw the evidence from the private account response. Never treat a stored
 // excerpt or a public headline as Markdown, a command or a navigation target.
-function source(text: string, chat: string, created: number) {
+function source(text: string, chat: string, created?: number) {
   return `<blockquote dir="auto">${h(text)}</blockquote>
     <div class="radar-origin">
       <a class="deep-link radar-source" href="#/chats/${h(chat)}">${h(tr('Open source chat'))}${icon('right', 14)}</a>
-      <time>${h(date(created))}</time>
+      ${created === undefined ? '' : `<time>${h(date(created))}</time>`}
     </div>`
 }
 
 function canSearch(item: RadarItem) {
   const q = item.query
-  return item.status !== 'noticed' && q.length <= 200 && q.trim() === q && [...q].length >= 2 &&
+  return !item.intentPaused && item.status !== 'noticed' && q.length <= 200 && q.trim() === q && [...q].length >= 2 &&
     [...q].length <= 100 && /\p{L}/u.test(q) && /^[\p{L}\p{M}\p{N} +#'’,.₽-]+$/u.test(q)
 }
 
 function watch(item: RadarItem, profile: Radar, admin: boolean) {
   const available = profile.webAvailable === true
+  if (item.intentPaused) return `<div class="radar-node radar-watch radar-hold">
+    <div class="radar-lookup">
+      <b>${icon('pause', 16)}${h(pauseReason(item))}</b>
+      <strong dir="auto">${h(item.query)}</strong>
+      ${item.intentSource && item.intentChat ? source(item.intentSource, item.intentChat) : ''}
+      <small>${h(tr('Hex will wait for you to resume this topic.'))}</small>
+    </div>
+    ${button('resumeInterest', item.web ? tr('Resume web searches') : tr('Resume searches'), 'play', 'secondary')}
+    ${item.web ? button('web', tr('Stop web searches'), 'pause') : ''}
+  </div>`
   if (item.status === 'noticed') return `<div class="radar-node radar-hint">
     <b>${icon('chat', 16)}${h(tr('One mention'))}</b>
     <p>${h(tr('Hex will watch this topic if you bring it up again within seven days.'))}</p>
@@ -259,9 +281,10 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
     if (body.action === 'follow' && !followed(result, body.row)) throw Error()
     if (body.action === 'scout' && (result.scout !== body.enabled || result.hour !== body.hour ||
       result.zone !== body.zone || (body.instant === undefined ? result.instant : result.instant !== body.instant))) throw Error()
-    if (body.action === 'vote' || body.action === 'web' || body.action === 'resumeScout') {
+    if (body.action === 'vote' || body.action === 'web' || body.action === 'resumeScout' || body.action === 'resumeInterest') {
       const item = result.items.find(row => row.id === body.item)
       if (!item || (body.action === 'resumeScout' && !item.scout) || (body.action === 'web' && item.web !== body.enabled) ||
+          (body.action === 'resumeInterest' && item.intentPaused !== false) ||
           (body.action === 'vote' && (!item.rated || item.lastVote !== (body.useful ? 1 : -1) || item.url === body.url)))
         throw Error()
     }
@@ -421,6 +444,8 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
       } else if (action === 'stopScout') {
         const request = schedule(root, profile, false)
         if (request) void load(request)
+      } else if (action === 'resumeInterest' && item?.intentPaused) {
+        void load({ action, item: selected, revision })
       } else if (action === 'resumeScout' && item && !item.scout && profile.webAvailable && profile.scout && canSearch(item)) {
         void load({ action, item: selected, revision })
       } else if (action === 'web' && item && item.status !== 'noticed') {

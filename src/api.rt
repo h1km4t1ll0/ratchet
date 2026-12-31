@@ -307,6 +307,7 @@ pub fn dispatch_to(v: &Value, out: &mut http::Live) -> Res<String> {
         // Pure preflight for the offline composer. Chat always parses again.
         "localTask" if crate::scope::admin() => return Ok(crate::recipe::request::classify(input).is_some().to_string()),
         "devices" => return crate::computer::devices(),
+        "mcpCatalog" if crate::scope::admin() => return crate::mcp_access::catalog(v),
         "cronPreview" => return crate::cron::preview(v.field("cron")?,v.field("offset")?, crate::now_ms()),
         "models" if crate::scope::admin() => return Ok(strings(&config::models(v.field("provider")?, v.field("token").unwrap_or(""))?)),
         "patches" if crate::scope::admin() => return crate::changes::recent(),

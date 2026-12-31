@@ -157,6 +157,22 @@ class McpFixture(unittest.TestCase):
 
 
 class McpChat(McpFixture):
+    def test_admin_can_inspect_only_a_configured_catalog_without_posting_in_chat(self):
+        self.api('mcpCatalog', id='absent', fail=True)
+        self.api('mcpCatalog', id='docs', path='find', fail=True)
+        self.api('mcpCatalog', id='docs', input='{}', fail=True)
+        self.assertFalse(self.remote.calls)
+        before = list(self.db.records)
+        self.remote.mode = 'sse'
+        tools = json.loads(self.api('mcpCatalog', id='docs'))
+        self.assertEqual([item['name'] for item in tools], ['find'])
+        self.assertEqual([req['method'] for req, _ in self.remote.calls],
+                         ['initialize', 'notifications/initialized', 'tools/list', 'tools/list'])
+        self.assertEqual(list(self.db.records), before)
+        self.db.settings = ''
+        self.api('mcpCatalog', id='docs', fail=True)
+        self.assertEqual(len(self.remote.calls), 4)
+
     def test_discovery_is_explicit_filtered_and_tenant_scoped(self):
         names = self.api('chat', input='/mcp')
         self.assertIn('docs', names)

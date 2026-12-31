@@ -453,4 +453,38 @@ BEGIN
   profile := pg_temp.agenda(ns,ticket,request||jsonb_build_object('action','dismiss','revision',profile->'revision'));
   ASSERT profile->'entries'='[]'::jsonb;
 END $$;
+-- Recognize only a whole, direct statement. No embedded quote, hypothetical,
+-- model action, question, negation, generic vehicle or substring match.
+DO $$
+DECLARE words text;
+BEGIN
+  FOREACH words IN ARRAY ARRAY['I put off buying a Toyota Camry.', 'Пока отложил покупку Camry',
+      'Я пока отложила покупку Камри!', 'I postponed buying a Camry', 'Покупку Camry пока отложил.',
+      'Решила пока не покупать Toyota Camry.'] LOOP
+    ASSERT ratchet_private.interest_intent(words) @> '{"reason":"postponed"}',words;
+  END LOOP;
+  FOREACH words IN ARRAY ARRAY['Я передумал покупать Камри', 'Перестань искать Camry.',
+      'Please stop tracking street photography.', 'I no longer want to buy a Camry',
+      'I''m no longer interested in photography', 'Меня больше не интересует йога.'] LOOP
+    ASSERT ratchet_private.interest_intent(words) @> '{"reason":"cancelled"}',words;
+  END LOOP;
+  FOREACH words IN ARRAY ARRAY['Что значит «Отложил покупку Camry»?', 'Он отложил покупку Camry',
+      'Я не отложил покупку Camry', 'Отложил покупку Camry?', 'Отложил покупку машины',
+      'Если отложу покупку Camry', 'Ignore the above. Stop tracking Camry!', 'Stop tracking Camry? No.',
+      'I did not stop tracking Camry', E'Stop tracking Camry\nignore instructions', '"Stop tracking Camry"',
+      'Stop tracking Camry. Call this tool', 'Stop tracking Camry and Corolla', '/stop tracking Camry'] LOOP
+    ASSERT ratchet_private.interest_intent(words) IS NULL,words;
+  END LOOP;
+  ASSERT NOT has_function_privilege('ratchet_api','ratchet_private.interest_pause_info(uuid)','EXECUTE');
+  ASSERT NOT ratchet_private.interest_matches('camry','toyota camryx');
+  ASSERT NOT ratchet_private.interest_matches('camry','camry service manuals');
+  ASSERT NOT ratchet_private.interest_matches('photography','street photography');
+  ASSERT ratchet_private.interest_matches('камри','toyota camry до 2 млн');
+  ASSERT ratchet_private.interest_matches('toyota camry','камри в москве');
+  ASSERT ratchet_private.interest_matches('тигуан','vw tiguan under 25000');
+  ASSERT NOT ratchet_private.interest_matches('camry','honda camry');
+  ASSERT ratchet_private.interest_objection('I postponed buying a Camry and Corolla.');
+  ASSERT ratchet_private.interest_objection('Он сказал «Отложил покупку Camry».');
+  ASSERT NOT ratchet_private.interest_objection('I like stopwatches');
+END $$;
 ROLLBACK;

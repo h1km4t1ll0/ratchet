@@ -44,6 +44,10 @@ execFileSync(process.execPath, ['tests/discovery.mjs'], { stdio: 'inherit' })
 execFileSync(process.execPath, ['tests/discovery-drom.mjs'], { stdio: 'inherit' })
 execFileSync(process.execPath, ['tests/discovery-scout.mjs'], { stdio: 'inherit' })
 execFileSync('python3', ['-I', '-B', 'tests/test_browser_control.py'], { stdio: 'inherit' })
+execFileSync('python3', ['-I', '-B', 'tests/test_benchmark.py'], { stdio: 'inherit' })
+for (const name of ['telegram', 'personal']) {
+  execFileSync('python3', ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_' + name + '*.py'], { stdio: 'inherit' })
+}
 const gate = read('gate/src/lib.rt')
 const mutate = (rule, edit) => spawnSync('sh', ['tests/gate-mutation.sh', rule, edit], { encoding: 'utf8' })
 const mutations = read('tests/gate.sh').split('\n').filter(line => line.startsWith('expect_rejection '))

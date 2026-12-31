@@ -139,9 +139,10 @@ pub fn transform_with_proof(script: &str, input: &str) -> Res<(String,String)> {
 pub fn reviewed_transform(plan: &json::Value, input: &str) -> Res<String> {
     let script = plan.field("script")?;
     crate::repair::admissible(script)?;
+    let text_rule = crate::custom::text::stored(plan)?;
     let reference = match crate::measure::stored(plan)? {
         Some(unit) => Some(crate::measure::source(unit)?),
-        None => None,
+        None => text_rule.and_then(crate::custom::text::source),
     };
     run_transform(script, input, Some(plan.field("proof")?), reference).map(|(output,_)|output)
 }
@@ -156,6 +157,7 @@ fn run_transform(script: &str, input: &str, reviewed: Option<&str>, reference: O
     // A custom count carries its unit across approval. Closed operations
     // need no metadata, including when loaded from an older installation.
     crate::measure::check(reference.unwrap_or(script), input, &report.output)?;
+    if let Some(selected) = reference { crate::custom::text::check(selected,input,&report.output)?; }
     if let Some(rule) = recipe {
         rule.check(input, &report.output)?;
     }

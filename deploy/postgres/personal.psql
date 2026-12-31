@@ -108,25 +108,6 @@ ALTER TABLE ratchet_private.radar_items
   ADD COLUMN IF NOT EXISTS site text NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS excerpt text NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS rated_urls bytea[] NOT NULL DEFAULT '{}';
--- Keep the original one-phrase grant independent of account-wide Scout.
--- A stopped watch stays excluded even through an account-wide off/on cycle.
-ALTER TABLE ratchet_private.radar_items
-  ADD COLUMN IF NOT EXISTS fixed_query boolean NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS scout_excluded boolean NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS scout_checked_at timestamptz,
-  ADD COLUMN IF NOT EXISTS scout_attempt_at timestamptz,
-  ADD COLUMN IF NOT EXISTS scout_attempts smallint NOT NULL DEFAULT 0 CHECK (scout_attempts BETWEEN 0 AND 3),
-  ADD COLUMN IF NOT EXISTS instant_attempt_at timestamptz,
-  ADD COLUMN IF NOT EXISTS instant_attempts smallint NOT NULL DEFAULT 0 CHECK (instant_attempts BETWEEN 0 AND 3),
-  ADD COLUMN IF NOT EXISTS retry_query text,
-  ADD COLUMN IF NOT EXISTS matched_query text,
-  ADD COLUMN IF NOT EXISTS published_at bigint,
-  ADD COLUMN IF NOT EXISTS bundle boolean NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS alternatives jsonb NOT NULL DEFAULT '[]',
-  ADD COLUMN IF NOT EXISTS recent_links text[] NOT NULL DEFAULT '{}';
-UPDATE ratchet_private.radar_items SET fixed_query=true WHERE web AND NOT fixed_query;
-UPDATE ratchet_private.radar_items SET site='news.ycombinator.com'
-  WHERE url IS NOT NULL AND site='' AND starts_with(url,'https://news.ycombinator.com/');
 -- The original watch determines the owner and lifetime of every example.
 -- A sequence orders simultaneous votes without trusting client timestamps.
 CREATE TABLE IF NOT EXISTS ratchet_private.radar_votes (
@@ -340,7 +321,8 @@ BEGIN
           OR NOT radar_label(data->'source',280) OR NOT radar_label(data->'chat',64)
           OR data->>'chat' !~ '^[A-Za-z0-9_-]{1,64}$' THEN RETURN 'skipped'; END IF;
       phrase := lower(regexp_replace(trim(data->>'query'),'[[:space:]]+',' ','g'));
-      IF public.digest(phrase,'sha256')=ANY(holder.radar_muted) THEN RETURN 'skipped'; END IF;
+      IF public.digest(phrase,'sha256')=ANY(holder.radar_muted)
+          OR interest_held(holder,phrase) THEN RETURN 'skipped'; END IF;
       SELECT * INTO prior FROM radar_items WHERE installation=ns AND tenant=holder.tenant
         AND username=holder.username AND query=phrase;
       IF FOUND AND (prior.fingerprint IS NULL OR prior.fingerprint=hint) THEN RETURN 'skipped'; END IF;
@@ -371,7 +353,7 @@ BEGIN
             scout_checked_at=NULL,scout_attempt_at=NULL,scout_attempts=0,
             instant_attempt_at=NULL,instant_attempts=0
           WHERE installation=ns AND tenant=holder.tenant AND username=holder.username
-            AND id::text=refine_id AND first_chat IS NULL
+            AND id::text=refine_id AND first_chat IS NULL AND NOT intent_paused
             AND starts_with(phrase,query||' ') AND NOT fixed_query AND NOT web AND web_until IS NULL
             AND url IS NULL AND cardinality(rated_urls)=0 AND cardinality(recent_links)=0;
       ELSIF prior.id IS NULL THEN
@@ -419,10 +401,17 @@ BEGIN
       -- work claimed immediately before a grant or schedule changed.
       UPDATE radar_items SET token=gen_random_uuid(),web_until=NULL
         WHERE installation=ns AND tenant=holder.tenant AND username=holder.username;
+    ELSIF holder.radar_enabled AND data-'item'='{"op":"radar","action":"resumeInterest"}'::jsonb THEN
+      UPDATE radar_items SET intent_paused=false,intent_ref=NULL,intent_resumed_at=clock_timestamp(),
+          token=gen_random_uuid(),web_until=NULL
+        WHERE installation=ns AND tenant=holder.tenant AND username=holder.username
+          AND id::text=data->>'item' AND fingerprint IS NULL AND intent_paused;
+      IF NOT FOUND THEN RETURN stale; END IF;
+      holder.inbox_revision := gen_random_uuid();
     ELSIF holder.radar_scout AND data-'item'='{"op":"radar","action":"resumeScout"}'::jsonb THEN
       UPDATE radar_items SET scout_excluded=false,token=gen_random_uuid(),web_until=NULL
         WHERE installation=ns AND tenant=holder.tenant AND username=holder.username
-          AND id::text=data->>'item' AND fingerprint IS NULL AND scout_excluded;
+          AND id::text=data->>'item' AND fingerprint IS NULL AND scout_excluded AND NOT intent_paused;
       IF NOT FOUND THEN RETURN stale; END IF;
     ELSIF holder.radar_enabled AND data-'item'='{"op":"radar","action":"seen"}'::jsonb THEN
       UPDATE radar_items SET seen=true WHERE installation=ns AND tenant=holder.tenant
@@ -437,6 +426,7 @@ BEGIN
           scout_excluded=scout_excluded OR (holder.radar_scout AND NOT (data->>'enabled')::boolean),
           checked_at=CASE WHEN url IS NULL THEN NULL ELSE checked_at END
         WHERE installation=ns AND tenant=holder.tenant AND username=holder.username AND id::text=data->>'item'
+          AND (NOT intent_paused OR data->>'enabled'='false')
           AND fingerprint IS NULL AND (web OR (holder.radar_scout AND NOT scout_excluded))<>(data->>'enabled')::boolean;
       IF NOT FOUND THEN RETURN stale; END IF;
     ELSIF holder.radar_enabled AND data-ARRAY['item','url','useful']='{"op":"radar","action":"vote"}'::jsonb
@@ -471,7 +461,8 @@ BEGIN
 
   SELECT jsonb_agg(jsonb_build_object(
       'id',id,'topic',topic,'query',query,'source',source,'chat',chat,
-      'web',web OR scouting,'site',site,'excerpt',excerpt,
+      'web',web OR (holder.radar_scout AND NOT scout_excluded AND fingerprint IS NULL),'site',site,'excerpt',excerpt,
+      'intentPaused',intent_paused,
       'scout',scouting,'bundle',bundle,'alternatives',alternatives,'nextRun',coalesce(scheduled,0),
       'rated',(SELECT count(*) FROM radar_votes WHERE item=id),
       'lastVote',coalesce((SELECT vote FROM radar_votes WHERE item=id ORDER BY seq DESC LIMIT 1),0),
@@ -480,6 +471,7 @@ BEGIN
       'status',CASE WHEN fingerprint IS NOT NULL THEN 'noticed' WHEN url IS NULL THEN 'watching' ELSE 'found' END,
       'title',coalesce(title,''),'url',coalesce(url,''),'reason',coalesce(reason,''),'seen',seen)
       || CASE WHEN brain THEN jsonb_build_object('activity',activity) ELSE '{}'::jsonb END
+      || CASE WHEN intent_ref IS NULL THEN '{}'::jsonb ELSE interest_pause_info(id) END
       || jsonb_strip_nulls(jsonb_build_object('matchedQuery',matched_query,'publishedAt',published_at))
       || CASE WHEN learned_first IS NOT NULL THEN '{"learned":true}'::jsonb ELSE '{}'::jsonb END
       || CASE WHEN first_chat IS NULL THEN '{}'::jsonb ELSE jsonb_build_object(

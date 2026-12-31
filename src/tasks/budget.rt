@@ -170,6 +170,7 @@ pub struct Attempt {
     pub trace: Option<Vec<String>>,
     pub allowance: usize,
     pub isolated: bool,
+    retry_observation: bool,
 }
 
 impl Task {
@@ -248,11 +249,26 @@ impl Task {
         let worker = self.workers.role(contact.development(), phase, self.review.checking())?;
         Ok(Attempt { contact: contact.for_attempt(), run: self.run.clone(), id: self.attempt.clone(), phase, worker, allowance,
             trace: if secondary { Some(Vec::new()) } else { None },
+            retry_observation: self.pacing.retry.enabled && self.pacing.observation(),
             isolated: self.plan.is_some() })
     }
 }
 
 impl Attempt {
+    // Called at the HTTP boundary only. An error from a tool, a storage
+    // operation or a published Codex turn cannot supply this classification.
+    pub fn provider_error(&self, url: &str, error: String) -> String {
+        if self.retry_observation {
+            if let Some((host, _)) = url.strip_prefix("http://").and_then(|u| u.split_once('/')) {
+                if error == format!("HTTP 429 from {host}") || error == format!("HTTP 503 from {host}")
+                    || error == format!("cannot connect to {host}") {
+                    return super::retry::REFUSED.to_string();
+                }
+            }
+        }
+        error
+    }
+
     pub fn assign(&self, system: &mut String) {
         super::workers::assign(self.worker, system);
     }

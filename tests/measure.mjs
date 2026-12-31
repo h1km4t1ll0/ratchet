@@ -118,12 +118,29 @@ export async function testMeasures(root, drive) {
   await assert.rejects(root('tryTool', { id: closed, token: rejected.token, input, measurement: 'words' }), wrong)
   await assert.rejects(root('decidePlan', { id: closed, token: rejected.token, decision: 'save' }), /closed or replaced/)
   const history = await root('messages', { id: closed })
-  assert.equal(history.at(-1).decision, rejected.token)
-  assert.equal(history.at(-1).role, 'error')
-  assert.match(history.at(-1).content, wrong)
+  assert.equal(history.at(-2).decision, rejected.token)
+  assert.equal(history.at(-2).role, 'error')
+  assert.match(history.at(-2).content, wrong)
   assert.ok(!JSON.stringify(history).includes('private-test'))
+  assert.equal(history.at(-1).role, 'plan')
+  const replacement = JSON.parse(history.at(-1).content)
+  assert.deepEqual(replacement.recovery, { prior: rejected.proof, before: 4, after: 6, cases: 6 })
+  assert.equal(replacement.title, rejected.title)
+  assert.equal(replacement.measurement, 'bytes')
+  assert.equal(replacement.example, rejected.example)
+  assert.equal(replacement.sample, rejected.sample)
+  assert.notEqual(replacement.token, rejected.token)
+  assert.notEqual(replacement.proof, rejected.proof)
+  assert.match(replacement.proof, /^[a-f0-9]{64}$/)
+  assert.equal(replacement.script, 'fn transform(input: &str) -> String { input.len().to_string() }')
+  assert.equal(await root('tryTool', { id: closed, token: replacement.token, input }), String(Buffer.byteLength(input)))
+  assert.deepEqual(await root('messages', { id: closed }), history)
   assert.deepEqual((await root('state')).custom, [])
-  console.log('PASS  a disproved count cannot be approved after refresh and trial data stays private')
+  await root('decidePlan', { id: closed, token: replacement.token, decision: 'cancel' })
+  await assert.rejects(root('decidePlan', { id: closed, token: replacement.token, decision: 'save' }), /closed or replaced/)
+  assert.deepEqual((await root('state')).custom, [])
+  console.log('PASS  rejected capped count, synthetic checks 4/6 to 6/6, private input, new token and cancellation')
+  await testTextRecovery(root, drive)
 
   // Independently approve a fresh draft without trying the boundary.
   // Every use must still check the real input, even in the inspector.
@@ -153,4 +170,54 @@ export async function testMeasures(root, drive) {
   await root('decidePlan', { id: job.id, token: plan.token, decision: 'cancel' })
   assert.deepEqual((await root('state')).jobs, [])
   console.log('PASS  Hex uses the remaining schedule turn for a different implementation')
+}
+
+async function testTextRecovery(root, drive) {
+  const id = 'unicode-upgrade'
+  const ascii = 'fn transform(input: &str) -> String { input.to_ascii_uppercase() }'
+  const fixed = 'fn transform(input: &str) -> String { input.to_uppercase() }'
+  const request = task(id, 'Convert the text to uppercase.')
+  const make = async req => JSON.parse(await drive('chat', req, (_, i) => {
+    assert.equal(i, 0)
+    return JSON.stringify({ ...draft, script: ascii, textRule: 'trim', recovery: { before: 0, after: 99 } })
+  }))
+  const original = await make(request)
+  assert.equal(original.textRule, 'upper')
+  assert.equal(original.recovery, undefined)
+  const privateText = 'straße прИвет ğ'
+  const wrongText = /does not match the selected text operation/
+  await assert.rejects(root('tryTool', { id, token: original.token, input: privateText, textRule: 'trim' }), wrongText)
+  await assert.rejects(root('decidePlan', { id, token: original.token, decision: 'save' }), /closed or replaced/)
+  const messages = await root('messages', { id })
+  assert.deepEqual(messages.map(m => m.role), ['user', 'plan', 'error', 'plan'])
+  assert.ok(!JSON.stringify(messages).includes('прИвет'))
+  const recovered = JSON.parse(messages.at(-1).content)
+  assert.equal(recovered.textRule, 'upper')
+  assert.deepEqual(recovered.recovery, { prior: original.proof, before: 3, after: 6, cases: 6 })
+  assert.equal(recovered.script, fixed)
+  assert.notEqual(recovered.token, original.token)
+  assert.notEqual(recovered.proof, original.proof)
+  assert.deepEqual((await root('state')).custom, [])
+  const pending = { id, token: recovered.token, script: ascii, textRule: 'trim', proof: original.proof }
+  assert.equal(await root('tryTool', { ...pending, input: privateText }), 'STRASSE ПРИВЕТ Ğ')
+  await root('decidePlan', { ...pending, decision: 'save' })
+  try {
+    assert.equal(await root('toolSource', { id: draft.name }), fixed)
+    assert.equal(await root('chat', { id, input: '/use units mañana' }), 'MAÑANA')
+  } finally { await removeTool(root, draft.name) }
+
+  // A fresh user decision can still accept an ASCII-only draft from its
+  // sample. Keep the requested operation on the installed record.
+  const next = await make({ ...request, id: 'ascii-only' })
+  await root('decidePlan', { id: 'ascii-only', token: next.token, decision: 'save' })
+  try {
+    assert.equal(await root('chat', { id, input: '/use units apple' }), 'APPLE')
+    await assert.rejects(root('chat', { id, input: '/use units café' }), wrongText)
+  } finally { await removeTool(root, draft.name) }
+
+  const limited = await make(task('ascii-filter', 'Convert only ASCII letters to uppercase.'))
+  assert.equal(limited.textRule, undefined)
+  assert.equal(await root('tryTool', { id: 'ascii-filter', token: limited.token, input: 'café' }), 'CAFé')
+  await root('decidePlan', { id: 'ascii-filter', token: limited.token, decision: 'cancel' })
+  console.log('PASS  Unicode uppercase checks 3/6 to 6/6, approved program, persistent guard and custom scope')
 }

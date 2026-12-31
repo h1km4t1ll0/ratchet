@@ -12,7 +12,7 @@ import { taskLimits, taskOptions, taskTiming } from './task-setup.js'
 import { formState } from '../hex/forms.js'
 import {
   autoResumeStatus, copyReview, remainingAttempts, replacementWarning, reviewBehind, reviewPanel, sameReview,
-  legacyFeedback, observationTime, taskLabel, taskStartProgress,
+  copyWait, legacyFeedback, observationTime, sameWait, taskLabel, taskStartProgress,
 } from './task-review.js'
 
 export const taskActive = (task: State['task']) => task?.status === 'running' || task?.status === 'stopping'
@@ -33,8 +33,11 @@ export function keepTaskUsage(task: State['task'], latest: State['task']) {
   if (!task || !latest || task.id !== latest.id || task.runId !== latest.runId) return
   // A delayed navigation read can predate an in-place poll. Once the
   // same deadline has passed, only a new checkpoint can add another wait.
-  if (task.waitingForPhase && !latest.waitingForPhase && samePhase(task, latest) &&
-      task.updated <= latest.updated && task.nextPhaseAt === latest.nextPhaseAt) delete task.waitingForPhase
+  if (samePhase(task, latest) && task.updated <= latest.updated) {
+    if ((task.providerRetries ?? 0) < (latest.providerRetries ?? 0)) copyWait(task, latest)
+    if (!latest.waitingForPhase && task.nextPhaseAt === latest.nextPhaseAt) delete task.waitingForPhase
+    if (!latest.waitingForProvider && task.providerRetryAt === latest.providerRetryAt) delete task.waitingForProvider
+  }
   if (reviewBehind(task, latest)) copyReview(task, latest)
   if ((task.callsUsed ?? 0) < (latest.callsUsed ?? 0) || (task.meteredCalls ?? 0) < (latest.meteredCalls ?? 0) ||
       (task.reportedTokens ?? 0) < (latest.reportedTokens ?? 0)) copyUsage(task, latest)
@@ -193,7 +196,7 @@ type TaskCommand = 'taskStart' | 'taskResume' | 'taskStop'
 
 function samePhase(a: State['task'], b: State['task']) {
   return a?.id === b?.id && a?.runId === b?.runId && a?.status === b?.status &&
-    a?.completed === b?.completed && a?.parallelism === b?.parallelism &&
+    a?.completed === b?.completed && a?.parallelism === b?.parallelism && a?.retryProvider === b?.retryProvider &&
     a?.partner === b?.partner && a?.staged === b?.staged && a?.autoResume === b?.autoResume
 }
 
@@ -262,9 +265,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
     keepTaskUsage(task, previous)
     const usageChanged = !sameUsage(task, previous)
     const reviewChanged = !sameReview(task, previous)
-    const waitingChanged = task?.waitingForWorkspace !== previous?.waitingForWorkspace ||
-      task?.waitingForCodex !== previous?.waitingForCodex || task?.waitingForPhase !== previous?.waitingForPhase ||
-      task?.nextPhaseAt !== previous?.nextPhaseAt
+    const waitingChanged = !sameWait(task, previous)
     // Usage, wait state and private review changes publish no messages.
     // Keep the checkpoint object alive for an in-flight message read or Stop.
     if ((usageChanged || reviewChanged || waitingChanged) && !missed && task && previous && samePhase(task, previous) &&
@@ -274,10 +275,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
       const card = here(task.id) ? find('#feed .task-card') : null
       const current = card?.dataset.run === task.runId ? card : undefined
       if (waitingChanged) {
-        previous.waitingForWorkspace = task.waitingForWorkspace
-        previous.waitingForCodex = task.waitingForCodex
-        previous.waitingForPhase = task.waitingForPhase
-        previous.nextPhaseAt = task.nextPhaseAt
+        copyWait(previous, task)
         if (current) required('.task-status b', current).innerHTML = taskLabel(task, workingPartner(task))
         else refreshTaskLink(task)
       }
@@ -323,6 +321,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
       refresh = false
       show(task)
       starts.update(state.task)
+      if (app.page === 'missions') find('#desk')?.dispatchEvent(new Event('checkpoint'))
     } catch (e) {
       if (!current()) return
       markOffline(previous, true)

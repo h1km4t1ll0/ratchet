@@ -337,6 +337,13 @@
 #radar .radar-watch .secondary:hover { background: #393c43; border-color: #5a606a }
 .radar-watch .secondary svg { color: var(--radar-warm) }
 .radar-watch strong { font-size: 15px; font-weight: 570; display: block; margin: 5px 0 2px }
+.radar-hold { background: #2e2521; border-color: #825139 }
+.radar-hold .radar-lookup { flex: 1 1 100% }
+.radar-hold .radar-lookup b { color: var(--radar-warm) }
+.radar-hold blockquote { padding-inline-start: 10px; border-inline-start: 2px solid #986d52 }
+.radar-hold small { display: block; margin-top: 8px }
+.radar-hold button { max-width: 100%; white-space: normal }
+.brain-branches > .brain-hold { grid-column: 1 / -1; overflow-wrap: anywhere; border-color: #825139 }
 .radar-hit { border-color: #336e58; background-color: #1a2a27 }
 .radar-hit::before { background: #336e58 }
 .radar-pick + .radar-pick { border-top: 1px solid #8ddbb834; padding-top: 13px; margin-top: 13px }

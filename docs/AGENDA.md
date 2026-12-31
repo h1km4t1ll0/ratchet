@@ -1,6 +1,8 @@
 # Hex’s plan
 
-Open **From Hex** in the sidebar. **Hex’s plan** collects work and reminders for your account in this workspace. An admin or operator can enable each source separately. All three start empty. The running engine works in the background. Results appear in Ratchet with a ready count, including when you return later. There are no system push notifications.
+Open **From Hex** in the sidebar. **Hex’s plan** collects work and reminders for your account in this workspace. An admin or operator can enable each source separately. All three start empty. The running engine works in the background. Results appear in Ratchet with a ready count, including when you return later. The optional [Telegram bridge](TELEGRAM.md) can relay new Radar results to your private chat. You can also [preview personal sources](CONNECTIONS.md) before replacing the private calendar.
+
+When you explicitly postpone a purchase or cancel a search in a chat, Hex can pause a matching topic across your own chats. The rule needs an unambiguous topic match. Check **Hex Brain** to see what changed and follow the link to the conversation. To restart checks, open the topic in **Hex Radar** and confirm the search scope. You can withdraw web access while the topic is paused.
 
 ## Let Hex prepare something from a conversation
 

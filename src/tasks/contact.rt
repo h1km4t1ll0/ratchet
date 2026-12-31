@@ -51,11 +51,22 @@ impl Contact {
     }
 
     #[unconfined]
-    pub(super) fn check_phase(&self, publishing: bool) -> Res<()> {
-        if publishing && !self.development { return Ok(()); }
+    pub(super) fn check_phase(&self, publishing: bool, may_wait: bool) -> Res<bool> {
+        if publishing && !self.development { return Ok(true); }
         let cfg = config::get()?;
-        let pair = if cfg.provider == "codex" { codex::connected()? } else { String::new() };
-        self.check(&cfg, &pair)
+        let pair = if cfg.provider == "codex" {
+            match codex::connected() {
+                Ok(pair) => pair,
+                // No reservation or request has been made. Keep the original
+                // process identity pinned across a missing heartbeat.
+                Err(error) if error == codex::OFFLINE && may_wait
+                    && !self.development && !self.pairing.is_empty()
+                    && self.settings == settings(&cfg) => return Ok(false),
+                Err(error) => return Err(error),
+            }
+        } else { String::new() };
+        self.check(&cfg, &pair)?;
+        Ok(true)
     }
 
     pub(super) fn check(&self, cfg: &config::Settings, route: &str) -> Res<()> {

@@ -90,6 +90,10 @@ export interface SearchDecision {
   site?: string
 }
 export interface RadarItem {
+  intentPaused?: boolean
+  intentReason?: 'postponed' | 'cancelled'
+  intentChat?: string
+  intentSource?: string
   activity?: SearchDecision[]
   publishedAt?: number
   matchedQuery?: string
@@ -251,6 +255,8 @@ export interface ToolPlan extends Review {
   kind: 'tool'
   local?: boolean
   measurement?: 'bytes' | 'scalars' | 'words' | 'lines' | 'blank' | 'nonblank'
+  textRule?: 'upper' | 'trim' | 'spaces'
+  recovery?: { prior: string; cases: number; before: number; after: number }
   title: string
   token: string
   script: string
@@ -273,6 +279,10 @@ export interface BackgroundTask {
   dependencies?: number[][]
   parallelism?: number
   autoResume?: 1
+  retryProvider?: 1
+  providerRetries?: number
+  providerRetryAt?: number
+  waitingForProvider?: 1
   intervalMinutes?: number
   nextPhaseAt?: number
   waitingForPhase?: 1
@@ -419,6 +429,7 @@ export interface Results {
   generate: Change | string
   recall: string
   devices: Intent[]
+  mcpCatalog: string
   plan: Plan
   cronPreview: number[]
   runJob: { id: string; ok: boolean } | true

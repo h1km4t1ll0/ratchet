@@ -44,6 +44,22 @@ test('count evidence needs a tested tool, a known unit and a decimal result', ()
   assert.equal(pendingExample([plan(count), closed], count.token), undefined)
 })
 
+test('a recovery score requires two executable identities and repeated gains under one known operation', () => {
+  const recovery = { prior: '1'.repeat(64), cases: 6, before: 3, after: 6 }
+  const checked = { ...tool, proof, recovery, textRule: 'upper', outputCheck: 'input' }
+  const card = changes => render([plan({ ...checked, ...changes })])
+  assert.match(card({}), /Uppercase.*Before 3\/6.*Suggestion 6\/6/s)
+  assert.match(card({ textRule: undefined, measurement: 'words', sample: '1' }), /Suggestion 6\/6/)
+  for (const change of [{ before: 5 }, { before: '3' }, { before: -1 }, { cases: 12 }, { after: 5 },
+    { prior: proof }, { prior: 'wrong' }]) {
+    assert.doesNotMatch(card({ recovery: { ...recovery, ...change } }), /Suggestion 6\/6|class="recovery"/)
+  }
+  for (const change of [{ proof: 'bad' }, { outputCheck: 'report' }, { measurement: 'words' },
+    { textRule: 'constructor' }, { textRule: '<svg>' }, { textRule: ['upper'] }])
+    assert.doesNotMatch(card(change), /class="recovery"|<svg>/)
+  assert.doesNotMatch(render([plan(checked), { decision: checked.token }]), /class="recovery"/)
+})
+
 test('proof errors distinguish open goals, timeouts and untrusted plain messages', () => {
   const failed = proofError('Task not enabled. rattle build: theorem error: `deny` has goals <svg>')
   assert.match(failed, /Contract not proved/)

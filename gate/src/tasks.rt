@@ -207,6 +207,18 @@ pub fn task_reread(automatic: bool, unavailable: bool, retries: usize) -> bool
     automatic && unavailable && retries < 5
 }
 
+/// A scheduled follow-up can wait for its own host or retry a refusal
+/// before tools ran. The next attempt must fit the original budget.
+#[total]
+pub fn task_provider_retry(consent: bool, due: bool, temporary: bool, first: bool, funded: bool, retries: usize) -> bool
+    ensures { result ≡ (((consent && due) && (temporary && first)) && (funded && ltb retries 3)) }
+    ensures authorized { result ≡ true → (consent && due) ≡ true }
+    ensures declined { result ≡ true → (temporary && first) ≡ true }
+    ensures bounded { result ≡ true → (funded && ltb retries 3) ≡ true }
+{
+    consent && due && temporary && first && funded && retries < 3
+}
+
 /// A live worker may only continue from the revision it acknowledged.
 /// Stop has a new revision and is handled separately before admission.
 #[total]

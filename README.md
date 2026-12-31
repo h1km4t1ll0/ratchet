@@ -133,6 +133,9 @@ In a [booking test](docs/BOOKING.md), Hex read 13 days from a file and returned 
 | Teach a preference | Click **Improve**, describe the change, compare the response and approve or roll back the rule. |
 | Inspect what Hex remembers | [Hex Brain](docs/AGENDA.md#hex-brain) links each private topic to its source chats. Open the activity log to see how many candidates Hex reviewed, which query worked and when it found nothing. |
 | Pause an initiative | [Hex’s plan](docs/AGENDA.md#let-hex-prepare-something-from-a-conversation) keeps the results of completed steps. You can pause, resume or delete a task in **From Hex**. |
+| Bring your own sources | [Preview a calendar, Drive folder or GitHub issues](docs/CONNECTIONS.md) with `./ratchet personal`. Saving a snapshot replaces the private calendar after confirmation. |
+| Get private alerts on the go | Pair the optional [Telegram bridge](docs/TELEGRAM.md) with one private chat. Rate new Radar matches there while the bridge runs. |
+| Follow a long task | Open **Missions** to see completed phases, the current workers and reported usage. Return to the chat to inspect the reports. [Timed observations](docs/TASKS.md) can opt into bounded retries. |
 | Take over a browser | [Inspect a Docker browser](docs/COMPUTER.md), review actions against a page snapshot and take control in the terminal. |
 | Follow a personal interest | Turn on [Hex Radar](docs/GUIDE.md#hex-radar). Let Hex connect interests across chats or review earlier messages for topics to follow. With [web alerts](docs/GUIDE.md#let-hex-choose-where-to-look), Hex searches in Docker and sends fresh matches to **From Hex** as it finds them or once a day. See the query that worked, the source chats and the publication date. Rate the top result to guide the Rattle ranker. |
 | Let Hex choose what to research | Enable [Remember my interests](docs/AGENDA.md#remember-my-interests). Hex combines clues from two conversations with your past ratings, saves the topic and can bring new finds to **From Hex** on your daily schedule. |
@@ -144,10 +147,12 @@ In a [booking test](docs/BOOKING.md), Hex read 13 days from a file and returned 
 | Check the answer before posting | Turn on [Review the final answer](docs/TASKS.md#review-the-final-answer). A fresh model call checks the draft against the findings. Hex can correct it once and ask for another review within the same budget. |
 | Automate a report | Inspect the Rattle source, test it, schedule it and pause or revise it from the job chat. |
 | Delegate safely | Choose a permission mode per message. Configure tools and roles per tenant. Browser and macOS control are opt-in. |
-| Connect an MCP server | [Allow specific tools](docs/MCP.md) for one tenant. Discover them with `/mcp docs` and approve each call in chat, including in Full access mode. |
+| Connect an MCP server | [Allow specific tools](docs/MCP.md) for one tenant. Inspect the catalog in **Agent → Computer** or with `/mcp docs`. Approve each call in chat, including in Full access mode. |
 | Review agent changes | Ask Hex for a source patch, inspect the diff and compile it separately from the running engine. |
 
 ## Inside the repository
+
+Run `./ratchet benchmark plan` to inspect the [paired benchmark](docs/BENCHMARK.md) offline. Each campaign records the two revisions, tasks, model and limits. Publishing a score requires actual runs with matching inputs.
 
 | Directory | Responsibility |
 | --- | --- |

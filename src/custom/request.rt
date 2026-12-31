@@ -7,6 +7,7 @@ use crate::{Res, measure::intent};
 pub(super) struct Request {
     pub scope: intent::Scope,
     pub name: Option<String>,
+    pub text_rule: Option<&'static str>,
 }
 
 fn named(words: &[&str]) -> Option<(String, String)> {
@@ -34,7 +35,8 @@ pub(super) fn parse(text: &str) -> Res<Request> {
     let words: Vec<&str> = text.split_whitespace().collect();
     if let Some((operation, label)) = named(&words) {
         let name = super::name(&label)?.to_string();
-        return Ok(Request { scope: intent::scope(&operation), name: Some(name) });
+        return Ok(Request { scope: intent::scope(&operation), name: Some(name),
+            text_rule: super::text::requested(&operation) });
     }
-    Ok(Request { scope: intent::scope(text), name: None })
+    Ok(Request { scope: intent::scope(text), name: None, text_rule: super::text::requested(text) })
 }

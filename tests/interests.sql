@@ -410,4 +410,83 @@ BEGIN
   ASSERT pg_temp.worker(ns,'finish',key||'{"tasks":[]}')='skipped';
   ASSERT pg_temp.think(ns)->'titles'='[]'::jsonb;
 END $$;
+-- A fresh owner turn, separate from the original watch, can only suspend work.
+DO $$
+DECLARE
+  ns text := 'sample_'||gen_random_uuid();
+  ticket text := encode(public.gen_random_bytes(32),'hex');
+  watch text; job jsonb; key jsonb; profile jsonb; change jsonb;
+  words text := 'Пока отложил покупку Camry.';
+  resume jsonb;
+BEGIN
+  INSERT INTO ratchet_private.accounts(installation,tenant,username,role,passhash,radar_enabled)
+    VALUES(ns,'default','owner','operator','',true),(ns,'default','other','operator','',true);
+  INSERT INTO ratchet_private.sessions VALUES(public.digest(ticket,'sha256'),ns,'default','owner',now()+interval '1 hour');
+  PERFORM pg_temp.settings(ns,ticket,false);
+  PERFORM pg_temp.message(ns,ticket,'shop','Хочу купить Toyota Camry до 2 млн');
+  INSERT INTO ratchet_private.radar_items(installation,tenant,username,topic,query,source,chat)
+    VALUES(ns,'default','owner','Camry','toyota camry до 2 млн','Хочу купить Toyota Camry до 2 млн','shop')
+    RETURNING id::text INTO watch;
+  INSERT INTO ratchet_private.radar_items(installation,tenant,username,topic,query,source,chat)
+    VALUES(ns,'default','other','Camry','toyota camry','Other owner','shop'),
+      (ns,'default','owner','Second car','камри в москве','Other city','shop');
+  PERFORM pg_temp.message(ns,ticket,'trip',words);
+  ASSERT pg_temp.dues(ns,watch) IS NOT NULL;
+  PERFORM pg_temp.settings(ns,ticket,true);
+  PERFORM pg_temp.message(ns,ticket,'trip',words);
+  ASSERT pg_temp.dues(ns,watch) IS NOT NULL; -- Two possible matches.
+  DELETE FROM ratchet_private.radar_items WHERE installation=ns AND query='камри в москве';
+  profile := pg_temp.api(ns,ticket,'auth',jsonb_build_object('action','scout','enabled',true,'zone','UTC',
+    'hour',0,'instant',true,'revision',pg_temp.api(ns,ticket,'auth')->'revision'));
+  job := pg_temp.dues(ns,watch);
+  ASSERT public.ratchet('radar-check',ns,watch,job->>'token')->>'value'='allowed';
+  key := pg_temp.token(pg_temp.think(ns));
+  ASSERT pg_temp.worker(ns,'check',key)='allowed';
+  change := jsonb_build_object('ticket',ticket,'chat','new','text',words,
+    'expected','{"tenant":"default","username":"owner"}'::jsonb,'revision',pg_temp.api(ns,ticket,'agenda')->'revision');
+  ASSERT pg_temp.worker(ns,'observe',change)='skipped'; -- No recorded turn.
+  PERFORM pg_temp.message(ns,ticket,'new',words);
+  ASSERT pg_temp.worker(ns,'finish',key||'{"tasks":[]}')='skipped';
+  ASSERT pg_temp.dues(ns,watch) IS NULL;
+  ASSERT public.ratchet('radar-check',ns,watch,job->>'token')->>'value'='skipped';
+  ASSERT public.ratchet('radar-finish',ns,watch,jsonb_build_object('token',job->'token')::text)->>'value'='skipped';
+  ASSERT public.ratchet('radar-retry',ns,watch,
+    jsonb_build_object('token',job->'token','query','toyota camry')::text)->>'value'='skipped';
+  ASSERT (SELECT count(*) FROM ratchet_private.radar_items WHERE installation=ns AND intent_paused)=1;
+  resume := jsonb_build_object('action','resumeInterest','item',watch,'revision',profile->'revision');
+  ASSERT pg_temp.api(ns,ticket,'auth',resume) ? 'error';
+  profile := pg_temp.api(ns,ticket,'auth');
+  ASSERT profile @> '{"items":[{"intentPaused":true,"intentReason":"postponed","intentChat":"new",
+    "intentSource":"Пока отложил покупку Camry.","nextRun":0,"scout":false,"web":true}]}';
+  ASSERT public.ratchet('radar-add',ns,ticket,jsonb_build_object('expected',change->'expected',
+    'revision',profile->'revision','topic','Камри','query','Камри в Москве','chat','shop',
+    'source','Хочу купить Камри в Москве')::text)->>'value'='skipped';
+  ASSERT pg_temp.api(ns,ticket,'auth',jsonb_build_object('action','web','enabled',false,
+    'revision',profile->'revision','item',watch)) @> '{"items":[{"intentPaused":true,"web":false}]}';
+  resume := resume||jsonb_build_object('revision',pg_temp.api(ns,ticket,'auth')->'revision');
+  ASSERT pg_temp.api(ns,ticket,'auth',resume||'{"action":"resumeScout"}') ? 'error';
+  ASSERT pg_temp.api(ns,ticket,'auth',resume||'{"action":"web","enabled":true}') ? 'error';
+  ASSERT pg_temp.api(ns,ticket,'auth',resume||'{"enabled":true}') ? 'error';
+  PERFORM pg_temp.message(ns,ticket,'fresh','A separate question');
+  job := pg_temp.think(ns);
+  ASSERT job->'memory'='[]'::jsonb AND job::text NOT LIKE '%Camry%';
+  profile := pg_temp.api(ns,ticket,'auth',resume);
+  ASSERT profile @> '{"items":[{"intentPaused":false,"web":false,"scout":false}]}';
+  ASSERT pg_temp.worker(ns,'observe',change)='skipped';
+  ASSERT pg_temp.dues(ns,watch) @> '{"web":false}';
+  PERFORM pg_temp.message(ns,ticket,'hold','Я передумал покупать Камри!');
+  ASSERT pg_temp.dues(ns,watch) IS NULL;
+  PERFORM public.ratchet('delete-chat',ns,'hold','');
+  profile := pg_temp.api(ns,ticket,'auth')#>'{items,0}';
+  ASSERT profile->'intentPaused'='true' AND NOT profile ?| ARRAY['intentChat','intentReason','intentSource'];
+  ASSERT pg_temp.dues(ns,watch) IS NULL;
+  resume := resume||jsonb_build_object('revision',pg_temp.api(ns,ticket,'auth')->'revision');
+  ASSERT pg_temp.api(ns,ticket,'auth',resume) @> '{"items":[{"intentPaused":false,"web":false}]}';
+  PERFORM pg_temp.message(ns,ticket,'fresh','I no longer want to buy a Camry.');
+  PERFORM pg_temp.settings(ns,ticket,false);
+  PERFORM pg_temp.settings(ns,ticket,true);
+  profile := pg_temp.api(ns,ticket,'auth')#>'{items,0}';
+  ASSERT profile->'intentPaused'='true' AND NOT profile ?| ARRAY['intentChat','intentReason','intentSource'];
+  ASSERT pg_temp.dues(ns,watch) IS NULL;
+END $$;
 ROLLBACK;

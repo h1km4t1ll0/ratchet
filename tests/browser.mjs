@@ -37,6 +37,7 @@ import { checkPersonal } from './browser/personal.mjs'
 import { checkInbox } from './browser/inbox.mjs'
 import { checkAgenda } from './browser/agenda.mjs'
 import { checkBrain } from './browser/brain.mjs'
+import { checkDesk } from './browser/desk.mjs'
 import { checkBrowserAgent } from './computer-agent.mjs'
 import { checkMail } from './browser/mail.mjs'
 import { checkRadar } from './browser/radar.mjs'
@@ -78,6 +79,7 @@ async function check(page, click) {
   await checkMail(page)
   await checkAgenda(page)
   await checkBrain(page)
+  await checkDesk(page)
   await checkDevelop(page)
   report([...coverage, ...await page.coverage.stopJSCoverage()])
 }

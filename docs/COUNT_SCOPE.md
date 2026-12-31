@@ -12,6 +12,19 @@ An executable can pass verification while implementing the wrong operation. On t
 
 The pinned Rattle build checks the gate contracts and the executable verdict. The [contracts](../gate/src/lib.rt) cover scope admission, selection of an existing line by its content flag and canonical decimal equality within the byte bound. They depend on the facts supplied by the engine. Language recognition, the reference scanner and the equivalence of arbitrary programs are outside those proofs. A different function may agree on two probes. The guard can miss a disguised counter or refuse an unrelated numeric operation with the same signature.
 
+## When a test disproves a draft
+
+Choose **Try your own input** on a pending tool. If the result disagrees with the selected operation, Hex closes the draft. The old approval token stays invalid even if the next check fails. The trial text and its result stay out of chat, saved tools and model requests.
+
+For six count units and three [whole-text operations](../src/custom/text.rt), Hex can [test a correction locally](../src/custom/recovery.rt). The engine selects the operation from the original request. Explicit examples include `/tool Convert the text to uppercase.`, `/tool Trim surrounding whitespace.` and `/tool Trim and collapse whitespace to single spaces.` The text matcher accepts a small set of exact English and Russian requests. Additional conditions such as *only ASCII letters* leave the request on the general path.
+
+1. Hex runs the rejected executable twice on each of six synthetic inputs, including mixed whitespace, non-ASCII text and long strings. The runner must return the original executable identity and identical output on both attempts. At least two different inputs must fail the independent result check.
+2. The candidate uses the engine’s implementation of that same operation. It needs a fresh Rattle theorem and executable verdict, the same tool name, example and sample output, and the usual variation checks. Hex skips automatic replacement for programs with declared contracts or helpers.
+3. Hex runs the same six tests twice on the candidate. A new review card requires six stable passes and a higher score with no regressions. Unavailable runners, changed digests and unstable output stop the comparison. The card keeps aggregate scores and the two executable identities. Each input counts once.
+4. Review the code and retry the original input if desired. Only **Enable** installs the reviewed program. **Cancel** discards the proposal. Existing tools, permissions and schedules stay unchanged. Recognized operations retain their reference check on subsequent uses. As with other text tools, empty and whitespace-only output cannot be delivered.
+
+The [integration scenarios](../tests/measure.mjs) require an implementation capped at 255 bytes to improve from 4/6 to 6/6 and an ASCII-only uppercase implementation to improve from 3/6 to 6/6. A separate input checks the corrected tool after approval. The [runner protocol tests](../tests/runner_frames.py) cover refusal paths with synthetic responses. The scores describe this fixed suite and do not estimate accuracy on unseen inputs.
+
 ## Counts from a named file
 
 A request for one number from a single workspace file can use the [built-in read path](../src/measure/file.rt) without installing a tool. This is separate from generating a transform. For a natural-language request the model still makes a native call. The schema limits its choice to the named path, and dispatch checks the actual function and case-sensitive path again. A number guessed by the model cannot stand in for the read. The usual permission, relative path, file type and size checks still apply.

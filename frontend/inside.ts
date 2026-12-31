@@ -13,6 +13,8 @@ const pages: Record<string, string> = {
   chats: 'history',
   inbox: 'inbox',
   brain: 'brain',
+  missions: 'missions',
+  computer: 'computer',
   rules: 'evolve',
   stats: 'stats',
   settings: 'settings',

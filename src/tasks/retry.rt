@@ -1,0 +1,98 @@
+// A declined model turn and a missing Codex heartbeat have different costs.
+// Only the second case is known to have no provider reservation.
+use super::Task;
+use crate::{Res, json::Value, now_ms};
+
+pub(super) const REFUSED: &str = "The model provider temporarily refused the request.";
+const INVALID: &str = "Invalid provider retry state.";
+
+#[derive(Drop)]
+pub(super) struct Retry {
+    pub(super) enabled: bool,
+    count: usize,
+    failed: u64,
+    pub(super) at: u64,
+    pub(super) host: bool,
+}
+
+impl Retry {
+    pub(super) fn cleared(enabled: bool) -> Retry {
+        Retry { enabled, count: 0, failed: 0, at: 0, host: false }
+    }
+
+    pub(super) fn options(v: &Value, timed: bool, stored: bool) -> Res<Retry> {
+        let enabled = v.get("retryProvider").is_ok();
+        if enabled && (!timed || v.get("retryProvider")?.number()? != 1
+            || v.get("autoResume").and_then(|n| n.number()).ok() != Some(1)) {
+            return Err("Provider retry requires timed observations and automatic restart.".to_string());
+        }
+        let mut retry = Self::cleared(enabled);
+        if v.get("waitingForProvider").is_ok() { return Err(INVALID.to_string()); }
+        if enabled && stored {
+            retry.count = v.get("providerRetries")?.number()? as usize;
+        } else if v.get("providerRetries").is_ok() {
+            return Err(INVALID.to_string());
+        }
+        if retry.count > 0 {
+            let failed = v.get("providerFailedAt")?.number()?;
+            retry.set(failed, v.get("providerHostWait").is_ok())?;
+            if v.get("providerRetryAt")?.number()? != retry.at
+                || (retry.host && v.get("providerHostWait")?.number()? != 1) {
+                return Err(INVALID.to_string());
+            }
+        } else if v.get("providerFailedAt").is_ok() || v.get("providerRetryAt").is_ok()
+            || v.get("providerHostWait").is_ok() {
+            return Err(INVALID.to_string());
+        }
+        Ok(retry)
+    }
+
+    pub(super) fn anchored(&self, observation: u64) -> bool {
+        self.count == 0 || (observation > 0 && self.failed >= observation)
+    }
+
+    fn set(&mut self, failed: u64, host: bool) -> Res<()> {
+        let minutes = match self.count {
+            1 => 1,
+            2 => 5,
+            3 => 15,
+            _ => return Err(INVALID.to_string()),
+        };
+        self.at = gate::tasks::task_deadline(failed, minutes).ok_or_else(|| INVALID.to_string())?;
+        self.failed = failed;
+        self.host = host;
+        Ok(())
+    }
+
+    pub(super) fn render(&self, private: bool, waiting: bool) -> String {
+        if !self.enabled { return String::new(); }
+        let mut fields = format!(",\"retryProvider\":1,\"providerRetries\":{}", self.count);
+        if self.at != 0 {
+            fields.push_str(&format!(",\"providerRetryAt\":{}", self.at));
+            if private {
+                fields.push_str(&format!(",\"providerFailedAt\":{}", self.failed));
+                if self.host { fields.push_str(",\"providerHostWait\":1"); }
+            } else if waiting { fields.push_str(",\"waitingForProvider\":1"); }
+        }
+        fields
+    }
+}
+
+impl Task {
+    // The caller holds control and the workspace. A failed checkpoint write
+    // must release the worker without replaying the admission or the call.
+    #[unconfined]
+    pub(super) fn defer_provider(&mut self, temporary: bool, first: bool) -> Res<bool> {
+        let consent = self.pacing.retry.enabled && !self.restart.owner.is_empty();
+        let pending = self.status == "running" && self.pacing.observation();
+        let now = now_ms();
+        if !gate::tasks::task_provider_retry(consent, pending && self.pacing.due_at(now),
+            temporary, first, self.allowance().is_ok(), self.pacing.retry.count) {
+            return Ok(false);
+        }
+        self.pacing.retry.count += 1;
+        self.pacing.retry.set(now, !self.active)?;
+        self.save("running", false, "")?;
+        Ok(true)
+    }
+}

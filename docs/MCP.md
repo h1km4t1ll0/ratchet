@@ -14,7 +14,7 @@ Hex can discover tools and make a single reviewed call to a private [Model Conte
 
    For [Kubernetes](../deploy/README.md), prepare a private JSON file outside the checkout. Before starting the deployment, run `kubectl -n ratchet create secret generic ratchet-mcp --from-file=servers="$RATCHET_SECRETS/mcp.json"`. A running pod reads the new value on its next restart.
 
-3. As a tenant administrator, enable **Tools → MCP servers**. Choose `/mcp docs` to insert a draft, then send it to inspect the available tools.
+3. As a tenant administrator, enable **Tools → MCP servers**. In **Agent → Computer**, choose **Load catalog** next to an alias. Ratchet contacts that bridge and shows allowed names, descriptions and required arguments. Loading a catalog creates no chat messages and calls no tools. To use the guided forms in chat, send `/mcp docs`.
 4. Choose **Fill in fields** on a tool, enter the required values and select **Insert draft**. For example, enter `release notes` in the `query` field. Hex puts the command in the chat composer for review. It leaves out blank optional fields and keeps explicit values such as zero and **No**. Editing the form stays local.
 5. Send the command, for example `/mcp docs/find {"query":"release notes"}`, or ask Hex to use the tool. Review the server alias, tool and exact JSON arguments. Only approval sends the invocation. **Full access** still requires a decision for each call.
 

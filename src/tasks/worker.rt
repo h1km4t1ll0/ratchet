@@ -143,9 +143,18 @@ fn phase(cursor: &Cursor, contact: &Contact) -> Res<Option<String>> {
             return Ok(None);
         }
         let publishing = task.review.approved() || task.parallel.staged() == task.completed + 1;
-        if let Err(error) = contact.check_phase(publishing) {
-            task.save("failed", false, &error)?;
-            return Ok(None);
+        let may_wait = task.pacing.retry.enabled && task.pacing.observation();
+        match contact.check_phase(publishing, may_wait) {
+            Err(error) => {
+                task.save("failed", false, &error)?;
+                return Ok(None);
+            }
+            Ok(false) => {
+                if task.defer_provider(true, true)? { return Ok(Some(task.revision)); }
+                task.save("failed", false, "Codex disconnected. Check the host before resuming.")?;
+                return Ok(None);
+            }
+            Ok(true) => {}
         }
         if task.review.approved() {
             task.publish_approved()?;
@@ -199,7 +208,16 @@ fn phase(cursor: &Cursor, contact: &Contact) -> Res<Option<String>> {
             }
         }
         Err(_) if stopped => latest.save("stopped", false, "")?,
-        Err(error) => latest.save("failed", false, &error)?,
+        Err(error) => {
+            let first = match (&task.budget, &latest.budget) {
+                (Some(before), Some(after)) => after.used() == before.used() + 1,
+                _ => false,
+            };
+            if latest.defer_provider(error == super::retry::REFUSED, first)? {
+                return Ok(Some(latest.revision));
+            }
+            latest.save("failed", false, &error)?;
+        }
     }
     Ok(None)
 }

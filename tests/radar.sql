@@ -97,7 +97,7 @@ BEGIN
   first_id := item->>'id';
   ASSERT item=jsonb_build_object('id',first_id::uuid,'topic','Rust','query','rust','source',add_req->'source',
     'chat','sample','created',(item->>'created')::bigint,'checked',0,'status','watching',
-    'scout',false,'bundle',false,'nextRun',0,'alternatives','[]'::jsonb,
+    'scout',false,'intentPaused',false,'bundle',false,'nextRun',0,'alternatives','[]'::jsonb,
     'title','','url','','reason','','seen',true,'web',false,'site','','excerpt','','rated',0,'lastVote',0);
   ASSERT (item->>'created')::bigint BETWEEN 1000000000000 AND 9000000000000;
   ASSERT pg_temp.add_radar(ns,person_key,add_req||jsonb_build_object(

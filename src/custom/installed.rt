@@ -4,6 +4,7 @@ use crate::{Res, db, hex, measure, scope, store};
 
 const TOOL: &str = "ratchet:tool:v2:";
 const COUNT: &str = "ratchet:count:v1:";
+const TEXT: &str = "ratchet:text:v1:";
 const INVALID: &str = "Invalid stored tool. Generate a new draft.";
 const MAX: usize = 16384;
 
@@ -18,7 +19,8 @@ pub(super) struct Installed {
 pub(super) fn save(id: &str, script: &str, proof: &str, unit: Option<&str>) -> Res<()> {
     let digest = hex::stored_digest(proof)?;
     let unit = unit.unwrap_or("");
-    db::save(&format!("custom/{id}"), &format!("{TOOL}{digest}:{unit}\n{script}"))
+    let tag = if super::text::source(unit).is_some() { TEXT } else { TOOL };
+    db::save(&format!("custom/{id}"), &format!("{tag}{digest}:{unit}\n{script}"))
 }
 
 #[unconfined]
@@ -42,6 +44,14 @@ pub(super) fn for_chat(id: &str) -> Res<(Installed, String)> {
 }
 
 pub(super) fn decode(record: &str) -> Res<Installed> {
+    if let Some(data) = record.strip_prefix(TEXT) {
+        let (header, script) = data.split_once('\n').ok_or(INVALID)?;
+        if script.is_empty() || script.len() > MAX { return Err(INVALID.to_string()); }
+        let (digest, rule) = header.split_once(':').ok_or(INVALID)?;
+        let proof = Some(hex::stored_digest(digest)?.to_string());
+        let reference = Some(super::text::bind(script,rule)?);
+        return Ok(Installed { script: script.to_string(), proof, reference });
+    }
     let (script, proof, unit) = if let Some(data) = record.strip_prefix(TOOL) {
         let (header, source) = data.split_once('\n').ok_or(INVALID)?;
         let (digest, selected) = header.split_once(':').ok_or(INVALID)?;

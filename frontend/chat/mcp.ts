@@ -36,7 +36,7 @@ function direct(rows: Message[], index: number) {
   } catch { return }
 }
 
-function parseCatalog(text: string): Tool[] | undefined {
+export function parseCatalog(text: string): Tool[] | undefined {
   try {
     const data = JSON.parse(text)
     if (!Array.isArray(data) || data.length > 128) return

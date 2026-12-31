@@ -23,6 +23,9 @@ export function taskOptions(steps: number, provider: string) {
     ? `<label class="phase-limit"><span class="grow"><span>${tr('Run independent phases in pairs')}</span>
         <small>${tr('Phases')} · 4–12</small></span>
         <input type="checkbox" class="switch" name="parallelism"></label>` : ''
+  const retryHint = provider === 'codex'
+    ? tr('Wait for the same Codex host before sending. Hex never resends a dispatched Codex request.')
+    : tr('After a saved observation, wait 1, 5 or 15 minutes. Each retry counts toward the original limit.')
   return `<div class="task-budget">
     ${stepper('phases', tr('Phases'), '2–12')}
     ${stepper('callLimit', tr('Model attempt limit'), '')}
@@ -45,6 +48,13 @@ export function taskOptions(steps: number, provider: string) {
       <span class="grow"><span id="autoResumeTitle">${autoResumeTitle()}</span><small id="autoResumeHint">${autoResumeHint()}</small></span>
       <input type="checkbox" class="switch" name="autoResume" autocomplete="off"
         aria-labelledby="autoResumeTitle" aria-describedby="autoResumeHint">
+    </label>
+    <label class="phase-limit" id="providerRetryOption" hidden>
+      <span class="grow"><span id="providerRetryTitle">${tr('Retry temporary provider failures')}</span>
+        <small id="providerRetryHint">${retryHint}</small></span>
+      <input type="checkbox" class="switch" name="retryProvider" autocomplete="off" disabled
+        aria-labelledby="providerRetryTitle" aria-describedby="providerRetryHint"
+        ${provider === 'relay' || provider === 'offline' ? 'data-unavailable' : ''}>
     </label>
     </div>
   </details>`
@@ -83,6 +93,9 @@ export function taskTiming(form: HTMLFormElement, phases: HTMLInputElement) {
   const interval = required<HTMLSelectElement>('[name=intervalMinutes]', form)
   const option = required('#customInterval', form)
   const custom = required<HTMLInputElement>('[name=customInterval]', form)
+  const restart = required<HTMLInputElement>('[name=autoResume]', form)
+  const retry = required<HTMLInputElement>('[name=retryProvider]', form)
+  const retryOption = required('#providerRetryOption', form)
   // Keep the total in view beside the submit controls on a narrow screen.
   required('.hex-bottom', form).insertAdjacentHTML('beforebegin', `
     <div id="taskWait" class="task-status" aria-live="polite" aria-atomic="true" hidden>
@@ -111,13 +124,17 @@ export function taskTiming(form: HTMLFormElement, phases: HTMLInputElement) {
     option.hidden = interval.value !== 'custom'
     custom.disabled = option.hidden || interval.disabled
     const valid = custom.disabled || custom.validity.valid
+    retryOption.hidden = !restart.checked || interval.disabled || !interval.value || !valid || retry.hasAttribute('data-unavailable')
+    retry.disabled = retryOption.hidden
+    if (retry.disabled) retry.checked = false
     preview(valid ? request().intervalMinutes : undefined)
     return valid
   }
   function request() {
     if (pair?.checked && !pair.disabled) return { parallelism: 2 }
     if (interval.disabled || !interval.value) return {}
-    return { intervalMinutes: interval.value === 'custom' ? custom.valueAsNumber : Number(interval.value) }
+    const intervalMinutes = interval.value === 'custom' ? custom.valueAsNumber : Number(interval.value)
+    return retry.checked && !retry.disabled && restart.checked ? { intervalMinutes, retryProvider: 1 } : { intervalMinutes }
   }
   return { update, request }
 }

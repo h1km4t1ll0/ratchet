@@ -146,6 +146,9 @@ impl Task {
     }
 
     fn scan_candidate(&self) -> bool {
+        // The lost heartbeat belongs to a process-local pairing. A new
+        // engine cannot identify that host and needs an explicit resume.
+        if self.pacing.retry.host { return false; }
         if self.restart.owner.is_empty() || self.status != "running" || !self.error.is_empty()
             || self.parallel.partner != 0 { return false; }
         if !self.active { return self.completed > 0 && self.attempt.is_empty(); }

@@ -12,18 +12,30 @@ export function autoResumeStatus({ status, autoResume }: BackgroundTask) {
   return `<span class="task-scope task-auto-resume" title="${autoResumeHint()}">${icon('check', 14)}${autoResumeTitle()}</span>`
 }
 
+const waitFields = ['waitingForPhase', 'nextPhaseAt', 'waitingForCodex', 'waitingForWorkspace',
+  'providerRetries', 'providerRetryAt', 'waitingForProvider'] as const
+export const sameWait = (a: State['task'], b: State['task']) => waitFields.every(key => a?.[key] === b?.[key])
+
+export function copyWait(task: BackgroundTask, source: BackgroundTask) {
+  for (const key of waitFields) Object.assign(task, { [key]: source[key] })
+}
+
 // The engine determines when a wait ends. A browser clock can be ahead
 // or behind, so use it only to format the timestamp in the local zone.
 export function observationTime(task: BackgroundTask) {
-  const { status, waitingForPhase, nextPhaseAt } = task
-  if (status !== 'running' || waitingForPhase !== 1 || typeof nextPhaseAt !== 'number' ||
-      !Number.isSafeInteger(nextPhaseAt) || nextPhaseAt <= 0) return
-  const due = new Date(nextPhaseAt)
+  const { status, waitingForPhase, waitingForProvider, providerRetries = 0 } = task
+  const retry = waitingForProvider === 1 && task.retryProvider === 1 &&
+    Number.isInteger(providerRetries) && providerRetries >= 1 && providerRetries <= 3
+  const time = retry ? task.providerRetryAt : task.nextPhaseAt
+  if (status !== 'running' || (!retry && waitingForPhase !== 1) || typeof time !== 'number' ||
+      !Number.isSafeInteger(time) || time <= 0) return
+  const due = new Date(time)
   if (!Number.isFinite(due.getTime())) return
   const label = due.toLocaleString(locale, {
     day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit',
   })
-  return { title: tr('Next observation'), label, iso: due.toISOString() }
+  const title = retry ? tr('Next provider retry') + ' · ' + providerRetries + '/3' : tr('Next observation')
+  return { title, label, iso: due.toISOString() }
 }
 
 export function taskLabel(task: BackgroundTask, partner = 0) {
@@ -42,13 +54,14 @@ export function taskLabel(task: BackgroundTask, partner = 0) {
 }
 
 type StartOptions = Pick<BackgroundTask, 'id' | 'prompt' | 'phases' | 'callLimit' | 'intervalMinutes' | 'parallelism'> &
-  { autoResume?: number; review?: number; inspect?: number }
+  { autoResume?: number; retryProvider?: number; review?: number; inspect?: number }
 
 function matchesStart(task: BackgroundTask, sent: StartOptions, direct = false) {
   return task.id === sent.id && /^[a-f0-9]{32}$/.test(task.runId) && !task.workerCalls &&
     task.prompt === sent.prompt && task.phases === sent.phases &&
     (task.callLimit === sent.callLimit || (direct && task.callLimit == null)) &&
-    task.autoResume === sent.autoResume && (task.parallelism ?? 1) === (sent.parallelism ?? 1) &&
+    task.autoResume === sent.autoResume && task.retryProvider === sent.retryProvider &&
+    (task.parallelism ?? 1) === (sent.parallelism ?? 1) &&
     task.intervalMinutes === sent.intervalMinutes && !!task.reviewState === !!sent.review && task.inspect === sent.inspect
 }
 

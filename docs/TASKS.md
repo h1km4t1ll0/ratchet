@@ -38,6 +38,16 @@ While waiting, the task card shows the earliest next observation in your local t
 
 If the next observation is due tomorrow and the engine restarts today, Hex can restore the timer while you use the workspace. Its one-hour limit for waiting on a busy workspace starts only when the worker needs the workspace. An observation that is already due must wait for access before it can restart. Both paths check the saved connection and your restart permission.
 
+### Recover from a temporary provider failure
+
+For a daily observation, select a one-day interval and turn on **Auto-resume after an engine restart**. Then enable **Retry temporary provider failures** if you want Hex to wait for capacity overnight. Both switches are off by default. Allow spare attempts within the existing task limit.
+
+After a saved report, the first model request of the next observation can fail to connect or return HTTP 429 or 503. Hex can retry after 1 minute, then 5 minutes, then 15 minutes. **Next provider retry** shows the retry number and the earliest time in your local zone. Every failed request and retry uses a model attempt. Hex preserves the attempts reserved for later phases and review. A successful report resets the retry count and sets the next observation deadline from its actual publication time.
+
+Hex releases the workspace between attempts. **Stop**, **Resume** and an engine restart preserve a saved HTTP retry deadline. Changing the model connection requires manual review. Hex never automatically retries the first observation, synthesis, a phase that already used a tool, a read timeout or a lost acknowledgement.
+
+With Codex, Hex can wait for the same paired host to return before dispatch. Checking the host consumes no model attempt. A replacement host or an engine restart during this wait needs your explicit **Resume** after checking the connection. Hex never resends a dispatched Codex request automatically. Relay tasks do not support this option.
+
 ## Set a limit for the whole task
 
 Select **Minimum** for a question Hex can answer from the conversation alone. This allows one attempt per phase, plus one for review and one for a file check if you enable them. With three phases and review, the minimum is four attempts. There is no spare attempt for a tool call or correction.

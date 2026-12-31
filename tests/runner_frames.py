@@ -39,6 +39,9 @@ class TestSettings(BaseHTTPRequestHandler):
             self.send_error(400)
             return
         body = b'{"value":""}'
+        if hasattr(self.server, "recovery") and operation == "append" and request.get("k") == "sessions/review":
+            self.server.recovery.append(json.loads(request["v"]))
+            self.server.plan += request["v"]
         if hasattr(self.server, "plan") and request.get("k") == "sessions/review":
             body = json.dumps({"value": self.server.plan}).encode()
         if hasattr(self.server, "installed") and request.get("k") == "custom/units":
@@ -329,6 +332,96 @@ def exercise_counts(settings, peer, env):
     print("PASS  refused stale count units, noncanonical numbers and wrong synthetic outputs before persistence")
 
 
+def exercise_recovery(settings, peer, env):
+    # Synthetic transcripts only exercise refusals. The positive before
+    # and after cases use actual Rattle programs in tests/measure.mjs.
+    old, new = "a" * 64, "b" * 64
+    script = 'fn transform(s: &str) -> String { s.len().min(255).to_string() }'
+    contract = ('#[total] fn zero(n: usize) -> bool ensures { result ≡ eqb n 0 } { n == 0 }\n'
+                'fn transform(s: &str) -> String { zero(s.len()).to_string() }')
+    card = dict(kind="tool", proof=old, sample="3", example="abc", title="size",
+                token="previous", script=script, measurement="bytes", outputCheck="input")
+    payload = json.dumps(dict(op="tryTool", id="review", token="previous", input="private-trial" * 23,
+                              script="untrusted", measurement="words", proof="f" * 64))
+
+    def answer(value, proof=old):
+        return frame(verdict="passed", sha256=proof) + frame(line=str(value)) + frame(done=True)
+
+    lengths = [len(text.encode()) for text in [
+        "A short example", "  red\tblue  ", "  red\r\nblue\n", "\u2003élève\tß\n猫\u2003",
+        "\u2003café\t 猫\n \r\n\u2003" * 256, "\xa0привет 🌐\r\n\n\xa0" * 320,
+    ]]
+    one_loss = [answer(n) for n in lengths[:-1] + [255] for _ in range(2)]
+    two_losses = [answer(min(n, 255)) for n in lengths for _ in range(2)]
+    preview = [answer(n, new) for n in [3, 0, 0, len("  é\n猫\t🌐 é\r\n".encode())]]
+    for label, change, replies in [
+        ("one loss", {}, one_loss),
+        ("unstable", {}, [answer(0), answer(1)]),
+        ("old identity", {}, [answer(1, new)]),
+        ("interruption", {}, [b""]),
+        ("contract", dict(script=contract), []),
+        ("repeat repair", dict(recovery={}), []),
+        ("no new proof", {}, two_losses + [b""]),
+        ("same proof", {}, two_losses + [answer(3)]),
+        ("sample changed", {}, two_losses + [answer(5, new)]),
+        ("candidate changed", {}, two_losses + preview + [answer(lengths[0])]),
+        ("candidate regression", {}, two_losses + preview + [answer(0, new)]),
+    ]:
+        settings.plan = json.dumps(dict(role="plan", content=json.dumps(dict(card, **change)))) + "\n"
+        settings.calls, settings.changes, settings.recovery = [], [], []
+        peer.requests, peer.replies = [], [answer(255), *replies]
+        result = subprocess.run(["/engine", "api", payload], env=env, capture_output=True, timeout=30)
+        if (result.returncode != 1 or result.stdout or b"does not match the selected unit" not in result.stderr
+                or settings.calls or len(peer.requests) != len(replies) + 1
+                or settings.changes != [("append", "sessions/review")]
+                or settings.recovery[0].get("decision") != "previous"
+                or settings.recovery[0].get("role") != "error" or "private-trial" in settings.plan):
+            raise AssertionError((label, len(peer.requests), settings.changes, result.stderr[:180]))
+        for i, request in enumerate(peer.requests):
+            expected = old if i <= len(two_losses) else None if i == len(two_losses) + 1 else new
+            if request.get("reviewed") != expected or "untrusted" in request["source"]:
+                raise AssertionError((label, i, request.get("reviewed")))
+    del settings.recovery
+    print("PASS  only stable, repeated failures can reach a fresh review with two pinned executables")
+
+
+def exercise_text_binding(settings, peer, env):
+    digest = "d" * 64
+    script = "fn transform(input: &str) -> String { input.to_uppercase() }"
+    counter = "fn transform(input: &str) -> String { input.len().to_string() }"
+    for label, record, source in [
+        ("legacy unit", "ratchet:tool:v2:" + digest + ":upper\n", script),
+        ("old count", "ratchet:count:v1:upper\n", script),
+        ("missing identity", "ratchet:text:v1::upper\n", script),
+        ("changed operation", "ratchet:text:v1:" + digest + ":trim\n", script),
+        ("count as text", "ratchet:text:v1:" + digest + ":upper\n", counter),
+        ("unknown operation", "ratchet:text:v1:" + digest + ":unknown\n", script),
+    ]:
+        settings.installed = record + source
+        settings.calls, settings.changes, peer.requests, peer.replies = [], [], [], []
+        payload = json.dumps(dict(op="previewTool", id="units", script=source, input="example"))
+        result = subprocess.run(["/engine", "api", payload], env=env, capture_output=True, timeout=15)
+        if (result.returncode != 1 or result.stdout or not result.stderr or settings.changes
+                or settings.calls or peer.requests):
+            raise AssertionError((label, len(peer.requests), settings.changes, result.stderr[:180]))
+    for op, input_text, invalid in [
+        ("upper", "straße", "STRAßE"),
+        ("trim", " \tA  B\t ", "A B"),
+        ("spaces", "\u2003A\t\nB \r\n C ", "A  B C"),
+    ]:
+        tool = 'fn transform(s: &str) -> String { s.to_string() }'
+        settings.installed = f"ratchet:text:v1:{digest}:{op}\n{tool}"
+        settings.calls, settings.changes, peer.requests = [], [], []
+        peer.replies = [frame(verdict="passed", sha256=digest) + frame(line=invalid) + frame(done=True)]
+        payload = json.dumps(dict(op="previewTool", id="units", script=tool, input=input_text, textRule="forged"))
+        result = subprocess.run(["/engine", "api", payload], env=env, capture_output=True, timeout=15)
+        if (result.returncode != 1 or result.stdout or b"selected text operation" not in result.stderr
+                or settings.changes or settings.calls or len(peer.requests) != 1
+                or peer.requests[0].get("reviewed") != digest):
+            raise AssertionError((op, len(peer.requests), settings.changes, result.stderr[:180]))
+    print("PASS  stored text checks reject wrong answers, invalid identities and incompatible tool formats")
+
+
 def main():
     failures = []
     with HTTPServer(("127.0.0.1", 0), TestSettings) as settings, TCPServer(("127.0.0.1", 0), InvalidReply) as peer:
@@ -357,6 +450,8 @@ def main():
         exercise_scope(settings, peer, env)
         exercise_scope_pins(settings, peer, env)
         exercise_counts(settings, peer, env)
+        exercise_recovery(settings, peer, env)
+        exercise_text_binding(settings, peer, env)
         for server in (settings, peer):
             server.shutdown()
     if failures:

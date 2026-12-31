@@ -10,10 +10,12 @@ export const nav: Record<string, string> = localized(() => ({
   history: tr('All chats'),
   inbox: tr('From Hex'),
   brain: tr('Hex Brain'),
+  missions: tr('Missions'),
+  computer: tr('Computer'),
   tool: tr('Tools'),
   skill: tr('Skills'),
   memory: tr('Knowledge base'),
-  evolve: tr('How Hex responds'),
+  evolve: tr('Evolution'),
   clock: tr('Schedule'),
   settings: tr('Settings'),
   stats: tr('Statistics'),
@@ -76,8 +78,8 @@ function toolRow(s: State, key: string, readOnly: boolean) {
   </section>`
 }
 export function rail(s: State, page: string, id: string, me: User) {
-  const link = (k: string) => button('page', k, nav[k], k, k === page ? 'active' : '')
-  const pages = ['tool', 'skill', 'memory', 'evolve', 'stats']
+  const link = (k: string) => button('page', k === 'computer' ? 'monitor' : k, nav[k], k, k === page ? 'active' : '')
+  const pages = ['computer', 'tool', 'skill', 'memory', 'evolve', 'stats']
   const admin = me.role === 'admin'
   return `<div class="brand"><img src="/mark.svg" alt="">Ratchet<button class="icon mobile" data-act="menu" aria-label="${tr('Close')}">${i('close')}</button></div>
     <button class="new" data-act="new">${i('plus', 20)}${tr('New chat')}<kbd>⌘ K</kbd></button>
@@ -95,6 +97,7 @@ export function rail(s: State, page: string, id: string, me: User) {
         .join('') || `<div class="tip">${tr('Your conversations will appear here')}</div>`
     }</div>
     <div class="foot">
+     ${admin ? button('page', 'route', nav.missions, 'missions', page === 'missions' ? 'active' : '') : ''}
      ${admin ? `${link('clock')}<details class="agent-nav" ${pages.includes(page) ? 'open' : ''}><summary>${i('model')}<span class="grow">${tr('Agent')}</span>${i('down', 16)}</summary><div>${pages.map(link).join('')}</div></details>${link('settings')}` : link('stats')}
      <button class="account" data-act="page" data-id="access"><span class="avatar">${h(me.username[0].toUpperCase())}</span><span class="grow"><b>${h(me.username)}</b><small>${h(me.tenant)} · ${tr('Access')}</small></span>${i('shield', 16)}</button></div>`
 }

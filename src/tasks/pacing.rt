@@ -2,6 +2,7 @@
 // timestamp changes on stop, restart and each provider reservation.
 use crate::{Res, ioerr, json::Value, now_ms, scope};
 use std::fs;
+use super::retry::Retry;
 
 const INVALID: &str = "Invalid task timing.";
 const RANGE: &str = "Choose 3 or more sequential phases and an interval of 1 to 1440 minutes.";
@@ -12,10 +13,11 @@ pub(super) struct Pacing {
     minutes: u64,
     report: u64,
     deadline: u64,
+    pub(super) retry: Retry,
 }
 
 impl Pacing {
-    fn options(v: &Value, phases: usize, paired: bool) -> Res<Pacing> {
+    fn options(v: &Value, phases: usize, paired: bool, stored: bool) -> Res<Pacing> {
         let minutes = match v.get("intervalMinutes") {
             Ok(value) => value.number().map_err(|_| RANGE.to_string())?,
             Err(_) => 0,
@@ -24,18 +26,18 @@ impl Pacing {
             return Err(RANGE.to_string());
         }
         if v.get("waitingForPhase").is_ok() { return Err(INVALID.to_string()); }
-        Ok(Pacing { minutes, report: 0, deadline: 0 })
+        Ok(Pacing { minutes, report: 0, deadline: 0, retry: Retry::options(v, minutes != 0, stored)? })
     }
 
     pub(super) fn new(v: &Value, phases: usize, paired: bool) -> Res<Pacing> {
         if v.get("lastReportAt").is_ok() || v.get("nextPhaseAt").is_ok() {
             return Err(INVALID.to_string());
         }
-        Self::options(v, phases, paired)
+        Self::options(v, phases, paired, false)
     }
 
     pub(super) fn load(v: &Value, phases: usize, completed: usize, paired: bool) -> Res<Pacing> {
-        let mut pacing = Self::options(v, phases, paired)?;
+        let mut pacing = Self::options(v, phases, paired, true)?;
         if pacing.enabled() && completed > 0 && completed < phases - 1 {
             let report = v.get("lastReportAt").and_then(|n| n.number()).map_err(|_| INVALID.to_string())?;
             pacing.set_report(report)?;
@@ -45,10 +47,13 @@ impl Pacing {
         } else if v.get("lastReportAt").is_ok() || v.get("nextPhaseAt").is_ok() {
             return Err(INVALID.to_string());
         }
+        if !pacing.retry.anchored(pacing.deadline) { return Err(INVALID.to_string()); }
         Ok(pacing)
     }
 
     pub(super) fn enabled(&self) -> bool { self.minutes != 0 }
+
+    pub(super) fn observation(&self) -> bool { self.deadline != 0 }
 
     fn set_report(&mut self, time: u64) -> Res<()> {
         self.deadline = gate::tasks::task_deadline(time, self.minutes).ok_or_else(|| INVALID.to_string())?;
@@ -60,6 +65,7 @@ impl Pacing {
     // A long outage only makes the next observation due. Each later gap
     // starts from the actual publication time of the new report.
     pub(super) fn advance(&mut self, time: u64, completed: usize, phases: usize) -> Res<()> {
+        self.retry = Retry::cleared(self.retry.enabled);
         if self.enabled() && completed < phases - 1 { return self.set_report(time); }
         self.report = 0;
         self.deadline = 0;
@@ -72,8 +78,9 @@ impl Pacing {
         if self.deadline != 0 {
             fields.push_str(&format!(",\"nextPhaseAt\":{}", self.deadline));
             if private { fields.push_str(&format!(",\"lastReportAt\":{}", self.report)); }
-            else if waiting { fields.push_str(",\"waitingForPhase\":1"); }
+            else if waiting && self.retry.at == 0 { fields.push_str(",\"waitingForPhase\":1"); }
         }
+        fields.push_str(&self.retry.render(private, waiting));
         fields
     }
 
@@ -97,7 +104,7 @@ impl Pacing {
     }
 
     pub(super) fn due_at(&self, time: u64) -> bool {
-        gate::tasks::task_due(time, self.deadline)
+        gate::tasks::task_due(time, self.deadline) && gate::tasks::task_due(time, self.retry.at)
     }
 
     // An idle Stop must never cancel an unrelated interactive turn. The
@@ -124,10 +131,10 @@ impl Pacing {
     #[unconfined]
     pub(super) fn sleep_tick(&self) -> Res<bool> {
         let now = now_ms();
-        if gate::tasks::task_due(now, self.deadline) || fs::exists(scope::temp(WAKE)).map_err(ioerr)? {
+        if self.due_at(now) || fs::exists(scope::temp(WAKE)).map_err(ioerr)? {
             return Ok(false);
         }
-        let remaining = self.deadline - now;
+        let remaining = self.deadline.max(self.retry.at) - now;
         let delay = if remaining < 1000 { remaining } else { 1000 };
         std::thread::sleep(std::time::Duration::from_millis(delay));
         Ok(true)

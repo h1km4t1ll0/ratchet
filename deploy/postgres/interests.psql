@@ -1,3 +1,167 @@
+-- Parse a whole first-person decision or a direct request to stop. No
+-- quoted text, arbitrary instructions, model output or interpolated regex.
+-- These facts can only inhibit a search. Nothing here grants permission.
+CREATE OR REPLACE FUNCTION ratchet_private.interest_intent(words text)
+RETURNS jsonb LANGUAGE plpgsql IMMUTABLE STRICT SET search_path=pg_catalog AS $$
+DECLARE
+  line text;
+  subject text;
+  why text := 'postponed';
+BEGIN
+  IF length(words)>160 OR words ~ '[[:cntrl:]]' THEN RETURN NULL; END IF;
+  line := regexp_replace(regexp_replace(lower(trim(words)),' +',' ','g'),'[.!]$','');
+  subject := (regexp_match(line,
+    '^(?:(?:я )?(?:пока )?(?:отложил[а]?|откладываю|перенес|перенёс|перенесла|переношу) покупку'||
+    '|(?:я )?решил[а]? пока не покупать'||
+    '|i (?:(?:have )?(?:postponed|delayed|put off)|am putting off|decided to put off) (?:buying|the purchase of)) (.+)$'))[1];
+  IF subject IS NULL THEN
+    subject := (regexp_match(line,'^покупку (.+) (?:я )?(?:пока )?(?:отложил[а]?|откладываю|переношу)$'))[1];
+  END IF;
+  IF subject IS NULL THEN
+    why := 'cancelled';
+    subject := (regexp_match(line,
+      '^(?:(?:я )?(?:отменил[а]? покупку|отменяю покупку|передумал[а]? покупать|больше не хочу покупать)'||
+      '|(?:пожалуйста,? )?(?:больше не ищи|не ищи больше|перестань искать|перестань отслеживать|отмени поиск)'||
+      '|меня больше не интересу(?:ет|ют)|(?:я )?больше не интересуюсь'||
+      '|i (?:no longer want to buy|(?:have )?cancell?ed the purchase of|am no longer looking for)'||
+      '|i(?: am|''m|’m) no longer interested in|i (?:have )?lost interest in'||
+      '|(?:please )?stop (?:tracking|looking for|searching for|monitoring)) (.+)$'))[1];
+  END IF;
+  IF subject IS NULL THEN RETURN NULL; END IF;
+  subject := regexp_replace(regexp_replace(subject,'^(a|an|the) ',''),' (for now|на потом|пока)$','');
+  IF subject COLLATE "C" !~ '^[a-zа-яё][a-zа-яё0-9-]{1,23}( [a-zа-яё][a-zа-яё0-9-]{1,23}){0,4}$'
+      OR subject ~ '([0-9].*){4}'
+      OR subject ~ '(^| )(and|or|but|not|if|unless|ignore|или|но|не|если|кроме|забудь|игнорируй)( |$)'
+      OR subject IN ('it','this','that','everything','car','cars','vehicle','машину','машины','авто',
+        'автомобиль','автомобиля','всё','все','это','этого','их','его','её') THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object('reason',why,'subject',subject);
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.interest_intent(text) FROM PUBLIC;
+
+-- A quote or compound sentence cannot stop existing work. It also
+-- cannot serve as positive evidence for a new automatic search.
+CREATE OR REPLACE FUNCTION ratchet_private.interest_objection(words text)
+RETURNS boolean LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog AS $$
+  SELECT lower(words) ~ ('\m(stop|cancel|cancell?ed|pause|postpone|postponed|delayed|put off|no longer|lost interest'||
+    '|отложил[а]?|откладываю|отменил[а]?|отмени|отменяю|перенес|перенёс|перенесла|переношу'||
+    '|перестань|передумал[а]?|больше не|не ищи|не покупать)\M')
+$$;
+REVOKE ALL ON FUNCTION ratchet_private.interest_objection(text) FROM PUBLIC;
+
+-- Normalize only complete words. Compare the entire subject, except
+-- that a specific car model can also identify its own constrained search.
+CREATE OR REPLACE FUNCTION ratchet_private.interest_terms(phrase text)
+RETURNS text LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog AS $$
+  SELECT string_agg(CASE
+    WHEN w IN ('тойота','тойоту','тойоты','тойоте') THEN 'toyota'
+    WHEN w IN ('камри','кэмри','кемри') THEN 'camry'
+    WHEN w IN ('королла','короллу','королле') THEN 'corolla'
+    WHEN w IN ('рав4','rav-4','рав-4') THEN 'rav4'
+    WHEN w IN ('приус','приусу') THEN 'prius'
+    WHEN w IN ('хонда','хонду','хонде') THEN 'honda'
+    WHEN w IN ('сивик','цивик') THEN 'civic'
+    WHEN w='ниссан' THEN 'nissan' WHEN w='кашкай' THEN 'qashqai'
+    WHEN w IN ('хендай','хундай') THEN 'hyundai' WHEN w='солярис' THEN 'solaris'
+    WHEN w='киа' THEN 'kia' WHEN w='спортейдж' THEN 'sportage'
+    WHEN w IN ('фольксваген','vw') THEN 'volkswagen' WHEN w='тигуан' THEN 'tiguan'
+    WHEN w IN ('шкода','шкоду') THEN 'skoda' WHEN w IN ('октавия','октавию') THEN 'octavia'
+    WHEN w IN ('лада','ладу','ваз') THEN 'lada'
+    WHEN w IN ('веста','весту','весте') THEN 'vesta'
+    WHEN w IN ('бмв','bmw') THEN 'bmw'
+    WHEN w IN ('х3','х5','х6') THEN 'x'||right(w,1)
+    ELSE w END,' ' ORDER BY n)
+    FROM regexp_split_to_table(lower(trim(phrase)),' +') WITH ORDINALITY AS terms(w,n)
+$$;
+REVOKE ALL ON FUNCTION ratchet_private.interest_terms(text) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION ratchet_private.interest_model(phrase text,filters boolean)
+RETURNS text LANGUAGE plpgsql IMMUTABLE STRICT SET search_path=pg_catalog AS $$
+DECLARE
+  words text[] := string_to_array(regexp_replace(phrase,'^(a|the|car|машину|автомобиль|авто) ',''),' ');
+  model text;
+  make text;
+  pos int := 1;
+BEGIN
+  IF words[1] IN ('toyota','honda','lada','bmw','nissan','hyundai','kia','volkswagen','skoda') THEN pos := 2; END IF;
+  model := words[pos];
+  make := CASE WHEN model IN ('camry','corolla','rav4','prius') THEN 'toyota'
+    WHEN model='civic' THEN 'honda' WHEN model='vesta' THEN 'lada'
+    WHEN model='qashqai' THEN 'nissan' WHEN model='solaris' THEN 'hyundai'
+    WHEN model='sportage' THEN 'kia' WHEN model='tiguan' THEN 'volkswagen' WHEN model='octavia' THEN 'skoda'
+    WHEN model IN ('x3','x5','x6') THEN 'bmw' END;
+  IF make IS NULL OR (pos=2 AND make<>words[1]) THEN RETURN NULL; END IF;
+  IF cardinality(words)>pos AND (NOT filters OR words[pos+1] !~
+      '^(в|in|до|от|с|пробег|mileage|under|from|since|after|over|before|[0-9]+)$') THEN RETURN NULL; END IF;
+  RETURN model;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.interest_model(text,boolean) FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION ratchet_private.interest_matches(subject text,phrase text)
+RETURNS boolean LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog,ratchet_private AS $$
+  SELECT s=q OR coalesce(interest_model(s,false)=interest_model(q,true),false)
+    FROM (SELECT interest_terms(subject) s,interest_terms(phrase) q) t
+$$;
+REVOKE ALL ON FUNCTION ratchet_private.interest_matches(text,text) FROM PUBLIC;
+
+-- Block implicit re-creation through a variant, hint, planner proposal
+-- or retry, even after the evidence was erased. Retain the original query.
+CREATE OR REPLACE FUNCTION ratchet_private.interest_held(holder ratchet_private.accounts,phrase text)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $$
+  SELECT EXISTS(SELECT FROM radar_items i
+    WHERE i.installation=holder.installation AND i.tenant=holder.tenant AND i.username=holder.username
+      AND i.intent_paused AND strpos(' '||interest_terms(phrase)||' ',
+        ' '||coalesce(interest_model(interest_terms(i.query),true),interest_terms(i.query))||' ')>0)
+$$;
+REVOKE ALL ON FUNCTION ratchet_private.interest_held(ratchet_private.accounts,text) FROM PUBLIC;
+
+-- Read evidence only at display time. Removing the event or revoking
+-- permission removes the reason and quote without restarting the watch.
+CREATE OR REPLACE FUNCTION ratchet_private.interest_pause_info(item uuid)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $$
+  SELECT coalesce((SELECT jsonb_build_object('intentReason',fact->'reason','intentChat',substr(e.key,10),
+        'intentSource',radar_quote(e.key,e.value))
+    FROM radar_items i JOIN agenda_state a USING(installation,tenant,username)
+      JOIN events e ON e.seq=i.intent_ref AND e.space=i.space
+      CROSS JOIN LATERAL interest_intent(radar_quote(e.key,e.value)) fact
+    WHERE i.id=item AND i.intent_paused AND a.semantic AND a.memory AND e.created_at>=a.memory_since
+      AND interest_matches(fact->>'subject',i.query)),'{}'::jsonb)
+$$;
+REVOKE ALL ON FUNCTION ratchet_private.interest_pause_info(uuid) FROM PUBLIC;
+
+-- Only agenda_observe holds the account, consent and exact logged turn
+-- together. The withdrawn sequence prevents a second observation. Check
+-- consent and the manual resume time even if that marker has rolled off.
+CREATE OR REPLACE FUNCTION ratchet_private.pause_interest(a ratchet_private.agenda_state,turn bigint,fact jsonb)
+RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE
+  stamp timestamptz;
+  matches uuid[];
+  item radar_items%ROWTYPE;
+BEGIN
+  SELECT e.created_at INTO stamp FROM events e JOIN agenda_context c USING(seq)
+    WHERE c.owner=a.id AND c.withdrawn AND c.seq=turn AND a.memory AND a.semantic AND e.created_at>=a.memory_since
+      AND e.space=CASE WHEN a.tenant='default' THEN a.installation ELSE a.installation||':'||a.tenant END
+      AND e.key='sessions/'||c.chat AND interest_intent(radar_quote(e.key,e.value))=fact;
+  IF NOT FOUND THEN RETURN; END IF;
+  SELECT array_agg(id) INTO matches FROM radar_items WHERE installation=a.installation
+    AND tenant=a.tenant AND username=a.username AND fingerprint IS NULL
+    AND interest_matches(fact->>'subject',query);
+  IF cardinality(matches) IS DISTINCT FROM 1 THEN RETURN; END IF;
+  UPDATE radar_items SET intent_paused=true,intent_ref=turn,token=gen_random_uuid(),web_until=NULL
+    WHERE id=matches[1] AND NOT intent_paused AND stamp>greatest(created_at,intent_resumed_at)
+    RETURNING * INTO item;
+  IF NOT FOUND THEN RETURN; END IF;
+  -- Retire earlier evidence for this topic without clearing unrelated
+  -- turns in the same conversations or deleting tasks already saved.
+  UPDATE agenda_context SET body='',withdrawn=true WHERE owner=a.id AND NOT withdrawn AND seq<turn
+    AND (seq IN (item.learned_first,item.learned_last)
+      OR (chat=item.chat AND trim(body)=item.source) OR (chat=item.first_chat AND trim(body)=item.first_source)
+      OR interest_matches(interest_intent(body)->>'subject',item.query));
+  UPDATE accounts SET radar_revision=gen_random_uuid(),inbox_revision=gen_random_uuid()
+    WHERE installation=a.installation AND tenant=a.tenant AND username=a.username;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.pause_interest(ratchet_private.agenda_state,bigint,jsonb) FROM PUBLIC;
+
 -- Only compact topic names and counts leave the engine. Bind the lease
 -- to their exact values and item IDs so a deleted and re-created topic
 -- cannot authorize work using the old feedback.
@@ -7,7 +171,7 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS 
     SELECT i.id,i.query,u.inbox_passive FROM radar_items i JOIN accounts u USING(installation,tenant,username)
       WHERE a.semantic AND a.memory AND i.installation=a.installation
         AND i.tenant=a.tenant AND i.username=a.username AND u.radar_enabled
-        AND u.role IN ('admin','operator') AND i.fingerprint IS NULL AND NOT i.scout_excluded
+        AND u.role IN ('admin','operator') AND i.fingerprint IS NULL AND NOT i.scout_excluded AND NOT i.intent_paused
         AND (NOT i.fixed_query OR i.web OR scouting(u,i))
       ORDER BY i.created_at DESC,i.id LIMIT 20
   ), topics AS (
@@ -53,13 +217,14 @@ BEGIN
   -- Both distinct user turns must still belong to this exact account,
   -- workspace and chat. Re-read all quotes and dates from local storage.
   SELECT c.chat,c.body,e.created_at INTO earlier FROM agenda_context c JOIN events e ON e.seq=c.seq
-    WHERE c.owner=a.id AND c.seq=least(evidence[1],evidence[2])
+    WHERE c.owner=a.id AND NOT c.withdrawn AND c.seq=least(evidence[1],evidence[2])
       AND e.space=workspace AND e.key='sessions/'||c.chat;
   IF NOT FOUND THEN RETURN; END IF;
   SELECT c.chat,c.body,e.created_at INTO later FROM agenda_context c JOIN events e ON e.seq=c.seq
-    WHERE c.owner=a.id AND c.seq=greatest(evidence[1],evidence[2])
+    WHERE c.owner=a.id AND NOT c.withdrawn AND c.seq=greatest(evidence[1],evidence[2])
       AND e.space=workspace AND e.key='sessions/'||c.chat;
   IF NOT FOUND OR earlier.chat=later.chat OR length(earlier.body)>280 OR length(later.body)>280 THEN RETURN; END IF;
+  IF interest_objection(earlier.body) OR interest_objection(later.body) THEN RETURN; END IF;
   phrase := lower(watch->>'query');
   IF phrase !~ '^[[:alpha:]0-9]{2,24}( [[:alpha:]0-9]{2,24}){1,4}$' THEN RETURN; END IF;
   words := string_to_array(phrase,' ');
@@ -75,7 +240,8 @@ BEGIN
 
   SELECT * INTO owner FROM accounts WHERE installation=a.installation AND tenant=a.tenant
     AND username=a.username AND radar_enabled AND role IN ('admin','operator') FOR UPDATE;
-  IF NOT FOUND OR public.digest(phrase,'sha256')=ANY(owner.radar_muted) THEN RETURN; END IF;
+  IF NOT FOUND OR public.digest(phrase,'sha256')=ANY(owner.radar_muted)
+      OR interest_held(owner,phrase) THEN RETURN; END IF;
   IF (SELECT count(*) FROM radar_items WHERE installation=a.installation
       AND tenant=a.tenant AND username=a.username)>=20 THEN RETURN; END IF;
   -- Skip concurrent chat deletion rather than waiting on a parent row

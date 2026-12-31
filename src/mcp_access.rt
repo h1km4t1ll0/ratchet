@@ -63,6 +63,18 @@ pub fn names() -> Vec<String> {
     }
 }
 
+// A diagnostic may read an allowed catalog without creating a chat. Never
+// accept a tool name, destination, credentials or call arguments in this API.
+#[unconfined]
+pub fn catalog(request: &Value) -> Res<String> {
+    if !scope::admin() || !crate::config::get()?.enabled("mcp") ||
+        !matches!(request,Value::Object(fields) if fields.len() == 2) { return Err(DENIED.to_string()); }
+    let alias = request.field("id")?;
+    let entries = servers()?;
+    let server = entries.iter().find(|s| s.alias.as_str() == alias).ok_or(DENIED)?;
+    Ok(q(&mcp::list(&server.url, &server.token, &server.tools)?))
+}
+
 #[unconfined]
 pub fn execute(action: &Value, top: bool, capable: bool, enabled: bool) -> Res<String> {
     let admin = scope::admin();

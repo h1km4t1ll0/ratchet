@@ -13,6 +13,7 @@ mod parallel;
 mod patch;
 mod receipts;
 mod restart;
+mod retry;
 mod review;
 mod worker;
 mod workers;
@@ -275,6 +276,8 @@ fn launch(mut task: Task, owner: File, automatic: bool, pairing: String) -> Res<
     task.review.check_inspection()?;
     if !task.review.approved() { task.allowance()?; }
     let claim = task.restart.claim(automatic, task.review.approved())?;
+    // A changed connection loses both grants on manual resume.
+    if claim.is_empty() { task.pacing.retry = retry::Retry::cleared(false); }
     let waiting = task.restart.waiting;
     let contact = contact::Contact::new(&crate::config::get()?, pairing, waiting, task.review.approved())?;
     let timed = task.pacing.enabled();

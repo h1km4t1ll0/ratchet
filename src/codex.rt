@@ -5,7 +5,7 @@ use crate::json::quote as q;
 use std::fs;
 use std::io::Write;
 
-const OFFLINE: &str = "Codex disconnected. Run ./ratchet codex on the host.";
+pub const OFFLINE: &str = "Codex disconnected. Run ./ratchet codex on the host.";
 
 #[unconfined]
 fn pairing() -> Res<(String, bool)> {

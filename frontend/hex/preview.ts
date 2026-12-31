@@ -49,8 +49,30 @@ export function sampleText(text: string) {
 // A count is separate from the Rattle verdict. Show only a recognized
 // server unit alongside a complete, tested decimal result.
 function checkedUnit(plan: ToolPlan) {
-  if (plan.outputCheck !== 'input' || typeof plan.sample !== 'string' || !/^(?:0|[1-9][0-9]*)$/.test(plan.sample)) return
+  if (plan.textRule !== undefined || plan.outputCheck !== 'input' || typeof plan.sample !== 'string' ||
+      !/^(?:0|[1-9][0-9]*)$/.test(plan.sample)) return
   return countUnit(plan.measurement)
+}
+
+function textOperation(plan: ToolPlan) {
+  if (plan.measurement !== undefined || plan.outputCheck !== 'input') return
+  switch (plan.textRule) {
+    case 'upper': return tr('Uppercase')
+    case 'trim': return tr('Trim surrounding whitespace')
+    case 'spaces': return tr('Trim and collapse whitespace')
+    default: return
+  }
+}
+
+function recoveryScore(plan: ToolPlan) {
+  const row = plan.recovery
+  if (!row || !proofDigest(row.prior) || row.prior === plan.proof || row.cases !== 6 || row.after !== row.cases ||
+      !Number.isInteger(row.before) || row.before < 0 || row.before > row.cases - 2) return ''
+  return `<div class="recovery">
+    <strong>${tr('Hex reproduced the error and tested a correction.')}</strong>
+    <small>${tr('Test cases')} · ${tr('Before')} ${row.before}/${row.cases} → ${tr('Suggestion')} ${row.after}/${row.cases}</small>
+    <small>${tr('Review the draft before saving.')}</small>
+  </div>`
 }
 
 // A display check only. Never infer the rule from the tool name or
@@ -77,6 +99,7 @@ export function toolPlan(plan: ToolPlan, active: boolean) {
   if (!active) return `<details><summary>${tr('Tool')} · ${title}</summary>${source}</details>`
   const valid = validToolReview(plan)
   const unit = valid && checkedUnit(plan)
+  const operation = unit || (valid && textOperation(plan))
   // Pre-fill only an exact, editable copy. One extra LF protects a
   // leading blank line. The original remains available for a separate run.
   const initial = valid && !/[\r\0]/.test(plan.example) ? plan.example : ''
@@ -86,7 +109,8 @@ export function toolPlan(plan: ToolPlan, active: boolean) {
       ${plan.local && plan.outputCheck === 'input' ? packingBreakdown(plan.packing, plan.sample, plan.example) : ''}
       <div class="build-preview tool-example">
         <div><small>${tr('Input')}</small><div class="pre">${sampleText(plan.example)}</div></div>
-        <div><small>${tr('Actual output')}${unit ? ' · ' + h(unit) : ''}</small><div class="pre">→ ${sampleText(plan.sample)}</div></div>
+        <div><small>${tr('Actual output')}${operation ? ' · ' + h(operation) : ''}</small><div class="pre">→ ${sampleText(plan.sample)}</div></div>
+        ${operation ? recoveryScore(plan) : ''}
         ${unit ? `<small class="count-check">${tr('Count checked on empty and multilingual text.')}</small>` : ''}
         <div class="example-actions">
           ${button('replayTool', 'refresh', tr('Run original example'), '', 'quiet')}

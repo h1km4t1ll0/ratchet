@@ -50,7 +50,9 @@ ALTER TABLE ratchet_private.agenda_state
   ADD COLUMN IF NOT EXISTS think_spent timestamptz[] NOT NULL DEFAULT '{}',
   ADD COLUMN IF NOT EXISTS title_ids uuid[],
   ADD COLUMN IF NOT EXISTS memory boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS memory_since timestamptz,
   ADD COLUMN IF NOT EXISTS memory_stamp bytea;
+UPDATE ratchet_private.agenda_state SET memory_since=clock_timestamp() WHERE memory AND memory_since IS NULL;
 CREATE INDEX IF NOT EXISTS agenda_ref1 ON ratchet_private.agenda_entries(ref1) WHERE ref1 IS NOT NULL;
 CREATE INDEX IF NOT EXISTS agenda_ref2 ON ratchet_private.agenda_entries(ref2) WHERE ref2 IS NOT NULL;
 CREATE INDEX IF NOT EXISTS agenda_ref3 ON ratchet_private.agenda_entries(ref3) WHERE ref3 IS NOT NULL;
@@ -61,12 +63,16 @@ CREATE OR REPLACE FUNCTION ratchet_private.agenda_consent()
 RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
 BEGIN
   IF NOT NEW.semantic THEN NEW.memory := false; END IF;
+  IF NEW.memory AND NOT OLD.memory THEN NEW.memory_since := clock_timestamp(); END IF;
   IF OLD.memory AND NOT NEW.memory THEN
+    NEW.memory_since := NULL;
     DELETE FROM radar_items WHERE installation=OLD.installation AND tenant=OLD.tenant AND username=OLD.username
       AND learned_first IS NOT NULL;
-    IF FOUND THEN
+    IF FOUND OR EXISTS(SELECT FROM radar_items WHERE installation=OLD.installation AND tenant=OLD.tenant
+        AND username=OLD.username AND intent_ref IS NOT NULL) THEN
       -- Other in-flight searches may have used votes from an erased watch.
-      UPDATE radar_items SET token=gen_random_uuid(),web_until=NULL
+      -- Drop the link to any cancellation, never restart work on opt-out.
+      UPDATE radar_items SET token=gen_random_uuid(),web_until=NULL,intent_ref=NULL
         WHERE installation=OLD.installation AND tenant=OLD.tenant AND username=OLD.username;
       UPDATE accounts SET radar_revision=gen_random_uuid(),inbox_revision=gen_random_uuid()
         WHERE installation=OLD.installation AND tenant=OLD.tenant AND username=OLD.username;

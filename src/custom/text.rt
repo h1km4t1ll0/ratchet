@@ -1,0 +1,86 @@
+// Only exact, whole-input requests can select a reference. A shortened
+// planner description, model metadata or user-chosen tool name cannot.
+use crate::{Res, json::Value, measure};
+
+const UPPER: &str = "fn transform(input: &str) -> String { input.to_uppercase() }";
+const TRIM: &str = "fn transform(input: &str) -> String { input.trim().to_string() }";
+const SPACES: &str = "fn transform(input: &str) -> String { input.split_whitespace().collect::<Vec<_>>().join(\" \") }";
+pub const WRONG: &str = "Hex blocked a result that does not match the selected text operation.";
+
+pub(super) fn requested(goal: &str) -> Option<&'static str> {
+    let words = goal.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let text = words.trim_end_matches(['.', '!']);
+    let operation = text.strip_prefix("create a tool to ").or_else(|| text.strip_prefix("make a tool to "))
+        .unwrap_or(text);
+    match operation {
+        "convert text to uppercase" | "convert the text to uppercase" | "convert all text to uppercase" |
+        "convert the input to uppercase" | "переведи текст в верхний регистр" |
+        "преобразуй текст в верхний регистр" => Some("upper"),
+        "trim leading and trailing whitespace" | "trim surrounding whitespace" |
+        "remove leading and trailing whitespace" | "удали пробельные символы по краям текста" => Some("trim"),
+        "trim and collapse whitespace to single spaces" | "replace runs of whitespace with a single space and trim" |
+        "удали крайние пробельные символы и замени группы пробельных символов одним пробелом" => Some("spaces"),
+        _ => None,
+    }
+}
+
+pub(crate) fn source(rule: &str) -> Option<&'static str> {
+    match rule {
+        "upper" => Some(UPPER),
+        "trim" => Some(TRIM),
+        "spaces" => Some(SPACES),
+        _ => None,
+    }
+}
+
+pub(super) fn bind(script: &str, rule: &str) -> Res<&'static str> {
+    let selected = source(rule).ok_or(WRONG)?;
+    if measure::unit(script).is_some() ||
+        (matches!(script, UPPER | TRIM | SPACES) && script != selected) {
+        return Err(WRONG.to_string());
+    }
+    Ok(selected)
+}
+
+pub(crate) fn stored(card: &Value) -> Res<Option<&str>> {
+    if card.get("textRule").is_err() { return Ok(None); }
+    let rule = card.field("textRule")?;
+    if card.get("measurement").is_ok() { return Err(WRONG.to_string()); }
+    bind(card.field("script")?,rule)?;
+    Ok(Some(rule))
+}
+
+// Use a scalar scan distinct from the generated whole-string operation.
+// Preserve the original interior bytes in a trim, including all line endings.
+pub(crate) fn check(reference: &str, input: &str, output: &str) -> Res<bool> {
+    let expected = match reference {
+        UPPER => input.chars().flat_map(|ch| ch.to_uppercase()).collect::<String>(),
+        TRIM => {
+            let mut start = None;
+            let mut end = 0;
+            for (at,ch) in input.char_indices() {
+                if !ch.is_whitespace() {
+                    if start.is_none() { start = Some(at); }
+                    end = at + ch.len_utf8();
+                }
+            }
+            input[start.unwrap_or(0)..end].to_string()
+        }
+        SPACES => {
+            let mut value = String::new();
+            let mut gap = false;
+            for ch in input.chars() {
+                if ch.is_whitespace() { gap = !value.is_empty(); }
+                else {
+                    if gap { value.push(' '); }
+                    value.push(ch);
+                    gap = false;
+                }
+            }
+            value
+        }
+        _ => return Ok(false),
+    };
+    if expected != output { return Err(WRONG.to_string()); }
+    Ok(true)
+}

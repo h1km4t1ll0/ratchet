@@ -326,7 +326,9 @@ fn complete_for(messages: &str, effort: &str, out: &mut Live, tools: &str,
     } else if stream {
         request("POST", &url, &body, &cfg.token, 4194304, true, out)
     } else {
-        request("POST", &url, &body, &cfg.token, 1048576, true, &mut silent())
+        request("POST", &url, &body, &cfg.token, 1048576, true, &mut silent()).map_err(|error| {
+            if let Some(attempt) = task { attempt.provider_error(&url, error) } else { error }
+        })
     };
     let elapsed = start.elapsed().as_millis() as u64;
     let response = result.and_then(|raw| json::parse(&raw));

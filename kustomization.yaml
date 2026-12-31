@@ -41,6 +41,7 @@ configMapGenerator:
       - web/app/scout.js
       - web/app/agenda.js
       - web/app/brain.js
+      - web/app/desk.js
       - web/app/agenda-view.js
       - web/app/calendar.js
       - web/app/mail.js
@@ -117,6 +118,7 @@ configMapGenerator:
       - web/styles/inbox.css
       - web/styles/agenda.css
       - web/styles/brain.css
+      - web/styles/desk.css
       - web/styles/mail.css
       - web/styles/base.css
       - web/styles/choices.css

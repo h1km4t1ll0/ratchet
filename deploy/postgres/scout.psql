@@ -1,8 +1,33 @@
+-- Keep the original one-phrase grant independent of account-wide Scout.
+-- A stopped watch stays excluded even through an account-wide off/on cycle.
+ALTER TABLE ratchet_private.radar_items
+  ADD COLUMN IF NOT EXISTS intent_paused boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS intent_ref bigint REFERENCES ratchet_private.events(seq) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS intent_resumed_at timestamptz,
+  ADD COLUMN IF NOT EXISTS fixed_query boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS scout_excluded boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS scout_checked_at timestamptz,
+  ADD COLUMN IF NOT EXISTS scout_attempt_at timestamptz,
+  ADD COLUMN IF NOT EXISTS scout_attempts smallint NOT NULL DEFAULT 0 CHECK (scout_attempts BETWEEN 0 AND 3),
+  ADD COLUMN IF NOT EXISTS instant_attempt_at timestamptz,
+  ADD COLUMN IF NOT EXISTS instant_attempts smallint NOT NULL DEFAULT 0 CHECK (instant_attempts BETWEEN 0 AND 3),
+  ADD COLUMN IF NOT EXISTS retry_query text,
+  ADD COLUMN IF NOT EXISTS matched_query text,
+  ADD COLUMN IF NOT EXISTS published_at bigint,
+  ADD COLUMN IF NOT EXISTS bundle boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS alternatives jsonb NOT NULL DEFAULT '[]',
+  ADD COLUMN IF NOT EXISTS recent_links text[] NOT NULL DEFAULT '{}';
+CREATE INDEX IF NOT EXISTS radar_intent_ref ON ratchet_private.radar_items(intent_ref)
+  WHERE intent_ref IS NOT NULL;
+UPDATE ratchet_private.radar_items SET fixed_query=true WHERE web AND NOT fixed_query;
+UPDATE ratchet_private.radar_items SET site='news.ycombinator.com'
+  WHERE url IS NOT NULL AND site='' AND starts_with(url,'https://news.ycombinator.com/');
+
 -- An unconfirmed signal never leaves Radar. Consent covers the query,
 -- never a source message. The per-phrase grant survives schedule changes.
 CREATE OR REPLACE FUNCTION ratchet_private.scouting(a ratchet_private.accounts,i ratchet_private.radar_items)
 RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
-  SELECT a.radar_scout AND NOT i.scout_excluded AND i.fingerprint IS NULL
+  SELECT a.radar_scout AND NOT i.scout_excluded AND i.fingerprint IS NULL AND NOT i.intent_paused
 $$;
 REVOKE ALL ON FUNCTION ratchet_private.scouting(ratchet_private.accounts,ratchet_private.radar_items) FROM PUBLIC;
 
@@ -54,6 +79,7 @@ CREATE OR REPLACE FUNCTION ratchet_private.radar_ready(
   a ratchet_private.accounts,i ratchet_private.radar_items,at_time timestamptz)
 RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $$
   SELECT a.radar_enabled AND a.role IN ('admin','operator') AND i.fingerprint IS NULL AND i.web_until IS NULL
+    AND NOT i.intent_paused
     AND CASE WHEN scouting(a,i) THEN scout_next(a,i,at_time)<=at_time
       ELSE i.url IS NULL AND (i.checked_at IS NULL OR i.checked_at<=at_time-interval '15 minutes') END
 $$;
@@ -253,7 +279,7 @@ BEGIN
   IF NOT FOUND THEN RETURN 'skipped'; END IF;
   SELECT * INTO item FROM radar_items WHERE id=k::uuid AND installation=ns AND fingerprint IS NULL
     AND token::text=data->>'token' FOR UPDATE;
-  IF NOT FOUND OR NOT item.seen THEN RETURN 'skipped'; END IF;
+  IF NOT FOUND OR item.intent_paused OR NOT item.seen THEN RETURN 'skipped'; END IF;
   scout := scouting(holder,item);
   IF (item.web OR scout) AND (item.web_until IS NULL OR item.web_until<=clock_timestamp()) THEN
     RETURN 'skipped';
@@ -266,6 +292,7 @@ BEGIN
     IF NOT instant OR item.retry_query IS NOT NULL OR data-ARRAY['token','query']<>'{}'::jsonb
         OR NOT radar_label(data->'query',100) OR NOT scout_variant(item.query,data->>'query')
         OR public.digest(data->>'query','sha256')=ANY(holder.radar_muted)
+        OR interest_held(holder,data->>'query')
         OR EXISTS(SELECT FROM radar_items i WHERE i.installation=ns AND i.tenant=holder.tenant
           AND i.username=holder.username AND i.query=data->>'query') THEN RETURN 'skipped'; END IF;
     UPDATE radar_items SET retry_query=data->>'query' WHERE id=item.id;

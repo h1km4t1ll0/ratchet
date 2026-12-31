@@ -4,6 +4,8 @@ use crate::{Res, db, http, json, store, scope, hex};
 use crate::json::{Value, quote as q};
 
 mod installed;
+pub(crate) mod text;
+pub(crate) mod recovery;
 pub mod event;
 mod operand;
 pub mod local;
@@ -54,10 +56,14 @@ fn preview(data: &Value, fields: &mut crate::repair::Fields, builds: &crate::rep
         if let Some(unit) = hex::detect_count(script, &proof)? { scope.admit(unit)?; }
     }
     hex::check_variation(script, example, &result, &proof, measurement)?;
-    let detail = match measurement {
+    let mut detail = match measurement {
         Some(unit) => format!(",\"measurement\":{}", q(unit)),
         None => String::new(),
     };
+    if let Some(rule) = task.text_rule {
+        text::check(text::bind(script,rule)?,example,&result)?;
+        detail = format!(",\"textRule\":{}",q(rule));
+    }
     let token = format!("tool-{}", crate::now_ms());
     Ok(format!("{{\"kind\":\"tool\",\"token\":{},\"title\":{},\"script\":{},\"example\":{},\"sample\":{},\"proof\":{},\"outputCheck\":\"input\"{detail}}}",
         q(&token), q(id), q(script), q(example), q(&result), q(&proof)))
@@ -70,7 +76,7 @@ pub fn draft(chat: &str, purpose: &str, goal: &str, budget: usize) -> Res<String
     // whole-input count by omitting the filter in create_tool.input.
     let task = request::parse(goal)?;
     let requested = task.scope.requested;
-    let request = if requested.is_some() { goal } else { purpose };
+    let request = if requested.is_some() || task.text_rule.is_some() { goal } else { purpose };
     if request.trim().is_empty() || request.len() > 4096 { return Err("Describe the tool in up to 4 KiB.".to_string()); }
     let rule = prompt::instructions(requested);
     let base = format!("{},{}", http::message("system", &rule), http::message("user", request));
@@ -142,7 +148,7 @@ pub fn install(card: &Value) -> Res<String> {
     }
     let measurement = crate::measure::stored(card)?;
     hex::check_variation(script, card.field("example")?, card.field("sample")?, card.field("proof")?, measurement)?;
-    installed::save(id, script, card.field("proof")?, measurement)?;
+    installed::save(id, script, card.field("proof")?, measurement.or(text::stored(card)?))?;
     Ok(format!("Rattle tool enabled. Try `/use {id} your input` or ask me to use it. [Tools](#/tools)"))
 }
 

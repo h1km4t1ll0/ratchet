@@ -3,7 +3,7 @@ import { button, date, h } from '../controls.js'
 import { required } from '../dom.js'
 import { tr } from '../i18n.js'
 import type { Radar, RadarItem, SearchDecision } from '../types.js'
-import { validRadar } from './radar.js'
+import { pauseReason, validRadar } from './radar.js'
 import type { Workspace } from './workspace.js'
 
 function validDecision(row: SearchDecision) {
@@ -60,7 +60,7 @@ function map(items: RadarItem[], current: RadarItem) {
   return `<div class="brain-map">
     <nav aria-label="${h(tr('Interests'))}">${items.map(item =>
       `<button data-node="${item.id}" aria-pressed="${item.id === current.id}">
-        ${icon(item.learned ? 'route' : item.status === 'noticed' ? 'chat' : 'orbit', 17)}
+        ${icon(item.intentPaused ? 'pause' : item.learned ? 'route' : item.status === 'noticed' ? 'chat' : 'orbit', 17)}
         <bdi>${h(item.topic)}</bdi>${icon('right', 14)}</button>`).join('')}</nav>
     <section class="brain-focus">
       <div class="brain-graph" data-pair="${!!current.firstChat}">
@@ -72,7 +72,8 @@ function map(items: RadarItem[], current: RadarItem) {
           <path d="${current.firstChat ? 'M100 0 C100 36 200 12 200 48 M300 0 C300 36 200 12 200 48' : 'M200 0 V48'}" />
         </svg>
         <div class="brain-core">
-          <span>${icon('orbit', 19)} ${h(current.learned ? tr('Linked across two chats') :
+          <span>${icon(current.intentPaused ? 'pause' : 'orbit', 19)} ${h(current.intentPaused ? pauseReason(current) :
+            current.learned ? tr('Linked across two chats') :
             current.status === 'noticed' ? tr('One mention') : tr('Watching'))}</span>
           <strong dir="auto">${h(current.topic)}</strong>
           ${current.topic.toLowerCase() !== current.query ? `<bdi>${h(current.query)}</bdi>` : ''}
@@ -82,6 +83,9 @@ function map(items: RadarItem[], current: RadarItem) {
             <b>${h(row || current.checked ? date(row?.at || current.checked) : '—')}</b></button>
           <div>${icon('thumbUp', 15)}<small>${h(tr('Your ratings'))} · ${current.rated || 0}</small>
             <b>${current.lastVote ? h(tr('Last rating')) + ' · ' + h(rating) : '—'}</b></div>
+          ${current.intentSource && current.intentChat ? `<a class="deep-link brain-source brain-hold"
+            href="#/chats/${h(current.intentChat)}"><span>${icon('pause', 15)}${h(tr('Paused'))} ·
+              ${h(tr('Open source chat'))}${icon('right', 14)}</span><bdi>${h(current.intentSource)}</bdi></a>` : ''}
         </div>
       </div>
       <footer>${radar(current)}${button('page', 'chat', tr('From Hex'), 'inbox', '')}</footer>

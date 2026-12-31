@@ -34,6 +34,13 @@ if [ "${1:-}" = compare-repair ]; then
 fi
 
 cd "$(dirname "$0")"
+case "${1:-}" in
+    telegram|personal)
+        exec python3 -I -B -c 'import runpy,sys; from pathlib import Path; sys.path.insert(0,str(Path.cwd()));runpy.run_module("runtime."+sys.argv.pop(1),run_name="__main__")' "$@" ;;
+    benchmark)
+        shift
+        exec python3 -I -B benchmarks/bench.py "$@" ;;
+esac
 if [ "${1:-}" = watch ]; then
     shift
     exec python3 -I -B runtime/develop/watch.py "$@"

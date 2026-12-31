@@ -21,6 +21,7 @@ import { modelSettings } from './app/settings.js'
 import { accountActions } from './app/account.js'
 import { personalInbox } from './app/inbox.js'
 import { brainPage } from './app/brain.js'
+import { desk } from './app/desk.js'
 import { personalRadar } from './app/radar.js'
 import { toolRemoval } from './app/tool-removal.js'
 import { memoryActions } from './app/memory.js'
@@ -272,6 +273,7 @@ function paint(same: boolean, y: number) {
   chrome()
   if (page === 'inbox') inbox.paint()
   else if (page === 'brain') brainPage(workspace)
+  else if (page === 'missions' || page === 'computer') desk(workspace, action)
   else if (page === 'chat') {
     const keep = same && $('#feed') && $<HTMLFormElement>('#compose')
     if (keep) dismissMcpMatches()

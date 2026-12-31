@@ -1,0 +1,103 @@
+// A rejected trial retires its draft before diagnosis. The only possible
+// replacement is the engine's implementation of the same selected operation.
+// Neither the user's trial nor its output enters this module.
+use crate::{Res, db, hex, measure, repair, store};
+use crate::json::{Value, quote as q};
+use super::text;
+
+const STOP: &str = "No reproducible improvement.";
+
+fn cases() -> Vec<String> {
+    vec![
+        "A short example".to_string(),
+        "  red\tblue  ".to_string(),
+        "  red\r\nblue\n".to_string(),
+        "\u{2003}élève\tß\n猫\u{2003}".to_string(),
+        "\u{2003}café\t 猫\n \r\n\u{2003}".repeat(256),
+        "\u{a0}привет 🌐\r\n\n\u{a0}".repeat(320),
+    ]
+}
+
+// Keep runner, identity and transport errors separate from a genuine
+// disagreement with the reference. Require identical bytes on replay.
+#[unconfined]
+fn evaluate(script: &str, proof: &str, reference: &str, suite: &[String]) -> Res<Vec<bool>> {
+    let mut scores = Vec::new();
+    let start = crate::now_ms();
+    for input in suite {
+        if crate::now_ms().saturating_sub(start) >= 30000 { return Err(STOP.to_string()); }
+        let value = hex::transform(script,input,None,Some(proof))?;
+        if value != hex::transform(script,input,None,Some(proof))? { return Err(STOP.to_string()); }
+        let checked = if measure::unit(reference).is_some() {
+            measure::check(reference,input,&value)
+        } else { text::check(reference,input,&value) };
+        match checked {
+            Ok(true) => scores.push(true),
+            Err(error) if error == measure::WRONG || error == text::WRONG => scores.push(false),
+            _ => return Err(STOP.to_string()),
+        }
+    }
+    Ok(scores)
+}
+
+#[unconfined]
+fn candidate(old: &Value) -> Res<String> {
+    let title = super::name(old.field("title")?)?;
+    let script = old.field("script")?;
+    let prior = hex::stored_digest(old.field("proof")?)?;
+    let example = old.field("example")?;
+    let sample = old.field("sample")?;
+    let rule = text::stored(old)?;
+    let measurement = measure::stored(old)?;
+    let (source,detail) = match (measurement,rule) {
+        (Some(unit),None) => (measure::source(unit)?,format!("\"measurement\":{}",q(unit))),
+        (None,Some(operation)) => (text::source(operation).ok_or(STOP)?,format!("\"textRule\":{}",q(operation))),
+        _ => return Err(STOP.to_string()),
+    };
+    if script == source || old.get("recovery").is_ok() || old.field("outputCheck")? != "input"
+        || example.len() > 1024 || sample.len() > 4096 || repair::admissible(script)?
+        || repair::compare(script,source)? != "unconstrained" {
+        return Err(STOP.to_string());
+    }
+    super::vacant(title)?;
+    let suite = cases();
+    let total = suite.len();
+    let existing = evaluate(script,prior,source,&suite)?;
+    let before = existing.iter().filter(|ok| **ok).count();
+    if before+2 > total { return Err(STOP.to_string()); }
+
+    // The sample and name stay fixed. A new verdict, independent checks
+    // and a fresh approval are required even for a built-in implementation.
+    repair::admissible(source)?;
+    let (result,proof) = hex::transform_with_proof(source,example)?;
+    if proof == prior || result != sample { return Err(STOP.to_string()); }
+    if rule.is_some() { text::check(source,example,&result)?; }
+    hex::check_variation(source,example,&result,&proof,measurement)?;
+    let proposed = evaluate(source,&proof,source,&suite)?;
+    let after = proposed.iter().filter(|ok| **ok).count();
+    let mut lost = 0;
+    for (prior_ok,next_ok) in existing.iter().zip(proposed.iter()) {
+        if *prior_ok && !*next_ok { lost += 1; }
+    }
+    if after != total || !gate::promote(before,after,lost) { return Err(STOP.to_string()); }
+    let token = format!("tool-{}",crate::now_ms());
+    if token == old.field("token")? { return Err(STOP.to_string()); }
+    let scores = format!("{{\"prior\":{},\"before\":{before},\"after\":{after},\"cases\":{total}}}",q(prior));
+    Ok(format!("{{\"kind\":\"tool\",\"token\":{},\"title\":{},\"script\":{},\"example\":{},\"sample\":{},\"proof\":{},\"outputCheck\":\"input\",{detail},\"recovery\":{scores}}}",
+        q(&token),q(title),q(source),q(example),q(sample),q(&proof)))
+}
+
+#[unconfined]
+pub(crate) fn propose(chat: &str, old: &Value) -> Res<()> {
+    if !crate::scope::admin() { return Err(STOP.to_string()); }
+    let card = candidate(old)?;
+    // Recheck the closing event under the tenant lock after the builds.
+    // Never recreate a deleted chat or supersede another pending plan.
+    let history = db::optional(&format!("sessions/{}",store::name(chat)?),16777216)?;
+    let latest = crate::json::parse(history.lines().next_back().ok_or(STOP)?)?;
+    if latest.field("role")? != "error" || latest.field("decision")? != old.field("token")? {
+        return Err(STOP.to_string());
+    }
+    crate::relay::cancelled()?;
+    store::log(chat,"plan",&card)
+}
