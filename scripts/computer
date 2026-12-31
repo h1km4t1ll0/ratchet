@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
 """Pair a local, foreground adapter with this installation through Docker stdio."""
-import ipaddress
 import json
 import os
 from pathlib import Path
-import socket
 import select
 import subprocess as sp
 import sys
 import re
-from urllib.parse import urlsplit
 
 os.chdir(Path(__file__).resolve().parents[1])
 kind = sys.argv[1] if len(sys.argv)>1 else ''
@@ -33,29 +30,18 @@ if kind == 'mac' and re.fullmatch('[a-zA-Z0-9.-]{1,180}',arg):
     worker=[str(exe),arg]
     label='Mac · '+arg
 elif kind == 'browser':
-    origin = ''
-    pin = ''
-    if arg:
-        u=urlsplit(arg)
-        host=u.hostname or ''
-        if u.scheme!='https' or u.netloc!=host or not re.fullmatch(r'[a-z0-9.-]+',host) or u.path not in ('','/') or u.query or u.fragment:
-            sys.exit('Specify one HTTPS origin without a path, e.g. https://example.org')
-        ips=[ipaddress.ip_address(a[4][0]) for a in socket.getaddrinfo(host,443,socket.AF_INET)]
-        # A local DNS proxy may assign synthetic benchmark addresses. Only
-        # accept them for a named origin after a verified TLS handshake.
-        synthetic=ipaddress.ip_network('198.18.0.0/15')
-        if ips and all(a in synthetic for a in ips) and re.fullmatch(r'[a-z0-9.-]+[.][a-z]{2,63}', host):
-            handshake=sp.run(['curl','-q','--head','--silent','--max-time','7','--noproxy','*',
-                              '--resolve',host+':443:'+str(ips[0]),'--output',os.devnull,'https://'+host])
-            if handshake.returncode:
-                sys.exit('Could not verify the site certificate through the DNS proxy.')
-        elif not ips or not all(a.is_global and not a.is_multicast for a in ips):
-            sys.exit('Only public addresses are allowed.')
-        origin='https://'+host
-        pin=str(ips[0])
+    sys.path.insert(0, str(Path('runtime/computer').resolve()))
+    from browser_origin import parse_origin, resolve_pin
+    try:
+        origin = parse_origin(arg) if arg else ''
+        if len(('Chromium · ' + origin).encode()) > 256:
+            sys.exit('Site name too long for pairing.')
+        pin = resolve_pin(origin) if origin else ''
+    except ValueError as error:
+        sys.exit(str(error))
     directory=Path('.toolchain/computer').resolve()
     directory.mkdir(parents=True,exist_ok=True)
-    for name in ('package.json','package-lock.json','browser.mjs','browser-agent.mjs'):
+    for name in ('package.json','package-lock.json','browser.mjs','browser-agent.mjs','browser-network.mjs'):
         (directory/name).write_bytes((Path('runtime/computer')/name).read_bytes())
     marker=directory/'installed'
     lock=(directory/'package-lock.json').read_bytes()
@@ -113,7 +99,6 @@ try:
             raise BrokenPipeError()
         return json.loads(line)
     if kind=='browser':
-        sys.path.insert(0, str(Path('runtime/computer').resolve()))
         from browser_control import BrowserControl
         control=BrowserControl(request, sys.stdin.isatty() and sys.stdout.isatty(),
                                lambda text: print(text, flush=True))

@@ -2,19 +2,12 @@
 import chromium from '@sparticuz/chromium'
 import { chromium as engine } from 'playwright-core'
 import { createInterface } from 'node:readline'
+import { browserNetwork } from './browser-network.mjs'
 import { browserAgent } from './browser-agent.mjs'
 
 const origin = process.argv[2] || ''
 const pin = process.argv[3] || ''
-const host = origin ? new URL(origin).hostname : ''
-const allowed = (url) => {
-  try {
-    const u = new URL(url)
-    return origin && u.origin === origin && u.protocol === 'https:' && !u.username && !u.password
-  } catch {
-    return false
-  }
-}
+const { allowed, args: networkArgs } = browserNetwork(origin, pin)
 const browser = await engine.launch({
   executablePath: await chromium.executablePath(),
   args: [
@@ -23,10 +16,9 @@ const browser = await engine.launch({
     '--disable-background-networking',
     '--disable-quic',
     '--disable-sync',
-    '--no-proxy-server',
     '--disable-extensions',
     '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
-    '--host-resolver-rules=' + (host ? 'MAP ' + host + ' ' + pin + ', ' : '') + 'MAP * ~NOTFOUND',
+    ...networkArgs,
   ],
 })
 const ctx = await browser.newContext({ acceptDownloads: false, serviceWorkers: 'block', permissions: [] })

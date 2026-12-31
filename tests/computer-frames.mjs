@@ -21,6 +21,7 @@ async function exercise(watch) {
     '-v', bundle + '/node_modules:/opt/hex/node_modules:ro',
     '-v', resolve('runtime/computer/browser.mjs') + ':/opt/hex/browser.mjs:ro',
     '-v', resolve('runtime/computer/browser-agent.mjs') + ':/opt/hex/browser-agent.mjs:ro',
+    '-v', resolve('runtime/computer/browser-network.mjs') + ':/opt/hex/browser-network.mjs:ro',
     '-w', '/opt/hex', 'ubuntu:24.04', '/opt/hex/node_modules/node-linux-x64/bin/node',
     'browser.mjs', '', '', ...(watch ? ['--watch'] : []),
   ])
