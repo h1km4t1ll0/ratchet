@@ -47,7 +47,8 @@ BEGIN
     IF body->>'role' IS DISTINCT FROM 'user' THEN CONTINUE; END IF;
     IF body-ARRAY['time','content']<>'{"role":"user"}'::jsonb OR body->'content' IS DISTINCT FROM data->'text'
       THEN RETURN 'skipped'; END IF;
-    PERFORM 1 FROM events WHERE seq=candidate.seq AND value=candidate.value FOR SHARE;
+    PERFORM 1 FROM events WHERE seq=candidate.seq AND value=candidate.value AND created_at=candidate.created_at
+      AND space=workspace AND key='sessions/'||(data->>'chat') FOR SHARE;
     IF NOT FOUND THEN RETURN 'skipped'; END IF;
     -- A live citation outlives the planner's twenty-turn context. Do not
     -- let a delayed observation reuse that event for a second watch.

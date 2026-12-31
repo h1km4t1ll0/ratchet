@@ -258,7 +258,8 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
     const result = body.action === 'follow'
       ? await app.api('radarFollow', { expected, revision: body.revision, event: body.row.event })
       : await app.api('radar', { ...body, expected })
-    if (account.username !== expected.username || account.tenant !== expected.tenant) throw Error()
+    if (account !== owner || app.user !== account || account.username !== expected.username ||
+        account.tenant !== expected.tenant) throw Error()
     if (!validRadar(result) || (body.action !== 'read' && (body.revision === result.revision ||
       result.enabled !== (body.action !== 'reset')))) throw Error()
     if (body.action === 'follow' && !followed(result, body.row)) throw Error()
@@ -319,7 +320,7 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
     hide()
     app.dialog(tr('Hex Radar'), '<section id="radar"></section>')
     const root = required('#radar', modal)
-    const validDialog = () => active() && account.username === username && account.tenant === tenant &&
+    const validDialog = () => active() && owner === account && account.username === username && account.tenant === tenant &&
       token === generation && modal.open && !document.hidden &&
       modal.contains(root) && hash === location.hash && ['chat', 'inbox', 'brain'].includes(app.page)
     modal.addEventListener('close', () => {
@@ -377,7 +378,7 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
         const promise = request(account, body, profile)
         if (body.action !== 'read') writing = promise
         const result = await promise.finally(() => { if (writing === promise) writing = undefined })
-        if (token !== generation || !active()) return
+        if (token !== generation || !active() || owner !== account) return
         if (validDialog() || body.action !== 'read') update(result, false)
         if (!validDialog()) return
         reviewing = undefined
