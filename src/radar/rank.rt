@@ -1,7 +1,7 @@
 // Content-based recommendation. Rebuild a signed profile from this
 // account's last 30 votes. Erasing an example removes its contribution
 // immediately, without a shared model, embeddings or a training daemon.
-use super::interest;
+use super::{context, interest, learning, semantic};
 use crate::json::{Value, quote as q};
 use crate::Res;
 
@@ -128,7 +128,7 @@ fn train(rows: &[Value]) -> Vec<Sample> {
         let weight = if let Some(seconds) = age { 16 * 14 / (14 + seconds / 86400) }
             else if index < 5 { 12 } else if index < 15 { 8 } else { 4 };
         examples.push(Sample { site: site.to_string(), topic: topic.to_string(),
-            title: interest::normalize(title), words: terms(title, topic), up, weight,
+            title: title.to_string(), words: terms(title, topic), up, weight,
             recent: matches!(age, Some(seconds) if seconds < 28 * 86400) });
     }
     examples
@@ -250,17 +250,15 @@ fn list<'a>(item: &'a Value, key: &str) -> Res<&'a [Value]> {
 // A title rule is local to this watch. Never stem its word or expand
 // aliases as we do for topic matching. Split before Unicode case conversion.
 #[derive(Drop)]
-pub struct TitleRule { mode: String, term: String }
+struct TitleRule { mode: String, term: String }
 
 impl TitleRule {
-    pub fn hides(&self) -> bool { self.mode == "hide" }
-
     fn matches(&self, title: &str) -> bool {
         title.split(|c: char| !c.is_alphanumeric()).any(|word| word.to_lowercase() == self.term)
     }
 }
 
-pub fn title_rule(job: &Value) -> Res<Option<TitleRule>> {
+fn title_rule(job: &Value) -> Res<Option<TitleRule>> {
     let Ok(value) = job.get("preference") else { return Ok(None); };
     let mode = value.field("mode")?;
     let term = value.field("term")?;
@@ -272,15 +270,59 @@ pub fn title_rule(job: &Value) -> Res<Option<TitleRule>> {
     Ok(Some(TitleRule { mode: mode.to_string(), term: term.to_lowercase() }))
 }
 
+// Prepare once per watch, before discovery. Even with rating-based
+// ordering off, keep the same duplicate suppression and explicit rules.
+#[derive(Drop)]
+pub struct Profile {
+    rule: Option<TitleRule>,
+    rated: Vec<String>,
+    samples: Vec<Sample>,
+    impressions: Vec<Impression>,
+    context: context::Context,
+}
+
+impl Profile {
+    pub fn hides(&self) -> bool { self.rule.as_ref().is_some_and(|r| r.mode == "hide") }
+    pub fn has_rule(&self) -> bool { self.rule.is_some() }
+}
+
+pub fn profile(job: &Value) -> Res<Profile> {
+    let enabled = match job.get("rankRatings") {
+        Err(_) => true,
+        Ok(Value::Scalar(s)) if s == "true" || s == "false" => s == "true",
+        _ => return Err("Invalid ranking setting".to_string()),
+    };
+    let history = list(job, "history")?;
+    let samples = if enabled { train(history) } else { Vec::new() };
+    let mut rated = Vec::new();
+    if enabled {
+        for row in &samples { rated.push(interest::normalize(&row.title)); }
+    } else {
+        for title in list(job, "ratedTitles")?.iter().take(30) {
+            let Value::Text(text) = title else { return Err("Invalid rated title".to_string()); };
+            rated.push(interest::normalize(text));
+        }
+    }
+    let mut examples = Vec::new();
+    for row in &samples {
+        if row.weight == 0 { continue; }
+        let (keys, _) = semantic::describe(&row.topic, &row.site, &row.title);
+        if !keys.is_empty() {
+            examples.push(learning::Example { keys, topic: row.topic.clone(), up: row.up, weight: row.weight });
+        }
+    }
+    Ok(Profile { rule: title_rule(job)?, rated, samples, impressions: ignored(job),
+        context: context::fit(enabled, &examples) })
+}
+
 pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
-    revised: Option<&str>, rule: Option<&TitleRule>) -> Res<(String, bool)> {
+    revised: Option<&str>, profile: &Profile) -> Res<(String, bool)> {
+    let rule = profile.rule.as_ref();
     let mode = rule.map(|r| r.mode.as_str()).unwrap_or("");
     let mut hidden = 0;
     let query = job.field("query")?;
     let blocked = list(job, "exclude")?;
-    let profile = train(list(job, "history")?);
-    let impressions = ignored(job);
-    let mut ranked: Vec<(u64, u64, String, String)> = Vec::new();
+    let mut ranked: Vec<(u64, u64, String, String, String)> = Vec::new();
     let limit = if route.is_empty() { 1 } else { 3 };
     let mut urls = Vec::new();
     let cars = route == "cars";
@@ -305,9 +347,9 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
             let title = interest::normalize(&item.title);
             if dated && titles.contains(&title) { continue; }
             let novel = !blocked.iter().any(|v| matches!(v, Value::Text(s) if s.as_str() == item.url.as_str()))
-                && (cars || !profile.iter().any(|sample| sample.title == title));
+                && (cars || !profile.rated.contains(&title));
             let words = terms(&item.title, query);
-            let pref = preference(&profile, query, &item.site, &words);
+            let pref = preference(&profile.samples, query, &item.site, &words);
             if !gate::radar::interest_value(learned, pref.down.saturating_sub(pref.up)) { continue; }
             let quality = item.base + if headline { 8 } else { 0 };
             let support = quality + pref.up;
@@ -320,10 +362,12 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
 
             // After admission, exploration can only swing a close contest.
             // Never change a listing's order to try out a new title term.
-            let penalty = silence(&impressions, query, &item.site, &words);
-            let explore = gate::radar::radar_explore(pref.recent, pref.unseen && !cars,
+            let penalty = silence(&profile.impressions, query, &item.site, &words);
+            let exploratory = gate::radar::radar_explore(pref.recent, pref.unseen && !cars && rule.is_none(),
                 pref.down > 0, penalty > 0, quality);
-            let mut score = support.saturating_sub(pref.down + penalty) + if explore { 4 } else { 0 };
+            let impact = profile.context.assess(query, &item.site, &item.title, admitted,
+                cars || applies, exploratory, pref.down > pref.up);
+            let mut score = impact.apply(support.saturating_sub(pref.down + penalty));
             let adjusted = gate::preference::adjust(applies, mode == "boost", mode == "lower");
             if adjusted {
                 score = if mode == "boost" { score.saturating_add(32) } else { score.saturating_sub(32) };
@@ -346,16 +390,17 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
                 feedback = if pref.up > pref.down { " · Your ratings favored this result".to_string() }
                     else if pref.down > pref.up { " · Your ratings lowered this result".to_string() }
                     else { String::new() };
-                if explore { feedback.push_str(" · New angle on this topic"); }
                 feedback.push_str(if mode == "boost" { " · Your title rule raised this result" }
                     else { " · Your title rule lowered this result" });
-            } else if explore {
+            } else if impact.explore > 0 {
                 if let Some(word) = words.first() {
                     feedback.push_str(&format!(" · New angle on this topic with “{word}”"));
                 }
             }
             if penalty > 0 { feedback.push_str(" · Similar results went unanswered"); }
+            feedback.push_str(&impact.explanation());
             if reason.chars().count() + feedback.chars().count() > 280 { reason = item.evidence.clone(); }
+            if reason.chars().count() + feedback.chars().count() > 280 { reason = source.to_string(); }
             reason.push_str(&feedback);
             let mut fields = format!("\"title\":{},\"url\":{},\"site\":{},\"excerpt\":{}",
                 q(&item.title), q(&item.url), q(&item.site), q(&item.excerpt));
@@ -364,13 +409,13 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
                 titles.push(title);
             }
             urls.push(item.url.clone());
-            ranked.insert(at, (score, item.date, fields, reason));
+            ranked.insert(at, (score, item.date, fields, reason, impact.receipt()));
             if ranked.len() > limit { ranked.pop(); }
         }
     }
     let mut winner = String::new();
-    if let Some((_, _, fields, reason)) = ranked.first() {
-        winner = format!(",{fields},\"reason\":{}", q(reason));
+    if let Some((_, _, fields, reason, ranking)) = ranked.first() {
+        winner = format!(",{fields},\"reason\":{},\"ranking\":{ranking}", q(reason));
         if !route.is_empty() {
             let others: Vec<String> = ranked.iter().skip(1).take(2)
                 .map(|row| format!("{{{}}}", row.2)).collect();

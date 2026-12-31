@@ -1,0 +1,162 @@
+// Fixed bilingual vocabulary, evaluated only on the approved topic and
+// public headline. Unknown text cannot become an identifier in this vector.
+// Matching, consent and title rules are independent of these features.
+use super::interest;
+
+// The first label is a domain. A second label is a specific facet that
+// can support the domain. An anchor alone gives no cold-start bonus.
+fn sense(word: &str) -> (&'static str, &'static str) {
+    match word {
+        "programming" | "программирование" | "разработка" | "rust" | "rattle" | "python" |
+        "javascript" | "typescript" | "webassembly" | "llvm" => ("programming", ""),
+        "compiler" | "compilers" | "compilation" | "компилятор" | "компиляторы" |
+        "компилятора" | "компилятору" | "компиляция" => ("programming", "compiler"),
+        "ownership" | "borrowing" | "lifetimes" | "владение" | "заимствование" => ("programming", "ownership"),
+        "async" | "concurrency" | "threads" | "потоки" | "асинхронность" => ("programming", "concurrency"),
+        "memory" | "allocation" | "allocator" | "память" | "памяти" | "аллокатор" => ("programming", "memory"),
+        "debugging" | "debugger" | "отладка" | "отладчик" => ("programming", "debugging"),
+        "testing" | "tests" | "тестирование" | "тесты" => ("programming", "testing"),
+        "database" | "postgresql" | "mysql" | "sqlite" | "sql" | "mongodb" | "redis" | "субд" => ("database", ""),
+        "index" | "indexes" | "indices" | "indexing" | "индекс" | "индексы" |
+        "индексов" | "индексация" => ("database", "indexing"),
+        "query" | "queries" | "joins" | "запрос" | "запросы" | "запросов" => ("database", "query"),
+        "replication" | "replicas" | "репликация" | "реплики" => ("database", "replication"),
+        "transactions" | "transaction" | "транзакции" | "транзакций" => ("database", "transactions"),
+        "docker" | "linux" | "kubernetes" | "nginx" | "devops" => ("systems", ""),
+        "containers" | "container" | "контейнеры" | "контейнеров" => ("systems", "containers"),
+        "kernel" | "ядро" | "ядра" => ("systems", "kernel"),
+        "deployment" | "deploying" | "деплой" | "развертывание" => ("systems", "deployment"),
+        "ai" | "llm" | "pytorch" | "нейросети" | "нейросеть" => ("ai", ""),
+        "inference" | "инференс" | "инференса" => ("ai", "inference"),
+        "finetuning" | "training" | "обучение" | "дообучение" => ("ai", "training"),
+        "embeddings" | "vectors" | "эмбеддинги" | "векторы" => ("ai", "vectors"),
+        "quantization" | "quantized" | "квантизация" | "квантование" => ("ai", "quantization"),
+
+        "photography" | "photographer" | "фотография" | "фотографии" | "фотосъемка" => ("photography", ""),
+        "camera" | "cameras" | "фотоаппарат" | "камеры" | "камера" => ("photography", "camera"),
+        "lens" | "lenses" | "optics" | "объектив" | "объективы" | "объективов" | "оптика" => ("photography", "lens"),
+        "film" | "darkroom" | "пленка" | "пленки" | "пленку" => ("photography", "film"),
+        "lighting" | "flash" | "освещение" | "вспышка" => ("photography", "lighting"),
+        "exposure" | "shutter" | "aperture" | "экспозиция" | "выдержка" | "диафрагма" => ("photography", "exposure"),
+        "portrait" | "portraits" | "portraiture" | "портрет" | "портреты" => ("photography", "portrait"),
+        "astronomy" | "stargazing" | "астрономия" | "астрономии" => ("astronomy", ""),
+        "telescope" | "telescopes" | "телескоп" | "телескопы" | "телескопов" => ("astronomy", "telescope"),
+        "stars" | "stellar" | "constellations" | "звезды" | "созвездия" => ("astronomy", "stars"),
+        "planets" | "exoplanets" | "планеты" | "экзопланеты" => ("astronomy", "planets"),
+        "galaxy" | "galaxies" | "галактики" | "галактика" => ("astronomy", "galaxy"),
+        "gardening" | "garden" | "садоводство" | "сад" | "огород" => ("gardening", ""),
+        "seeds" | "seedlings" | "planting" | "рассада" | "семена" | "посадка" => ("gardening", "planting"),
+        "soil" | "compost" | "fertilizer" | "почва" | "компост" | "удобрения" => ("gardening", "soil"),
+        "harvest" | "harvesting" | "урожай" | "урожая" => ("gardening", "harvest"),
+        "sailing" | "yachting" | "яхтинг" | "парусный" => ("sailing", ""),
+        "offshore" | "океанский" | "океанская" => ("sailing", "offshore"),
+        "sails" | "rigging" | "паруса" | "такелаж" => ("sailing", "rigging"),
+        "car" | "автомобиль" | "авто" | "ev" | "электромобиль" => ("cars", ""),
+        "charging" | "chargers" | "зарядка" | "зарядки" => ("cars", "charging"),
+        "battery" | "batteries" | "аккумулятор" | "батареи" => ("cars", "battery"),
+        "mileage" | "одометр" | "пробег" | "пробегом" => ("cars", "mileage"),
+        "cooking" | "кулинария" | "кулинарии" | "baking" | "выпечка" => ("cooking", ""),
+        "recipes" | "recipe" | "рецепты" | "рецепт" => ("cooking", "recipe"),
+        "dough" | "sourdough" | "тесто" | "закваска" => ("cooking", "dough"),
+        "music" | "музыка" | "музыки" | "guitar" | "гитара" | "piano" | "пианино" => ("music", ""),
+        "chords" | "harmony" | "аккорды" | "гармония" => ("music", "harmony"),
+        "rhythm" | "tempo" | "ритм" | "темп" => ("music", "rhythm"),
+
+        // Cross-domain concepts are useful to learn but never suffice to
+        // infer a topical connection by themselves.
+        "performance" | "speed" | "latency" | "throughput" | "optimization" |
+        "производительность" | "оптимизация" | "задержки" | "скорость" => ("", "performance"),
+        "security" | "safety" | "защита" | "безопасность" => ("", "safety"),
+        "budget" | "prices" | "price" | "cost" | "affordable" | "цена" | "цены" |
+        "стоимость" | "бюджет" | "недорогие" => ("", "pricing"),
+        "beginner" | "beginners" | "basics" | "основы" | "новичков" | "начинающих" => ("", "introductory"),
+        "advanced" | "expert" | "experts" | "продвинутый" | "экспертов" => ("", "advanced"),
+        "celebrity" | "celebrities" | "знаменитости" | "знаменитостей" => ("", "celebrity"),
+        "landscape" | "landscapes" | "пейзаж" | "пейзажи" => ("", "landscape"),
+        _ => ("", ""),
+    }
+}
+
+fn editorial(word: &str) -> &'static str {
+    match word {
+        "guide" | "guides" | "tutorial" | "tutorials" | "walkthrough" | "handbook" | "cookbook" |
+        "руководство" | "инструкция" | "самоучитель" | "гайд" | "урок" | "пошагово" => "guide",
+        "benchmarks" | "benchmark" | "benchmarking" | "бенчмарк" | "бенчмарки" | "замеры" => "benchmark",
+        "vs" | "versus" | "comparison" | "compared" | "comparing" | "сравнение" | "сравниваем" => "comparison",
+        "study" | "research" | "paper" | "experiment" | "исследование" | "эксперимент" => "research",
+        "release" | "released" | "changelog" | "update" | "релиз" | "выпуск" | "обновление" => "release",
+        "opinion" | "editorial" | "essay" | "мнение" | "колонка" | "эссе" => "opinion",
+        "interview" | "interviews" | "conversation" | "интервью" | "беседа" => "interview",
+        "news" | "digest" | "roundup" | "дайджест" | "новости" | "подборка" => "news",
+        "sale" | "discount" | "deals" | "sponsored" | "скидка" | "скидки" | "реклама" | "распродажа" => "promotion",
+        "review" | "reviews" | "обзор" | "обзоры" => "review",
+        _ => "",
+    }
+}
+
+fn publisher(site: &str) -> bool {
+    site.len() <= 80 && site.contains('.') && site.bytes().any(|c| c.is_ascii_lowercase()) &&
+        !matches!(site, "news.ycombinator.com" | "news.google.com" | "auto.drom.ru") &&
+        site.split('.').all(|label| !label.is_empty() && label.len() <= 63 &&
+            !label.starts_with('-') && !label.ends_with('-') &&
+            label.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-'))
+}
+
+fn add<'a>(values: &mut Vec<&'a str>, value: &'a str, limit: usize) {
+    if !value.is_empty() && values.len() < limit && !values.contains(&value) { values.push(value); }
+}
+
+// Each distinct additional facet in a query domain contributes three
+// cold-start points, even when several synonyms name it.
+pub fn describe(query: &str, site: &str, title: &str) -> (Vec<String>, u64) {
+    let mut keys = Vec::new();
+    if query.len() > 400 || title.len() > 1120 { return (keys, 0); }
+    let query = interest::normalize(query).replace('ё', "е");
+    let title = interest::normalize(title).replace('ё', "е");
+    if query.is_empty() || title.is_empty() { return (keys, 0); }
+    let mut domains = Vec::new();
+    let mut requested = Vec::new();
+    let mut previous = "";
+    for word in query.split_whitespace() {
+        if previous == "machine" && word == "learning" { add(&mut domains, "ai", 2); }
+        previous = word;
+        let (domain, facet) = sense(word);
+        add(&mut domains, domain, 2);
+        add(&mut requested, facet, 32);
+    }
+
+    let mut concepts = Vec::new();
+    let mut formats = Vec::new();
+    let mut terms = Vec::new();
+    let mut support = Vec::new();
+    let mut previous = "";
+    for word in title.split_whitespace() {
+        if previous == "q" && word == "a" { add(&mut formats, "interview", 3); }
+        if previous == "how" && word == "to" { add(&mut formats, "guide", 3); }
+        previous = word;
+        if query.split_whitespace().any(|q| q == word) { continue; }
+        let (domain, facet) = sense(word);
+        if !requested.contains(&facet) {
+            add(&mut concepts, facet, 5);
+            if domains.contains(&domain) { add(&mut support, facet, 2); }
+        }
+        let format = editorial(word);
+        add(&mut formats, format, 3);
+        // Keep exact wording only for recognized vocabulary. This separates
+        // e.g. latency from throughput without storing free text or numbers.
+        if !facet.is_empty() || !format.is_empty() { add(&mut terms, word, 4); }
+    }
+
+    // At most 2 domains + 1 host + 8 semantic labels + 8 interactions +
+    // 4 literal terms. Preserve shared features across publishers and topics.
+    for domain in &domains { keys.push(format!("topic:{domain}")); }
+    if publisher(site) { keys.push(format!("site:{site}")); }
+    for format in &formats { keys.push(format!("format:{format}")); }
+    for concept in &concepts { keys.push(format!("concept:{concept}")); }
+    if let Some(domain) = domains.first() {
+        for label in &formats { keys.push(format!("context:{domain}:{label}")); }
+        for label in &concepts { keys.push(format!("context:{domain}:{label}")); }
+    }
+    for word in terms { keys.push(format!("term:{word}")); }
+    (keys, support.len() as u64 * 3)
+}

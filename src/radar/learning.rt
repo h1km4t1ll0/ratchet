@@ -1,0 +1,134 @@
+// Fit one owner's current feedback snapshot. Only the caller decides which
+// results may enter a ranking. No examples or weights survive between fits.
+#[derive(Drop)]
+pub struct Example {
+    pub keys: Vec<String>,
+    pub topic: String,
+    pub up: bool,
+    pub weight: u64,
+}
+
+#[derive(Drop)]
+pub struct Model {
+    vocabulary: Vec<String>,
+    coefficients: Vec<i64>,
+    comparisons: u64,
+    limit: u64,
+}
+
+const SCALE: i64 = 256;
+
+// Keep each feature binary even when a title repeats a word.
+fn indices(vocabulary: &[String], keys: &[String]) -> Vec<usize> {
+    let mut ids = Vec::new();
+    for key in keys.iter().take(24) {
+        if let Ok(index) = vocabulary.binary_search(key) {
+            if !ids.contains(&index) { ids.push(index); }
+        }
+    }
+    ids
+}
+
+impl Model {
+    pub fn pairs(&self) -> u64 { self.comparisons }
+
+    pub fn score(&self, keys: &[String]) -> (u64, u64) {
+        if self.limit == 0 { return (0, 0); }
+        let mut sum = 0;
+        for index in indices(&self.vocabulary, keys) { sum += self.coefficients[index]; }
+        let magnitude = if sum < 0 { -sum } else { sum };
+        let points = (((magnitude + SCALE / 2) / SCALE) as u64).min(self.limit);
+        if sum < 0 { (0, points) } else { (points, 0) }
+    }
+}
+
+#[derive(Drop)]
+struct Pair {
+    difference: Vec<(usize, i64)>,
+    weight: i64,
+}
+
+// d = x(liked) - x(disliked). Shared keys cannot explain a preference.
+fn difference(liked: &[usize], disliked: &[usize]) -> Vec<(usize, i64)> {
+    let mut delta = Vec::new();
+    for id in liked {
+        if !disliked.contains(id) { delta.push((*id, 1)); }
+    }
+    for id in disliked {
+        if !liked.contains(id) { delta.push((*id, -1)); }
+    }
+    delta
+}
+
+// Minimize weighted squared hinge loss on pair margins plus an L2 penalty.
+// Divide each loss by ||d||² so verbose titles do not get larger updates.
+// The sum of incident weights bounds curvature per coordinate for a batch
+// step: (d·v)² / ||d||² <= sum(v[j]² for j in support(d)).
+fn optimize(dimensions: usize, pairs: &[Pair], ridge: i64) -> Vec<i64> {
+    let mut coefficients = vec![0i64; dimensions];
+    let mut mass = vec![0i64; dimensions];
+    for pair in pairs {
+        for (index, _) in &pair.difference { mass[*index] += pair.weight; }
+    }
+    for _ in 0..6 {
+        let mut correction = vec![0i64; dimensions];
+        for pair in pairs {
+            let mut margin = 0;
+            for (index, sign) in &pair.difference { margin += coefficients[*index] * *sign; }
+            let deficit = (16 * SCALE - margin).max(0);
+            let step = pair.weight * deficit / pair.difference.len() as i64;
+            for (index, sign) in &pair.difference { correction[*index] += step * *sign; }
+        }
+        for i in 0..dimensions {
+            let next = (mass[i] * coefficients[i] + correction[i]) / (mass[i] + ridge);
+            coefficients[i] = next.max(-16 * SCALE).min(16 * SCALE);
+        }
+    }
+    coefficients
+}
+
+pub fn fit(rows: &[Example]) -> Model {
+    let mut vocabulary = Vec::new();
+    for row in rows.iter().take(30) {
+        if row.weight == 0 { continue; }
+        for key in row.keys.iter().take(24) {
+            if !key.is_empty() { vocabulary.push(key.clone()); }
+        }
+    }
+    vocabulary.sort();
+    vocabulary.dedup();
+
+    let mut positive = Vec::new();
+    let mut negative = Vec::new();
+    for (i, row) in rows.iter().take(30).enumerate() {
+        if row.weight == 0 { continue; }
+        let ids = indices(&vocabulary, &row.keys);
+        if ids.is_empty() { continue; }
+        if row.up { positive.push((i, ids)); } else { negative.push((i, ids)); }
+    }
+
+    // At most 15 × 15 comparisons, made once before the six passes.
+    let mut pairs = Vec::new();
+    let mut total = 0;
+    for (i, liked) in &positive {
+        for (j, disliked) in &negative {
+            let delta = difference(liked, disliked);
+            if delta.is_empty() { continue; }
+            let up = &rows[*i];
+            let down = &rows[*j];
+            let direct = !up.topic.is_empty() && up.topic == down.topic;
+            let freshness = up.weight.min(down.weight).min(16) as i64;
+            let weight = freshness * if direct { 4 } else { 1 };
+            total += weight;
+            pairs.push(Pair { difference: delta, weight });
+        }
+    }
+
+    // A vote contributes at most one full comparison across its opponents.
+    // Scaling ridge is equivalent to dividing every weight by the larger
+    // class size. A fresh same-topic comparison is worth 64 units.
+    let ridge = 64 * positive.len().max(negative.len()).max(1) as i64;
+    let limit = ((3 * total + ridge / 2) / ridge).min(12) as u64;
+    let coefficients = optimize(vocabulary.len(), &pairs, ridge);
+    Model { vocabulary, coefficients, comparisons: pairs.len() as u64, limit }
+}

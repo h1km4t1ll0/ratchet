@@ -1,0 +1,81 @@
+// Rebuild the diagonal LinUCB statistics from this owner's explicit votes.
+// A fresh vote weighs 16. The same decayed weight updates reward and
+// precision, so old opinions both matter less and leave more uncertainty.
+use super::learning::Example;
+
+const PRIOR: u64 = 16;
+const SCALE: u64 = 65536;
+
+#[derive(Drop)]
+struct Feature {
+    key: String,
+    up: u64,
+    down: u64,
+}
+
+#[derive(Drop)]
+pub struct Bandit { features: Vec<Feature> }
+
+pub fn fit(rows: &[Example]) -> Bandit {
+    let mut features: Vec<Feature> = Vec::new();
+    for row in rows.iter().take(30) {
+        let weight = row.weight.min(16);
+        if weight == 0 { continue; }
+        for (i, key) in row.keys.iter().take(24).enumerate() {
+            if key.is_empty() || row.keys[..i].contains(key) { continue; }
+            let at = match features.iter().position(|f| f.key == *key) {
+                Some(index) => index,
+                None => {
+                    features.push(Feature { key: key.clone(), up: 0, down: 0 });
+                    features.len() - 1
+                }
+            };
+            if row.up { features[at].up += weight; }
+            else { features[at].down += weight; }
+        }
+    }
+    Bandit { features }
+}
+
+// ceil(4 * sqrt(mean prior-normalized inverse precision)). Compare
+// squares directly. Even the largest sum is only 24 * SCALE.
+fn confidence(variance: u64, count: u64) -> u64 {
+    let mut points = 0;
+    while points < 4 && points * points * SCALE * count < 16 * variance {
+        points += 1;
+    }
+    points
+}
+
+impl Bandit {
+    // Average over active binary coordinates so a longer title alone
+    // cannot multiply either score. The caller gates exploration after
+    // admission and can suppress it independently of the signed reward.
+    pub fn estimate(&self, keys: &[String]) -> (u64, u64, u64) {
+        if self.features.is_empty() { return (0, 0, 0); }
+        let mut gain: u64 = 0;
+        let mut cost: u64 = 0;
+        let mut variance = 0;
+        let mut count = 0;
+        for (i, key) in keys.iter().take(24).enumerate() {
+            if key.is_empty() || keys[..i].contains(key) { continue; }
+            count += 1;
+            let (up, down) = match self.features.iter().find(|f| f.key == *key) {
+                Some(f) => (f.up, f.down),
+                None => (0, 0),
+            };
+            // Diagonal A = prior + sum(w*x^2), b = sum(w*x*reward).
+            // Truncate b/A toward zero in Q16, round variance upward.
+            let precision = PRIOR + up + down;
+            gain += SCALE * up.saturating_sub(down) / precision;
+            cost += SCALE * down.saturating_sub(up) / precision;
+            variance += (SCALE * PRIOR + precision - 1) / precision;
+        }
+        if count == 0 { return (0, 0, 0); }
+        // Round the net score once, with half points away from zero.
+        let total = SCALE * count;
+        let up = (6 * gain.saturating_sub(cost) + total / 2) / total;
+        let down = (6 * cost.saturating_sub(gain) + total / 2) / total;
+        (up, down, confidence(variance, count))
+    }
+}

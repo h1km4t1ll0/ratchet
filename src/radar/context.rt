@@ -1,0 +1,83 @@
+// The same owner snapshot is reused on the one permitted retry. Scores
+// never cross a job boundary. No text features are written to receipts.
+use super::{bandit, learning, semantic};
+
+#[derive(Drop)]
+pub struct Context {
+    enabled: bool,
+    votes: u64,
+    model: learning::Model,
+    policy: bandit::Bandit,
+}
+
+#[derive(Drop)]
+pub struct Impact {
+    semantic: u64,
+    pairwise: i64,
+    context: i64,
+    pub explore: u64,
+    votes: u64,
+    pairs: u64,
+}
+
+pub fn fit(enabled: bool, rows: &[learning::Example]) -> Context {
+    let examples = if enabled { rows } else { &[] };
+    Context {
+        enabled,
+        votes: examples.len() as u64,
+        model: learning::fit(examples),
+        policy: bandit::fit(examples),
+    }
+}
+
+impl Context {
+    // Exploration must meet the pre-existing evidence and quality rules
+    // as well as the new confidence and negative-reward checks.
+    pub fn assess(&self, query: &str, site: &str, title: &str, admitted: bool,
+        protected: bool, exploratory: bool, negative: bool) -> Impact {
+        let mut delta = Impact {
+            semantic: 0, pairwise: 0, context: 0, explore: 0, votes: 0, pairs: 0,
+        };
+        if !admitted || protected { return delta; }
+        let (keys, alignment) = semantic::describe(query, site, title);
+        if !negative { delta.semantic = alignment.min(6); }
+        if self.votes == 0 { return delta; }
+        let (up, down) = self.model.score(&keys);
+        let (good, bad, bonus) = self.policy.estimate(&keys);
+        let allowed = gate::ranking::rank_feedback(self.enabled, admitted, protected, self.votes,
+            up.saturating_add(down), good.saturating_add(bad));
+        if allowed {
+            delta.votes = self.votes;
+            delta.pairs = self.model.pairs();
+            // The adaptive pass cannot cancel an explicit negative margin.
+            delta.pairwise = (if negative { 0 } else { up as i64 }) - down as i64;
+            delta.context = (if negative { 0 } else { good as i64 }) - bad as i64;
+        }
+        if gate::ranking::rank_bonus(allowed, exploratory && self.votes >= 2, negative || down > 0 || bad > 0, bonus) {
+            delta.explore = bonus;
+        }
+        delta
+    }
+}
+
+impl Impact {
+    pub fn apply(&self, base: u64) -> u64 {
+        let change = self.pairwise + self.context + (self.semantic + self.explore) as i64;
+        if change < 0 { base.saturating_sub((-change) as u64) }
+        else { base.saturating_add(change as u64) }
+    }
+
+    pub fn explanation(&self) -> String {
+        let mut text = String::new();
+        if self.semantic > 0 { text.push_str(" · Related concepts in the title"); }
+        let learned = self.pairwise + self.context;
+        if learned > 0 { text.push_str(" · Similar to results you rated useful"); }
+        if learned < 0 { text.push_str(" · Lowered by your past ratings"); }
+        text
+    }
+
+    pub fn receipt(&self) -> String {
+        format!("{{\"semantic\":{},\"pairwise\":{},\"context\":{},\"explore\":{},\"votes\":{},\"pairs\":{}}}",
+            self.semantic, self.pairwise, self.context, self.explore, self.votes, self.pairs)
+    }
+}
