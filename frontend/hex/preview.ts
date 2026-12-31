@@ -9,10 +9,11 @@ import { h, button } from '../controls.js'
 // A textarea drops leading LF and normalizes CR. Replay the stored message
 // instead. Only a complete current draft can supply an input and expectation.
 function validToolReview(plan: ToolPlan): plan is ToolPlan & { sample: string } {
-  return typeof plan.token === 'string' && !!plan.token && typeof plan.title === 'string' && !!plan.title.trim() &&
-    proofDigest(plan.proof) && typeof plan.example === 'string' &&
+  return plan.kind === 'tool' && typeof plan.token === 'string' && !!plan.token &&
+    typeof plan.title === 'string' && !!plan.title.trim() && proofDigest(plan.proof) && typeof plan.example === 'string' &&
     typeof plan.sample === 'string' && /\P{White_Space}/u.test(plan.sample) &&
-    typeof plan.script === 'string' && !!plan.script.trim() && !plan.script.includes('\0')
+    typeof plan.script === 'string' && !!plan.script.trim() && !plan.script.includes('\0') &&
+    (!('recovery' in plan || 'recoveryEvidence' in plan) || !!checkedRecovery(plan))
 }
 
 function pendingPlan(messages: Message[], token: string): Plan | ToolPlan | undefined {
@@ -30,6 +31,13 @@ export function pendingExample(messages: Message[], token: string) {
   const plan = pendingPlan(messages, token)
   if (!plan || !('kind' in plan) || plan.kind !== 'tool' || !validToolReview(plan)) return
   return { input: plan.example, expected: plan.sample }
+}
+
+export function pendingCorrection(messages: Message[], token: string) {
+  const plan = pendingPlan(messages, token)
+  if (plan && 'kind' in plan && plan.kind === 'tool' && validToolReview(plan) && plan.recoveryEvidence)
+    return plan.recoveryEvidence.proof
+  return undefined
 }
 
 export function matchesPendingSource(messages: Message[], token: string, script: unknown) {
@@ -64,14 +72,65 @@ function textOperation(plan: ToolPlan) {
   }
 }
 
-function recoveryScore(plan: ToolPlan) {
-  const row = plan.recovery
+// A legacy score can stand alone. Once the server supplies case results,
+// never fall back to a score when the two records disagree.
+function checkedRecovery(plan: ToolPlan) {
+  const { recovery: row, recoveryEvidence: evidence } = plan
   if (!row || !proofDigest(row.prior) || row.prior === plan.proof || row.cases !== 6 || row.after !== row.cases ||
-      !Number.isInteger(row.before) || row.before < 0 || row.before > row.cases - 2) return ''
+      !Number.isInteger(row.before) || row.before < 0 || row.before > row.cases - 2) return
+  const utf8 = new TextEncoder()
+  if (Object.keys(row).length !== 4 || !(checkedUnit(plan) || textOperation(plan)) ||
+      !/^[a-zA-Z0-9_-]{1,64}$/.test(plan.token) || !/^[a-zA-Z0-9_-]{1,32}$/.test(plan.title) ||
+      utf8.encode(plan.example).length > 1024 || utf8.encode(plan.sample).length > 4096 ||
+      plan.local !== undefined || plan.packing !== undefined) return
+  if ('recoveryEvidence' in plan) {
+    if (!evidence || Object.keys(evidence).length !== 6 ||
+        evidence.suite !== 'transform-v1' || evidence.prior !== row.prior || evidence.proof !== plan.proof ||
+        evidence.operation !== (plan.measurement ?? plan.textRule) ||
+        typeof evidence.before !== 'string' || !/^[01]{6}$/.test(evidence.before) ||
+        evidence.before.replaceAll('0', '').length !== row.before || evidence.after !== '111111') return
+  }
+  return row
+}
+
+function recoveryScore(row: NonNullable<ToolPlan['recovery']>) {
+  return `${tr('Before')} ${row.before}/${row.cases} → ${tr('Suggestion')} ${row.after}/${row.cases}`
+}
+
+function legacyRecovery(plan: ToolPlan) {
+  const row = checkedRecovery(plan)
+  if (!row) return ''
   return `<div class="recovery">
     <strong>${tr('Hex reproduced the error and tested a correction.')}</strong>
-    <small>${tr('Test cases')} · ${tr('Before')} ${row.before}/${row.cases} → ${tr('Suggestion')} ${row.after}/${row.cases}</small>
+    <small>${tr('Test cases')} · ${recoveryScore(row)}</small>
     <small>${tr('Review the draft before saving.')}</small>
+  </div>`
+}
+
+export function recoveryDetails(plan: ToolPlan, interactive = false): string {
+  const evidence = plan?.recoveryEvidence
+  if (!evidence || !plan.recovery || !validToolReview(plan)) return ''
+  // The bit order is part of transform-v1 in src/custom/recovery.rt.
+  const cases = [tr('Short text'), tr('Spaces and tabs'), tr('Mixed line endings'),
+    tr('Multilingual text'), tr('Long text with spaces'), tr('Long text with emoji')]
+  const cell = (match: string) => match === '1' ? `<td class="good">${tr('Passed')}</td>`
+    : `<td class="miss">${tr('Did not match')}</td>`
+  const rows = cases.map((label, n) =>
+    `<tr><th scope="row">${label}</th>${cell(evidence.before[n])}${cell(evidence.after[n])}</tr>`).join('')
+  return `<div class="recovery">
+    <strong>${interactive ? tr('Hex reproduced the error and tested a correction.') : h(checkedUnit(plan) || textOperation(plan))}</strong>
+    <small>${recoveryScore(plan.recovery)}</small>
+    <details class="correction"><summary>${tr('Correction evidence')}</summary>
+      <table aria-label="${tr('Correction evidence')}"><thead><tr>
+        <th scope="col">${tr('Test cases')}</th><th scope="col">${tr('Before')}</th>
+        <th scope="col">${tr('Suggestion')}</th></tr></thead><tbody>${rows}</tbody></table>
+      <small>${tr('Each version ran twice per example. These results cover only the six examples shown.')}</small>
+      <dl><dt>${tr('Before')} · SHA-256</dt><dd><code>${evidence.prior}</code></dd>
+        <dt>${tr('Suggestion')} · SHA-256</dt><dd><code>${evidence.proof}</code></dd></dl>
+    </details>
+    ${interactive ? `<small>${tr('Hex checks the correction again when you enable it.')}</small>
+      ${button('recheckTool', 'refresh', tr('Recheck correction'), plan.proof, 'quiet')}
+      <span class="correction-result" role="status"></span>` : ''}
   </div>`
 }
 
@@ -110,12 +169,12 @@ export function toolPlan(plan: ToolPlan, active: boolean) {
       <div class="build-preview tool-example">
         <div><small>${tr('Input')}</small><div class="pre">${sampleText(plan.example)}</div></div>
         <div><small>${tr('Actual output')}${operation ? ' · ' + h(operation) : ''}</small><div class="pre">→ ${sampleText(plan.sample)}</div></div>
-        ${operation ? recoveryScore(plan) : ''}
         ${unit ? `<small class="count-check">${tr('Count checked on empty and multilingual text.')}</small>` : ''}
         <div class="example-actions">
           ${button('replayTool', 'refresh', tr('Run original example'), '', 'quiet')}
           <span role="status"></span>
         </div>
+        ${plan.recoveryEvidence ? recoveryDetails(plan, true) : operation ? legacyRecovery(plan) : ''}
       </div>` : ''}
     <details class="tool-code"><summary>${tr('Code')} · Rattle</summary>${source}</details>
     ${valid ? `<details class="tool-test"><summary>${tr('Try your own input')}</summary>

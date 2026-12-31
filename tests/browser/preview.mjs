@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { base, refusal, messages, exactExample, exactOutput, requests, snippet } from './fixture.mjs'
+import { base, refusal, messages, state, proof, exactExample, exactOutput, requests, snippet } from './fixture.mjs'
 
 export async function checkChatSwitch(page, click) {
   const compose = page.locator('#compose textarea')
@@ -150,6 +150,160 @@ export async function checkFailedCount(page, click) {
   await click('#rail [data-act=new]')
   await page.locator('.suggestions').waitFor()
   console.log('PASS  a disproved count closes the card without replaying the private trial or sending approval')
+  await checkCorrectionReview(page, click)
+}
+
+export async function checkCorrectionReview(page, click) {
+  await page.setViewportSize({ width: 320, height: 720 })
+  const input = page.locator('#compose textarea')
+  await input.fill('Preview a tool')
+  await input.press('Enter')
+  const form = page.locator('#toolPlan')
+  await form.locator('.proof').waitFor()
+  await page.waitForSelector('#compose .send[type=submit]')
+  const sessions = state.sessions
+  const id = sessions[0].id
+  const other = { id: 'alternate-chat', title: 'Unrelated chat' }
+  const token = 'correction-1'
+  const replacement = 'b'.repeat(64)
+  const plan = {
+    kind: 'tool', title: 'measure', token, proof: replacement,
+    example: 'one two', sample: '2', measurement: 'words', outputCheck: 'input',
+    script: 'fn transform(input: &str) -> String { input.split_whitespace().count().to_string() }',
+    recovery: { prior: proof, before: 4, after: 6, cases: 6 },
+    recoveryEvidence: { suite: 'transform-v1', prior: proof, proof: replacement,
+      operation: 'words', before: '101101', after: '111111' },
+  }
+  // A stale executable pin fails validation without consuming the decision token.
+  const stale = 'The correction failed its checks. Nothing was enabled.'
+  let release
+  const held = new Promise(resolve => { release = () => resolve({ data: true }) })
+  const replies = [held, { data: true }, { data: 'true' }, { error: stale }]
+  const decisions = []
+  const reads = []
+  const handle = async route => {
+    const req = route.request().postDataJSON()
+    if (req.op === 'messages') {
+      reads.push(req.id)
+      if (req.id === other.id) return route.fulfill({ json: { data: [null] } })
+    }
+    if (req.op === 'tryTool' && req.token === 'trial') {
+      messages.push({ role: 'error', content: refusal.count, decision: req.token },
+        { role: 'plan', content: JSON.stringify(plan) })
+      return route.fulfill({ json: { error: refusal.count } })
+    }
+    if (req.op !== 'decidePlan' && req.op !== 'tryTool') return route.fallback()
+    decisions.push(req)
+    if (req.decision === 'cancel') {
+      messages.push({ role: 'assistant', content: 'Tool draft discarded.', decision: req.token })
+      return route.fulfill({ json: { data: true } })
+    }
+    return route.fulfill({ json: await replies.shift() ?? { error: 'Unexpected decision' } })
+  }
+  async function history(status) {
+    reads.length = 0
+    await page.evaluate(() => { location.hash = '#/rules' })
+    const chooser = page.locator('form.correction-history')
+    const list = page.locator('.correction-list')
+    await chooser.waitFor()
+    assert.equal(await list.locator('.recovery').count(), 0)
+    assert.deepEqual(reads, [])
+    await chooser.getByRole('combobox').click()
+    await chooser.getByRole('option', { name: sessions[0].title }).click()
+    if (status === 'Pending review') {
+      for (const language of ['ru', 'en']) {
+        await click('#top .language')
+        await click('[data-language=' + language + ']')
+        await page.locator('html[lang=' + language + ']').waitFor()
+        assert.equal(await chooser.getByRole('combobox').innerText(), sessions[0].title)
+        assert.deepEqual(reads, [])
+      }
+    }
+    assert.equal(await chooser.locator('select[name=correctionChat]').inputValue(), id)
+    await chooser.locator('button[type=submit]').click()
+    await list.getByText(status).waitFor()
+    assert.deepEqual(reads, [id])
+    const evidence = list.locator('.recovery')
+    await evidence.locator('summary').click()
+    assert.deepEqual(await evidence.locator('dd code').allTextContents(), [proof, replacement])
+    assert.equal(await list.locator('[data-act=recheckTool], #toolPlan, .primary').count(), 0)
+    assert.ok(await list.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientWidth <= innerWidth))
+    assert.doesNotMatch(await list.innerText(), /private trial|fn transform/)
+  }
+  await page.route(base + '/api', handle)
+  state.sessions = [other, ...sessions]
+  try {
+    await form.locator('.tool-test summary').click()
+    await form.locator('textarea').fill('private trial')
+    await form.locator('[data-act=tryTool]').click()
+    const evidence = form.locator('.recovery')
+    await evidence.getByText('Before 4/6 → Suggestion 6/6').waitFor()
+    await evidence.locator('summary').click()
+    assert.deepEqual(await evidence.locator('dd code').allTextContents(), [proof, replacement])
+    assert.equal(await evidence.locator('tbody tr').count(), 6)
+    assert.equal(await evidence.locator('td.miss').count(), 2)
+    assert.ok(await form.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientWidth <= innerWidth))
+    assert.doesNotMatch(await page.locator('.thread').innerText(), /private trial/)
+    await history('Pending review')
+    await page.locator('.correction-list [data-act=open]').click()
+    await form.waitFor()
+    assert.deepEqual(decisions, [])
+
+    const recheck = form.locator('[data-act=recheckTool]')
+    const result = evidence.locator('[role=status]')
+    const request = { op: 'decidePlan', id, token, decision: 'recheck', proof: replacement }
+    await recheck.evaluate((btn, prior) => { btn.dataset.id = prior }, proof)
+    await recheck.click()
+    assert.deepEqual(decisions, [])
+    await recheck.evaluate((btn, digest) => { btn.dataset.id = digest }, replacement)
+    // The target may change between dispatch and a successful response.
+    const started = page.waitForRequest(r => r.method() === 'POST' && r.postDataJSON().decision === 'recheck')
+    await recheck.click()
+    await started
+    assert.ok(await form.locator('.primary').isDisabled())
+    await recheck.evaluate((btn, prior) => { btn.dataset.id = prior }, proof)
+    release()
+    await form.locator('[data-act=recheckTool]:enabled').waitFor()
+    assert.equal(await result.textContent(), '')
+    await recheck.evaluate((btn, digest) => { btn.dataset.id = digest }, replacement)
+    await recheck.click()
+    await result.getByText('All six checks passed again. Nothing was enabled.').waitFor()
+    assert.deepEqual(decisions, [request, request])
+    assert.ok(await form.locator('.primary').isEnabled())
+
+    await recheck.click()
+    await form.getByText('Ratchet server unavailable').waitFor()
+    assert.equal(await result.textContent(), '')
+    assert.ok(await recheck.isEnabled())
+    await recheck.click()
+    await form.getByText(stale).waitFor()
+    assert.equal(await form.locator('.proof, .recovery').count(), 0)
+    assert.ok(await form.locator('.primary').isDisabled())
+    await form.evaluate(el => el.requestSubmit())
+    await form.locator('[data-act=cancelTool]').click()
+    await form.waitFor({ state: 'detached' })
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await history('Closed')
+    const chooser = page.locator('form.correction-history')
+    await chooser.getByRole('combobox').click()
+    await chooser.getByRole('option', { name: other.title }).click()
+    assert.equal(await chooser.locator('.recovery, [data-act=open]').count(), 0)
+    assert.deepEqual(reads, [id])
+    await chooser.locator('button[type=submit]').click()
+    await chooser.getByText('Ratchet server unavailable').waitFor()
+    assert.deepEqual(reads, [id, other.id])
+    assert.equal(await chooser.locator('.recovery, [data-act=open]').count(), 0)
+    assert.deepEqual(decisions, [request, request, request, request, { op: 'decidePlan', id, token, decision: 'cancel' }])
+  } finally {
+    release()
+    state.sessions = sessions
+    await page.unroute(base + '/api', handle)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    messages.length = 0
+  }
+  await click('#rail [data-act=new]')
+  await page.locator('.suggestions').waitFor()
+  console.log('PASS  Evolution shows pending and closed corrections. Rechecks pin the draft and never approve it.')
 }
 
 export async function checkRejectedPlans(page, click) {

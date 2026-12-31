@@ -1,7 +1,7 @@
 import type { Wait } from './forms.js'
 import { required } from '../dom.js'
 import { tr } from '../i18n.js'
-import { pendingExample, matchesPendingSource } from './preview.js'
+import { pendingCorrection, pendingExample, matchesPendingSource } from './preview.js'
 import type { Workspace } from '../app/workspace.js'
 import { find as $ } from '../dom.js'
 
@@ -16,6 +16,8 @@ export function reviewPlans(app: Workspace, wait: Wait, refresh: () => Promise<v
   const wrongLimit = 'The result did not match the requested rule. Nothing was enabled.'
   const blockedSource = new Set([
     wrongCount, wrongText, wrongLimit,
+    'The correction failed its checks. Nothing was enabled.',
+    'This plan was closed or replaced. Refresh the chat.',
     'Hex could not link the declared helper to the output. Nothing was enabled.',
     'Hex blocked a generated helper without an independent result equation. Nothing was enabled.',
     'Hex could not confirm a different answer on a second input. Nothing was enabled.',
@@ -57,7 +59,7 @@ export function reviewPlans(app: Workspace, wait: Wait, refresh: () => Promise<v
     const token = f.dataset.token
     if (f.dataset.rejected || !token) return
     const key = reviewKey(app.chatId, token)
-    const result = required(replay ? '.tool-example [role=status]' : '.dry-run', f)
+    const result = required(replay ? '.tool-example .example-actions [role=status]' : '.dry-run', f)
     result.textContent = ''
     result.hidden = true
     return wait(f, btn, tr('Executing'), async () => {
@@ -86,15 +88,47 @@ export function reviewPlans(app: Workspace, wait: Wait, refresh: () => Promise<v
     })
   }
 
+  async function recheck(btn: HTMLButtonElement) {
+    const f = btn.form
+    const token = f?.dataset.token
+    const proof = btn.dataset.id
+    const id = app.chatId
+    if (!f || !token || !proof || app.pending || f.dataset.rejected || f.ariaBusy === 'true') return
+    const key = reviewKey(id, token)
+    const current = () => app.user.role === 'admin' && app.page === 'chat' && f.isConnected &&
+      btn.form === f && btn.dataset.id === proof && !f.dataset.rejected &&
+      key === reviewKey(app.chatId, f.dataset.token || '') && proof === pendingCorrection(app.messages, token)
+    if (!current()) return
+    const result = required('.correction-result', f)
+    result.textContent = ''
+    return wait(f, btn, tr('Executing'), async () => {
+      // Never include the manual trial, source or score. A successful
+      // replay leaves the plan pending and grants no future approval.
+      if (await api('decidePlan', { id, token, decision: 'recheck', proof }) !== true)
+        throw Error(tr('Ratchet server unavailable'))
+      if (current()) result.textContent = tr('All six checks passed again. Nothing was enabled.')
+    }).finally(showRejectedPlan)
+  }
+
+  function repaint() {
+    showRejectedPlan()
+    const btn = $<HTMLButtonElement>('#toolPlan [data-act=recheckTool]')
+    if (btn) btn.onclick = event => {
+      event.stopPropagation()
+      void recheck(btn)
+    }
+  }
+
   async function decidePlan(f: HTMLFormElement | null, decision: string, data = {}) {
     if (!f || app.pending || (decision === 'save' && f.dataset.rejected)) return
     const chatId = app.chatId
     return wait(f, required<HTMLButtonElement>('.primary', f), tr('Saving'), async () => {
+      f.querySelector('.correction-result')?.replaceChildren()
       await api('decidePlan', { ...data, id: chatId, token: f.dataset.token, decision })
       if (app.chatId === chatId && app.page === 'chat') {
         await refresh()
       }
     }).finally(showRejectedPlan)
   }
-  return { reject, trial, decide: decidePlan, repaint: showRejectedPlan }
+  return { reject, trial, decide: decidePlan, repaint }
 }

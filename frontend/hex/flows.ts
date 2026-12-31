@@ -8,7 +8,7 @@ import { tr } from '../i18n.js'
 import { h, button } from '../controls.js'
 import { offset, zone, runDate, frequency } from './calendar.js'
 import { scheduleTime } from './schedule-time.js'
-import { examples, heading, requestForm, planCard } from './plans.js'
+import { examples, heading, requestForm, planCard, correctionHistory } from './plans.js'
 
 interface FlowOptions extends Context {
   messages: () => Message[]
@@ -184,6 +184,25 @@ export function flows(options: FlowOptions) {
   async function submit(f: HTMLFormElement, data: Record<string, string>) {
     if (f.classList.contains('comparing')) return
     const btn = required<HTMLButtonElement>('.primary', f)
+    if (f.classList.contains('correction-history')) {
+      const picker = required<HTMLSelectElement>('[name=correctionChat]', f)
+      const list = required('.correction-list', f)
+      const id = picker.value
+      if (!id || !state().sessions.some(chat => chat.id === id) || !active(f) || f.ariaBusy === 'true') return
+      list.replaceChildren()
+      picker.onchange = () => {
+        list.replaceChildren()
+        required('.hex-error', f).textContent = ''
+      }
+      picker.disabled = true
+      return wait(f, btn, tr('Loading…'), async () => {
+        const rows = await api('messages', { id })
+        if (!active(f) || picker.value !== id || !state().sessions.some(chat => chat.id === id)) return
+        if (!Array.isArray(rows) || rows.some(row => typeof row?.role !== 'string'))
+          throw Error(tr('Ratchet server unavailable'))
+        list.innerHTML = correctionHistory(rows, id)
+      }).finally(() => { picker.disabled = false })
+    }
     if (f.classList.contains('code-check')) return editor.inspect(btn, false)
     return wait(
       f,

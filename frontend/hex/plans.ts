@@ -1,6 +1,7 @@
 import { reportSource, runQuantity } from './local-reports.js'
 import { proofBadge } from './proof.js'
-import type { State, Plan, Job, Review, Message, RunReceipt, RunReport } from '../types.js'
+import { recoveryDetails } from './preview.js'
+import type { State, Plan, ToolPlan, Job, Review, Message, RunReceipt, RunReport } from '../types.js'
 import { frequency, offset, zone, runDate } from './calendar.js'
 import { dayPicker, presetNames } from './schedule-time.js'
 import { tr, localized } from '../i18n.js'
@@ -106,6 +107,47 @@ function schedules(s: State) {
      : ''
  }`
 }
+function corrections(s: State) {
+  // On a language redraw the visual picker is built before form values
+  // are restored. Keep its caption and the requested chat in sync.
+  const selected = globalThis.document?.querySelector<HTMLSelectElement>('.correction-picker select')?.value
+  const options = (s.sessions || []).map(chat =>
+    `<option value="${h(chat.id)}"${selected === chat.id ? ' selected' : ''}>${h(chat.title || chat.id)}</option>`).join('')
+  return `<section class="hex-rules tool-corrections">
+    <div class="row"><h2 class="grow">${tr('Tool corrections')}</h2>${button('insert', 'plus', tr('Create tool'), 'tool', 'quiet')}</div>
+    ${options ? `<form class="hex-panel correction-history">
+      <p>${tr('Select a chat to review corrections in its last 256 messages.')}</p>
+      <div class="correction-picker">
+        <select name="correctionChat" aria-label="${tr('Recent chats')}">${options}</select>
+        <button type="submit" class="primary">${tr('View result')}</button>
+      </div>
+      <div class="hex-error" role="alert"></div>
+      <div class="correction-list" aria-live="polite"></div>
+    </form>` : `<small>${tr('No chats yet.')}</small>`}
+  </section>`
+}
+
+// A decision closes a proposal. It cannot tell us whether its executable
+// is still installed today. Keep all actions in the original chat.
+export function correctionHistory(messages: Message[], id: string) {
+  const rows = messages.slice(-256)
+  const latest = rows.findLastIndex(row => row.role === 'plan' || row.decision)
+  const cards: string[] = []
+  for (let n = rows.length - 1; n >= 0; n--) {
+    const row = rows[n]
+    if (row.role !== 'plan' || row.decision || typeof row.content !== 'string') continue
+    let plan: ToolPlan
+    try { plan = JSON.parse(row.content) } catch { continue }
+    const detail = recoveryDetails(plan)
+    if (!detail) continue
+    cards.push(`<article><div class="row"><strong class="grow">/use ${h(plan.title)}</strong>
+      <small>${n === latest ? tr('Pending review') : tr('Closed')}</small></div>
+      ${row.time ? `<small>${date(row.time)}</small>` : ''}${detail}</article>`)
+  }
+  return (cards.join('') || `<p>${tr('No correction evidence in these messages.')}</p>`) +
+    button('open', 'chat', tr('Open chat'), id, 'quiet')
+}
+
 export function workflow(s: State, k: string) {
   return `<div class="scroll"><div class="flow">
  ${
@@ -114,7 +156,8 @@ export function workflow(s: State, k: string) {
      : `<h1>${heading(k)}</h1>
  <p>${tr('Describe your preference in your own words. Hex will show a sample response, and you decide whether to save the rule.')}</p>
  ${requestForm('evolve', '', !!s.policy)}
- ${s.policy || s.previous ? `<section class="hex-rules"><div class="row"><h2 class="grow">${tr('Hex rules')}</h2>${ib('rules', 'edit', tr('Edit rules'))}</div><div class="pre">${h(s.policy || tr('Base instruction'))}</div>${s.previous ? button('rollback', 'history', tr('Revert to previous version'), '', 'quiet') : ''}</section>` : ''}`
+ ${s.policy || s.previous ? `<section class="hex-rules"><div class="row"><h2 class="grow">${tr('Hex rules')}</h2>${ib('rules', 'edit', tr('Edit rules'))}</div><div class="pre">${h(s.policy || tr('Base instruction'))}</div>${s.previous ? button('rollback', 'history', tr('Revert to previous version'), '', 'quiet') : ''}</section>` : ''}
+ ${corrections(s)}`
  }
  </div></div>`
 }

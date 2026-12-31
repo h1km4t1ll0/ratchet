@@ -297,3 +297,76 @@
   .hex-roles [data-state=working] .hex-node { animation: phase-glow 2.8s ease-in-out infinite }
   #hexViewer [aria-expanded] > svg { transition: transform .18s ease-out }
 }
+
+/* The same comparison is read-only in Evolution and actionable in chat. */
+.recovery {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+.tool-example .recovery { padding-top: 12px; border-top: 1px solid var(--line) }
+.recovery > small:first-of-type { color: #b6d9fc; font-size: 13px }
+.recovery details.correction {
+  border: 0;
+  background: none;
+  padding: 0;
+  margin: 0;
+}
+.recovery .correction summary { padding-block: 8px; color: var(--ink); font-weight: 550 }
+.correction table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+.correction th, .correction td {
+  border-bottom: 1px solid var(--line);
+  padding: 7px 3px;
+  text-align: start;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+.correction thead th { color: var(--dim); font-size: 12px }
+.correction th:first-child { width: 40%; padding-inline-start: 0 }
+.correction tbody th { color: var(--ink); font-weight: 450 }
+.correction .miss { color: #ffba97 }
+.correction dl {
+  margin: 10px 0;
+  padding: 9px;
+  background: #ffffff06;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.correction dd { margin: 0 }
+.correction dt + dd + dt { margin-top: 6px }
+.correction code { font-size: 12px; color: var(--dim); white-space: normal }
+.recovery .quiet { color: #abd4f9; padding-inline: 0; justify-self: start }
+.recovery .quiet .clip { white-space: normal; text-align: start; overflow-wrap: anywhere }
+.recovery .correction-result { font-size: 13px }
+
+.tool-corrections .row { flex-wrap: wrap; gap: 6px 12px }
+.tool-corrections .quiet { padding-inline: 0; color: #abd4f9 }
+.correction-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+.correction-picker .choice-field { min-width: 0 }
+.correction-list article {
+  margin-block: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.correction-list .recovery { margin-top: 8px; font-size: 14px }
+.correction-list > .quiet { margin-top: 4px }
+@media (max-width: 480px) {
+  .correction-picker { grid-template-columns: minmax(0, 1fr) }
+  .correction th:first-child { width: 39% }
+  .correction thead th:last-child { width: 34%; padding-inline-end: 0 }
+}

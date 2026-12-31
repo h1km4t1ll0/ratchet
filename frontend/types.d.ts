@@ -263,6 +263,14 @@ export interface ToolPlan extends Review {
   measurement?: 'bytes' | 'scalars' | 'words' | 'lines' | 'blank' | 'nonblank'
   textRule?: 'upper' | 'trim' | 'spaces'
   recovery?: { prior: string; cases: number; before: number; after: number }
+  recoveryEvidence?: {
+    suite: 'transform-v1'
+    prior: string
+    proof: string
+    operation: string
+    before: string
+    after: string
+  }
   title: string
   token: string
   script: string

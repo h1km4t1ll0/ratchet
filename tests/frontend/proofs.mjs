@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { markdown } from '../../web/chat/markdown.js'
 import { proofBadge, proofError, alternateExample, exampleGuide, repairExamples, repairComparison } from '../../web/hex/proof.js'
-import { reviewResult } from '../../web/hex/plans.js'
-import { packingBreakdown, pendingExample, matchesPendingSource } from '../../web/hex/preview.js'
+import { correctionHistory, reviewResult, workflow } from '../../web/hex/plans.js'
+import { packingBreakdown, pendingExample, matchesPendingSource, recoveryDetails } from '../../web/hex/preview.js'
 import { proof, render, tool, plan } from './fixture.mjs'
 
 test('only admins can open a complete Rattle code block for inspection', () => {
@@ -53,11 +53,112 @@ test('a recovery score requires two executable identities and repeated gains und
   for (const change of [{ before: 5 }, { before: '3' }, { before: -1 }, { cases: 12 }, { after: 5 },
     { prior: proof }, { prior: 'wrong' }]) {
     assert.doesNotMatch(card({ recovery: { ...recovery, ...change } }), /Suggestion 6\/6|class="recovery"/)
+    assert.match(card({ recovery: { ...recovery, ...change } }), /data-rejected="true".*class="primary" disabled/s)
   }
   for (const change of [{ proof: 'bad' }, { outputCheck: 'report' }, { measurement: 'words' },
     { textRule: 'constructor' }, { textRule: '<svg>' }, { textRule: ['upper'] }])
     assert.doesNotMatch(card(change), /class="recovery"|<svg>/)
   assert.doesNotMatch(render([plan(checked), { decision: checked.token }]), /class="recovery"/)
+})
+
+const prior = '1'.repeat(64)
+const recovery = { prior, cases: 6, before: 4, after: 6 }
+const evidence = { suite: 'transform-v1', prior, proof, operation: 'upper', before: '111100', after: '111111' }
+const correction = { ...tool, proof, recovery, textRule: 'upper', outputCheck: 'input', recoveryEvidence: evidence }
+
+test('a correction compares both versions in suite order, with actions only on the current draft', () => {
+  const view = recoveryDetails(correction)
+  assert.match(view, /Uppercase.*Before 4\/6.*Suggestion 6\/6.*Correction evidence/s)
+  assert.match(view, /Each version ran twice per example. These results cover only the six examples shown./)
+  assert.ok(view.includes(prior) && view.includes(proof))
+  assert.doesNotMatch(view, /data-act=|role="status"|build-ok|<script>|textarea|enable it/)
+  const rows = [...view.matchAll(/<th scope="row">([^<]+)<\/th><td[^>]*>([^<]+)<\/td><td[^>]*>([^<]+)<\/td>/g)]
+  assert.deepEqual(rows.map(row => row.slice(1)), [
+    ['Short text', 'Passed', 'Passed'],
+    ['Spaces and tabs', 'Passed', 'Passed'],
+    ['Mixed line endings', 'Passed', 'Passed'],
+    ['Multilingual text', 'Passed', 'Passed'],
+    ['Long text with spaces', 'Did not match', 'Passed'],
+    ['Long text with emoji', 'Did not match', 'Passed'],
+  ])
+  const message = plan(correction)
+  const html = render([message])
+  assert.match(html, /build-preview.*class="recovery".*<table aria-label="Correction evidence">.*Hex checks the correction again when you enable it./s)
+  assert.ok(html.includes('data-act="recheckTool" data-id="' + proof + '"'))
+  assert.match(html, /Recheck correction<\/span><\/button>\s*<span class="correction-result" role="status"><\/span>/)
+  assert.doesNotMatch(html, /data-rejected|class="primary" disabled/)
+  for (const hidden of [render([message], false), render([message, { decision: tool.token }]), render([message, plan(tool)])])
+    assert.doesNotMatch(hidden, /recheckTool|Correction evidence|class="recovery"/)
+  const legacy = { ...tool, proof, recovery, textRule: 'upper', outputCheck: 'input' }
+  assert.equal(recoveryDetails(legacy), '')
+  assert.equal(recoveryDetails({ ...tool, proof }), '')
+  const old = render([plan(legacy)])
+  assert.match(old, /Before 4\/6.*Suggestion 6\/6/)
+  assert.doesNotMatch(old, /Correction evidence|recheckTool|data-rejected/)
+})
+
+test('corrections support all nine reviewed operations and noncontiguous failures', () => {
+  const units = ['bytes', 'scalars', 'words', 'lines', 'blank', 'nonblank']
+  for (const operation of [...units, 'upper', 'trim', 'spaces']) {
+    const field = units.includes(operation) ? { measurement: operation, textRule: undefined, sample: '0' } : { textRule: operation }
+    const reviewed = { ...correction, ...field, recoveryEvidence: { ...evidence, operation, before: '010111' } }
+    const detail = recoveryDetails(reviewed)
+    assert.match(detail, /Short text.*Did not match.*Spaces and tabs.*Passed.*Mixed line endings.*Did not match/s)
+    assert.match(render([plan(reviewed)]), /data-act="recheckTool"/)
+  }
+  assert.match(recoveryDetails({ ...correction, recovery: { ...recovery, before: 0 },
+    recoveryEvidence: { ...evidence, before: '000000' } }), /Before 0\/6/)
+})
+
+test('Evolution reads only complete proposal evidence from the selected chat window', () => {
+  const state = { sessions: [{ id: 'notes', title: '<img>' }] }
+  const start = workflow(state, 'evolve')
+  assert.match(start, /Tool corrections.*value="notes">&lt;img&gt;/s)
+  assert.doesNotMatch(start, /<img>|data-act="open"/)
+  const ordinary = { role: 'assistant', content: JSON.stringify(correction) }
+  const first = plan({ ...correction, title: 'first', token: 'one' })
+  const latest = plan({ ...correction, title: 'latest', token: 'two' })
+  const closed = { role: 'assistant', decision: 'one', content: 'Saved' }
+  const history = rows => correctionHistory(rows, 'notes')
+  const result = history([first, closed, latest, ordinary])
+  assert.match(result, /latest.*Pending review.*first.*Closed.*data-act="open" data-id="notes"/s)
+  assert.doesNotMatch(result, /recheckTool|decidePlan|tryTool|Verified by Rattle|textarea|<script>/)
+  assert.doesNotMatch(history([first, closed]), /Pending review/)
+  assert.doesNotMatch(history([first, plan(tool)]), /Pending review/)
+  for (const invalid of [[ordinary], [plan(null)], [{ role: 'plan', content: '{' }],
+    [plan({ ...correction, recoveryEvidence: undefined })], [first, ...Array(256).fill(ordinary)]])
+    assert.match(history(invalid), /No correction evidence in these messages/)
+  assert.match(history([first, ...Array(255).fill(ordinary)]), /Pending review/)
+})
+
+test('a broken correction cannot fall back to a legacy score, replay or approval', () => {
+  const changes = [
+    { suite: 'other' }, { suite: ['transform-v1'] }, { prior: proof }, { proof: prior }, { operation: 'trim' },
+    { operation: ['upper'] }, { before: ['111100'] }, { before: 111100 }, { before: '11110' }, { before: '101111' },
+    { before: '10111x' }, { before: '1111000' }, { before: '111100\n' }, { after: 111111 }, { after: '110111' },
+    { after: ['111111'] }, { after: '111111\n' }, { extra: '<img>' },
+  ].map(change => ({ recoveryEvidence: { ...evidence, ...change } }))
+  for (const change of [...changes, { recoveryEvidence: null }, { recoveryEvidence: false }, { recoveryEvidence: [] },
+    { recovery: null }, { recovery: { ...recovery, after: 5 } }, { recovery: { ...recovery, before: '4' } },
+    { recovery: { ...recovery, cases: 7 } }, { recovery: { ...recovery, before: 5 }, recoveryEvidence: { ...evidence, before: '111110' } },
+    { proof: prior, recoveryEvidence: { ...evidence, proof: prior } },
+    { proof: '<img>', recoveryEvidence: { ...evidence, proof: '<img>' } },
+    { recovery: { ...recovery, prior: 'bad' }, recoveryEvidence: { ...evidence, prior: 'bad' } },
+    { textRule: 'constructor', recoveryEvidence: { ...evidence, operation: 'constructor' } },
+    { textRule: undefined, measurement: 'words', recoveryEvidence: { ...evidence, operation: 'words' } },
+    { measurement: 'words' }, { outputCheck: 'report' }, { local: true }, { packing: {} }, { token: ' ' },
+    { title: '' }, { sample: ' ' }, { example: null }, { script: '' },
+    { example: '🧪'.repeat(257) }, { sample: '🧪'.repeat(1025) }]) {
+    const draft = { ...correction, ...change }
+    assert.equal(recoveryDetails(draft), '')
+    assert.equal(recoveryDetails(draft, true), '')
+    const message = plan(draft)
+    const html = render([message])
+    assert.equal(pendingExample([message], draft.token), undefined)
+    assert.match(html, /data-rejected="true".*data-act="cancelTool".*class="primary" disabled/s)
+    assert.doesNotMatch(html, /recheckTool|build-preview|build-ok|replayTool|tryTool|Suggestion 6\/6|<img>/)
+  }
+  assert.equal(recoveryDetails({ ...correction, kind: 'schedule' }), '')
 })
 
 test('proof errors distinguish open goals, timeouts and untrusted plain messages', () => {
