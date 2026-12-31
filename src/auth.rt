@@ -22,6 +22,9 @@ pub fn route(raw: &str, ticket: &str, out: &mut http::Live) -> Res<(String, Stri
     let request = json::parse(raw)?;
     let op = request.field("op")?;
     let empty = String::new();
+    if matches!(op, "radarHistory" | "radarFollow") {
+        return Ok((empty, crate::radar::history::review(ticket, &request)?));
+    }
     if op == "personal" {
         // Account preferences never go through the shared workspace dispatcher.
         return Ok((empty, crate::personal::account(ticket, raw)?));

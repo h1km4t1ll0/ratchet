@@ -39,9 +39,21 @@ export interface RadarItem {
   seen: boolean
   checked: number
 }
+export interface RadarSuggestion {
+  event: string
+  chat: string
+  topic: string
+  query: string
+  source: string
+}
+export interface RadarHistory {
+  items: RadarSuggestion[]
+  cursor: string
+}
 export interface Radar {
   enabled: boolean
   webAvailable?: boolean
+  historyAvailable?: boolean
   scout?: boolean
   hour?: number
   zone?: string
@@ -295,6 +307,8 @@ export interface Results {
   members: Members
   personal: PersonalSuggestions
   radar: Radar
+  radarHistory: RadarHistory
+  radarFollow: Radar
   stats: Stats
   state: State
   messages: Message[]

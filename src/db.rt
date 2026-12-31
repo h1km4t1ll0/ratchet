@@ -4,7 +4,7 @@ use crate::json::quote as q;
 
 #[unconfined]
 pub fn rpc(op: &str, key: &str, value: &str) -> Res<String> {
-    let ns = if matches!(op, "auth" | "tenants" | "health" | "radar-add" | "radar-hint" | "radar-due" | "radar-check" | "radar-finish") {
+    let ns = if matches!(op, "auth" | "tenants" | "health" | "radar-history" | "radar-add" | "radar-hint" | "radar-due" | "radar-check" | "radar-finish") {
         crate::scope::base()
     } else { crate::scope::namespace()? };
 

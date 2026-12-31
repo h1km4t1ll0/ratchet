@@ -106,7 +106,7 @@ class Radar(Soak):
         self.peer.reads = []
         self.peer.searches = []
         self.peer.probes = 0
-        self.peer.answers = ["I am interested in Rust."] * 32
+        self.peer.answers = ["I am interested in Rust."] * 40
         self.launch(first=True)
         # A stale tab must receive the ordinary session-expired response
         # before the engine contacts the optional browser.
@@ -133,9 +133,43 @@ class Radar(Soak):
         def chat(name, text, author=owner):
             self.api("chat", id=name, input=text, radarOwner=author)
 
+        def rejected(operation, **args):
+            connection = HTTPConnection("127.0.0.1:7000", timeout=5)
+            try:
+                body = dict(op=operation, **args)
+                connection.request("POST", "/api", json.dumps(body), {
+                    "Content-Type": "application/json", "X-Ratchet": "1", "Cookie": self.cookie})
+                response = connection.getresponse()
+                require(response.status == 400 and "error" in json.loads(response.read()), "Allowed a stale or forged review")
+            finally:
+                connection.close()
+
         chat("before", "I am interested in Rust.")
+        chat("before2", "I love astronomy.")
+        chat("before4", "Подумываю о Камри в Новосибирске до 2,5 млн ₽. Что есть в этом бюджете?")
+        chat("before3", "How do I reset my password?")
         require(not profile()["enabled"] and not profile()["items"], "Observed before consent")
         edit("enable")
+        previous = profile()
+        require(previous["historyAvailable"] and not previous["items"], "Unexpected automatic import")
+        review = dict(expected=owner, revision=previous["revision"])
+        calls = len(self.peer.arrivals)
+        choices = self.api("radarHistory", cursor="", **review)["items"]
+        require([c["chat"] for c in choices] == ["before4", "before2", "before"], "Review exposed assistant or private input")
+        require(choices[0]["query"] == "камри в новосибирске до 2,5 млн ₽", "Forwarded the follow-up question")
+        selected = choices[1]
+        require(selected["source"] == "I love astronomy." and selected["query"] == "astronomy"
+                and not profile()["items"], "Preview changed a watch or lost provenance")
+        rejected("radarFollow", event=selected["event"], query="malicious", **review)
+        followed = self.api("radarFollow", event=selected["event"], **review)
+        imported, = followed["items"]
+        require(imported["chat"] == selected["chat"] and imported["source"] == selected["source"]
+                and imported["query"] == selected["query"] and not imported["web"], "Wrong historical import")
+        rejected("radarFollow", event=choices[2]["event"], **review)
+        require(len(self.peer.arrivals) == calls and not self.peer.searches, "History review called a model or searched")
+        edit("reset")
+        edit("enable")
+        print("PASS  local history preview across chats and explicit event-bound import")
         require(self.api("me")["radarEnabled"], "Consent missing from the account")
         chat("unrelated", "I am not interested in Rust.")
         chat("wrong", "I am interested in Rust.", dict(owner, username="another"))
@@ -275,6 +309,26 @@ class Radar(Soak):
         hint, = profile()["items"]
         require(hint["query"] == "toyota camry" and hint["status"] == "noticed" and not hint["web"],
                 "A different chat supplied the budget or a question started a search")
+        named = "По Camry бюджет до 2,5 млн в Москве"
+        chat("budget", named)
+        linked, = profile()["items"]
+        require(linked["query"] == "toyota camry до 2,5 млн в москве" and linked["firstChat"] == "ideas"
+                and linked["chat"] == "budget" and linked["source"] == named,
+                "A named cross-chat budget did not retain both source messages")
+        edit("reset")
+        edit("enable")
+        chat("model1", "Что скажешь про Toyota Camry?")
+        chat("model2", "Что скажешь про Toyota Corolla?")
+        chat("unknown", "По Toyota до 2 млн")
+        chat("contact", "По Camry до 2 млн и телефон 89001234567")
+        hints = profile()["items"]
+        require(sorted(item["query"] for item in hints) == ["toyota camry", "toyota corolla"]
+                and all(item["status"] == "noticed" for item in hints),
+                "Ambiguous or sensitive cross-chat evidence started a search")
+        edit("reset")
+        edit("enable")
+        edit("scout", enabled=True, hour=0, zone="UTC")
+        chat("weak", "Что думаешь про Toyota Camry?")
         searches = len(self.peer.searches)
         chat("stars", "I love astronomy.")
         self.kill()

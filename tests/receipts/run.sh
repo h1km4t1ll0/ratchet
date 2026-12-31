@@ -52,7 +52,8 @@ docker exec -i "$database" psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < "$re
 echo 'PASS  personal feedback isolation, consent, replay checks and erasure'
 docker exec -i "$database" psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < "$repo/tests/radar.sql"
 docker exec -i "$database" psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < "$repo/tests/scout.sql"
-echo 'PASS  Radar privacy, provenance and delivery'
+docker exec -i "$database" psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < "$repo/tests/history.sql"
+echo 'PASS  Radar privacy, provenance, history import and delivery'
 echo 'PASS  task revisions, atomic claims, competing receipts, stale clocks, namespace isolation and chat deletion'
 docker compose run --name "$ns-runner" -d --no-deps runner >/dev/null
 sh "$repo/tests/launch-engine.sh" "$ns" -p 127.0.0.1::7000 >/dev/null

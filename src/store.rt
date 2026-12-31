@@ -165,6 +165,15 @@ pub fn local_question(session: &str, text: &str) -> Res<()> {
     crate::db::append(&file, &row)
 }
 
+// Keep device, schedule and other action prompts out of historical
+// interest reviews without changing their role in normal chat history.
+#[unconfined]
+pub fn action_question(session: &str, text: &str, time: u64) -> Res<()> {
+    let file = format!("sessions/{}", name(session)?);
+    let row = format!("{{\"time\":{time},\"role\":\"user\",\"content\":{},\"intent\":true}}", json::quote(text));
+    crate::db::append(&file, &row)
+}
+
 #[derive(Drop)]
 struct Turn {
     question: String,

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { checkRadarHistory } from './radar-history.mjs'
 import { base, checkpoint, requests } from './fixture.mjs'
 
 // Only Radar responses are scripted. Rendering a finding must never post it
@@ -253,6 +254,7 @@ export async function checkRadar(page) {
     assert.deepEqual(calls.slice(-2).map(r => r.action), ['vote', 'read'])
     // One opt-in covers future topics, including an empty Radar. Opening
     // or cancelling the editor never sends the displayed search terms.
+    assert.equal(await button('history').count(), 0, 'Legacy profiles have no history review')
     assert.equal(await button('scout').count(), 0, 'Legacy profiles have no automatic search')
     await close()
     const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
@@ -401,6 +403,7 @@ export async function checkRadar(page) {
     await checkpoint(page)
     await page.reload()
     await trigger.waitFor()
+    await checkRadarHistory(page)
     console.log('PASS  Radar shows private evidence and safe links, preserves chat drafts and rejects stale results')
   } finally {
     release?.()

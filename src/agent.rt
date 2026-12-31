@@ -81,7 +81,11 @@ impl Run {
         let mut repeated = false;
         if publish {
             out.turn = crate::now_ms();
-            store::log_at(&self.session, "user", prompt, out.turn)?;
+            if report || !device.is_empty() {
+                store::action_question(&self.session, prompt, out.turn)?;
+            } else {
+                store::log_at(&self.session, "user", prompt, out.turn)?;
+            }
         }
         let mut screen=String::new();
         let mut table = false;

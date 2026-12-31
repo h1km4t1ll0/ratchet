@@ -104,14 +104,14 @@ fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Val
     }
     if options.field("intent").unwrap_or("")=="schedule" || prompt.starts_with("/cron ") {
         if !writable{return Err("Insufficient permissions".to_string());}
-        store::log(id,"user",prompt)?;
+        store::action_question(id, prompt, crate::now_ms())?;
         let result=crate::plans::draft(id,prompt.strip_prefix("/cron ").unwrap_or(prompt),shift,options.field("revision").unwrap_or(""));
         if let Err(e)=&result {store::log(id,"error",e)?;}
         return result;
     }
     if prompt=="/links" || options.field("intent").unwrap_or("")=="links" {
         if !crate::scope::admin(){return Err("Insufficient permissions".to_string());}
-        store::log(id,"user",prompt)?;
+        store::action_question(id, prompt, crate::now_ms())?;
         let text=crate::plans::links(prompt)?;
         store::log(id,"assistant",&text)?;
         return Ok(text);
@@ -130,7 +130,7 @@ fn chat_options(id: &str, prompt: &str, access: &str, effort: &str, options:&Val
         let folder=crate::project::root();
         if folder.is_empty(){return Err("No project root is connected to this account.".to_string());}
         let target=prompt.strip_prefix("/organize ").unwrap_or(&folder);
-        store::log(id,"user",prompt)?;
+        store::action_question(id, prompt, crate::now_ms())?;
         let result=if project_intent=="outside" {
             Err(format!("That folder is not connected. The available project root is {folder}. No other folder was checked."))
         }else{crate::project::run(target,project_intent=="organize",access)};

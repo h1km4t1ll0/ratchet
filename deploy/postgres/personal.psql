@@ -61,7 +61,8 @@ END $$;
 REVOKE ALL ON FUNCTION ratchet_private.personal(ratchet_private.accounts,bytea,jsonb) FROM PUBLIC;
 
 -- Radar has separate consent from prompt ranking. Only ordinary messages
--- sent after opt-in can create a watch. Removing its chat erases its source.
+-- sent after opt-in or explicitly selected by the owner create a watch.
+-- Removing either source chat also erases its watch and ratings.
 ALTER TABLE ratchet_private.accounts
   ADD COLUMN IF NOT EXISTS radar_enabled boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS radar_revision uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -169,14 +170,102 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $$
 $$;
 REVOKE ALL ON FUNCTION ratchet_private.radar_label(jsonb,int) FROM PUBLIC;
 
+-- Follow the account-then-session lock order and recheck revocation
+-- after waiting. The expected owner is an assertion, never a selector.
+CREATE OR REPLACE FUNCTION ratchet_private.radar_holder(ns text,ticket text,expected jsonb)
+RETURNS ratchet_private.accounts LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE
+  holder accounts%ROWTYPE;
+  session_hash bytea := public.digest(ticket,'sha256');
+  valid_until timestamptz;
+BEGIN
+  SELECT a.* INTO holder FROM accounts a JOIN sessions s USING(installation,tenant,username)
+    WHERE s.hash=session_hash AND s.installation=ns FOR UPDATE OF a;
+  IF NOT FOUND OR expected IS DISTINCT FROM
+      jsonb_build_object('tenant',holder.tenant,'username',holder.username) THEN RETURN NULL; END IF;
+  SELECT expires INTO valid_until FROM sessions WHERE hash=session_hash AND installation=ns
+    AND tenant=holder.tenant AND username=holder.username FOR SHARE;
+  IF NOT FOUND OR valid_until<=clock_timestamp() THEN RETURN NULL; END IF;
+  RETURN holder;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.radar_holder(text,text,jsonb) FROM PUBLIC;
+
+-- Only ordinary user messages are eligible. No flags, tool arguments,
+-- job receipts, private local commands or truncated inputs.
+CREATE OR REPLACE FUNCTION ratchet_private.radar_quote(slot text,raw text)
+RETURNS text LANGUAGE plpgsql STABLE STRICT SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE row_data jsonb;
+BEGIN
+  IF octet_length(raw)>4096 OR slot !~ '^sessions/[A-Za-z0-9_-]{1,64}$'
+      OR slot='sessions/mission' OR starts_with(slot,'sessions/job-') THEN RETURN NULL; END IF;
+  IF raw IS NOT JSON OBJECT WITH UNIQUE KEYS OR NOT pg_input_is_valid(raw,'jsonb') THEN RETURN NULL; END IF;
+  row_data := raw::jsonb;
+  IF row_data-ARRAY['time','content']<>'{"role":"user"}'::jsonb OR NOT radar_label(row_data->'content',280)
+      OR row_data->>'content' ~ '^[[:space:]]*/'
+      OR (row_data ? 'time' AND (jsonb_typeof(row_data->'time')<>'number'
+        OR row_data->>'time' !~ '^[0-9]{1,19}$')) THEN RETURN NULL; END IF;
+  RETURN row_data->>'content';
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.radar_quote(text,text) FROM PUBLIC;
+
+-- Historical rows have tenant scope but no trustworthy author. A preview
+-- is read-only. Only a separate, explicit selection can create a watch.
+CREATE INDEX IF NOT EXISTS radar_history_page ON ratchet_private.events(space,seq DESC)
+  WHERE starts_with(key,'sessions/');
+CREATE OR REPLACE FUNCTION ratchet_private.radar_history(ns text,ticket text,data jsonb)
+RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE
+  holder accounts%ROWTYPE := radar_holder(ns,ticket,data->'expected');
+  workspace text;
+  lower_id bigint := 1;
+  upper_id bigint := 9223372036854775807;
+  selector jsonb;
+  result text;
+BEGIN
+  IF holder.installation IS NULL THEN RETURN '{"error":"AUTH"}'; END IF;
+  IF holder.role NOT IN ('admin','operator') THEN RETURN '{"error":"Insufficient permissions"}'; END IF;
+  IF NOT holder.radar_enabled OR data->'revision' IS DISTINCT FROM to_jsonb(holder.radar_revision) THEN
+    RETURN '{"error":"Radar changed. Refresh and try again."}';
+  END IF;
+  data := data-ARRAY['expected','revision'];
+  selector := coalesce(data->'event',data->'cursor');
+  IF data-ARRAY['event','cursor']<>'{}'::jsonb OR data ?& ARRAY['event','cursor']
+      OR jsonb_typeof(selector) IS DISTINCT FROM 'string' THEN RETURN '{"error":"Invalid Radar request."}'; END IF;
+  IF selector<>'""'::jsonb OR data ? 'event' THEN
+    IF selector#>>'{}' !~ '^[1-9][0-9]{0,18}$' OR NOT pg_input_is_valid(selector#>>'{}','bigint') THEN
+      RETURN '{"error":"Invalid Radar request."}';
+    END IF;
+    upper_id := (selector#>>'{}')::bigint;
+    IF data ? 'event' THEN lower_id := upper_id; ELSE upper_id := upper_id-1; END IF;
+  END IF;
+  workspace := CASE WHEN holder.tenant='default' THEN ns ELSE ns||':'||holder.tenant END;
+  -- Page the raw event stream before parsing any text. Even a full page
+  -- of ineligible rows advances the exclusive cursor.
+  WITH page AS MATERIALIZED (
+    SELECT seq,key,CASE WHEN octet_length(value)<=4096 THEN value END AS raw
+      FROM events WHERE space=workspace AND starts_with(key,'sessions/') AND seq BETWEEN lower_id AND upper_id
+      ORDER BY seq DESC LIMIT 501
+  ), quotes AS MATERIALIZED (
+    SELECT p.seq,substr(p.key,10) AS chat,radar_quote(p.key,p.raw) AS body
+      FROM (SELECT * FROM page ORDER BY seq DESC LIMIT 500) p JOIN objects o ON o.space=workspace AND o.key=p.key
+  )
+  SELECT jsonb_build_object(
+    'messages',coalesce(jsonb_agg(jsonb_build_object('event',seq::text,'chat',chat,'text',body)
+      ORDER BY seq DESC) FILTER (WHERE body IS NOT NULL),'[]'::jsonb),
+    'cursor',CASE WHEN (SELECT count(*) FROM page)>500 THEN
+      (SELECT seq::text FROM page ORDER BY seq DESC OFFSET 499 LIMIT 1) ELSE '' END)::text
+  INTO result FROM quotes;
+  RETURN result;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.radar_history(text,text,jsonb) FROM PUBLIC;
+
 -- Only the trusted worker dispatch can request insertion. An authenticated
 -- client cannot turn a read or a preference mutation into a new watch.
 CREATE OR REPLACE FUNCTION ratchet_private.radar_access(ns text, ticket text, data jsonb, adding boolean)
 RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
 DECLARE
   holder accounts%ROWTYPE;
-  session_hash bytea := public.digest(ticket,'sha256');
-  valid_until timestamptz;
+  event_id text;
   denied text := CASE WHEN adding THEN 'skipped' ELSE '{"error":"AUTH"}' END;
   stale text := CASE WHEN adding THEN 'skipped' ELSE '{"error":"Radar changed. Refresh and try again."}' END;
   invalid constant text := '{"error":"Invalid Radar request."}';
@@ -189,15 +278,8 @@ DECLARE
   prior radar_items%ROWTYPE;
   outcome text := 'added';
 BEGIN
-  -- Follow the account-then-session lock order and recheck revocation
-  -- after waiting. The expected owner is an assertion, never a selector.
-  SELECT a.* INTO holder FROM accounts a JOIN sessions s USING(installation,tenant,username)
-    WHERE s.hash=session_hash AND s.installation=ns FOR UPDATE OF a;
-  IF NOT FOUND OR data->'expected' IS DISTINCT FROM
-      jsonb_build_object('tenant',holder.tenant,'username',holder.username) THEN RETURN denied; END IF;
-  SELECT expires INTO valid_until FROM sessions WHERE hash=session_hash AND installation=ns
-    AND tenant=holder.tenant AND username=holder.username FOR SHARE;
-  IF NOT FOUND OR valid_until<=clock_timestamp() THEN RETURN denied; END IF;
+  holder := radar_holder(ns,ticket,data->'expected');
+  IF holder.installation IS NULL THEN RETURN denied; END IF;
   IF holder.role NOT IN ('admin','operator') THEN
     RETURN CASE WHEN adding THEN 'skipped' ELSE '{"error":"Insufficient permissions"}' END;
   END IF;
@@ -208,6 +290,13 @@ BEGIN
     IF data->'revision' IS DISTINCT FROM to_jsonb(holder.radar_revision) THEN RETURN stale; END IF;
     data := data-'revision';
     IF adding THEN
+      IF data ? 'event' THEN
+        IF data ?| ARRAY['refine','fingerprint'] OR jsonb_typeof(data->'event')<>'string'
+            OR data->>'event' !~ '^[1-9][0-9]{0,18}$'
+            OR NOT pg_input_is_valid(data->>'event','bigint') THEN RETURN 'skipped'; END IF;
+        event_id := data->>'event';
+        data := data-'event';
+      END IF;
       IF data ? 'refine' THEN
         IF data ? 'fingerprint' OR NOT radar_label(data->'refine',36) THEN RETURN 'skipped'; END IF;
         refine_id := data->>'refine';
@@ -233,16 +322,28 @@ BEGIN
       PERFORM 1 FROM objects WHERE key='sessions/'||(data->>'chat')
         AND space=CASE WHEN holder.tenant='default' THEN ns ELSE ns||':'||holder.tenant END FOR KEY SHARE;
       IF NOT FOUND THEN RETURN 'skipped'; END IF;
+      IF event_id IS NOT NULL THEN
+        -- Recheck after the account, session and chat locks. A recreated
+        -- chat with an identical quote must not revive an old selection.
+        PERFORM 1 FROM events e WHERE e.seq=event_id::bigint AND e.key='sessions/'||(data->>'chat')
+          AND e.space=CASE WHEN holder.tenant='default' THEN ns ELSE ns||':'||holder.tenant END
+          AND radar_quote(e.key,e.value)=data->>'source' FOR SHARE;
+        IF NOT FOUND THEN RETURN 'skipped'; END IF;
+      END IF;
       IF refine_id IS NOT NULL THEN
-        -- Only an open, single-source observation in this chat can be
-        -- narrowed. A phrase ever approved individually stays immutable.
+        -- Rattle resolves the matching vehicle. Keep both source chats
+        -- and leave a phrase ever approved individually immutable.
         IF prior.id IS NOT NULL THEN RETURN 'skipped'; END IF;
+        PERFORM 1 FROM radar_items i JOIN objects o ON o.space=i.space AND o.key=i.slot
+          WHERE i.installation=ns AND i.tenant=holder.tenant AND i.username=holder.username
+            AND i.id::text=refine_id FOR KEY SHARE OF o;
+        IF NOT FOUND THEN RETURN 'skipped'; END IF;
         UPDATE radar_items SET first_source=source,first_chat=chat,first_created_at=created_at,
-            topic=data->>'topic',query=phrase,source=data->>'source',created_at=clock_timestamp(),
+            chat=data->>'chat',topic=data->>'topic',query=phrase,source=data->>'source',created_at=clock_timestamp(),
             checked_at=NULL,fingerprint=NULL,token=gen_random_uuid(),
             scout_checked_at=NULL,scout_attempt_at=NULL,scout_attempts=0
           WHERE installation=ns AND tenant=holder.tenant AND username=holder.username
-            AND id::text=refine_id AND chat=data->>'chat' AND first_chat IS NULL
+            AND id::text=refine_id AND first_chat IS NULL
             AND starts_with(phrase,query||' ') AND NOT fixed_query AND NOT web AND web_until IS NULL
             AND url IS NULL AND cardinality(rated_urls)=0 AND cardinality(recent_links)=0;
       ELSIF prior.id IS NULL THEN

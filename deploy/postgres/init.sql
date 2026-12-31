@@ -299,7 +299,6 @@ RETURNS text LANGUAGE sql SET search_path = pg_catalog, ratchet_private AS $$
   SELECT ratchet_private.task_publish(ns,expected,batch,false)
 $$;
 REVOKE ALL ON FUNCTION ratchet_private.task_publish(text,text,text) FROM PUBLIC;
-
 CREATE OR REPLACE FUNCTION public.ratchet(op text, ns text, k text, v text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, ratchet_private AS $$
 DECLARE result text; previous_note objects%ROWTYPE; next_text text;
@@ -313,6 +312,7 @@ BEGIN
   END IF;
   CASE op
   WHEN 'auth' THEN result := ratchet_private.auth(ns,k,v::jsonb);
+  WHEN 'radar-history' THEN result := ratchet_private.radar_history(ns,k,v::jsonb);
   WHEN 'radar-add','radar-hint','radar-due','radar-check','radar-finish' THEN result := ratchet_private.radar_worker(op,ns,k,v);
   WHEN 'task-publish' THEN result := ratchet_private.task_publish(ns,k,v);
   WHEN 'task-finish' THEN result := ratchet_private.task_publish(ns,k,v,true);

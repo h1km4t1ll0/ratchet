@@ -1,0 +1,74 @@
+// Old workspace messages have no reliable author field. A review only
+// suggests phrases. Import exactly the event the signed-in person chose,
+// deriving the phrase again from the persisted human turn on confirmation.
+use super::{interest, vehicle};
+use crate::{Res, db, json};
+use crate::json::{Value, quote as q};
+
+const INVALID: &str = "Invalid Radar request.";
+const STALE: &str = "Radar changed. Refresh and try again.";
+
+fn event_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 19 && !id.starts_with('0') && id.bytes().all(|c| c.is_ascii_digit())
+}
+
+fn choose(text: &str) -> Option<(String, String, String)> {
+    if text.chars().count() > 280 { return None; }
+    vehicle::purchase(text).or_else(|| interest::infer(text))
+        .or_else(|| vehicle::question(text)).or_else(|| interest::hint(text))
+}
+
+#[unconfined]
+fn checked(raw: &str) -> Res<Value> {
+    let reply = json::parse(raw)?;
+    if let Ok(error) = reply.field("error") { return Err(error.to_string()); }
+    Ok(reply)
+}
+
+#[unconfined]
+pub fn review(ticket: &str, request: &Value) -> Res<String> {
+    let follow = request.field("op")? == "radarFollow";
+    let key = if follow { "event" } else { "cursor" };
+    let id = request.field(key)?;
+    if !matches!(request, Value::Object(entries) if entries.len() == 4) ||
+        ((follow || !id.is_empty()) && !event_id(id)) { return Err(INVALID.to_string()); }
+    let expected = json::encode(request.get("expected")?);
+    let revision = request.field("revision")?;
+    let read = format!("{{\"op\":\"radar\",\"action\":\"read\",\"expected\":{expected}}}");
+    let profile = checked(&db::rpc("auth", ticket, &read)?)?;
+    if !matches!(profile.get("enabled"), Ok(Value::Scalar(s)) if s == "true")
+        || profile.field("revision")? != revision { return Err(STALE.to_string()); }
+    let Value::Array(current) = profile.get("items")? else { return Err(INVALID.to_string()); };
+    let owner = format!("\"expected\":{expected},\"revision\":{}", q(revision));
+    let payload = format!("{{{owner},\"{key}\":{}}}", q(id));
+    let page = checked(&db::rpc("radar-history", ticket, &payload)?)?;
+    let Value::Array(messages) = page.get("messages")? else { return Err(INVALID.to_string()); };
+    let mut items = Vec::new();
+    let mut cursor = page.field("cursor")?.to_string();
+    for row in messages {
+        let event = row.field("event")?;
+        let chat = row.field("chat")?;
+        let source = row.field("text")?;
+        if !event_id(event) || (follow && event != id) { return Err(INVALID.to_string()); }
+        let Some((topic, query, _)) = choose(source) else { continue; };
+        if current.iter().any(|entry| entry.field("query").ok() == Some(query.as_str())
+            && entry.field("status").ok() != Some("noticed")) { continue; }
+        let fields = format!("\"event\":{},\"chat\":{},\"topic\":{},\"query\":{},\"source\":{}",
+            q(event), q(chat), q(&topic), q(&query), q(source));
+        if follow {
+            let record = format!("{{{owner},{fields}}}");
+            if db::rpc("radar-add", ticket, &record)? != "added" { return Err(STALE.to_string()); }
+            let updated = db::rpc("auth", ticket, &read)?;
+            checked(&updated)?;
+            return super::capabilities(&updated);
+        }
+        items.push(format!("{{{fields}}}"));
+        // The next page starts strictly before the last returned event.
+        if items.len() == 20 {
+            cursor = event.to_string();
+            break;
+        }
+    }
+    if follow { return Err(STALE.to_string()); }
+    Ok(format!("{{\"items\":[{}],\"cursor\":{}}}", items.join(","), q(&cursor)))
+}

@@ -285,9 +285,13 @@ Cron accepts five numeric fields with lists, ranges and steps. Sunday is 0 or 7.
 
 ## Hex Radar
 
-Open the orbit icon in the chat header and choose **Turn on Radar**. Each account chooses separately. Radar starts with your next ordinary chat message and ignores previous chats, other authors and model replies. The original conversation still has its usual workspace visibility.
+Open the orbit icon in the chat header and choose **Turn on Radar**. Each account chooses separately. From then on, Radar considers your ordinary messages across all chats in this workspace, including conversations you return to later. The active thread does not limit the search. It ignores model replies and messages sent under other accounts. The original conversation still has its usual workspace visibility.
 
 Try “How do I learn street photography?” in one chat and “What is street photography?” in another. The first question leaves a private clue. A second distinct question within seven days starts a watch. A direct statement such as “I love street photography” can start one immediately. Hex uses [English and Russian phrase patterns](../src/radar/interest.rt) with an open vocabulary. It can miss indirect references or guess the wrong phrase. Review the quotes and open either source chat from the map.
+
+For example, ask “Что думаешь про Toyota Camry?” in one chat. In another, say “По Camry бюджет до 2,5 млн в Москве”. The [vehicle matcher](../src/radar/vehicle.rt) can connect a named budget to a single matching car from the past seven days. It keeps both sources. A bare amount in another conversation cannot update a watch. If more than one car could match, Hex leaves them alone.
+
+To bring in an earlier interest, choose **Review past chats**. Hex looks for phrases in stored user turns across the workspace and shows the matching quotes. No model or search provider sees this preview. Older messages lack reliable authorship and may lack action metadata. Review only your own statements and choose **Follow** on each one you want. The server rereads that event and checks the account, chat and Radar revision before saving it. The daily web permission, if enabled, covers these new topics too.
 
 Radar checks a common feed of up to 100 Hacker News stories through [Algolia](https://hn.algolia.com/api). It compares topics locally. No account data or topic is sent to that feed. A match must be at most 48 hours old with at least five points. A new match appears in a private notice in chat. Unread results stay on the map when you are away.
 
@@ -305,7 +309,7 @@ The [browser](../runtime/computer/discovery.mjs) returns up to 12 candidates. Ne
 
 Open **Daily web digest → Set up** in Radar. Pick an hour (19:00 by default), check the time zone and choose **Allow web searches**. This separate, account-wide permission applies to existing and future confirmed interests. An old single-topic permission never enables it. A lone question stays private.
 
-Try “Думаю купить Toyota Camry” and then “В Москве до 2,5 млн от 2018 года” in the same chat. A short purchase statement can start a watch on its own. [Hex](../src/radar/vehicle.rt) can add one follow-up to a single open car search in that chat within an hour. It keeps both quotes on the map. A phrase you previously approved individually stays fixed.
+Try “Думаю купить Toyota Camry” and then “В Москве до 2,5 млн от 2018 года” in the same chat. A short purchase statement can start a watch on its own. [Hex](../src/radar/vehicle.rt) can add one follow-up to a single open car search in that chat within an hour. It keeps both quotes on the map. Include the model name when continuing in another chat. A phrase you previously approved individually stays fixed.
 
 - For supported car searches, Hex translates make, model, city, price, year and mileage into [Drom filters](../runtime/computer/drom.mjs). It checks individual listings before delivery. A limited catalog covers common Russian cities and models. Unsupported filters can leave a search empty. Hex never contacts sellers.
 - For other topics, [Hex](../runtime/computer/scout.mjs) looks for relevant Bing results, checks pages from up to four distinct sites and falls back to Google News and Wikipedia if it finds no usable pages. The search provider receives the phrase, potentially including your budget and city. Sites see requests and your server's network address. On networks using synthetic DNS, the browser checks discovered hostnames via Cloudflare DNS.

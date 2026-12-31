@@ -2,8 +2,9 @@ import { icon } from '../art.js'
 import { date, h } from '../controls.js'
 import { required } from '../dom.js'
 import { tr } from '../i18n.js'
-import type { Radar, RadarItem, User } from '../types.js'
+import type { Radar, RadarItem, RadarSuggestion, User } from '../types.js'
 import type { Workspace } from './workspace.js'
+import { followed, reviewHistory } from './radar-history.js'
 import {
   alternatives, button, changeHour, consent, digest, listing, nextCheck, publication, schedule, validScout, type ScoutAction,
 } from './scout.js'
@@ -11,6 +12,7 @@ import {
 type Request =
   | ScoutAction
   | { action: 'read' }
+  | { action: 'follow'; revision: string; row: RadarSuggestion }
   | { action: 'enable' | 'reset'; revision: string }
   | { action: 'dismiss' | 'seen' | 'resumeScout'; revision: string; item: string }
   | { action: 'web'; revision: string; item: string; enabled: boolean }
@@ -21,6 +23,7 @@ const uuid = (value: string) => typeof value === 'string' &&
 
 function valid(profile: Radar) {
   if (!profile || !uuid(profile.revision) || typeof profile.enabled !== 'boolean' ||
+      (profile.historyAvailable !== undefined && typeof profile.historyAvailable !== 'boolean') ||
       (profile.webAvailable !== undefined && typeof profile.webAvailable !== 'boolean') ||
       !Array.isArray(profile.items) || !validScout(profile) || (!profile.enabled && profile.items.length) ||
       new Set(profile.items.map(item => item.id)).size !== profile.items.length) return false
@@ -196,7 +199,7 @@ export function personalRadar(app: Workspace) {
   let visibility = 0
   let writing: Promise<Radar> | undefined
 
-  const active = () => owner && app.user === owner && owner.authenticated && owner.role !== 'viewer' &&
+  const active = () => !!owner && app.user === owner && owner.authenticated && owner.role !== 'viewer' &&
     !document.body.classList.contains('locked')
   const notice = () => document.querySelector('.radar-notice')
   function hide() {
@@ -242,9 +245,12 @@ export function personalRadar(app: Workspace) {
   }
   async function request(account: User, body: Request) {
     const expected = { tenant: account.tenant, username: account.username }
-    const result = await app.api('radar', { ...body, expected })
+    const result = body.action === 'follow'
+      ? await app.api('radarFollow', { expected, revision: body.revision, event: body.row.event })
+      : await app.api('radar', { ...body, expected })
     if (!valid(result) || (body.action !== 'read' && (body.revision === result.revision ||
       result.enabled !== (body.action !== 'reset')))) throw Error()
+    if (body.action === 'follow' && !followed(result, body.row)) throw Error()
     if (body.action === 'scout' && (result.scout !== body.enabled || result.hour !== body.hour || result.zone !== body.zone))
       throw Error()
     if (body.action === 'vote' || body.action === 'web' || body.action === 'resumeScout') {
@@ -304,6 +310,14 @@ export function personalRadar(app: Workspace) {
     }, { once: true })
     let selected = '', confirm: 'reset' | 'dismiss' | 'web' | 'scout' | undefined, profile: Radar | undefined
     let busy = false
+    const past = reviewHistory(app, account, root, validDialog, failed)
+    function failed() {
+      if (!validDialog()) return
+      past.clear()
+      profile = undefined
+      root.innerHTML = `<p role="alert">${h(tr('Could not refresh Radar. Try again.'))}</p>
+        ${button('refresh', tr('Refresh'), 'refresh', 'secondary')}`
+    }
     function show(focus?: string) {
       if (!profile || !validDialog()) return
       const { enabled, items } = profile
@@ -313,6 +327,7 @@ export function personalRadar(app: Workspace) {
       selected = item?.id ?? ''
       root.innerHTML = `${confirm ? '' : `<div class="radar-bar">
         <span>${icon('shield', 16)}${h(tr('Private to you'))}</span>
+        ${enabled && profile.historyAvailable ? button('history', tr('Review past chats'), 'history') : ''}
         ${enabled ? button('refresh', tr('Refresh'), 'refresh') : ''}
       </div>`}
       ${confirm === 'scout' ? consent(profile) : confirm === 'web' ? confirmWeb(item) : confirm ? confirmErase(confirm === 'dismiss') :
@@ -341,15 +356,15 @@ export function personalRadar(app: Workspace) {
         if (!validDialog()) return
         profile = result
         confirm = undefined
-        if (body.action === 'vote') show('.radar-rated')
+        if (body.action === 'follow') {
+          selected = followed(profile, body.row)!.id
+          past.show(profile, '[data-event="' + body.row.event + '"]')
+        } else if (body.action === 'vote') show('.radar-rated')
         else if (body.action === 'scout') show('[data-radar=scout]')
         else if (body.action === 'web' || body.action === 'resumeScout') show('[data-radar=web], [data-radar=resumeScout]')
         else show(body.action !== 'read' ? '[data-radar=topic][aria-pressed=true], [data-radar=enable], [data-radar=reset]' : undefined)
       } catch {
-        if (!validDialog()) return
-        profile = undefined
-        root.innerHTML = `<p role="alert">${h(tr('Could not refresh Radar. Try again.'))}</p>
-          ${button('refresh', tr('Refresh'), 'refresh', 'secondary')}`
+        failed()
       } finally {
         busy = false
         root.removeAttribute('aria-busy')
@@ -367,7 +382,15 @@ export function personalRadar(app: Workspace) {
       if (!profile) return
       const revision = profile.revision
       const item = profile.items.find(row => row.id === selected)
-      if (action === 'topic') {
+      if (action === 'history' || action === 'older') {
+        void past.preview(profile, action === 'older')
+      } else if (action === 'historyBack') {
+        past.clear()
+        show('[data-radar=history]')
+      } else if (action === 'follow') {
+        const row = past.selection(control, profile)
+        if (row) void load({ action, revision, row })
+      } else if (action === 'topic') {
         selected = control.dataset.item || ''
         show('[data-radar=topic][aria-pressed=true]')
       } else if (action === 'useful' || action === 'less') {

@@ -1,6 +1,7 @@
 // A private watch has no chat posting, tool execution, or model capability.
 // The web client renders a result only inside its owner's authenticated view.
 mod interest;
+pub mod history;
 mod vehicle;
 mod rank;
 use crate::{Res, db, http, json, now_ms};
@@ -69,6 +70,7 @@ pub fn capabilities(raw: &str) -> Res<String> {
     let available = !origin.is_empty() && http::models(&format!("{origin}/health"), "").is_ok();
     let mut profile = json::parse(raw)?;
     if let Value::Object(entries) = &mut profile {
+        entries.push(("historyAvailable".to_string(), Value::Scalar("true".to_string())));
         entries.push(("webAvailable".to_string(), Value::Scalar(available.to_string())));
         return Ok(json::encode(&profile));
     }

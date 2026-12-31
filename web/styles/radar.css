@@ -352,10 +352,78 @@
 #radar .radar-feedback [data-radar=useful] { border-color: #559a7e; color: #a7ebc7 }
 #radar .radar-feedback button:hover { background: #324c43; border-color: #79b99d }
 .radar-controls { justify-content: end; margin-top: 15px }
+/* Previous messages are an explicit review step, outside the live map. */
+#radar [data-radar=history] { color: var(--radar-warm); margin-left: auto }
+#radar [data-radar=history]:hover { color: #ffcfb3; background: #ff884d12 }
+#modal[open]:has(#radar .radar-history) { width: min(620px, calc(100vw - 20px)) }
+.radar-history { padding: 0 24px 20px }
+.radar-line, .radar-phrase, .radar-followed, .radar-sharing {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.radar-line { flex-wrap: wrap; justify-content: space-between }
+.radar-back {
+  position: sticky;
+  top: 0;
+  justify-content: start;
+  background: #1c1e21;
+  padding: 9px 0 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--radar-edge);
+  z-index: 1;
+}
+.radar-back h3 { font-weight: 580; font-size: 15px; flex: 1 1 145px }
+#radar .radar-back button { padding-left: 0 }
+.radar-history p { color: #c6c9d0; font-size: 13px }
+#radar .radar-sharing {
+  white-space: normal;
+  margin-top: 9px;
+  color: #f2c8ae;
+  align-items: start;
+  background: #ff884d0c;
+  border-radius: 12px;
+  padding: 10px 12px;
+  gap: 9px;
+}
+.radar-sharing svg { margin-top: 2px }
+.radar-history article {
+  margin-top: 14px;
+  padding: 14px 16px;
+  background: #24262b;
+  border: 1px solid var(--radar-edge);
+  border-radius: 15px;
+  scroll-margin-top: 76px;
+}
+.radar-history article:focus-visible { outline: 2px solid var(--radar-warm) }
+.radar-history h4 { flex: 1 1 184px; font-size: 15px; font-weight: 600; margin: 0 }
+#radar .radar-history a { font-size: 12px; gap: 5px }
+.radar-history bdi { min-width: 0 }
+.radar-history a bdi { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 235px }
+#radar .radar-history blockquote {
+  border-inline-start: 2px solid #52575f;
+  margin: 12px 0;
+  padding: 0 12px;
+  color: #cdd0d8;
+  font-size: 13px;
+}
+.radar-history .radar-line:last-child { border-top: 1px solid var(--radar-edge); padding-top: 10px }
+.radar-line .secondary { color: #ffc09c; background: #3a2f2a; border-color: #72503c }
+.radar-line .secondary:hover { background: #503828; border-color: #a46141 }
+.radar-line .secondary, .radar-followed { margin-left: auto; font-size: 13px }
+.radar-phrase { color: #e5e7ee; flex: 1 1 180px; font-size: 13px }
+.radar-phrase svg { color: var(--dim) }
+.radar-followed { color: var(--green); min-height: 38px; padding: 0 8px }
+#radar [data-radar=older] { margin-top: 14px; width: 100%; font-size: 13px }
+#radar .radar-history .radar-empty { padding: 24px 0 0; margin-top: 14px }
 @media (max-width: 720px) {
   #modal[open]:has(#radar) { width: calc(100vw - 20px); max-height: calc(100dvh - 20px) }
   #modal:has(#radar) > .row:first-child { padding: 10px 10px 0 16px }
   .radar-bar { padding: 0 8px 5px 16px }
+  .radar-history { padding: 0 14px 16px }
+  .radar-history article { padding: 12px }
+  #radar .radar-history button { min-height: 42px }
+  #radar [data-radar=history] { order: 1; width: 100%; margin: -5px 8px 6px 0; background: #ff884d0c }
   .radar-scout { margin: 0 12px 10px; padding: 10px 12px }
   .radar-schedule { flex-basis: 185px; gap: 9px }
   .radar-actions { justify-content: end }

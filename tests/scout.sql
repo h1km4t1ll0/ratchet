@@ -203,7 +203,7 @@ BEGIN
   prior := pg_temp.job(ns,fresh);
   later := add_req||jsonb_build_object('query','Honda Civic under 25000','source','Under 25000.',
     'revision',profile->'revision','refine',fresh);
-  FOR bad IN SELECT * FROM jsonb_array_elements('[{"chat":"other"},{"refine":false},{"refine":null},
+  FOR bad IN SELECT * FROM jsonb_array_elements('[{"chat":"missing"},{"refine":false},{"refine":null},
     {"query":"Honda Civics"},{"query":"Honda Civic"},{"query":"Other"},{"revision":"stale"}]')
   LOOP
     ASSERT public.ratchet('radar-add',ns,ticket,(later||bad)::text)->>'value'='skipped';

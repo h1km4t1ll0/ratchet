@@ -3,18 +3,63 @@
 use super::interest;
 use crate::json::Value;
 
+// An explicit make or model can identify one existing observation. Generic
+// nouns work for a purchase but never identify a vehicle in a different chat.
+fn badge(word: &str) -> Option<(&'static str, &'static str)> {
+    let make = match word.trim_end_matches(',') {
+        "toyota" | "тойота" | "тойоту" | "тойоты" | "тойоте" => "toyota",
+        "camry" | "камри" | "кэмри" | "кемри" => return Some(("toyota", "camry")),
+        "corolla" | "королла" | "короллу" | "королле" => return Some(("toyota", "corolla")),
+        "rav4" | "рав4" | "rav-4" | "рав-4" => return Some(("toyota", "rav4")),
+        "prius" | "приус" | "приусу" => return Some(("toyota", "prius")),
+        "honda" | "хонду" | "хонда" | "хонде" => "honda",
+        "civic" | "сивик" | "цивик" => return Some(("honda", "civic")),
+        "nissan" | "ниссан" => "nissan",
+        "qashqai" | "кашкай" => return Some(("nissan", "qashqai")),
+        "hyundai" | "хендай" | "хундай" => "hyundai",
+        "solaris" | "солярис" => return Some(("hyundai", "solaris")),
+        "kia" | "киа" => "kia",
+        "sportage" | "спортейдж" => return Some(("kia", "sportage")),
+        "лада" | "ладу" | "lada" | "ваз" => "lada",
+        "vesta" | "веста" | "весту" | "весте" => return Some(("lada", "vesta")),
+        "volkswagen" | "vw" | "фольксваген" => "volkswagen",
+        "tiguan" | "тигуан" => return Some(("volkswagen", "tiguan")),
+        "skoda" | "шкода" | "шкоду" => "skoda",
+        "octavia" | "октавия" | "октавию" => return Some(("skoda", "octavia")),
+        "bmw" | "бмв" => "bmw",
+        "x5" | "х5" => return Some(("bmw", "x5")),
+        "x3" | "х3" => return Some(("bmw", "x3")),
+        "x6" | "х6" => return Some(("bmw", "x6")),
+        "audi" | "ауди" => "audi",
+        "mercedes" | "мерседес" | "mercedes-benz" => "mercedes-benz",
+        "lexus" | "лексус" => "lexus",
+        "mazda" | "мазда" | "мазду" => "mazda",
+        "mitsubishi" | "мицубиси" => "mitsubishi",
+        "renault" | "рено" => "renault",
+        "ford" | "форд" => "ford",
+        "subaru" | "субару" => "subaru",
+        "suzuki" | "сузуки" => "suzuki",
+        "chery" | "чери" => "chery",
+        "geely" | "джили" => "geely",
+        "haval" | "хавал" => "haval",
+        "tesla" | "тесла" | "теслу" => "tesla",
+        "porsche" | "порше" => "porsche",
+        "volvo" | "вольво" => "volvo",
+        "chevrolet" | "шевроле" => "chevrolet",
+        "opel" | "опель" => "opel",
+        "peugeot" => "peugeot",
+        _ => return None,
+    };
+    Some((make, ""))
+}
+
+fn generic(word: &str) -> bool {
+    matches!(word, "car" | "cars" | "машина" | "машину" | "машины" | "тачка" | "тачку" |
+        "тачки" | "авто" | "автомобиль" | "автомобили")
+}
+
 pub fn vehicle(query: &str) -> bool {
-    query.split_whitespace().any(|word| matches!(word.trim_end_matches(','),
-        "car" | "cars" | "машина" | "машину" | "машины" | "тачку" | "тачки" | "авто" |
-        "автомобиль" | "автомобили" | "toyota" | "тойота" | "тойоту" | "тойоты" | "camry" |
-        "камри" | "кэмри" | "кемри" | "corolla" | "короллу" | "rav4" | "рав4" | "приус" |
-        "honda" | "хонду" | "хонда" | "nissan" | "ниссан" | "hyundai" | "хендай" | "хундай" |
-        "kia" | "киа" | "лада" | "ладу" | "lada" | "ваз" | "volkswagen" | "vw" | "фольксваген" |
-        "skoda" | "шкода" | "шкоду" | "bmw" | "бмв" | "audi" | "ауди" | "mercedes" | "мерседес" |
-        "mercedes-benz" | "lexus" | "лексус" | "mazda" | "мазда" | "мазду" | "mitsubishi" |
-        "мицубиси" | "renault" | "рено" | "ford" | "форд" | "subaru" | "субару" | "suzuki" |
-        "chery" | "geely" | "джили" | "haval" | "tesla" | "тесла" | "теслу" | "porsche" |
-        "volvo" | "вольво" | "chevrolet" | "opel" | "peugeot" | "хавал"))
+    query.split_whitespace().any(|word| generic(word.trim_end_matches(',')) || badge(word).is_some())
 }
 
 fn clean(text: &str) -> Option<String> {
@@ -43,11 +88,22 @@ fn clean(text: &str) -> Option<String> {
 }
 
 pub fn purchase(text: &str) -> Option<(String, String, String)> {
-    let body = clean(text)?;
+    // Keep an ordinary follow-up question in the private quote. Only the
+    // purchase phrase belongs in the search. Reject unrecognized suffixes.
+    let lower = text.trim().to_lowercase();
+    let mut request = lower.as_str();
+    for suffix in [". что есть в этом бюджете?", ". какие есть варианты?", ". что посоветуешь?",
+        ". what are my options?", ". any suggestions?"] {
+        if let Some(first) = request.strip_suffix(suffix) { request = first; break; }
+    }
+    let body = clean(request)?;
     let words: Vec<&str> = body.split_whitespace().collect();
     let start = if words.first() == Some(&"я") { 1 } else { 0 };
     let skip = match &words[start..] {
         ["планирую" | "подумываю" | "думаю" | "хочу", "купить" | "взять" | "найти" | "приобрести" | "подобрать", ..] => 2,
+        ["подумываю" | "думаю", "о" | "об" | "насчёт" | "насчет", ..] |
+        ["смотрю", "на", ..] | ["присматриваюсь", "к", ..] => 2,
+        ["i", "am", "thinking", "of", "buying", ..] => 5,
         ["ищу" | "присматриваю" | "куплю" | "нужна" | "нужен" | "хочу" | "найди" | "подбери", ..] => 1,
         ["i", "am", "looking", "for", ..] | ["i", "want", "to", "buy", ..] => 4,
         ["looking", "for", ..] | ["i", "need", ..] => 2,
@@ -75,23 +131,146 @@ pub fn question(text: &str) -> Option<(String, String, String)> {
     Some((query.clone(), query, text.trim().to_string()))
 }
 
+// An explicit reference has to start the message. A make or number
+// somewhere inside a sentence is not enough to connect two conversations.
+fn prefix(words: &[&str]) -> usize {
+    match words {
+        ["а", "по", ..] | ["for", "the", ..] | ["as", "for", ..] => 2,
+        ["по" | "насчёт" | "насчет" | "for" | "regarding", ..] => 1,
+        _ => 0,
+    }
+}
+
+fn name(words: &[&str]) -> Option<(&'static str, &'static str, usize)> {
+    let (make, model) = badge(words.first()?)?;
+    if let Some((other, specific)) = words.get(1).and_then(|word| badge(word)) {
+        if make != other || !model.is_empty() || specific.is_empty() { return None; }
+        return Some((make, specific, 2));
+    }
+    Some((make, model, 1))
+}
+
+fn city(word: &str) -> bool {
+    matches!(word, "мск" | "москва" | "москве" | "moscow" | "спб" | "питере" | "санкт-петербурге" |
+        "spb" | "новосибирске" | "novosibirsk" | "нск" | "владивостоке" | "vladivostok" |
+        "казани" | "kazan" | "екатеринбурге" | "ekaterinburg" | "екб" | "красноярске" | "иркутске" |
+        "омске" | "краснодаре" | "барнауле" | "томске" | "челябинске" | "самаре" | "перми" |
+        "ростове" | "уфе" | "тюмени" | "хабаровске" | "воронеже" | "кемерово" | "туле" |
+        "волгограде" | "новокузнецке" | "чите" | "улан-удэ" | "кургане" | "сочи" | "оренбурге" | "саратове")
+}
+
+// Keep the new source as evidence, but only copy a short price, year
+// or mileage filter and an optional catalog city into the search.
+fn filters(words: &[&str]) -> Option<String> {
+    let mut limits = Vec::new();
+    let mut place = false;
+    let mut i = 0;
+    while i < words.len() {
+        if i > 0 && matches!(words[i], "и" | "and") { i += 1; }
+        if matches!(words.get(i).copied(), Some("в" | "in")) {
+            i += 1;
+            if !city(words.get(i)?) { return None; }
+        }
+        if city(words.get(i)?) {
+            if place { return None; }
+            place = true;
+            i += 1;
+            continue;
+        }
+        let start = i;
+        let mileage = matches!(words[i], "пробег" | "mileage");
+        if mileage { i += 1; }
+        let lower = matches!(words.get(i).copied(), Some("от" | "с" | "from" | "over" | "since" | "after" | "at"));
+        match &words[i..] {
+            ["до" | "от" | "с" | "по" | "under" | "from" | "over" | "since" | "after" | "before", ..] => i += 1,
+            ["up", "to", ..] | ["at", "least", ..] => i += 2,
+            _ if start != 0 => return None,
+            _ => {}
+        }
+        let amount = *words.get(i)?;
+        let mut parts = amount.split([',', '.']);
+        let whole = parts.next()?;
+        if whole.is_empty() || whole.starts_with('0') || !whole.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let fraction = parts.next();
+        if let Some(digits) = fraction {
+            if digits.is_empty() || digits.len() > 3 || !digits.bytes().all(|c| c.is_ascii_digit())
+                || parts.next().is_some() { return None; }
+        }
+        i += 1;
+        let first = i;
+        while i < words.len() && words[i].len() == 3 && words[i].bytes().all(|c| c.is_ascii_digit()) {
+            i += 1;
+        }
+        let grouped = i > first;
+        let scale = matches!(words.get(i).copied(), Some("тыс" | "тысяч" | "млн" | "миллион" |
+            "миллиона" | "миллионов" | "ляма" | "лямов" | "million" | "thousand" | "k" | "m"));
+        if grouped && (scale || fraction.is_some() || whole.len() > 3) { return None; }
+        if !scale && (fraction.is_some() || (!grouped && whole.len() < 4)) { return None; }
+        if scale { i += 1; }
+        let unit = words.get(i).copied();
+        let km = matches!(unit, Some("км" | "km"));
+        let years = matches!(unit, Some("год" | "года" | "г" | "year"));
+        let rubles = matches!(unit, Some("руб" | "рублей" | "₽" | "rub" | "rubles"));
+        let year = !scale && !grouped && whole.len() == 4 && (whole.starts_with("19") || whole.starts_with("20"));
+        if (mileage && !km) || (years && !year) || (year && rubles) { return None; }
+        if km || years || rubles { i += 1; }
+        let bound = (lower, km, year && !km);
+        if limits.contains(&bound) { return None; }
+        limits.push(bound);
+    }
+    if limits.is_empty() { None } else { Some(words.join(" ")) }
+}
+
 pub fn constraint(text: &str) -> Option<String> {
     let body = clean(text)?;
-    let first = body.split_whitespace().next()?;
-    if !matches!(first, "в" | "до" | "от" | "бюджет" | "цена" | "пробег" | "in" | "under" |
-        "up" | "from" | "budget" | "москва" | "спб" | "moscow") || vehicle(&body)
-        || !body.bytes().any(|c| c.is_ascii_digit()) { return None; }
+    let words: Vec<&str> = body.split_whitespace().collect();
+    if !body.bytes().any(|c| c.is_ascii_digit()) { return None; }
+    let start = prefix(&words);
+    if start > 0 {
+        name(&words[start..])?;
+    } else if !matches!(words.first().copied(), Some("в" | "до" | "от" | "бюджет" |
+        "цена" | "пробег" | "in" | "under" | "up" | "from" | "budget" | "москва" | "спб" | "moscow"))
+        || vehicle(&body) { return None; }
     Some(body)
 }
 
 pub fn narrow(profile: &Value, chat: &str, extra: &str, now: u64) -> Option<(String, String)> {
     let Value::Array(items) = profile.get("items").ok()? else { return None; };
+    let words: Vec<&str> = extra.split_whitespace().map(|word| word.trim_end_matches(',')).collect();
+    let start = prefix(&words);
+    let (make, model, suffix) = if start > 0 {
+        let (make, model, len) = name(&words[start..])?;
+        let mut offset = start + len;
+        if matches!(words.get(offset).copied(), Some("бюджет" | "цена" | "budget" | "price")) { offset += 1; }
+        (make, model, filters(&words[offset..])?)
+    } else { ("", "", extra.to_string()) };
+
     let mut prior = None;
     for item in items {
-        if item.field("chat").ok()? != chat || !vehicle(item.field("query").ok()?) { continue; }
-        if prior.is_some() || item.get("firstSource").is_ok() || item.field("status").ok()? == "found" ||
-            now.saturating_sub(item.get("created").ok()?.number().ok()?) > 3600000 { return None; }
-        let query = format!("{} {extra}", item.field("query").ok()?);
+        let original = item.field("query").ok()?;
+        if !vehicle(original) { continue; }
+        let created = item.get("created").ok()?.number().ok()?;
+        if start > 0 {
+            if created > now || now.saturating_sub(created) > 7 * 24 * 3600000 { continue; }
+            let terms: Vec<&str> = original.split_whitespace().skip_while(|word| generic(word)).collect();
+            let Some((brand, specific, len)) = name(&terms) else { continue; };
+            if make != brand || !model.is_empty() && model != specific { continue; }
+            // Never revive an unrelated conversation merely mentioning a make.
+            match &terms[len..] {
+                [] => {}
+                ["в" | "in", place] if city(place) && !suffix.split_whitespace().any(city) => {}
+                _ => return None,
+            }
+        } else {
+            if item.field("chat").ok()? != chat { continue; }
+            if created > now || now.saturating_sub(created) > 3600000 { return None; }
+        }
+        if prior.is_some() || item.get("firstSource").is_ok() || item.field("status").ok()? == "found" {
+            return None;
+        }
+        let query = format!("{original} {suffix}");
         if query.chars().count() > 100 { return None; }
         prior = Some((item.field("id").ok()?.to_string(), query));
     }
