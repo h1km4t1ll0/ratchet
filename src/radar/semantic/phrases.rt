@@ -1,0 +1,51 @@
+// A headline can carry a format preference between unrelated topics.
+// Return a fixed label only. A phrase never licenses either token as a
+// literal feature. Normalization has already split hyphens into spaces.
+pub fn format(previous: &str, word: &str) -> &'static str {
+    match (previous, word) {
+        // "Of course", exchange rates and a physical workshop are weak
+        // evidence of learning. Require the instructional qualifier.
+        ("hands", "on") | ("worked", "example" | "examples") |
+        ("crash" | "online" | "introductory" | "video" | "coding", "course" | "courses") |
+        ("online" | "coding" | "virtual", "workshop" | "workshops") |
+        ("мастер", "класс" | "классы" | "класса") |
+        ("онлайн" | "вводный" | "учебный" | "практический", "курс") |
+        ("онлайн" | "вводные" | "учебные" | "практические", "курсы") |
+        ("пошаговая", "инструкция") | ("пошаговое", "руководство") |
+        (_, "masterclass" | "masterclasses" | "workbook" | "workbooks" |
+            "практикум" | "практикумы" | "видеокурс" | "видеокурсы") => "guide",
+
+        ("audio", "edition" | "version" | "book" | "books" | "lecture" | "interview") |
+        ("аудио", "версия" | "книга" | "лекция" | "интервью") |
+        (_, "podcast" | "podcasts" | "audiobook" | "audiobooks" | "audioguide" |
+            "подкаст" | "подкасты" | "подкаста" | "подкасте" | "подкастов" |
+            "аудиокнига" | "аудиокниги" | "аудиогид" | "аудиоверсия" | "аудиолекция") => "audio",
+
+        ("video", "essay" | "essays" | "lecture" | "lectures" | "tutorial" | "interview") |
+        ("видео", "эссе" | "лекция" | "лекции" | "урок" | "интервью") |
+        (_, "screencast" | "screencasts" | "webinar" | "webinars" |
+            "скринкаст" | "скринкасты" | "вебинар" | "вебинары" | "видеоэссе" |
+            "видеолекция" | "видеолекции" | "видеоурок" | "видеоуроки") => "video",
+
+        ("visual" | "photo", "essay" | "essays") |
+        ("illustrated" | "visual", "guide" | "guides" | "explainer") |
+        ("визуальное" | "фото", "эссе") | ("наглядная", "схема") |
+        ("иллюстрированное" | "наглядное", "руководство") |
+        (_, "infographic" | "infographics" | "инфографика" | "инфографике" |
+            "фотоэссе" | "фоторепортаж" | "фоторепортажи") => "illustration",
+
+        ("interactive", "demo" | "map" | "chart" | "visualization" | "simulation" |
+            "notebook" | "example" | "examples" | "tutorial" | "guide") |
+        ("интерактивная", "карта" | "схема" | "демонстрация" | "визуализация" | "симуляция") |
+        ("интерактивный", "пример" | "график" | "урок" | "тренажер") |
+        ("интерактивные", "примеры" | "карты" | "упражнения") |
+        (_, "quiz" | "quizzes" | "викторина" | "викторины") => "interactive",
+
+        ("release" | "patch", "notes") | ("version", "history") |
+        ("change", "log") | ("release", "candidate") |
+        ("список" | "журнал" | "история", "изменений") | ("история", "версий") |
+        ("релиз", "кандидат") | ("патч", "ноты") |
+        (_, "changelogs" | "patchnotes" | "патчноут" | "патчноуты" | "ченджлог") => "release",
+        _ => "",
+    }
+}

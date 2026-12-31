@@ -1,6 +1,8 @@
-// Fixed bilingual vocabulary, evaluated only on the approved topic and
-// public headline. Unknown text cannot become an identifier in this vector.
-// Matching, consent and title rules are independent of these features.
+// Compute signals from a watch and an already eligible headline. The
+// discovery phrase and exact title rules never depend on these features.
+mod ambiguity;
+mod morphology;
+mod phrases;
 use super::interest;
 
 // The first label is a domain. A second label is a specific facet that
@@ -106,57 +108,169 @@ fn add<'a>(values: &mut Vec<&'a str>, value: &'a str, limit: usize) {
     if !value.is_empty() && values.len() < limit && !values.contains(&value) { values.push(value); }
 }
 
-// Each distinct additional facet in a query domain contributes three
-// cold-start points, even when several synonyms name it.
-pub fn describe(query: &str, site: &str, title: &str) -> (Vec<String>, u64) {
-    let mut keys = Vec::new();
-    if query.len() > 400 || title.len() > 1120 { return (keys, 0); }
-    let query = interest::normalize(query).replace('ё', "е");
-    let title = interest::normalize(title).replace('ё', "е");
-    if query.is_empty() || title.is_empty() { return (keys, 0); }
+// Probe inflections only after an exact miss. A generated form must
+// already exist in the vocabulary. Never use a substring as a synonym.
+fn labels(word: &str) -> (&'static str, &'static str, &'static str) {
+    let (domain, facet) = sense(word);
+    let mut format = editorial(word);
+    if format.is_empty() { format = phrases::format("", word); }
+    if !domain.is_empty() || !facet.is_empty() || !format.is_empty() {
+        return (domain, facet, format);
+    }
+    for form in morphology::variants(word) {
+        let (domain, facet) = sense(&form);
+        let mut format = editorial(&form);
+        if format.is_empty() { format = phrases::format("", &form); }
+        if !domain.is_empty() || !facet.is_empty() || !format.is_empty() {
+            return (domain, facet, format);
+        }
+    }
+    ("", "", "")
+}
+
+#[derive(Drop)]
+pub struct Topic {
+    phrase: String,
+    domains: Vec<&'static str>,
+    requested: Vec<&'static str>,
+    roots: Vec<String>,
+}
+
+// Reuse the same interpretation of the original topic across candidates.
+pub fn topic(query: &str) -> Topic {
+    let phrase = if query.len() > 400 { String::new() }
+        else { interest::normalize(query).replace('ё', "е") };
     let mut domains = Vec::new();
     let mut requested = Vec::new();
+    let mut roots = Vec::new();
     let mut previous = "";
-    for word in query.split_whitespace() {
+    for word in phrase.split_whitespace() {
         if previous == "machine" && word == "learning" { add(&mut domains, "ai", 2); }
-        previous = word;
-        let (domain, facet) = sense(word);
+        let (domain, facet, format) = labels(word);
         add(&mut domains, domain, 2);
         add(&mut requested, facet, 32);
+        add(&mut requested, format, 32);
+        let family = morphology::family(word);
+        if !family.is_empty() && !roots.contains(&family) { roots.push(family); }
+        previous = word;
     }
+    if ambiguity::alternate_topic(&phrase) {
+        domains.retain(|d| !matches!(*d, "programming" | "systems"));
+    }
+    Topic { phrase, domains, requested, roots }
+}
 
+#[derive(Drop)]
+pub struct Description {
+    pub keys: Vec<String>,
+    pub families: Vec<String>,
+    pub alignment: u64,
+    pub conflict: bool,
+}
+
+// Do not learn a pair across a query word, stop word or negation.
+fn boundary(tokens: &mut Vec<String>) {
+    if tokens.len() < 12 && tokens.last().is_some_and(|last| !last.is_empty()) {
+        tokens.push(String::new());
+    }
+}
+
+fn qualified(previous: &str, word: &str) -> &'static str {
+    match (previous, word) {
+        ("q", "a") => "interview",
+        ("how", "to") => "guide",
+        _ => phrases::format(previous, word),
+    }
+}
+
+fn starts_phrase(first: &str, second: &str) -> bool {
+    let format = qualified(first, second);
+    !format.is_empty() && qualified("", second) != format
+}
+
+// Qualified formats are indivisible. A preference for an online course
+// alone is not evidence that the owner likes anything labeled "online".
+pub fn components(title: &str) -> Vec<String> {
+    let text = interest::normalize(title);
+    let mut words = Vec::new();
+    let mut prior = "";
+    for word in text.split_whitespace() {
+        if !prior.is_empty() && starts_phrase(prior, word) {
+            words.push(prior.to_string());
+            words.push(word.to_string());
+        }
+        prior = word;
+    }
+    words
+}
+
+pub fn describe(topic: &Topic, site: &str, title: &str, adaptive: bool) -> Description {
+    let mut result = Description { keys: Vec::new(), families: Vec::new(), alignment: 0, conflict: false };
+    if topic.phrase.is_empty() || title.len() > 1120 { return result; }
+    let collect = adaptive && !title.contains(['@', '/', '\\']);
+    let title = interest::normalize(title).replace('ё', "е");
+    if title.is_empty() { return result; }
+    if ambiguity::conflict(&topic.phrase, &title) || ambiguity::denied(&topic.phrase, &title) {
+        result.conflict = true;
+        return result;
+    }
+    let collect = collect && !title.split_whitespace().any(interest::excluded);
     let mut concepts = Vec::new();
     let mut formats = Vec::new();
     let mut terms = Vec::new();
     let mut support = Vec::new();
-    let mut previous = "";
-    for word in title.split_whitespace() {
-        if previous == "q" && word == "a" { add(&mut formats, "interview", 3); }
-        if previous == "how" && word == "to" { add(&mut formats, "guide", 3); }
-        previous = word;
-        if query.split_whitespace().any(|q| q == word) { continue; }
-        let (domain, facet) = sense(word);
-        if !requested.contains(&facet) {
-            add(&mut concepts, facet, 5);
-            if domains.contains(&domain) { add(&mut support, facet, 2); }
+    let mut rephrased = false;
+    let mut additional = false;
+    let tokens: Vec<&str> = title.split_whitespace().take(40).collect();
+    for (index, &word) in tokens.iter().enumerate() {
+        let prior = if index > 0 { tokens[index - 1] } else { "" };
+        if index + 1 < tokens.len() && starts_phrase(word, tokens[index + 1]) { continue; }
+        if topic.phrase.split_whitespace().any(|q| q == word) || ambiguity::excluded(word) {
+            boundary(&mut result.families);
+            continue;
         }
-        let format = editorial(word);
+        let (domain, facet, single) = labels(word);
+        let phrase = qualified(prior, word);
+        let format = if phrase.is_empty() { single } else { phrase };
+        let family = morphology::family(word);
+        if topic.roots.contains(&family) { rephrased = true; }
+        if topic.roots.contains(&family) || topic.requested.contains(&facet) || topic.requested.contains(&format) {
+            boundary(&mut result.families);
+            continue;
+        }
+        if !family.is_empty() { additional = true; }
+        add(&mut concepts, facet, 5);
+        if topic.domains.contains(&domain) { add(&mut support, facet, 2); }
         add(&mut formats, format, 3);
-        // Keep exact wording only for recognized vocabulary. This separates
-        // e.g. latency from throughput without storing free text or numbers.
-        if !facet.is_empty() || !format.is_empty() { add(&mut terms, word, 4); }
+        // Keep only existing literal dictionary entries as global keys.
+        // Generated variants and multi-word formats never license literals.
+        if !sense(word).1.is_empty() || (!editorial(word).is_empty() && phrase.is_empty()) {
+            add(&mut terms, word, 4);
+        }
+        if collect && result.families.len() < 12 {
+            let token = if !format.is_empty() { format!("@format:{format}") }
+                else if !facet.is_empty() { format!("@concept:{facet}") }
+                else { family };
+            result.families.push(token);
+        }
     }
 
-    // At most 2 domains + 1 host + 8 semantic labels + 8 interactions +
-    // 4 literal terms. Preserve shared features across publishers and topics.
-    for domain in &domains { keys.push(format!("topic:{domain}")); }
+    // An intact multi-word qualification is stronger than scattered words.
+    // The total cold-start adjustment never exceeds two supporting facets.
+    let intact = topic.roots.len() > 1 && format!(" {title} ").contains(format!(" {} ", topic.phrase).as_str());
+    // Give at most one point for a different inflection in additional
+    // context. Repeating the literal query or padding with duplicates is inert.
+    let qualification = if !intact { 0 } else if rephrased && additional { 2 } else { 1 };
+    result.alignment = (support.len() as u64 * 3 + qualification).min(6);
+    let keys = &mut result.keys;
+    for domain in &topic.domains { keys.push(format!("topic:{domain}")); }
     if publisher(site) { keys.push(format!("site:{site}")); }
     for format in &formats { keys.push(format!("format:{format}")); }
     for concept in &concepts { keys.push(format!("concept:{concept}")); }
-    if let Some(domain) = domains.first() {
+    if let Some(domain) = topic.domains.first() {
         for label in &formats { keys.push(format!("context:{domain}:{label}")); }
         for label in &concepts { keys.push(format!("context:{domain}:{label}")); }
     }
     for word in terms { keys.push(format!("term:{word}")); }
-    (keys, support.len() as u64 * 3)
+    result
 }

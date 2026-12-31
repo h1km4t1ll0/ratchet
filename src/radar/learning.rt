@@ -1,7 +1,10 @@
 // Fit one owner's current feedback snapshot. Only the caller decides which
 // results may enter a ranking. No examples or weights survive between fits.
+pub mod vocabulary;
+
 #[derive(Drop)]
 pub struct Example {
+    pub families: Vec<String>,
     pub keys: Vec<String>,
     pub topic: String,
     pub up: bool,

@@ -6,12 +6,14 @@ use super::{bandit, learning, semantic};
 pub struct Context {
     enabled: bool,
     votes: u64,
+    vocabulary: learning::vocabulary::Vocabulary,
     model: learning::Model,
     policy: bandit::Bandit,
 }
 
 #[derive(Drop)]
 pub struct Impact {
+    pub conflict: bool,
     semantic: u64,
     pairwise: i64,
     context: i64,
@@ -20,28 +22,40 @@ pub struct Impact {
     pairs: u64,
 }
 
-pub fn fit(enabled: bool, rows: &[learning::Example]) -> Context {
-    let examples = if enabled { rows } else { &[] };
+pub fn fit(enabled: bool, mut examples: Vec<learning::Example>) -> Context {
+    if !enabled { examples.clear(); }
+    let vocabulary = learning::vocabulary::fit(enabled, &examples);
+    for row in &mut examples {
+        vocabulary.extend(&row.families, &mut row.keys);
+    }
+    examples.retain(|row| !row.keys.is_empty());
     Context {
         enabled,
         votes: examples.len() as u64,
-        model: learning::fit(examples),
-        policy: bandit::fit(examples),
+        vocabulary,
+        model: learning::fit(&examples),
+        policy: bandit::fit(&examples),
     }
 }
 
 impl Context {
     // Exploration must meet the pre-existing evidence and quality rules
     // as well as the new confidence and negative-reward checks.
-    pub fn assess(&self, query: &str, site: &str, title: &str, admitted: bool,
+    pub fn assess(&self, topic: &semantic::Topic, site: &str, title: &str, admitted: bool,
         protected: bool, exploratory: bool, negative: bool) -> Impact {
         let mut delta = Impact {
-            semantic: 0, pairwise: 0, context: 0, explore: 0, votes: 0, pairs: 0,
+            conflict: false, semantic: 0, pairwise: 0, context: 0, explore: 0, votes: 0, pairs: 0,
         };
         if !admitted || protected { return delta; }
-        let (keys, alignment) = semantic::describe(query, site, title);
-        if !negative { delta.semantic = alignment.min(6); }
+        let mut description = semantic::describe(topic, site, title, self.votes > 0);
+        if description.conflict {
+            delta.conflict = true;
+            return delta;
+        }
+        if !negative { delta.semantic = description.alignment.min(6); }
         if self.votes == 0 { return delta; }
+        self.vocabulary.extend(&description.families, &mut description.keys);
+        let keys = description.keys;
         let (up, down) = self.model.score(&keys);
         let (good, bad, bonus) = self.policy.estimate(&keys);
         let allowed = gate::ranking::rank_feedback(self.enabled, admitted, protected, self.votes,
@@ -53,7 +67,8 @@ impl Context {
             delta.pairwise = (if negative { 0 } else { up as i64 }) - down as i64;
             delta.context = (if negative { 0 } else { good as i64 }) - bad as i64;
         }
-        if gate::ranking::rank_bonus(allowed, exploratory && self.votes >= 2, negative || down > 0 || bad > 0, bonus) {
+        let novel = exploratory && self.votes >= 2 && !self.vocabulary.familiar(&description.families);
+        if gate::ranking::rank_bonus(allowed, novel, negative || down > 0 || bad > 0, bonus) {
             delta.explore = bonus;
         }
         delta
@@ -69,7 +84,8 @@ impl Impact {
 
     pub fn explanation(&self) -> String {
         let mut text = String::new();
-        if self.semantic > 0 { text.push_str(" · Related concepts in the title"); }
+        if self.semantic >= 3 { text.push_str(" · Related concepts in the title"); }
+        else if self.semantic > 0 { text.push_str(" · Full topic phrase in the title"); }
         let learned = self.pairwise + self.context;
         if learned > 0 { text.push_str(" · Similar to results you rated useful"); }
         if learned < 0 { text.push_str(" · Lowered by your past ratings"); }

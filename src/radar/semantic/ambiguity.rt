@@ -1,0 +1,119 @@
+// Inputs are already tokenized by interest::normalize. These checks only
+// withhold personalization. They do not decide whether a result is eligible.
+pub fn excluded(previous: &str) -> bool {
+    matches!(previous, "not" | "no" | "without" | "except" | "excluding" | "neither" | "nor" |
+        "не" | "ни" | "без" | "кроме" | "исключая" | "вместо")
+}
+
+// A language switch between words is fine. Do not equate lookalikes
+// inside one identifier, or learn a shared feature from the substitution.
+fn disguised(word: &str) -> bool {
+    let mut latin = false;
+    let mut cyrillic = false;
+    for c in word.chars() {
+        if c.is_ascii_lowercase() { latin = true; }
+        else if matches!(c, 'а' | 'в' | 'е' | 'к' | 'м' | 'н' | 'о' | 'р' | 'с' | 'т' |
+            'у' | 'х' | 'і' | 'ѕ' | 'ј') { cyrillic = true; }
+        else if !c.is_ascii_digit() { return false; }
+    }
+    latin && cyrillic
+}
+
+// Keep short, explicit negation scoped to one target, allowing bridges
+// such as "not about the". "Not only" does not negate the following word.
+// Losing a requested qualifier is a conflict. Losing an alternate sense
+// ("Python is not a snake") should not make the headline ambiguous.
+fn affirmed<'a>(text: &'a str, other: &str) -> Option<Vec<&'a str>> {
+    let mut positive = Vec::new();
+    let mut negative = false;
+    for word in text.split_whitespace() {
+        if disguised(word) { return None; }
+        if excluded(word) { negative = true; continue; }
+        if negative {
+            if matches!(word, "about" | "a" | "an" | "the" | "using" | "use" | "of" |
+                "про" | "о" | "об" | "для") { continue; }
+            if word.chars().count() > 1 && other.split_whitespace().any(|q| q == word) {
+                return None;
+            }
+            negative = false;
+        } else { positive.push(word); }
+    }
+    Some(positive)
+}
+
+fn alternate(anchor: &str, word: &str) -> bool {
+    match anchor {
+        "rust" => matches!(word, "corrosion" | "rustproofing" | "oxidation" | "rusting" |
+            "ржавчина" | "ржавчины" | "ржавчину" | "коррозия" | "коррозии" | "окисление"),
+        "python" => matches!(word, "snake" | "snakes" | "reptile" | "reptiles" | "terrarium" |
+            "captivity" | "venom" | "constrictor" | "змея" | "змеи" | "змею" | "змей" | "рептилии" |
+            "рептилий" | "террариум" | "террариуме" | "удав"),
+        "java" => matches!(word, "coffee" | "espresso" | "arabica" | "кофе" | "кофейные" | "эспрессо"),
+        "rattle" => matches!(word, "baby" | "infant" | "toy" | "teething" | "rattlesnake" | "погремушка" |
+            "погремушки" | "младенца" | "новорожденных"),
+        "docker" | "container" | "containers" | "контейнеры" => matches!(word,
+            "freight" | "seaport" | "cargoes" | "shipyard" | "грузовые" | "грузовых" |
+            "грузоперевозки" | "перевозка" | "грузов" | "контейнеровоз"),
+        _ => false,
+    }
+}
+
+// Weak clues can describe software too. Require supporting context,
+// e.g. "bare metal" by itself is no evidence for rust on steel.
+fn ambiguous(anchor: &str, title: &[&str]) -> bool {
+    if title.iter().any(|&w| alternate(anchor, w)) { return true; }
+    match anchor {
+        "rust" => title.iter().any(|&w| matches!(w,
+            "game" | "gaming" | "gameplay" | "игра" | "игры" | "игре" | "геймплей")) ||
+            (title.iter().any(|&w| matches!(w, "metal" | "steel" | "iron" |
+                "металл" | "металла" | "металле" | "железа" | "стали")) &&
+             title.iter().any(|&w| matches!(w, "removal" | "removing" | "remove" |
+                "paint" | "coating" | "удаление" | "удалить" | "очистить" | "краска"))),
+        "docker" => title.iter().any(|&w| matches!(w, "shipping" | "морские" | "морских" | "container" | "containers")) &&
+            title.iter().any(|&w| matches!(w, "cargo" | "ships" |
+                "ship" | "vessels" | "суда")),
+        _ => false,
+    }
+}
+
+fn software(words: &[&str]) -> bool {
+    if words.contains(&"game") && words.contains(&"engine") { return true; }
+    if words.contains(&"snake") && words.contains(&"game") { return true; }
+    words.iter().any(|&word| matches!(word, "programming" | "compiler" | "compilers" | "llvm" | "rustc" | "cpython" |
+        "coding" | "code" | "development" | "gamedev" | "kubernetes" | "программирование" |
+        "разработка" | "код" | "кода" | "компилятор" | "программируем"))
+}
+
+// A qualified watch may deliberately name a different sense. It should
+// not inherit the software domain just because the anchor is a language.
+pub fn alternate_topic(query: &str) -> bool {
+    let Some(topic) = affirmed(query, "") else { return false; };
+    !software(&topic) && topic.iter().any(|a| ambiguous(a, &topic))
+}
+
+pub fn conflict(query: &str, title: &str) -> bool {
+    let Some(topic) = affirmed(query, title) else { return true; };
+    let Some(headline) = affirmed(title, query) else { return true; };
+    if !software(&topic) && topic.iter().any(|a| ambiguous(a, &topic)) {
+        return software(&headline);
+    }
+    if software(&headline) { return false; }
+    topic.iter().any(|anchor| ambiguous(anchor, &headline))
+}
+
+// Arbitrary phrases are difficult to negate token by token. Abstain
+// from transfer for a denied cue, including "not a" and "not about the".
+// A negated alternative sense can still clarify the requested topic.
+pub fn denied(query: &str, title: &str) -> bool {
+    let mut negative = false;
+    for word in title.split_whitespace() {
+        if excluded(word) { negative = true; continue; }
+        if !negative { continue; }
+        if matches!(word, "about" | "a" | "an" | "the" | "using" | "use" | "of" |
+            "про" | "о" | "об" | "для") { continue; }
+        if !matches!(word, "only" | "just" | "только" | "просто") &&
+            !query.split_whitespace().any(|q| alternate(q, word)) { return true; }
+        negative = false;
+    }
+    false
+}

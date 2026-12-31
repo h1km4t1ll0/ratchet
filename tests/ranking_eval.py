@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import tempfile
 
@@ -29,7 +30,8 @@ def radar_body(name):
     def child(match):
         visibility, child_name = match.groups()
         inner = radar_body(f"{name}/{child_name}")
-        return f"{visibility or ''}mod {child_name} {{\n{inner}\n}}"
+        gate = "use crate::gate;" if child_name == "vocabulary" else ""
+        return f"{visibility or ''}mod {child_name} {{\n{gate}\n{inner}\n}}"
     return re.sub(r"(?m)^(pub )?mod (\w+);$", child, bodies(f"src/radar/{name}.rt"))
 
 
@@ -327,7 +329,7 @@ def previous_order(requests):
 
 
 def additional(program):
-    from ranking_contrasts import run
+    run = runpy.run_path(str(ROOT / "tests/ranking_contrasts.py"))["run"]
 
     def replay(source, requests):
         return previous_order(requests) if source is None else evaluate(source, requests)
@@ -345,3 +347,5 @@ if __name__ == "__main__":
         contextual(binary)
         close_calls(binary)
         additional(binary)
+        safety = runpy.run_path(str(ROOT / "tests/ranking_safety.py"))["run"]
+        safety(binary, request, vote, evaluate)

@@ -1,0 +1,103 @@
+// One vocabulary per owner snapshot. The model sees only local indices,
+// never the free-text families used for matching here.
+type Cue = (String, String);
+
+#[derive(Drop)]
+pub struct Vocabulary {
+    // Phrase before single, then lowest uncertainty, then lexical order.
+    entries: Vec<(bool, u64, Cue)>,
+    seen: Vec<String>,
+}
+
+// Empty families break adjacency. Each row contributes at most once to
+// each of its 12 single families and 11 ordered, non-repeating pairs.
+fn cues(families: &[String]) -> Vec<Cue> {
+    let mut result = Vec::new();
+    let mut previous = "";
+    for word in families.iter().take(12) {
+        if word.is_empty() || word.len() > 64 {
+            previous = "";
+            continue;
+        }
+        // Known labels already have standalone features in the model.
+        if !word.starts_with('@') { result.push((word.clone(), String::new())); }
+        if !previous.is_empty() && previous != word {
+            result.push((previous.to_string(), word.clone()));
+        }
+        previous = word;
+    }
+    result.sort();
+    result.dedup();
+    result
+}
+
+pub fn fit(enabled: bool, rows: &[super::Example]) -> Vocabulary {
+    let mut entries = Vec::new();
+    let mut seen = Vec::new();
+    if !enabled { return Vocabulary { entries, seen }; }
+    let mut observations = Vec::new();
+    for row in rows.iter().take(30) {
+        if row.weight == 0 { continue; }
+        for cue in cues(&row.families) {
+            observations.push((cue, row.up, row.weight.min(16)));
+        }
+    }
+
+    // Group at most 690 observations. Test a phrase independently of its
+    // parts, which may have no consistent direction when used alone.
+    // A trace below a quarter of a fresh vote still contributes to the
+    // margin but cannot corroborate a term on its own.
+    observations.sort();
+    let mut i = 0;
+    while i < observations.len() {
+        let cue = &observations[i].0;
+        if cue.1.is_empty() { seen.push(cue.0.clone()); }
+        let mut up = 0;
+        let mut down = 0;
+        let mut likes = 0;
+        let mut dislikes = 0;
+        while i < observations.len() && observations[i].0 == *cue {
+            if observations[i].1 {
+                up += observations[i].2;
+                if observations[i].2 >= 4 { likes += 1; }
+            } else {
+                down += observations[i].2;
+                if observations[i].2 >= 4 { dislikes += 1; }
+            }
+            i += 1;
+        }
+        let count = if up > down { likes } else { dislikes };
+        let support = up.max(down);
+        let margin = support - up.min(down);
+        if gate::ranking::rank_transfer(enabled, count, support, margin) {
+            // Reserve one fresh vote of prior mass. A contested cue must
+            // compete for limited space with cleaner evidence.
+            let confidence = 1000 * margin / (16 + up + down);
+            entries.push((cue.1.is_empty(), 1000 - confidence, cue.clone()));
+        }
+    }
+    entries.sort();
+    Vocabulary { entries, seen }
+}
+
+impl Vocabulary {
+    // Repeated or disputed words need not become features to be familiar.
+    // The sorted observations above yield sorted, unique singletons.
+    pub fn familiar(&self, families: &[String]) -> bool {
+        families.iter().take(12).any(|word| self.seen.binary_search(word).is_ok())
+    }
+
+    pub fn extend(&self, families: &[String], keys: &mut Vec<String>) {
+        if self.entries.is_empty() || keys.len() >= 24 { return; }
+        let learned = keys.iter().filter(|key| key.starts_with("learned:")).count();
+        if learned >= 4 { return; }
+        let found = cues(families);
+        let limit = (keys.len() + 4 - learned).min(24);
+        for (index, (_, _, cue)) in self.entries.iter().enumerate() {
+            if found.binary_search(cue).is_err() { continue; }
+            let key = format!("learned:{index}");
+            if !keys.contains(&key) { keys.push(key); }
+            if keys.len() >= limit { break; }
+        }
+    }
+}

@@ -108,7 +108,7 @@ fn terms(title: &str, query: &str) -> Vec<String> {
 #[derive(Drop)]
 struct Sample {
     site: String, topic: String, title: String, words: Vec<String>,
-    up: bool, weight: u64, recent: bool,
+    up: bool, weight: u64, recent: bool, blocked_terms: Vec<String>,
 }
 
 // A new vote is 16 units. Hyperbolic decay halves it in 14 days.
@@ -128,7 +128,7 @@ fn train(rows: &[Value]) -> Vec<Sample> {
         let weight = if let Some(seconds) = age { 16 * 14 / (14 + seconds / 86400) }
             else if index < 5 { 12 } else if index < 15 { 8 } else { 4 };
         examples.push(Sample { site: site.to_string(), topic: topic.to_string(),
-            title: title.to_string(), words: terms(title, topic), up, weight,
+            title: title.to_string(), words: terms(title, topic), up, weight, blocked_terms: Vec::new(),
             recent: matches!(age, Some(seconds) if seconds < 28 * 86400) });
     }
     examples
@@ -153,7 +153,7 @@ impl Votes {
 
 #[derive(Drop)]
 struct Preference {
-    up: u64, down: u64, recent: u64, unseen: bool, reason: String,
+    up: u64, down: u64, recent: u64, unseen: bool, reason: String, safe_up: u64,
 }
 
 fn preference(profile: &[Sample], query: &str, site: &str, words: &[String]) -> Preference {
@@ -175,18 +175,22 @@ fn preference(profile: &[Sample], query: &str, site: &str, words: &[String]) -> 
     // the headline cannot multiply the reward from one training example.
     let mut up = 0;
     let mut down = 0;
+    let mut verified = 0;
     let mut liked = String::new();
     let mut disliked = String::new();
     let mut unseen = !words.is_empty();
     for word in words {
         let mut term = Votes { up: 0, down: 0 };
+        let mut safe = Votes { up: 0, down: 0 };
         for sample in profile {
-            if sample.words.contains(word) {
+            if sample.weight > 0 && sample.words.contains(word) {
                 term.add(sample);
+                if !sample.up || !sample.blocked_terms.contains(word) { safe.add(sample); }
                 unseen = false;
             }
         }
         let (yes, no) = term.estimate(72);
+        verified = verified.max(safe.estimate(72).0);
         if yes > up { up = yes; liked = word.clone(); }
         if no > down { down = no; disliked = word.clone(); }
     }
@@ -197,15 +201,17 @@ fn preference(profile: &[Sample], query: &str, site: &str, words: &[String]) -> 
     let loss = down + topic_down + site_down;
     let mut reason = String::new();
     if gain > loss {
-        reason = if up > down { format!(" · Your ratings favor “{liked}”") }
+        reason = if up > down && !interest::excluded(&liked) { format!(" · Your ratings favor “{liked}”") }
+            else if up > down { " · Your ratings favored this result".to_string() }
             else if topic_up > 0 { " · Your ratings favor this topic".to_string() }
             else { " · Your ratings favor this site".to_string() };
     } else if loss > gain {
-        reason = if down > up { format!(" · Your ratings lowered the rank for “{disliked}”") }
+        reason = if down > up && !interest::excluded(&disliked) { format!(" · Your ratings lowered the rank for “{disliked}”") }
+            else if down > up { " · Your ratings lowered this result".to_string() }
             else if topic_down > 0 { " · Your ratings lowered the rank for this topic".to_string() }
             else { " · Your ratings lowered the rank for this site".to_string() };
     }
-    Preference { up: gain, down: loss, recent, unseen, reason }
+    Preference { up: gain, down: loss, recent, unseen, reason, safe_up: verified + topic_up + site_up }
 }
 
 #[derive(Drop)]
@@ -293,7 +299,7 @@ pub fn profile(job: &Value) -> Res<Profile> {
         _ => return Err("Invalid ranking setting".to_string()),
     };
     let history = list(job, "history")?;
-    let samples = if enabled { train(history) } else { Vec::new() };
+    let mut samples = if enabled { train(history) } else { Vec::new() };
     let mut rated = Vec::new();
     if enabled {
         for row in &samples { rated.push(interest::normalize(&row.title)); }
@@ -304,15 +310,27 @@ pub fn profile(job: &Value) -> Res<Profile> {
         }
     }
     let mut examples = Vec::new();
-    for row in &samples {
+    let mut distinct = Vec::new();
+    for row in &mut samples {
         if row.weight == 0 { continue; }
-        let (keys, _) = semantic::describe(&row.topic, &row.site, &row.title);
-        if !keys.is_empty() {
-            examples.push(learning::Example { keys, topic: row.topic.clone(), up: row.up, weight: row.weight });
+        let topic = semantic::topic(&row.topic);
+        let signals = semantic::describe(&topic, &row.site, &row.title, true);
+        if signals.conflict {
+            row.blocked_terms = row.words.clone();
+            continue;
         }
+        row.blocked_terms = semantic::components(&row.title);
+        // Replayed copies of the same headline and direction do not
+        // supply independent evidence for a new private cue.
+        let identity = (interest::normalize(&row.title), row.up);
+        let families = if distinct.contains(&identity) { Vec::new() }
+            else { distinct.push(identity); signals.families };
+        examples.push(learning::Example {
+            keys: signals.keys, families, topic: row.topic.clone(), up: row.up, weight: row.weight,
+        });
     }
     Ok(Profile { rule: title_rule(job)?, rated, samples, impressions: ignored(job),
-        context: context::fit(enabled, &examples) })
+        context: context::fit(enabled, examples) })
 }
 
 pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
@@ -321,6 +339,7 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
     let mode = rule.map(|r| r.mode.as_str()).unwrap_or("");
     let mut hidden = 0;
     let query = job.field("query")?;
+    let topic = semantic::topic(query);
     let blocked = list(job, "exclude")?;
     let mut ranked: Vec<(u64, u64, String, String, String)> = Vec::new();
     let limit = if route.is_empty() { 1 } else { 3 };
@@ -365,9 +384,13 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
             let penalty = silence(&profile.impressions, query, &item.site, &words);
             let exploratory = gate::radar::radar_explore(pref.recent, pref.unseen && !cars && rule.is_none(),
                 pref.down > 0, penalty > 0, quality);
-            let impact = profile.context.assess(query, &item.site, &item.title, admitted,
-                cars || applies, exploratory, pref.down > pref.up);
-            let mut score = impact.apply(support.saturating_sub(pref.down + penalty));
+            let impact = profile.context.assess(&topic, &item.site, &item.title, admitted,
+                cars || applies, exploratory, pref.down > pref.safe_up);
+            // Ambiguity can withhold an old lexical boost after admission.
+            // Never undo a negative preference or change a protected result.
+            let supported = if impact.conflict { quality }
+                else if cars || applies { support } else { quality + pref.safe_up };
+            let mut score = impact.apply(supported.saturating_sub(pref.down + penalty));
             let adjusted = gate::preference::adjust(applies, mode == "boost", mode == "lower");
             if adjusted {
                 score = if mode == "boost" { score.saturating_add(32) } else { score.saturating_sub(32) };
@@ -383,7 +406,10 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
             let mut reason = if adjusted && rule.is_some_and(|r| r.matches(matched_topic)) {
                 item.evidence.clone()
             } else { format!("{source} matched “{matched_topic}” · {}", item.evidence) };
-            let mut feedback = pref.reason;
+            let mut feedback = if supported == support { pref.reason }
+                else if supported < quality + pref.down { " · Your ratings lowered this result".to_string() }
+                else if supported > quality + pref.down { " · Your ratings favored this result".to_string() }
+                else { String::new() };
             if adjusted {
                 // Keep the rule word out of explanations, even if a rating
                 // or exploration signal would have repeated it.
