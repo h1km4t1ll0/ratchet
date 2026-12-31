@@ -115,7 +115,9 @@ def _receipt(result, service, source):
     if (not isinstance(result, dict) or result.get("service") != service or result.get("source") != source
             or not uuid(result.get("version")) or type(result.get("enabled")) is not bool
             or type(result.get("count")) is not int or not 0 <= result["count"] <= 100
-            or set(result) not in (_RECEIPT, _RECEIPT | {"health", "healthRevision"})
+            # src/agenda.rt appends this UI-only boolean to every HTTP receipt.
+            or type(result.get("paired", False)) is not bool
+            or set(result) - {"paired"} not in (_RECEIPT, _RECEIPT | {"health", "healthRevision"})
             or result["checked"] is not None and (type(result["checked"]) is not int or result["checked"] < 0)
             or result["consent"] is not None and not uuid(result["consent"])
             or result["consent"] is None and (result["enabled"] or result["count"] or result["checked"] is not None)):

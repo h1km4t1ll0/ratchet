@@ -55,6 +55,18 @@ class HealthAPI(TestCase):
         self.send("apply", APPLY, dict(LINK, version=UPDATED, checked=SEEN))
         self.send("apply", APPLY, dict(LINK, version=UPDATED, checked=SEEN, health=None, healthRevision=ROTATED))
 
+    def test_agenda_http_wrapper_supplies_an_unrelated_pairing_flag(self):
+        for paired in (True, False):
+            legacy = dict(LINK, paired=paired)
+            self.send("status", {}, legacy)
+            current = dict(legacy, healthRevision=REVISION, health=None)
+            self.send("status", {}, current)
+            self.send("health", REPORT, dict(current, healthRevision=ROTATED, health=RETRY))
+            self.send("apply", dict(APPLY, interval=300),
+                      dict(current, version=UPDATED, checked=SEEN, healthRevision=ROTATED, health=OK))
+        for bad in (None, MARKER, 1, {}, "true"):
+            self.rejected("status", {}, dict(LINK, paired=bad))
+
     def test_opt_in_success_requires_atomic_scan_timestamp_and_interval(self):
         applied = dict(LINK, version=UPDATED, checked=SEEN, healthRevision=ROTATED, health=OK)
         for seconds in (300, 86400):
