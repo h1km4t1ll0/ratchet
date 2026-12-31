@@ -72,7 +72,8 @@ fn main() {
         let scores = if row.get("compare").is_ok() {
             radar::rank::lexical(job, web, &profile, now)
         } else { Vec::new() };
-        let (receipt, found) = radar::rank::select(job, &[], web, now, "reference", None, &profile).unwrap();
+        let route = row.field("route").unwrap_or("reference");
+        let (receipt, found) = radar::rank::select(job, &[], web, now, route, None, &profile).unwrap();
         assert!(found, "empty selection for {}", job.field("query").unwrap());
         println!("[{:?},{}]", scores, receipt);
     }

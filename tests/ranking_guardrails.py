@@ -17,6 +17,7 @@ def run(program, request, vote, evaluate):
     admission(request, vote, replay)
     delivery(request, vote, replay)
     independent(request, vote, replay)
+    listings(request, vote, replay)
     print("PASS  original veto margins, delivery boundaries, independent cues and private opt-out")
 
 
@@ -128,3 +129,25 @@ def independent(request, vote, replay):
     assert passive["title"] == "photography festival" and passive["alternatives"][0]["title"] == cold["title"]
     for result in cold, passive:
         assert not any(result["ranking"][name] for name in ("pairwise", "context", "explore", "pairs", "votes"))
+
+
+def listings(request, vote, replay):
+    # Vehicle ordering still uses the original lexical history. Its reason
+    # must describe that score even if news ranking retired the same cue.
+    for sign in (-1, 1):
+        history = [vote("transport", "hybrid review", -sign)] + [
+            vote("transport", f"hybrid event{i}", sign, 28 * DAY) for i in range(8)]
+        for options in (["classic", "hybrid"], ["hybrid", "classic"], ["hybrid"]):
+            case = request("toyota", [f"camry {name}, 2021 · 123000 ₽" for name in options], history)
+            case["route"] = "cars"
+            for index, row in enumerate(case["web"]):
+                row.update(site="auto.drom.ru",
+                           url=f"https://auto.drom.ru/city/toyota/camry/1234{index}.html",
+                           excerpt="synthetic listing", price=123000, priceMin=1, priceMax=999999,
+                           year=2021, yearMin=2018, yearMax=2025)
+            result, = replay([case])
+            assert not any(result["ranking"].values()), result
+            expected = sign == 1 or len(options) == 1
+            assert ("hybrid" in result["title"]) == expected, result
+            if expected:
+                assert ("favor" if sign == 1 else "lowered") in result["reason"], result

@@ -425,7 +425,7 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
             let mut reason = if adjusted && rule.is_some_and(|r| r.matches(matched_topic)) {
                 item.evidence.clone()
             } else { format!("{source} matched “{matched_topic}” · {}", item.evidence) };
-            let mut feedback = if supported == support && loss == pref.down { pref.reason }
+            let mut feedback = if supported == quality + pref.safe_up && loss == pref.safe_down { pref.reason }
                 else if supported < quality + loss { " · Your ratings lowered this result".to_string() }
                 else if supported > quality + loss { " · Your ratings favored this result".to_string() }
                 else { String::new() };
