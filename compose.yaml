@@ -116,7 +116,9 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     pids_limit: 96
-    mem_limit: 512m
+    # On Apple Silicon the amd64 engine and the Codex bridge share this
+    # ceiling during startup. Their combined peak can exceed 512 MiB.
+    mem_limit: 768m
     restart: on-failure:3
     networks: [storage, default, scripts, project, discovery]
     volumes:

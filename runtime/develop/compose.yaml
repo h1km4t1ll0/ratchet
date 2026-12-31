@@ -53,7 +53,9 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     pids_limit: 96
-    mem_limit: 512m
+    # Keep the same headroom for launching a second translated executable
+    # as the interactive engine uses when pairing its Codex bridge.
+    mem_limit: 768m
     environment:
       RATCHET_KEY: ${HEX_KEY:?start a HexSession}
       RATCHET_NAMESPACE: ${COMPOSE_PROJECT_NAME:?start a HexSession}

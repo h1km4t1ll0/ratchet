@@ -3,6 +3,7 @@
 import json
 import os
 import time
+from http.client import HTTPConnection
 
 from mission_soak import Fixture, Soak, main, require
 
@@ -10,6 +11,7 @@ from mission_soak import Fixture, Soak, main, require
 class Feed(Fixture):
     def do_GET(self):
         if self.path == "/health":
+            self.server.probes += 1
             self.send_response(200)
             self.send_header("Content-Length", "2")
             self.end_headers()
@@ -75,8 +77,21 @@ class Radar(Soak):
         os.environ["RATCHET_DISCOVERY"] = os.environ["RATCHET_TLS"]
         self.peer.reads = []
         self.peer.searches = []
+        self.peer.probes = 0
         self.peer.answers = ["I am interested in Rust."] * 24
         self.launch(first=True)
+        # A stale tab must receive the ordinary session-expired response
+        # before the engine contacts the optional browser.
+        anonymous = HTTPConnection("127.0.0.1:7000", timeout=5)
+        try:
+            anonymous.request("POST", "/api", json.dumps(dict(op="radar", action="read")),
+                              {"Content-Type": "application/json", "X-Ratchet": "1"})
+            response = anonymous.getresponse()
+            require(response.status == 401 and json.loads(response.read()) == {"error": "AUTH"}
+                    and self.peer.probes == 0, "Anonymous request reached Radar")
+        finally:
+            anonymous.close()
+        print("PASS  expired session rejected before browser health check")
         self.api("config", provider="local", model="fixture", toolProtocol="native",
                  token="", tools="read", steps="2")
         owner = dict(tenant="default", username="tester")
