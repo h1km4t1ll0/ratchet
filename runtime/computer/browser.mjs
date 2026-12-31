@@ -3,7 +3,7 @@ import chromium from '@sparticuz/chromium'
 import { chromium as engine } from 'playwright-core'
 import { createInterface } from 'node:readline'
 import { browserNetwork } from './browser-network.mjs'
-import { browserAgent } from './browser-agent.mjs'
+import { browserProtocol } from './browser-agent.mjs'
 
 const origin = process.argv[2] || ''
 const pin = process.argv[3] || ''
@@ -60,7 +60,8 @@ await page.setContent(`<!doctype html><html lang="en"><title>Ratchet · Chromium
 <label for="note">Note</label><div><input id="note" autocomplete="off">
 <button onclick="document.querySelector('p').textContent=document.querySelector('input').value">Show</button></div>
 <p aria-live="polite"></p></main></html>`)
-const action = browserAgent(page, allowed)
+const flags = process.argv.slice(4)
+const dispatch = browserProtocol(page, allowed, flags.includes('--checkpoint') ? origin : '')
 
 // Only the opt-in local viewer reads stderr. The broker owns stdout.
 function watchPage() {
@@ -102,10 +103,10 @@ function watchPage() {
 }
 
 console.log('ready')
-const stopWatching = process.argv[4] === '--watch' ? watchPage() : undefined
+const stopWatching = flags.includes('--watch') ? watchPage() : undefined
 for await (const line of createInterface({ input: process.stdin })) {
   try {
-    console.log(JSON.stringify({ text: await action(JSON.parse(line)) }))
+    console.log(JSON.stringify(await dispatch(JSON.parse(line))))
   } catch {
     console.log(
       JSON.stringify({ text: 'Action unavailable. Check the allowed origin and element IDs.' }),

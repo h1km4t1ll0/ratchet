@@ -9,14 +9,31 @@ import sys
 import re
 
 os.chdir(Path(__file__).resolve().parents[1])
-kind = sys.argv[1] if len(sys.argv)>1 else ''
+usage = """Usage:
+  ./ratchet computer browser [https://example.org] [--watch] [--checkpoint]
+  ./ratchet computer browser https://example.org --forget-checkpoint
+  ./ratchet computer mac com.apple.TextEdit
+
+Checkpoints require a named HTTPS site and an interactive terminal. Start in local
+control and review /save, /restore or /forget. Only the URL and vertical scroll
+position are saved. No login, cookies or form values survive a restart."""
+kind = sys.argv[1] if len(sys.argv) > 1 else ''
 args = sys.argv[2:]
-watch = kind == 'browser' and '--watch' in args
-if watch:
-    args.remove('--watch')
-if len(args) > 1 or '--watch' in args:
-    sys.exit('Specify one origin and at most one --watch flag for the browser.')
-arg = args[0] if args else ''
+if kind in ('-h', '--help') or (kind == 'browser' and args == ['--help']):
+    print(usage)
+    sys.exit(0)
+flags = [a for a in args if a.startswith('-')]
+targets = [a for a in args if not a.startswith('-')]
+watch = '--watch' in flags
+enabled = '--checkpoint' in flags
+forget = '--forget-checkpoint' in flags
+if (len(targets) > 1 or len(flags) != len(set(flags)) or (kind != 'browser' and flags)
+        or set(flags) - {'--watch', '--checkpoint', '--forget-checkpoint'}
+        or (forget and (watch or enabled)) or (targets and not targets[0])
+        or ((enabled or forget) and not targets)):
+    sys.exit(usage)
+arg = targets[0] if targets else ''
+checkpoint = None
 tenant = os.environ.get('RATCHET_TENANT','default')
 if not re.fullmatch('[a-zA-Z0-9_-]{1,64}',tenant):
     sys.exit('Invalid tenant')
@@ -32,13 +49,26 @@ if kind == 'mac' and re.fullmatch('[a-zA-Z0-9.-]{1,180}',arg):
 elif kind == 'browser':
     sys.path.insert(0, str(Path('runtime/computer').resolve()))
     from browser_origin import parse_origin, resolve_pin
+    interactive = sys.stdin.isatty() and sys.stdout.isatty()
+    if enabled and not interactive:
+        sys.exit('Checkpoints require an interactive terminal for local review.')
     try:
-        origin = parse_origin(arg) if arg else ''
+        origin = parse_origin(arg, checkpoint=enabled or forget) if arg else ''
         if len(('Chromium · ' + origin).encode()) > 256:
             sys.exit('Site name too long for pairing.')
-        pin = resolve_pin(origin) if origin else ''
+        if enabled or forget:
+            from browser_checkpoint import Checkpoint
+            checkpoint = Checkpoint(Path.home() / '.ratchet-checkpoints', tenant, origin)
+            if forget:
+                # Local removal works even after the site or engine disappears.
+                removed = checkpoint.forget()
+                print(('Checkpoint deleted' if removed else 'No checkpoint found') + ' · ' + tenant + ' · ' + origin)
+                sys.exit(0)
+        pin = resolve_pin(origin, checkpoint=enabled) if origin else ''
     except ValueError as error:
         sys.exit(str(error))
+    except (OSError, RuntimeError):
+        sys.exit('Cannot access the private checkpoint directory.')
     directory=Path('.toolchain/computer').resolve()
     directory.mkdir(parents=True,exist_ok=True)
     for name in ('package.json','package-lock.json','browser.mjs','browser-agent.mjs','browser-network.mjs'):
@@ -62,12 +92,15 @@ elif kind == 'browser':
         '-v',str(directory)+':/opt/hex:ro','-w','/opt/hex','ubuntu:24.04',
         '/opt/hex/node_modules/node-linux-x64/bin/node','browser.mjs',origin,pin]
     label='Chromium · '+(origin or 'offline')
+    # Browser replies, checkpoint details and frames belong only to the foreground process.
+    worker.insert(2, '--log-driver=none')
+    if enabled:
+        worker.append('--checkpoint')
     if watch:
-        # The foreground process owns the frames. Keep them out of Docker logs.
-        worker.insert(2, '--log-driver=none')
         worker.append('--watch')
 else:
-    sys.exit('Usage: ./ratchet computer browser [https://example.org] [--watch] | ./ratchet computer mac com.apple.TextEdit')
+    sys.exit(usage)
+
 def launch(cmd, capture=False):
     return sp.Popen(cmd, stdin=sp.PIPE, stdout=sp.PIPE, text=True, bufsize=1,
                     stderr=sp.PIPE if capture else None)
@@ -98,21 +131,23 @@ try:
         if not line:
             raise BrokenPipeError()
         return json.loads(line)
-    if kind=='browser':
-        from browser_control import BrowserControl
-        control=BrowserControl(request, sys.stdin.isatty() and sys.stdout.isatty(),
-                               lambda text: print(text, flush=True))
     if watch:
         from threading import Thread
         from browser_view import View
-        viewer=View()
+        viewer=View(interactive=interactive)
         Thread(target=viewer.consume, args=(adapter.stderr.buffer,), daemon=True).start()
+    if kind=='browser':
+        from browser_control import BrowserControl
+        control=BrowserControl(request, interactive, lambda text: print(text, flush=True), checkpoint=checkpoint,
+                               on_control=viewer.set_local if viewer else None)
     if adapter.stdout.readline().strip()!='ready':
         if watch:
             sys.exit('Chromium failed to start. Check Docker and the browser dependencies.')
         sys.exit('Device disconnected.')
     test=os.environ.get('RATCHET_TEST_ENGINE','')
-    docker=['docker','exec','-i'] if re.fullmatch('test_[a-f0-9]{16}',test) else ['docker','compose','exec','-T']
+    if test and not re.fullmatch('test_[a-f0-9]{16}',test):
+        sys.exit('Invalid test engine.')
+    docker=['docker','exec','-i'] if test else ['docker','compose','exec','-T']
     broker=launch(docker+['-e','RATCHET_TENANT='+tenant,test or 'engine','/app/bin/ratchet','bridge',kind,label])
     while True:
         # The foreground process is the sole writer to the adapter. Finish any
@@ -141,7 +176,10 @@ try:
             print(label+' · '+tenant+' · Connected until Ctrl+C',flush=True)
             if viewer:
                 print('Private read-only view (keep this link secret): '+viewer.url,flush=True)
-            if control and control.interactive:
+            if enabled:
+                print('Local control. Hex cannot inspect or act until /resume. Enter inspect to start or '
+                      '/restore to review a checkpoint. Use /save, /forget or /help. No login is saved.', flush=True)
+            elif control and control.interactive:
                 print('Type /takeover here to pause Hex and control the browser.',flush=True)
             announced=True
     if not announced:

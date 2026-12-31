@@ -64,6 +64,11 @@ if [ "${1:-}" = prove ]; then
 fi
 
 export RATCHET_UID=$(id -u) RATCHET_GID=$(id -g)
+# Pair with an existing engine. Help and local checkpoint deletion need no server configuration.
+if [ "${1:-}" = computer ]; then
+    shift
+    exec python3 -I -B scripts/computer "$@"
+fi
 for key in RATCHET_PG_PASSWORD RATCHET_GATEWAY_PASSWORD RATCHET_KEY; do
     if ! grep -qs "^$key=" .env; then printf '\n%s=%s\n' "$key" "$(openssl rand -hex 32)" >>.env; fi
 done
@@ -86,7 +91,6 @@ case "${1:-up}" in
       *) echo 'Usage: ./ratchet discovery [on|off]' >&2; exit 2 ;;
     esac ;;
   build) scripts/web; scripts/compile; exec scripts/runner ;;
-  computer) shift; exec scripts/computer "$@" ;;
   mlx) exec scripts/mlx ;;
   test) exec scripts/test ;;
   review) shift; exec scripts/review "$@" ;;
