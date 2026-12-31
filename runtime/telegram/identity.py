@@ -1,5 +1,7 @@
 """Recognize direct messages from one Telegram user and their dedicated bot."""
 
+import re
+
 from .reply_text import clean_input
 
 
@@ -32,14 +34,42 @@ _REPLY_FIELDS = _TEXT_FIELDS | {"reply_to_message", "quote"}
 _DELIVERY_FIELDS = _TEXT_FIELDS | {"reply_markup"}
 
 
-def reply_target(update: object, user: int, bot_id: int) -> dict | None:
-    """Return a direct text reply's bot target. The caller must match its live receipt."""
+def _incoming(update, user, fields):
     if (not isinstance(update, dict) or update.keys() != {"update_id", "message"}
-            or not _positive(update["update_id"]) or user == bot_id):
+            or not _positive(update["update_id"])):
         return None
     message = update["message"]
     if (not _private(message, user) or not _sender(message.get("from"), user)
-            or not message.keys() <= _REPLY_FIELDS):
+            or not message.keys() <= fields):
+        return None
+    return message
+
+
+def direct_command(update: object, user: int) -> str:
+    """Return unmodified standalone command text for exact matching by the bridge."""
+    message = _incoming(update, user, _TEXT_FIELDS)
+    if message is None or not isinstance(message.get("text"), str):
+        return ""
+    text = message["text"]
+    token = text.partition(" ")[0]
+    if not re.fullmatch(r"/[a-zA-Z0-9_]{1,32}", token):
+        return ""
+    entities = message.get("entities", [])
+    if not isinstance(entities, list) or len(entities) > 1:
+        return ""
+    if entities:
+        entity = entities[0]
+        if (not isinstance(entity, dict) or type(entity.get("offset")) is not int
+                or type(entity.get("length")) is not int
+                or entity != {"type": "bot_command", "offset": 0, "length": len(token)}):
+            return ""
+    return text
+
+
+def reply_target(update: object, user: int, bot_id: int) -> dict | None:
+    """Return a direct text reply's bot target. The caller must match its live receipt."""
+    message = _incoming(update, user, _REPLY_FIELDS)
+    if message is None or user == bot_id:
         return None
     entities = message.get("entities", [])
     if (clean_input(message.get("text")) is None
