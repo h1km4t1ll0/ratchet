@@ -110,18 +110,19 @@ fn add<'a>(values: &mut Vec<&'a str>, value: &'a str, limit: usize) {
 
 // Probe inflections only after an exact miss. A generated form must
 // already exist in the vocabulary. Never use a substring as a synonym.
-fn labels(word: &str) -> (&'static str, &'static str, &'static str) {
+fn labels(word: &str, family: &str) -> (&'static str, &'static str, &'static str) {
     let (domain, facet) = sense(word);
     let mut format = editorial(word);
     if format.is_empty() { format = phrases::format("", word); }
     if !domain.is_empty() || !facet.is_empty() || !format.is_empty() {
         return (domain, facet, format);
     }
-    for form in morphology::variants(word) {
+    for form in morphology::probes(word, family) {
         let (domain, facet) = sense(&form);
         let mut format = editorial(&form);
         if format.is_empty() { format = phrases::format("", &form); }
-        if !domain.is_empty() || !facet.is_empty() || !format.is_empty() {
+        if (!domain.is_empty() || !facet.is_empty() || !format.is_empty()) &&
+            morphology::family(&form) == family {
             return (domain, facet, format);
         }
     }
@@ -146,11 +147,11 @@ pub fn topic(query: &str) -> Topic {
     let mut previous = "";
     for word in phrase.split_whitespace() {
         if previous == "machine" && word == "learning" { add(&mut domains, "ai", 2); }
-        let (domain, facet, format) = labels(word);
+        let family = morphology::family(word);
+        let (domain, facet, format) = labels(word, &family);
         add(&mut domains, domain, 2);
         add(&mut requested, facet, 32);
         add(&mut requested, format, 32);
-        let family = morphology::family(word);
         if !family.is_empty() && !roots.contains(&family) { roots.push(family); }
         previous = word;
     }
@@ -229,10 +230,10 @@ pub fn describe(topic: &Topic, site: &str, title: &str, adaptive: bool) -> Descr
             boundary(&mut result.families);
             continue;
         }
-        let (domain, facet, single) = labels(word);
+        let family = morphology::family(word);
+        let (domain, facet, single) = labels(word, &family);
         let phrase = qualified(prior, word);
         let format = if phrase.is_empty() { single } else { phrase };
-        let family = morphology::family(word);
         if topic.roots.contains(&family) { rephrased = true; }
         if topic.roots.contains(&family) || topic.requested.contains(&facet) || topic.requested.contains(&format) {
             boundary(&mut result.families);

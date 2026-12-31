@@ -84,14 +84,12 @@ pub fn family(word: &str) -> String {
     stem
 }
 
-// Lookup probes for a fixed dictionary after an exact miss. Some generated
-// forms are ungrammatical. Only an existing entry may supply a label, and
-// every probe must round-trip to the input's family.
-pub fn variants(word: &str) -> Vec<String> {
+// These are speculative dictionary probes. The caller must verify the
+// family of a hit. Misses need no further processing.
+pub fn probes(word: &str, stem: &str) -> Vec<String> {
     let mut result = Vec::new();
-    let stem = family(word);
     if stem.is_empty() { return result; }
-    if stem != word && family(&stem) == stem { result.push(stem.clone()); }
+    if stem != word { result.push(stem.to_string()); }
     if stem.is_ascii() {
         let plural = if let Some(base) = stem.strip_suffix('y') {
             if base.ends_with(['a', 'e', 'i', 'o', 'u']) { format!("{stem}s") }
@@ -99,11 +97,11 @@ pub fn variants(word: &str) -> Vec<String> {
         } else if stem.ends_with(['s', 'x', 'z']) || stem.ends_with("ch") || stem.ends_with("sh") {
             format!("{stem}es")
         } else { format!("{stem}s") };
-        if plural != word && family(&plural) == stem { result.push(plural); }
+        if plural != word { result.push(plural); }
     } else {
         for suffix in ["а", "ы", "и", "я", "е", "о", "ь", "й", "ый", "ий", "ие"] {
             let probe = format!("{stem}{suffix}");
-            if probe != word && family(&probe) == stem { result.push(probe); }
+            if probe != word { result.push(probe); }
         }
     }
     result
