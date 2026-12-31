@@ -83,11 +83,16 @@ class Bridge:
                                  link_preview_options={"is_disabled": True}, **fields)
         if not _private(ack, self.user) or not _sender(ack.get("from"), self.bot_id, True):
             raise Disconnected("Unexpected Telegram receipt.")
-        if self.allow_replies:
+        if self.allow_replies and not self.stopped:
             if (ack["message_id"] in self.message_ids or ack.get("text") != text
                     or not self.since // 1000 <= ack["date"] <= self.clock() + 15
                     or "reply_markup" in ack and ack["reply_markup"] != fields.get("reply_markup")):
                 raise Disconnected("Unexpected Telegram delivery details.")
+            if "reply_to_message" in ack:
+                original = ack["reply_to_message"]
+                if (not _private(original, self.user) or not _sender(original.get("from"), self.user)
+                        or original["message_id"] != fields.get("reply_parameters", {}).get("message_id")):
+                    raise Disconnected("Unexpected Telegram reply target.")
             self.message_ids.add(ack["message_id"])
         return ack
 
@@ -97,7 +102,8 @@ class Bridge:
                 or not self.started <= message["date"] <= self.clock() + 15):
             return ""
         text = message.get("text")
-        if text != "/stop" and (update.keys() != {"update_id", "message"} or "reply_to_message" in message):
+        if text != "/stop" and (update.keys() != {"update_id", "message"}
+                                or self.allow_replies and "reply_to_message" in message):
             return ""
         return text
 
@@ -215,11 +221,16 @@ class Bridge:
                 status = short_answer(answer, snapshot["site"])
 
         if not active():
+            receipt.target = None
             return
         try:
             self._send(status, reply_parameters={"message_id": key})
-        except Unavailable:
-            self.report("Telegram did not confirm the reply notification. Check From Hex.")
+        except (Unavailable, Backoff) as error:
+            # A user who missed the status might repeat the same text as a new message.
+            receipt.target = None
+            self.report("Telegram did not confirm the reply notification. Continue in From Hex.")
+            if isinstance(error, Backoff):
+                raise
 
     def _deliver(self):
         rows = self.account.read()
@@ -282,6 +293,7 @@ class Bridge:
         if self.allow_replies and not consistent_batch(updates, self.user):
             raise Disconnected("Conflicting Telegram updates. Start a fresh session.")
         for item in fresh:
+            self._check_session()
             # Leave subsequent updates pending if a request is interrupted.
             self.offset = item["update_id"] + 1
             command = self._command(item)
@@ -298,4 +310,5 @@ class Bridge:
             elif self.allow_replies:
                 self._reply(item)
         if self.linked and len(updates) < 50:
+            self._check_session()
             self._deliver()

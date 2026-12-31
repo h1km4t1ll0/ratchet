@@ -1,6 +1,6 @@
 """Private replies must remain authorized through the Inbox write and Telegram status."""
 
-from runtime.telegram.transport import Disconnected
+from runtime.telegram.transport import Disconnected, Unavailable
 from test_telegram import NOW, card, command
 from test_telegram_replies import ReplyFixture, reply
 
@@ -113,3 +113,27 @@ class ReplyWindow(ReplyFixture):
             self.poll(reply(text, seq=seq, message_id=101 + seq))
             self.assertNotIn(text, str(self.bot.sent[-1]["text"]))
         self.account.reply.assert_not_called()
+
+    def test_no_generic_notice_if_access_is_lost_after_an_interrupted_reply(self):
+        self.deliver()
+        self.account.reply.side_effect = Unavailable()
+        self.account.read.side_effect = Disconnected()
+        with self.assertRaises(Disconnected):
+            self.poll(reply())
+        self.assertEqual(len(self.bot.sent), 2)
+
+    def test_session_expires_while_telegram_accepts_status_before_next_inbox_read(self):
+        update = self.delayed_delivery(12 * 3600 - 1)
+        self.account.read.reset_mock()
+        original = self.bot.call
+
+        def slow_status(method, **body):
+            ack = original(method, **body)
+            if method == "sendMessage":
+                self.clock += 2
+            return ack
+
+        self.bot.call = slow_status
+        with self.assertRaises(Disconnected):
+            self.poll(update)
+        self.account.read.assert_not_called()

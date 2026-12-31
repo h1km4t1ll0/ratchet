@@ -1,5 +1,6 @@
 """Outbound JSON only. Separate authorities, credentials and response limits."""
 
+from collections.abc import Callable
 import http.client
 import json
 import re
@@ -95,7 +96,7 @@ def _messages(inbox):
     for row in rows:
         try:
             identifier = row["id"]
-            valid = (_uuid(identifier) and identifier not in ids
+            valid = (_uuid(identifier) and identifier not in ids and ("item" not in row or _uuid(row["item"]))
                      and type(row["created"]) is int and type(row["seen"]) is bool
                      and type(row["vote"]) is int and row["vote"] in (-1, 0, 1))
         except (KeyError, TypeError):
@@ -183,7 +184,8 @@ class Ratchet:
     def read(self):
         return _messages(self._snapshot())
 
-    def reply(self, identifier, text, nonce, check) -> str | None:
+    def reply(self, identifier: str, text: str, nonce: str, check: Callable[[dict], None]) -> str | None:
+        """Check the delivery at both boundaries. Return None if no turn can be appended."""
         if not _uuid(identifier) or not _uuid(nonce) or not text or clean_input(text) != text:
             raise ValueError("Invalid inbox reply")
         revision, before = _thread(self._snapshot(), identifier)
@@ -199,7 +201,9 @@ class Ratchet:
         if updated == revision or not saved or not saved["seen"] or _delivery(saved) != _delivery(before):
             raise Unavailable()
         turns = saved["replies"]
-        if (not turns or turns[:-1] != before["replies"] or turns[-1]["input"] != text
+        previous = before["replies"]
+        last_created = previous[-1]["created"] if previous else before["created"]
+        if (not turns or turns[:-1] != previous or turns[-1]["input"] != text or turns[-1]["created"] < last_created
                 or not rating_matches(turns[-1]["answer"], before["vote"], saved["vote"])):
             raise Unavailable()
 

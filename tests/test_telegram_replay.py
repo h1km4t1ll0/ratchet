@@ -57,7 +57,7 @@ class ReplyReplay(ReplyFixture):
         self.bot.failure = None
         self.poll(reply(), reply(seq=3))
         self.poll(command("/retry", seq=4, message_id=105))
-        self.poll()
+        self.poll(reply(seq=5, message_id=106))
         self.account.reply.assert_called_once()
         self.assertEqual(len(self.bot.sent), 3)
 

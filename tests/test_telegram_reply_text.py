@@ -49,7 +49,7 @@ class PrivateSummary(unittest.TestCase):
         for answer in ("You said “private history · chat”. I searched for “private query” and found a match on example.org.",
                        "В твоих сообщениях было «private history». Я искал «private query» и нашёл совпадение на example.org."):
             self.assertEqual(short_answer(answer, "example.org"),
-                             "I found a match on example.org. See From Hex for the personal context.")
+                             "Your earlier messages led to a search that matched this result on example.org. See From Hex for details.")
             self.assertEqual(short_answer(answer, "other.org"), SAVED)
             self.assertEqual(short_answer(answer + " Extra", "example.org"), SAVED)
 

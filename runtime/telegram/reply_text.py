@@ -71,5 +71,5 @@ def short_answer(answer: object, site: object) -> str:
             if answer.startswith(prefix) and answer.endswith(suffix):
                 evidence, _, query = answer[len(prefix):-len(suffix)].partition(middle)
                 if evidence and query:
-                    return f"I found a match on {site}. See From Hex for the personal context."
+                    return f"Your earlier messages led to a search that matched this result on {site}. See From Hex for details."
     return _SAVED

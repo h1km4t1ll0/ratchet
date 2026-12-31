@@ -94,7 +94,7 @@ class ReplyApiTests(TestCase):
     def test_invalid_thread_disconnects_before_write(self):
         prior = CARD["replies"][0]
         for snapshot in [box(CARD, CARD), box(CARD, revision="stale"), box(CARD, revision=None),
-                         box(dict(CARD, replies=None)), box(dict(CARD, replies=[prior] * 11)),
+                         box(dict(CARD, item="wrong")), box(dict(CARD, replies=None)), box(dict(CARD, replies=[prior] * 11)),
                          *(box(dict(CARD, replies=[turn])) for turn in (
                              1, {}, dict(prior, nonce=NONCE), dict(prior, input="x" * 501),
                              dict(prior, answer="x" * 2001), dict(prior, created=True),
@@ -127,6 +127,7 @@ class ReplyApiTests(TestCase):
         for ambiguous in (TimeoutError("secret"), response("secret", status=400), response("secret", status=500),
                           box(SAVED), box(revision=NEXT), receipt(seen=False), receipt(replies=history),
                           receipt(item=NEXT), receipt(title="Replacement"), receipt(replies=[NEW, NEW]),
+                          receipt(replies=history + [dict(NEW, created=99)]),
                           receipt(replies=history + [NEW, NEW]),
                           receipt(replies=history + [dict(NEW, input="another turn")])):
             self.queue(ME, box(CARD), ambiguous)
@@ -162,7 +163,8 @@ class ReplyApiTests(TestCase):
             self.assertEqual(len(self.bodies()), 5)
 
     def test_invalid_user_input_never_reaches_transport(self):
-        for args in (("", NONCE), ("x" * 501, NONCE), ("ok\x00", NONCE), ("ok", "not a uuid")):
+        for args in (("", NONCE), ("x" * 501, NONCE), ("ok\x00", NONCE), ("ok", "not a uuid"),
+                     ("/retry", NONCE), ("why\nplease", NONCE), (" leading", NONCE)):
             with self.assertRaises(ValueError):
                 self.reply(*args)
         self.local.request.assert_not_called()
@@ -182,3 +184,9 @@ class ReplyApiTests(TestCase):
         connection.return_value.getresponse.return_value = bad
         with self.assertRaises(Unavailable):
             client.call("getUpdates")
+
+    def test_vote_still_persists_when_ranking_is_disabled(self):
+        off = dict(NEW, answer="Rating saved. You’ve turned off ranking by ratings.")
+        saved = receipt(replies=CARD["replies"] + [off])
+        self.queue(ME, box(CARD), saved, ME, saved)
+        self.assertEqual(self.reply(), off["answer"])

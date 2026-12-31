@@ -32,7 +32,7 @@ _REPLY_FIELDS = _TEXT_FIELDS | {"reply_to_message", "quote"}
 _DELIVERY_FIELDS = _TEXT_FIELDS | {"reply_markup"}
 
 
-def reply_target(update, user, bot_id):
+def reply_target(update: object, user: int, bot_id: int) -> dict | None:
     """Return a direct text reply's bot target. The caller must match its live receipt."""
     if (not isinstance(update, dict) or update.keys() != {"update_id", "message"}
             or not _positive(update["update_id"]) or user == bot_id):
@@ -56,7 +56,7 @@ def reply_target(update, user, bot_id):
     return target
 
 
-def consistent_batch(updates, user):
+def consistent_batch(updates: list[dict], user: int) -> bool:
     """Distinguish exact redelivery from two conflicting accounts of one event."""
     events, messages = {}, {}
     for update in updates:

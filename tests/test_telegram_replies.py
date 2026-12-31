@@ -26,7 +26,9 @@ class ReplyBot(Bot):
             if "reply_markup" in body:
                 result["reply_markup"] = body["reply_markup"]
             if "reply_parameters" in body:
-                result["message_id"] = body["reply_parameters"]["message_id"] + 1
+                key = body["reply_parameters"]["message_id"]
+                result["message_id"] = key + 1
+                result["reply_to_message"] = command("private", message_id=key)["message"]
         return result
 
 
@@ -149,3 +151,18 @@ class PrivateReplies(ReplyFixture):
         self.account.reply.side_effect = attempt
         self.poll(reply())
         self.assertIn("Could not confirm", self.bot.sent[-1]["text"])
+
+    def test_receipt_must_not_point_to_an_unrelated_private_message(self):
+        self.deliver()
+        original = self.bot.call
+
+        def misdirect(method, **body):
+            ack = original(method, **body)
+            if method == "sendMessage":
+                ack["reply_to_message"] = command("private", message_id=900)["message"]
+            return ack
+
+        self.bot.call = misdirect
+        with self.assertRaises(Disconnected):
+            self.poll(reply())
+        self.account.reply.assert_called_once()
