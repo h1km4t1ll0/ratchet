@@ -130,6 +130,30 @@ class Consent(unittest.TestCase):
         self.account.replace.assert_not_called()
         self.account.logout.assert_called_once()
 
+    def test_final_review_distinguishes_selected_rows_and_unseen_pages(self):
+        pages = [{"items": [CAL]}, {"items": [EVENT], "nextPageToken": "opaque-calendar"},
+                 FOLDER, {"files": [FILE, dict(FILE, id="other", name="Other")]}]
+        self.simulate(["READ 1", "ALL", "READ", "2", "2026-03-06T12:30+01:00", ""],
+                      ["--calendar", "--drive", "abc_1", *DEST], pages)
+        summary = self.output[-3:-1]
+        self.assertIn("calendar · Team · Selected 1 of 1 shown. Later pages are excluded.", summary)
+        self.assertIn("drive · Documents · Selected 1 of 2 shown.", summary)
+        self.assertNotIn("opaque-calendar", str(self.output))
+        self.assertEqual(self.api.get.call_count, 4)
+        self.account.replace.assert_not_called()
+        self.account.logout.assert_called_once()
+
+    def test_drive_more_pages_change_aborts_after_review(self):
+        pages = [FOLDER, {"files": [FILE], "nextPageToken": "opaque-drive"}, FOLDER, {"files": [FILE]}]
+        with self.assertRaisesRegex(Problem, "source changed"):
+            self.simulate(["READ", "ALL", "2026-03-06T12:30+01:00", "REPLACE 4 WITH 1"],
+                          ["--drive", "abc_1", *DEST], pages)
+        self.assertIn("drive · Documents · Selected 1 of 1 shown. Later pages are excluded.", self.output)
+        self.assertNotIn("opaque-drive", str(self.output))
+        self.assertEqual(self.api.get.call_count, 4)
+        self.account.replace.assert_not_called()
+        self.account.logout.assert_called_once()
+
     def test_explicit_drive_reminder(self):
         self.simulate(["READ", "1", "2026-03-06T12:30+01:00", "REPLACE 4 WITH 1"],
                       ["--drive", "abc_1", *DEST], [FOLDER, {"files": [FILE]}] * 2)

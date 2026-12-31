@@ -63,7 +63,7 @@ def _choose(api, service, args, ask, show):
 
 
 def _selection(size, ask):
-    answer = ask("Choose numbers separated by spaces, ALL, or press Enter to skip. ")
+    answer = ask("Enter row numbers separated by spaces or type ALL for the displayed page. Press Enter to skip. ")
     if answer == "ALL":
         return list(range(size))
     if not answer:
@@ -102,7 +102,7 @@ def run(args, ask=input, secret=getpass.getpass, show=print, now=None):
         if not source:
             continue
         snapshot = load(api, source, clock, args.days)
-        show(f"{service} · {source.label} · {len(snapshot.rows)} items")
+        show(f"{service} · {source.label} · Showing {len(snapshot.rows)}")
         for i, row in enumerate(snapshot.rows, 1):
             when = f"{_utc(row.start)} to {_utc(row.end)}" if row.end else f"Updated {row.changed}"
             show(f"{i}. {when} · {row.title}")
@@ -111,7 +111,7 @@ def run(args, ask=input, secret=getpass.getpass, show=print, now=None):
         if account and snapshot.rows:
             selected = _selection(len(snapshot.rows), ask)
             if selected:
-                previews.append((api, snapshot))
+                previews.append((api, snapshot, len(selected)))
             for index in selected:
                 events.append(_event(source, snapshot.rows[index], ask, clock))
     if not events:
@@ -126,11 +126,15 @@ def run(args, ask=input, secret=getpass.getpass, show=print, now=None):
         show(f"This replaces the complete calendar snapshot ({before['calendar']} events). All times are UTC.")
         for event in events:
             show(f"{_utc(event['start'])} to {_utc(event['end'])} · {event['title']}")
+        for _, snapshot, count in previews:
+            source = snapshot.source
+            warning = " Later pages are excluded." if snapshot.more else ""
+            show(f"{source.service} · {source.label} · Selected {count} of {len(snapshot.rows)} shown.{warning}")
         challenge = f"REPLACE {before['calendar']} WITH {len(events)}"
-        if ask(f"Type {challenge} to save this snapshot to Hex. Anything else cancels. ") != challenge:
+        if ask(f"Type {challenge} to replace the entire calendar snapshot. Anything else cancels. ") != challenge:
             show("Cancelled. No changes.")
             return
-        for api, snapshot in previews:
+        for api, snapshot, _ in previews:
             recheck(api, snapshot, clock, args.days)
         current = now or datetime.now(timezone.utc)
         if any(event["end"] <= current.timestamp() * 1000 for event in events):
