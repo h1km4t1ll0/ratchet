@@ -92,7 +92,9 @@ fn terms(title: &str, query: &str) -> Vec<String> {
     let text = interest::normalize(title);
     let mut features = Vec::new();
     for word in text.split_whitespace() {
-        if word.chars().count() < 4 || matches!(word, "this" | "that" | "with" | "what" |
+        let year = title.ends_with('₽') && matches!(word.parse::<u64>(), Ok(n) if n >= 1900 && n <= 2099);
+        if word.chars().count() < 4 || word.chars().count() > 32 || (!year && !interest::topic_word(word)) ||
+            matches!(word, "this" | "that" | "with" | "what" |
             "when" | "from" | "have" | "your" | "about" | "more" | "than" | "после" |
             "почему" | "через" | "когда" | "есть" | "этот" | "стало" | "того") ||
             query.split_whitespace().any(|x| x == word) { continue; }
@@ -105,9 +107,12 @@ fn terms(title: &str, query: &str) -> Vec<String> {
 
 #[derive(Drop)]
 struct Sample {
-    site: String, topic: String, title: String, words: Vec<String>, up: bool, weight: u64,
+    site: String, topic: String, title: String, words: Vec<String>,
+    up: bool, weight: u64, recent: bool,
 }
 
+// A new vote is 16 units. Hyperbolic decay halves it in 14 days.
+// Older installations supply only insertion order, never a fake date.
 fn train(rows: &[Value]) -> Vec<Sample> {
     let mut examples = Vec::new();
     for (index, row) in rows.iter().take(30).enumerate() {
@@ -119,53 +124,118 @@ fn train(rows: &[Value]) -> Vec<Sample> {
         let Ok(site) = row.field("site") else { continue; };
         let Ok(topic) = row.field("query") else { continue; };
         let Ok(title) = row.field("title") else { continue; };
-        let weight = if index < 5 { 3 } else if index < 15 { 2 } else { 1 };
+        let age = row.get("age").and_then(|v| v.number()).ok();
+        let weight = if let Some(seconds) = age { 16 * 14 / (14 + seconds / 86400) }
+            else if index < 5 { 12 } else if index < 15 { 8 } else { 4 };
         examples.push(Sample { site: site.to_string(), topic: topic.to_string(),
-            title: interest::normalize(title), words: terms(title, topic), up, weight });
+            title: interest::normalize(title), words: terms(title, topic), up, weight,
+            recent: matches!(age, Some(seconds) if seconds < 28 * 86400) });
     }
     examples
 }
 
-// Shrink sparse evidence towards a neutral prior. The topic and host are
-// weak signals. Shared terms outside the search phrase carry more weight.
-fn preference(profile: &[Sample], query: &str, item: &Article) -> (u64, u64) {
-    let words = terms(&item.title, query);
-    let mut positive: u64 = 0;
-    let mut negative: u64 = 0;
-    for sample in profile {
-        let mut overlap: u64 = 0;
-        for word in &words {
-            if sample.words.contains(word) { overlap += 1; }
-        }
-        let same = sample.topic == query;
-        let mut similarity: u64 = if same { 1 } else { 0 };
-        if sample.site == item.site { similarity += 2; }
-        similarity += overlap.min(3) * 6;
-        let weight = similarity * sample.weight;
-        if sample.up { positive += weight; } else { negative += weight; }
+#[derive(Drop)]
+struct Votes { up: u64, down: u64 }
+
+impl Votes {
+    fn add(&mut self, sample: &Sample) {
+        if sample.up { self.up += sample.weight; } else { self.down += sample.weight; }
     }
-    let scale = 45 + positive + negative;
-    (90 * positive / scale, 90 * negative / scale)
+
+    // Center a Beta(1,1) posterior on zero. One recent rating contributes
+    // a third of the limit. Conflicting evidence shrinks the advantage.
+    fn estimate(&self, limit: u64) -> (u64, u64) {
+        let total = 32 + self.up + self.down;
+        (limit * self.up.saturating_sub(self.down) / total,
+         limit * self.down.saturating_sub(self.up) / total)
+    }
 }
 
-// Silence can break a tie, never disqualify an eligible result. Avoid
-// penalizing the whole topic when several cars share the same website.
-fn ignored(job: &Value, query: &str, item: &Article) -> u64 {
+#[derive(Drop)]
+struct Preference {
+    up: u64, down: u64, recent: u64, unseen: bool, reason: String,
+}
+
+fn preference(profile: &[Sample], query: &str, site: &str, words: &[String]) -> Preference {
+    let mut topic = Votes { up: 0, down: 0 };
+    let mut host = Votes { up: 0, down: 0 };
+    let mut recent = 0;
+    for sample in profile {
+        if sample.topic == query {
+            topic.add(sample);
+            if sample.recent { recent += 1; }
+        }
+        // A common aggregator says little about its individual stories.
+        if sample.site == site && !matches!(site, HN | "news.google.com" | "auto.drom.ru") {
+            host.add(sample);
+        }
+    }
+
+    // Use the strongest term on each side. Repeating synonyms or padding
+    // the headline cannot multiply the reward from one training example.
+    let mut up = 0;
+    let mut down = 0;
+    let mut liked = String::new();
+    let mut disliked = String::new();
+    let mut unseen = !words.is_empty();
+    for word in words {
+        let mut term = Votes { up: 0, down: 0 };
+        for sample in profile {
+            if sample.words.contains(word) {
+                term.add(sample);
+                unseen = false;
+            }
+        }
+        let (yes, no) = term.estimate(72);
+        if yes > up { up = yes; liked = word.clone(); }
+        if no > down { down = no; disliked = word.clone(); }
+    }
+    // Even unanimous topic and host votes cannot veto a whole watch.
+    let (topic_up, topic_down) = topic.estimate(6);
+    let (site_up, site_down) = host.estimate(6);
+    let gain = up + topic_up + site_up;
+    let loss = down + topic_down + site_down;
+    let mut reason = String::new();
+    if gain > loss {
+        reason = if up > down { format!(" · Your ratings favor “{liked}”") }
+            else if topic_up > 0 { " · Your ratings favor this topic".to_string() }
+            else { " · Your ratings favor this site".to_string() };
+    } else if loss > gain {
+        reason = if down > up { format!(" · Your ratings lowered the rank for “{disliked}”") }
+            else if topic_down > 0 { " · Your ratings lowered the rank for this topic".to_string() }
+            else { " · Your ratings lowered the rank for this site".to_string() };
+    }
+    Preference { up: gain, down: loss, recent, unseen, reason }
+}
+
+#[derive(Drop)]
+struct Impression { site: String, topic: String, words: Vec<String>, weight: u64 }
+
+// Interpret each opted-in impression only once per job. It fades after a
+// week, expires after a month and never becomes an explicit training vote.
+fn ignored(job: &Value) -> Vec<Impression> {
+    let mut impressions = Vec::new();
     let enabled = matches!(job.get("passive"), Ok(Value::Scalar(s)) if s == "true");
-    let Ok(Value::Array(rows)) = job.get("ignored") else { return 0; };
-    let mut penalty: u64 = 0;
-    let labels = terms(&item.title, query);
+    let Ok(Value::Array(rows)) = job.get("ignored") else { return impressions; };
     for row in rows.iter().take(10) {
         let opened = !matches!(row.get("opened"), Ok(Value::Scalar(s)) if s == "false");
         let replied = !matches!(row.get("responded"), Ok(Value::Scalar(s)) if s == "false");
         let age = row.get("age").and_then(|v| v.number()).unwrap_or(0);
-        if !gate::radar::radar_silence(enabled, opened, replied, age) { continue; }
+        if !gate::radar::radar_silence(enabled, opened, replied, age) || age >= 30 * 86400 { continue; }
         let Ok(title) = row.field("title") else { continue; };
         let Ok(topic) = row.field("query") else { continue; };
-        let words = terms(title, topic);
-        let overlap = labels.iter().any(|term| words.contains(term));
-        if overlap { penalty += 2; }
-        if topic == query && row.field("site").ok() == Some(item.site.as_str()) { penalty += 1; }
+        let Ok(site) = row.field("site") else { continue; };
+        impressions.push(Impression { site: site.to_string(), topic: topic.to_string(),
+            words: terms(title, topic), weight: if age < 7 * 86400 { 2 } else { 1 } });
+    }
+    impressions
+}
+
+fn silence(impressions: &[Impression], query: &str, site: &str, words: &[String]) -> u64 {
+    let mut penalty: u64 = 0;
+    for seen in impressions {
+        if seen.words.iter().any(|word| words.contains(word)) { penalty += seen.weight; }
+        if seen.topic == query && seen.site == site { penalty += 1; }
     }
     penalty.min(6)
 }
@@ -182,6 +252,7 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
     let query = job.field("query")?;
     let blocked = list(job, "exclude")?;
     let profile = train(list(job, "history")?);
+    let impressions = ignored(job);
     let mut ranked: Vec<(u64, u64, String, String)> = Vec::new();
     let limit = if route.is_empty() { 1 } else { 3 };
     let mut urls = Vec::new();
@@ -208,12 +279,19 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
             if dated && titles.contains(&title) { continue; }
             let novel = !blocked.iter().any(|v| matches!(v, Value::Text(s) if s.as_str() == item.url.as_str()))
                 && (cars || !profile.iter().any(|sample| sample.title == title));
-            let (up, down) = preference(&profile, query, &item);
-            if !gate::radar::interest_value(learned,down.saturating_sub(up)) { continue; }
-            let support = item.base + up + if headline { 8 } else { 0 };
-            if !gate::radar::radar_pick(matched, item.eligible, novel, support, down + 24) { continue; }
-            let silence = ignored(job, query, &item);
-            let score = support.saturating_sub(down + silence);
+            let words = terms(&item.title, query);
+            let pref = preference(&profile, query, &item.site, &words);
+            if !gate::radar::interest_value(learned, pref.down.saturating_sub(pref.up)) { continue; }
+            let quality = item.base + if headline { 8 } else { 0 };
+            let support = quality + pref.up;
+            if !gate::radar::radar_pick(matched, item.eligible, novel, support, pref.down + 24) { continue; }
+
+            // After admission, exploration can only swing a close contest.
+            // Never change a listing's order to try out a new title term.
+            let penalty = silence(&impressions, query, &item.site, &words);
+            let explore = gate::radar::radar_explore(pref.recent, pref.unseen && !cars,
+                pref.down > 0, penalty > 0, quality);
+            let score = support.saturating_sub(pref.down + penalty) + if explore { 4 } else { 0 };
             // Preserve source order on ties. In particular, equally ranked
             // listings keep the browser's order even with no publish date.
             let mut at = 0;
@@ -223,10 +301,15 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
             let source = if cars { "Listing" } else if headline { "Headline" } else { "Article" };
             let matched_topic = revised.filter(|s| s.len() < query.len()).unwrap_or(query);
             let mut reason = format!("{source} matched “{matched_topic}” · {}", item.evidence);
-            if reason.chars().count() > 225 { reason = item.evidence.clone(); }
-            if up > down { reason.push_str(" · Ranked higher by your ratings on similar stories"); }
-            if down > up { reason.push_str(" · Ranked lower by your ratings on similar stories"); }
-            if silence > 0 && reason.chars().count() <= 240 { reason.push_str(" · Similar results went unanswered"); }
+            let mut feedback = pref.reason;
+            if explore {
+                if let Some(word) = words.first() {
+                    feedback.push_str(&format!(" · New angle on this topic with “{word}”"));
+                }
+            }
+            if penalty > 0 { feedback.push_str(" · Similar results went unanswered"); }
+            if reason.chars().count() + feedback.chars().count() > 280 { reason = item.evidence.clone(); }
+            reason.push_str(&feedback);
             let mut fields = format!("\"title\":{},\"url\":{},\"site\":{},\"excerpt\":{}",
                 q(&item.title), q(&item.url), q(&item.site), q(&item.excerpt));
             if dated {

@@ -20,6 +20,7 @@ async function exercise(watch) {
     '-e', 'HOME=/tmp', '-e', 'AWS_EXECUTION_ENV=AWS_Lambda_nodejs22.x',
     '-v', bundle + '/node_modules:/opt/hex/node_modules:ro',
     '-v', resolve('runtime/computer/browser.mjs') + ':/opt/hex/browser.mjs:ro',
+    '-v', resolve('runtime/computer/browser-agent.mjs') + ':/opt/hex/browser-agent.mjs:ro',
     '-w', '/opt/hex', 'ubuntu:24.04', '/opt/hex/node_modules/node-linux-x64/bin/node',
     'browser.mjs', '', '', ...(watch ? ['--watch'] : []),
   ])
@@ -31,11 +32,14 @@ async function exercise(watch) {
   }, 60000)
   const replies = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
   const frames = createInterface({ input: child.stderr })[Symbol.asyncIterator]()
+  let snapshot
   async function command(input) {
-    child.stdin.write(JSON.stringify({ input }) + '\n')
+    child.stdin.write(JSON.stringify({ input, snapshot }) + '\n')
     const reply = JSON.parse((await replies.next()).value)
     assert.deepEqual(Object.keys(reply), ['text'])
     assert.doesNotMatch(reply.text, /RATCHET_FRAME/)
+    snapshot = reply.text.match(/^Snapshot (s\d+)/)?.[1]
+    assert.ok(snapshot)
     return reply.text
   }
   async function frame() {
@@ -55,7 +59,7 @@ async function exercise(watch) {
   try {
     assert.equal((await replies.next()).value, 'ready')
     assert.match(await command('inspect'), /1 INPUT/)
-    assert.match(await command('fill 1 First'), /2 BUTTON/)
+    assert.match(await command('fill @e1 First'), /2 BUTTON @e2 button/)
     if (watch) {
       await frame() // The initial frame may predate the first command.
       const start = performance.now()

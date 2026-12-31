@@ -1,0 +1,145 @@
+/* Private topic graph and decision history. Lines end on the evidence
+   they connect, including when a translated quote wraps. */
+#brain {
+  --wire: #80543d;
+  --soft: #ffb389;
+  --edge: #393c43;
+  width: 100%;
+  container: memory / inline-size;
+  overflow-wrap: anywhere;
+}
+.brain-shell { width: min(100% - 48px, 980px); margin: 0 auto; padding: 18px 0 56px }
+.brain-shell header, .brain-shell header span, .brain-modes, .brain-focus footer,
+.brain-core span, .brain-source span, .brain-log summary, .brain-query {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.brain-shell header { justify-content: space-between; color: var(--dim); font-size: 13px }
+.brain-shell header span svg, .brain-source span svg:first-child { color: var(--green) }
+.brain-modes { margin: 9px 0 24px; border-bottom: 1px solid var(--edge); gap: 22px }
+.brain-modes button {
+  padding: 12px 3px;
+  min-height: 46px;
+  color: var(--dim);
+  font-weight: 550;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+.brain-modes button[aria-pressed=true] { border-color: var(--hot); color: var(--ink) }
+.brain-modes button[aria-pressed=true] svg { color: var(--hot) }
+.brain-map { display: grid; grid-template-columns: minmax(155px, 27%) minmax(0, 1fr); gap: 22px }
+.brain-map nav { align-self: start; display: grid; gap: 3px; min-width: 0 }
+.brain-map nav button {
+  gap: 10px;
+  min-width: 0;
+  min-height: 45px;
+  color: #c4c6cc;
+  border-radius: 11px;
+}
+.brain-map nav bdi { flex: 1; min-width: 0 }
+.brain-map nav button > svg { flex: none; color: var(--dim) }
+.brain-map nav button > svg:last-child { opacity: 0 }
+.brain-map nav [aria-pressed=true] { background: #2b2d32; color: var(--ink) }
+.brain-map nav [aria-pressed=true] svg { color: var(--soft); opacity: 1 }
+.brain-graph {
+  border-radius: 18px;
+  padding: 32px 24px;
+  border: 1px solid var(--edge);
+  background: radial-gradient(#37393d 0.75px, transparent 1px) center / 16px 16px, #141518;
+}
+.brain-sources, .brain-branches { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 16px }
+.brain-source, .brain-branches > * {
+  padding: 14px 15px;
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+  background: #212328;
+  font-size: 14px;
+}
+.brain-source { text-decoration: none; color: var(--ink) }
+.brain-source:only-child { grid-column: 1 / -1; width: min(100%, 340px); justify-self: center }
+.brain-source span, .brain-branches small, .brain-log small { color: var(--dim); font-size: 12px }
+.brain-source time { flex: 1 }
+.brain-source bdi { display: block; margin-top: 9px; white-space: pre-wrap }
+.brain-source:hover, .brain-branches button:hover { border-color: var(--soft); background: #28292e }
+.brain-wires { width: 100%; height: 48px; display: block; fill: none; stroke: var(--wire); stroke-width: 1.5 }
+.brain-core {
+  display: grid;
+  gap: 7px;
+  text-align: center;
+  width: min(100%, 342px);
+  margin: 0 auto;
+  padding: 19px 11px;
+  background: #2e231f;
+  border: 1px solid #a16547;
+  box-shadow: 0 6px 26px #0e0f1133;
+  border-radius: 17px;
+}
+.brain-core span { justify-content: center; font-size: 13px; color: var(--soft) }
+.brain-core strong { font-size: 21px; line-height: 1.28; letter-spacing: -.025em }
+.brain-core bdi { color: #debbac }
+.brain-branches { position: relative; padding-top: 49px }
+.brain-branches::before, .brain-branches::after { content: ''; position: absolute; pointer-events: none }
+.brain-branches::before { top: 0; height: 24px; left: 50%; border-left: 1px solid var(--wire) }
+.brain-branches::after { top: 24px; bottom: auto; height: 24px; inset-inline: calc(25% - 4px); border: 1px solid var(--wire); border-bottom: none; border-radius: 12px 12px 0 0 }
+.brain-branches > * { display: grid; align-content: start; place-items: start; gap: 5px; justify-content: normal }
+.brain-branches svg { color: var(--soft); margin-bottom: 2px }
+.brain-branches b { font-size: 14px; font-weight: 550 }
+.brain-focus footer { margin-top: 16px; flex-wrap: wrap }
+.brain-focus footer button { min-height: 40px }
+.brain-empty { text-align: center; margin: 54px auto; color: var(--dim) }
+.brain-empty .hex { display: block; margin: auto; height: 72px }
+.brain-log { max-width: 760px }
+.brain-log details { border: 0; padding: 0; border-radius: 0; background: none; margin: 0; position: relative }
+.brain-log details + details { border-top: 1px solid var(--line) }
+.brain-log summary { padding: 16px 0; gap: 13px; cursor: pointer; list-style: none }
+.brain-log summary::-webkit-details-marker { display: none }
+.brain-log summary > div { flex: 1; min-width: 0; display: grid; gap: 3px }
+.brain-log summary strong { color: var(--ink); font-size: 16px }
+.brain-log summary span { color: var(--dim); font-size: 13px }
+.brain-log summary > svg { color: var(--dim); margin-right: 4px }
+.brain-log [open] summary > svg { transform: rotate(180deg) }
+.brain-log .brain-signal {
+  display: grid;
+  place-items: center;
+  width: 33px;
+  height: 33px;
+  border-radius: 50%;
+  background: #25272c;
+}
+.brain-log [data-found=true] summary span { color: var(--green) }
+.brain-log [data-found=true] .brain-signal { background: #20302b }
+.brain-detail { padding: 2px 6px 20px 46px; color: var(--dim) }
+.brain-detail b { color: var(--ink) }
+.brain-detail p { margin: 0 0 9px }
+.brain-detail button { color: var(--soft); padding-left: 0 }
+.brain-query { flex-wrap: wrap; margin-bottom: 12px }
+.brain-query bdi { padding: 4px 8px; border-radius: 7px; color: var(--soft); background: #322923 }
+.agenda-meta em { color: var(--warm); font-style: normal }
+.initiative-steps { padding: 0; list-style: none }
+.initiative-steps li { display: flex; align-items: start; gap: 10px; padding: 7px 0 }
+.initiative-steps li > span { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #363940; color: #c9cbd0; font-size: 12px; flex: none }
+.initiative-steps [data-complete=true] > span { color: var(--green); background: #273e36 }
+.initiative-steps p { white-space: pre-wrap; margin: 4px 0 0 }
+.agenda-entry .agenda-buttons { flex-wrap: wrap }
+@container memory (max-width: 710px) {
+  .brain-shell { width: calc(100% - 28px); padding-top: 10px }
+  .brain-map { grid-template-columns: minmax(0,1fr); gap: 12px }
+  .brain-map nav { display: flex; overflow: auto; padding-block: 4px; max-width: 100% }
+  .brain-map nav button { min-width: max-content; min-height: 38px }
+  .brain-map nav bdi { max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  .brain-map nav button > svg:last-child { display: none }
+  .brain-modes { margin: 3px 0 12px; gap: 12px }
+  .brain-modes button { font-size: 13px; min-width: 0 }
+  .brain-graph { padding: 16px 10px }
+  .brain-source, .brain-branches > * { padding: 11px; font-size: 13px }
+  .brain-source span { flex-wrap: wrap; gap: 4px; font-size: 11px }
+  .brain-source span svg:last-child { display: none }
+  .brain-sources, .brain-branches { gap: 8px }
+  .brain-branches b { font-size: 13px }
+  .brain-focus footer { gap: 2px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .brain-wires path { stroke-dasharray: 550; animation: connect-sources .45s ease-out }
+  @keyframes connect-sources { from { stroke-dashoffset: 550 } }
+}

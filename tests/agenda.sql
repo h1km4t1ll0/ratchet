@@ -370,4 +370,87 @@ BEGIN
   UPDATE ratchet_private.accounts SET role='viewer' WHERE installation=ns;
   ASSERT NOT EXISTS(SELECT FROM ratchet_private.agenda_state WHERE installation=ns);
 END $$;
+-- A small investigation has one attempt budget. Stages, receipts and
+-- priorities survive rereads, pauses and stale worker responses.
+DO $$
+DECLARE
+  ns text := 'test_'||gen_random_uuid();
+  ticket text := encode(public.gen_random_bytes(32),'hex');
+  expected jsonb := '{"tenant":"default","username":"owner"}';
+  project jsonb := '{"kind":"prepare","title":"Choose a lens","priority":"high",
+    "detail":"Lightweight kit for a long hike","due":0,"refs":[0,1],
+    "steps":["List weight constraints","Compare lenses","Draft a packing list"]}';
+  second jsonb := '{"kind":"prepare","title":"Weekend outline","detail":"Two days",
+    "priority":"normal","due":0,"refs":[0]}';
+  job jsonb; key jsonb; profile jsonb; bad jsonb; request jsonb; item jsonb; result jsonb;
+BEGIN
+  INSERT INTO ratchet_private.accounts(installation,tenant,username,role,passhash,radar_enabled)
+    VALUES(ns,'default','owner','operator','',true);
+  INSERT INTO ratchet_private.sessions VALUES(public.digest(ticket,'sha256'),ns,'default','owner',now()+interval '1 hour');
+  profile := pg_temp.agenda(ns,ticket,jsonb_build_object('action','settings','semantic',true,'mail',false,
+    'zone','UTC','revision',pg_temp.agenda(ns,ticket)->'revision'));
+  FOR item IN SELECT * FROM jsonb_array_elements('[
+    {"chat":"weekend","text":"I hike all weekend."},
+    {"chat":"gear","text":"I need one light lens by tomorrow."}]')
+  LOOP
+    PERFORM public.ratchet('append',ns,'sessions/'||(item->>'chat'),
+      jsonb_build_object('role','user','content',item->'text')::text);
+    ASSERT pg_temp.worker(ns,'observe',item||jsonb_build_object('ticket',ticket,'expected',expected,
+      'revision',profile->'revision'))='added';
+  END LOOP;
+  UPDATE ratchet_private.agenda_state SET think_after=now() WHERE installation=ns;
+  key := pg_temp.receipt(pg_temp.claim(ns,'sample'));
+  ASSERT pg_temp.worker(ns,'check',key)='allowed';
+  FOR bad IN SELECT * FROM jsonb_array_elements('[
+    {"steps":[]},{"steps":["A","B","C","D"]},{"steps":["A"," a "]},{"steps":["A",null]},
+    {"steps":["A",{"title":"B","result":"Injected"}]},{"steps":"A"},{"steps":["https://invalid"]},
+    {"priority":"urgent"},{"priority":null},{"goal":"Forge evidence"},{"paused":false}]')
+  LOOP
+    ASSERT pg_temp.worker(ns,'finish',key||jsonb_build_object('tasks',jsonb_build_array(second,project||bad)))
+      ='skipped',bad::text;
+    ASSERT pg_temp.agenda(ns,ticket)->'entries'='[]'::jsonb;
+  END LOOP;
+  ASSERT pg_temp.worker(ns,'finish',key||jsonb_build_object('tasks',jsonb_build_array(second,project)))='saved';
+  profile := pg_temp.agenda(ns,ticket);
+  item := profile#>'{entries,0}';
+  ASSERT item @> '{"kind":"prepare","priority":"high","title":"Choose a lens","status":"queued",
+    "goal":"Lightweight kit for a long hike","steps":[{"title":"Compare lenses"}]}';
+  ASSERT item#>'{steps,0}'='{"title":"List weight constraints"}'::jsonb;
+  request := jsonb_build_object('id',item->'id','revision',profile->'revision','action','pause');
+  profile := pg_temp.agenda(ns,ticket,request);
+  ASSERT profile#>>'{entries,0,status}'='paused';
+  ASSERT pg_temp.agenda(ns,ticket,request||'{"action":"resume"}') ? 'error';
+  ASSERT pg_temp.agenda(ns,ticket,request||jsonb_build_object('revision',profile->'revision')) ? 'error';
+  profile := pg_temp.agenda(ns,ticket,request||jsonb_build_object('revision',profile->'revision','action','resume'));
+  ASSERT profile#>>'{entries,0,status}'='queued';
+  FOR n IN 0..2 LOOP
+    job := pg_temp.claim(ns,'sample');
+    ASSERT job->>'title'='Choose a lens' AND job->>'detail'=project->>'detail';
+    ASSERT jsonb_array_length(jsonb_path_query_array(job,'$.steps[*].result'))=n;
+    key := pg_temp.receipt(job);
+    ASSERT pg_temp.worker(ns,'check',key)='allowed';
+    ASSERT pg_temp.worker(ns,'finish',key||jsonb_build_object('answer',repeat('x',
+      CASE WHEN n=2 THEN 1801 ELSE 601 END)))='skipped';
+    result := key||jsonb_build_object('answer','Stage '||n);
+    ASSERT pg_temp.worker(ns,'finish',result)='saved';
+    ASSERT pg_temp.worker(ns,'finish',result)='skipped';
+    item := pg_temp.agenda(ns,ticket)#>'{entries,0}';
+    ASSERT item->'steps'->n->>'result'='Stage '||n;
+    ASSERT item->>'status'=CASE WHEN n=2 THEN 'ready' ELSE 'queued' END;
+  END LOOP;
+  ASSERT item->>'detail'='Stage 2' AND item->>'goal'=project->>'detail';
+  ASSERT pg_temp.agenda(ns,ticket,request||jsonb_build_object('revision',profile->'revision')) ? 'error';
+  key := pg_temp.receipt(pg_temp.claim(ns,'sample'));
+  ASSERT pg_temp.worker(ns,'check',key)='allowed';
+  request := jsonb_build_object('action','pause','revision',profile->'revision','id',profile#>'{entries,1,id}');
+  profile := pg_temp.agenda(ns,ticket,request);
+  ASSERT profile#>>'{entries,1,status}'='paused';
+  ASSERT pg_temp.worker(ns,'finish',key||'{"answer":"late"}')='skipped';
+  ASSERT pg_temp.claim(ns,'sample')='{}'::jsonb;
+  PERFORM public.ratchet('delete-chat',ns,'gear','');
+  profile := pg_temp.agenda(ns,ticket);
+  ASSERT jsonb_array_length(profile->'entries')=1 AND profile::text NOT LIKE '%Stage%';
+  profile := pg_temp.agenda(ns,ticket,request||jsonb_build_object('action','dismiss','revision',profile->'revision'));
+  ASSERT profile->'entries'='[]'::jsonb;
+END $$;
 ROLLBACK;

@@ -121,3 +121,15 @@ pub fn alert_retry(instant: bool, delivered: bool, scoped: bool, current: bool) 
 {
     instant && !delivered && scoped && current
 }
+
+/// Exploration can reorder strong, eligible results once the topic has
+/// enough feedback. It cannot offset a downvote or an ignored impression.
+#[total]
+pub fn radar_explore(recent: u64, unseen: bool, negative: bool, unanswered: bool, quality: u64) -> bool
+    ensures { result ≡ ((((not (ltb recent 2) && unseen) && not negative) && not unanswered) && not (ltb quality 60)) }
+    ensures evidence { result ≡ true → ltb recent 2 ≡ false }
+    ensures feedback { result ≡ true → (negative || unanswered) ≡ false }
+    ensures threshold { result ≡ true → ltb quality 60 ≡ false }
+{
+    recent >= 2 && unseen && !negative && !unanswered && quality >= 60
+}

@@ -2,6 +2,7 @@
 import chromium from '@sparticuz/chromium'
 import { chromium as engine } from 'playwright-core'
 import { createInterface } from 'node:readline'
+import { browserAgent } from './browser-agent.mjs'
 
 const origin = process.argv[2] || ''
 const pin = process.argv[3] || ''
@@ -67,61 +68,7 @@ await page.setContent(`<!doctype html><html lang="en"><title>Ratchet · Chromium
 <label for="note">Note</label><div><input id="note" autocomplete="off">
 <button onclick="document.querySelector('p').textContent=document.querySelector('input').value">Show</button></div>
 <p aria-live="polite"></p></main></html>`)
-let refs = []
-async function inspect() {
-  for (const item of refs) await item.dispose().catch(() => {})
-  refs = []
-  const rows = []
-  for (const el of (
-    await page.$$(
-      'a[href],button,input:not([type=password]):not([type=hidden]):not([type=file]),textarea,[role=button],[role=link]',
-    )
-  ).slice(0, 100)) {
-    if (!(await el.isVisible())) continue
-    const name = await el.evaluate((e) =>
-      [
-        e.tagName,
-        e.getAttribute('aria-label') ||
-          e.innerText ||
-          e.labels?.[0]?.innerText ||
-          e.placeholder ||
-          e.title ||
-          e.type,
-      ]
-        .join(' ')
-        .trim()
-        .slice(0, 90),
-    )
-    refs.push(el)
-    rows.push(refs.length + ' ' + name.replace(/\s+/g, ' '))
-  }
-  return (
-    (await page.title()).slice(0, 100) +
-    '\n' +
-    (await page.innerText('body')).slice(0, 2000) +
-    '\n' +
-    rows.join('\n').slice(0, 3700)
-  )
-}
-async function action(input) {
-  if (input === 'inspect') return inspect()
-  const [, verb, id, text] = input.match(/^(open|click|fill|press|scroll) (\S+)(?: (.+))?$/) || []
-  if (verb === 'open' && allowed(id)) {
-    await page.goto(id, { waitUntil: 'domcontentloaded', timeout: 12000 })
-  } else if (verb === 'press' && ['Enter', 'Tab', 'Escape'].includes(id)) {
-    await page.keyboard.press(id)
-  } else if (verb === 'scroll' && ['up', 'down'].includes(id)) {
-    await page.mouse.wheel(0, id === 'down' ? 600 : -600)
-  } else if (/^[1-9]\d*$/.test(id) && refs[id - 1]) {
-    const el = refs[id - 1]
-    if (await el.evaluate((e) => e.matches('input[type=password],input[type=file],[autocomplete*=password]')))
-      throw Error()
-    if (verb === 'click') await el.click()
-    else if (verb === 'fill' && text) await el.fill(text)
-    else throw Error()
-  } else throw Error()
-  return inspect()
-}
+const action = browserAgent(page, allowed)
 
 // Only the opt-in local viewer reads stderr. The broker owns stdout.
 function watchPage() {
@@ -166,7 +113,7 @@ console.log('ready')
 const stopWatching = process.argv[4] === '--watch' ? watchPage() : undefined
 for await (const line of createInterface({ input: process.stdin })) {
   try {
-    console.log(JSON.stringify({ text: await action(JSON.parse(line).input) }))
+    console.log(JSON.stringify({ text: await action(JSON.parse(line)) }))
   } catch {
     console.log(
       JSON.stringify({ text: 'Action unavailable. Check the allowed origin and element IDs.' }),

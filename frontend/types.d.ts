@@ -13,7 +13,10 @@ export interface User {
 export interface AgendaEntry {
   id: string
   kind: 'mail' | 'calendar' | 'prepare' | 'remind'
-  status: 'queued' | 'ready' | 'done' | 'failed'
+  status: 'queued' | 'ready' | 'done' | 'failed' | 'paused'
+  priority?: 'high' | 'normal'
+  goal?: string
+  steps?: { title: string; result?: string }[]
   title: string
   detail: string
   due: number
@@ -75,7 +78,19 @@ export interface RadarLink {
   site: string
   excerpt: string
 }
+export interface SearchDecision {
+  at: number
+  route: 'web' | 'cars' | 'reference' | 'feed' | 'mixed'
+  candidates: number
+  matches: number
+  query: string
+  matchedQuery?: string
+  title?: string
+  reason?: string
+  site?: string
+}
 export interface RadarItem {
+  activity?: SearchDecision[]
   publishedAt?: number
   matchedQuery?: string
   learned?: boolean

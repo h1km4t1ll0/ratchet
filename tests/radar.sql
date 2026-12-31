@@ -429,7 +429,12 @@ BEGIN
   ASSERT pg_temp.radar(ns,ticket,vote_req) ? 'error';
   ASSERT pg_temp.radar(ns,ticket,vote_req||jsonb_build_object('revision',profile->'revision')) ? 'error';
   due := pg_temp.watch(ns,id1);
-  ASSERT due->'history'=jsonb_build_array((article-ARRAY['excerpt','reason'])||'{"query":"baking","vote":1}');
+  ASSERT (due->'history'#-'{0,age}')=jsonb_build_array((article-ARRAY['excerpt','reason'])||'{"query":"baking","vote":1}');
+  ASSERT (due#>>'{history,0,age}')::int BETWEEN 0 AND 60;
+  UPDATE ratchet_private.radar_votes SET voted_at=now()-interval '16 days' WHERE item=id1::uuid;
+  ASSERT (pg_temp.watch(ns,id1)#>>'{history,0,age}')::int>=1382400;
+  UPDATE ratchet_private.radar_votes SET voted_at=NULL WHERE item=id1::uuid;
+  ASSERT NOT (pg_temp.watch(ns,id1)#>'{history,0}') ? 'age';
   ASSERT due->'exclude'=jsonb_build_array(article->'url') AND due->>'web'='false';
   ASSERT pg_temp.watch(ns,id2) @> '{"history":[],"exclude":[],"web":false}';
   ASSERT pg_temp.watch(ns,id2)->'history'='[]'::jsonb AND pg_temp.watch(ns,id2)->'exclude'='[]'::jsonb;
@@ -461,7 +466,8 @@ BEGIN
   -- The same account can learn across topics. Web consent is topic-local.
   ASSERT pg_temp.add_radar(ns,ticket,add_req||jsonb_build_object('query','bread',
       'expected',req->'expected','revision',profile->'revision'))='added';
-  ASSERT pg_temp.watch(ns,pending)->'history'=due->'history';
+  ASSERT (SELECT jsonb_agg(v-'age') FROM jsonb_array_elements(pg_temp.watch(ns,pending)->'history') v)
+      =(SELECT jsonb_agg(v-'age') FROM jsonb_array_elements(due->'history') v);
   ASSERT pg_temp.watch(ns,pending)->>'web'='false';
   url := 'https://news.ycombinator.com/item?id=501';
   ASSERT pg_temp.finish_radar(ns,pending,jsonb_build_object(

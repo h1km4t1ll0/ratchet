@@ -37,9 +37,18 @@ CREATE TABLE IF NOT EXISTS ratchet_private.agenda_entries (
   UNIQUE(owner,kind,origin)
 );
 ALTER TABLE ratchet_private.agenda_entries
-  ADD COLUMN IF NOT EXISTS attempts smallint NOT NULL DEFAULT 0 CHECK(attempts BETWEEN 0 AND 3);
+  ADD COLUMN IF NOT EXISTS attempts smallint NOT NULL DEFAULT 0 CHECK(attempts BETWEEN 0 AND 3),
+  ADD COLUMN IF NOT EXISTS paused boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS priority text NOT NULL DEFAULT 'normal' CHECK(priority IN ('high','normal')),
+  ADD COLUMN IF NOT EXISTS goal text,
+  ADD COLUMN IF NOT EXISTS steps jsonb NOT NULL DEFAULT '[]' CHECK(jsonb_array_length(steps)<=3);
+-- Keep a sequence marker for withdrawn turns so replaying the observation
+-- after a manual resume cannot stop the same work a second time.
+ALTER TABLE ratchet_private.agenda_context
+  ADD COLUMN IF NOT EXISTS withdrawn boolean NOT NULL DEFAULT false;
 ALTER TABLE ratchet_private.agenda_state
   ADD COLUMN IF NOT EXISTS think_spent timestamptz[] NOT NULL DEFAULT '{}',
+  ADD COLUMN IF NOT EXISTS title_ids uuid[],
   ADD COLUMN IF NOT EXISTS memory boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS memory_stamp bytea;
 CREATE INDEX IF NOT EXISTS agenda_ref1 ON ratchet_private.agenda_entries(ref1) WHERE ref1 IS NOT NULL;
@@ -78,6 +87,7 @@ BEGIN
   IF (OLD.semantic,OLD.memory,OLD.mail,OLD.zone) IS DISTINCT FROM (NEW.semantic,NEW.memory,NEW.mail,NEW.zone) THEN
     NEW.token := NULL;
     NEW.batch := NULL;
+    NEW.title_ids := NULL;
     NEW.target := NULL;
     NEW.memory_stamp := NULL;
   END IF;
@@ -137,13 +147,18 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $
       'entries',coalesce(jsonb_agg(jsonb_build_object('id',id,'kind',kind,'title',title,'detail',detail,
         'sources',sources,'created',agenda_ms(created_at),'due',agenda_ms(due),
         'status',CASE WHEN state='done' THEN 'done'
+          WHEN paused THEN 'paused'
           WHEN kind='prepare' AND NOT prepared AND attempts>=3
             AND NOT (a.job='prepare' AND a.target=id::text AND a.token IS NOT NULL AND a.lease_until>clock_timestamp())
             THEN 'failed'
           WHEN kind='prepare' AND NOT prepared THEN 'queued'
           WHEN kind='calendar' AND due>statement_timestamp()+interval '15 minutes' THEN 'queued'
           WHEN kind='remind' AND due>statement_timestamp() THEN 'queued'
-          ELSE 'ready' END) ORDER BY created_at DESC,id DESC) FILTER(WHERE state<>'dismissed'),'[]'::jsonb))::text
+          ELSE 'ready' END)
+        || CASE WHEN kind IN ('prepare','remind') THEN jsonb_build_object('priority',priority) ELSE '{}'::jsonb END
+        || CASE WHEN goal IS NOT NULL THEN jsonb_build_object('goal',goal) ELSE '{}'::jsonb END
+        || CASE WHEN steps<>'[]'::jsonb THEN jsonb_build_object('steps',steps) ELSE '{}'::jsonb END
+        ORDER BY (priority='high') DESC,created_at DESC,id DESC) FILTER(WHERE state<>'dismissed'),'[]'::jsonb))::text
     FROM agenda_entries WHERE owner=a.id AND (ends_at IS NULL OR ends_at>=statement_timestamp())
 $$;
 REVOKE ALL ON FUNCTION ratchet_private.agenda_profile(ratchet_private.agenda_state) FROM PUBLIC;
@@ -221,11 +236,21 @@ BEGIN
       memory=coalesce((data->>'memory')::boolean,a.memory),zone=data->>'zone' WHERE id=a.id;
   ELSIF data-'events'='{"action":"calendar"}'::jsonb THEN
     IF NOT agenda_calendar(a.id,data->'events') THEN RETURN invalid; END IF;
-  ELSIF action IN ('done','dismiss') AND data-ARRAY['action','id']='{}'::jsonb THEN
-    UPDATE agenda_entries SET state=CASE WHEN action='done' THEN 'done' ELSE 'dismissed' END
-      WHERE owner=a.id AND id::text=data->>'id' AND state<>'dismissed' AND (state='active' OR action='dismiss');
+  ELSIF action IN ('done','dismiss','pause','resume') AND data-ARRAY['action','id']='{}'::jsonb THEN
+    UPDATE agenda_entries SET
+      state=CASE action WHEN 'done' THEN 'done' WHEN 'dismiss' THEN 'dismissed' ELSE state END,
+      paused=action='pause',
+      -- Only an interrupted lease loses its retry delay. User actions
+      -- cannot reset the lifetime attempt budget or skip failure backoff.
+      retry_at=CASE WHEN action='pause' AND a.job='prepare' AND a.target=id::text AND a.token IS NOT NULL
+        AND a.lease_until>clock_timestamp() THEN '-infinity'::timestamptz ELSE retry_at END
+      WHERE owner=a.id AND id::text=data->>'id' AND state<>'dismissed' AND (state='active' OR action='dismiss')
+        AND (action IN ('done','dismiss') OR (a.semantic AND kind IN ('prepare','remind')
+          AND NOT prepared AND paused=(action='resume') AND (action='resume' OR attempts<3
+            OR (a.job='prepare' AND a.target=id::text AND a.token IS NOT NULL AND a.lease_until>clock_timestamp()))));
     IF NOT FOUND THEN RETURN stale; END IF;
-    UPDATE agenda_state SET token=NULL WHERE id=a.id AND job='prepare' AND target=data->>'id';
+    UPDATE agenda_state SET token=NULL,batch=NULL,title_ids=NULL,memory_stamp=NULL WHERE id=a.id
+      AND (job='think' OR (job='prepare' AND target=data->>'id'));
   ELSE
     RETURN invalid;
   END IF;

@@ -983,5 +983,11 @@
   "If nothing qualifies, Hex may retry once with a shorter query or add “news” in English or Russian.": "Se non trova nulla di adatto, Hex può riprovare una volta con una ricerca più breve o aggiungendo «news» o «новости».",
   "Web alerts are on. Hex searches for the phrase below when you follow a topic.": "Gli avvisi dal web sono attivi. Quando segui un argomento, Hex cerca la frase qui sotto.",
   "Search that matched": "Ricerca che ha dato risultati",
-  "Published": "Pubblicato"
+  "Published": "Pubblicato",
+  "Hex Brain": "Memoria di Hex",
+  "High priority": "Alta priorità",
+  "Candidates reviewed": "Risultati esaminati",
+  "Search activity will appear here after the first check.": "Le ricerche appariranno qui dopo la prima verifica.",
+  "Memory map": "Mappa della memoria",
+  "Each step can use earlier results from the same task.": "Ogni passaggio può usare risultati precedenti dello stesso compito."
 }

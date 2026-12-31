@@ -137,6 +137,10 @@ CREATE TABLE IF NOT EXISTS ratchet_private.radar_votes (
   UNIQUE(item,url)
 );
 REVOKE ALL ON ratchet_private.radar_votes FROM PUBLIC;
+-- Older votes have a sequence but no trustworthy time. Preserve that distinction.
+ALTER TABLE ratchet_private.radar_votes ADD COLUMN IF NOT EXISTS voted_at timestamptz;
+ALTER TABLE ratchet_private.radar_votes ALTER COLUMN voted_at SET DEFAULT clock_timestamp();
+ALTER TABLE ratchet_private.radar_items ADD COLUMN IF NOT EXISTS activity jsonb NOT NULL DEFAULT '[]';
 DO $$
 BEGIN
   IF NOT EXISTS(SELECT FROM pg_catalog.pg_constraint
@@ -297,6 +301,7 @@ DECLARE
   hint bytea;
   prior radar_items%ROWTYPE;
   outcome text := 'added';
+  brain boolean := false;
 BEGIN
   holder := radar_holder(ns,ticket,data->'expected');
   IF holder.installation IS NULL THEN RETURN denied; END IF;
@@ -306,6 +311,8 @@ BEGIN
   DELETE FROM radar_items WHERE installation=ns AND tenant=holder.tenant AND username=holder.username
     AND fingerprint IS NOT NULL AND created_at<clock_timestamp()-interval '168 hours';
   data := data-'expected';
+  brain := NOT adding AND data='{"op":"radar","action":"brain"}'::jsonb;
+  IF brain THEN data := '{"op":"radar","action":"read"}'; END IF;
   IF adding OR data<>'{"op":"radar","action":"read"}'::jsonb THEN
     IF data->'revision' IS DISTINCT FROM to_jsonb(holder.radar_revision) THEN RETURN stale; END IF;
     data := data-'revision';
@@ -472,6 +479,7 @@ BEGIN
       'checked',coalesce(floor(extract(epoch FROM checked_at)*1000)::bigint,0),
       'status',CASE WHEN fingerprint IS NOT NULL THEN 'noticed' WHEN url IS NULL THEN 'watching' ELSE 'found' END,
       'title',coalesce(title,''),'url',coalesce(url,''),'reason',coalesce(reason,''),'seen',seen)
+      || CASE WHEN brain THEN jsonb_build_object('activity',activity) ELSE '{}'::jsonb END
       || jsonb_strip_nulls(jsonb_build_object('matchedQuery',matched_query,'publishedAt',published_at))
       || CASE WHEN learned_first IS NOT NULL THEN '{"learned":true}'::jsonb ELSE '{}'::jsonb END
       || CASE WHEN first_chat IS NULL THEN '{}'::jsonb ELSE jsonb_build_object(

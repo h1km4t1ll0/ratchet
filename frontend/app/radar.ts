@@ -299,7 +299,7 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
   }
   function open(trigger?: HTMLButtonElement) {
     if (!owner || !active() || modal.open || !trigger?.isConnected || trigger.closest('[inert]') ||
-        !trigger.matches(triggerSelector + ', .radar-notice button, #inbox [data-act="radar"]') || document.hidden) return
+        !trigger.matches(triggerSelector + ', .radar-notice button, :is(#inbox,#brain) [data-act="radar"]') || document.hidden) return
     if (owner.inboxAvailable && trigger.closest('.radar-notice')) {
       hide()
       void app.render('inbox').catch(() => app.notice(tr('Could not refresh Radar. Try again.')))
@@ -312,7 +312,7 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
     app.dialog(tr('Hex Radar'), '<section id="radar"></section>')
     const root = required('#radar', modal)
     const validDialog = () => active() && token === generation && modal.open &&
-      modal.contains(root) && hash === location.hash && ['chat', 'inbox'].includes(app.page)
+      modal.contains(root) && hash === location.hash && ['chat', 'inbox', 'brain'].includes(app.page)
     modal.addEventListener('close', () => {
       if (!modal.open) {
         root.remove()

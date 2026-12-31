@@ -29,10 +29,14 @@ export async function testComputer(root, other, operator, drive) {
       (m, i) => {
         if (!i) return request('inspect')
         if (i === 1) {
-          assert.match(m.at(-1).content, /1 INPUT/)
-          return request('fill 1 Internal test')
+          assert.match(m.at(-1).content, /1 INPUT @e1 textbox "Note"/)
+          return request('fill @e1 Internal test')
         }
-        if (i === 2) return request('click 2')
+        if (i === 2) {
+          assert.doesNotMatch(m.at(-1).content, /Internal test/)
+          assert.match(m.at(-1).content, /2 BUTTON @e2 button "Show"/)
+          return request('click 2')
+        }
         assert.match(m.at(-1).content, /Internal test/)
         return 'OK'
       },

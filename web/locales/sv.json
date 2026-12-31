@@ -983,5 +983,11 @@
   "If nothing qualifies, Hex may retry once with a shorter query or add “news” in English or Russian.": "Om inget passar kan Hex försöka en gång till med en kortare sökfras eller lägga till ”news” eller ”новости”.",
   "Web alerts are on. Hex searches for the phrase below when you follow a topic.": "Webbaviseringar är på. När du följer ett ämne söker Hex efter frasen nedan.",
   "Search that matched": "Sökfras som gav träff",
-  "Published": "Publicerad"
+  "Published": "Publicerad",
+  "Hex Brain": "Hex minne",
+  "High priority": "Hög prioritet",
+  "Candidates reviewed": "Granskade träffar",
+  "Search activity will appear here after the first check.": "Sökhistoriken visas här efter den första kontrollen.",
+  "Memory map": "Minneskarta",
+  "Each step can use earlier results from the same task.": "Varje steg kan använda tidigare resultat från samma uppgift."
 }

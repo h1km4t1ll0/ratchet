@@ -98,12 +98,21 @@ class Alerts(Soak):
                 "Invalid alternative or stale article reached the user")
         require(cards["street photography"]["matchedQuery"] == "street photography news"
                 and cards["astronomy"]["url"].endswith("/direct"), "Incorrect short topic search")
+        require(all("activity" not in i for i in radar()["items"]), "Journal leaked to polling")
+        def journal():
+            return {i["query"]: i["activity"] for i in self.api("radar", action="brain", expected=owner)["items"]}
+        logs = journal()
+        entry, = logs[expected[0]]
+        require(entry["candidates"] == 7 and entry["matches"] == 2 and entry["matchedQuery"] == "solar eclipse"
+                and entry["site"] == "example.org" and entry["route"] == "web", "Inaccurate search history")
+        require(logs["toyota camry"][0]["matches"] == 0, "Empty attempt missing")
         require(all("example.org" not in json.dumps(self.api("messages", id="alert" + str(n))) for n in range(4)),
                 "Result leaked to ordinary chats")
         print("PASS  immediate delivery, measured freshness and one scoped retry per empty search")
         self.kill()
         self.launch()
         require(posts() == cards and radar()["instant"], "Restart changed attribution or delivery")
+        require(journal() == logs, "Restart lost search history")
         edit("scout", enabled=False, hour=23, zone="UTC")
         require(not radar()["instant"] and not radar()["scout"], "Did not stop alerts")
         print("PASS  no car fallback, no model call, saved receipts and revocation")

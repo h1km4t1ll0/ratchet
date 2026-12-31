@@ -983,5 +983,11 @@
   "If nothing qualifies, Hex may retry once with a shorter query or add “news” in English or Russian.": "該当する結果がなければ、検索語を短くするか「news」または「новости」を加えて、もう1回だけ検索することがあります。",
   "Web alerts are on. Hex searches for the phrase below when you follow a topic.": "ウェブ通知はオンです。話題をフォローすると、Hex は下の語句で検索します。",
   "Search that matched": "結果が見つかった検索語",
-  "Published": "公開日"
+  "Published": "公開日",
+  "Hex Brain": "Hex の記憶",
+  "High priority": "優先度高",
+  "Candidates reviewed": "確認した候補",
+  "Search activity will appear here after the first check.": "初回の確認後に検索履歴がここに表示されます。",
+  "Memory map": "記憶マップ",
+  "Each step can use earlier results from the same task.": "各ステップで同じタスクの過去の結果を利用できます。"
 }

@@ -309,4 +309,105 @@ BEGIN
   ASSERT pg_temp.api(ns,ticket,'inbox')->'messages'='[]'::jsonb;
   ASSERT NOT EXISTS(SELECT FROM ratchet_private.radar_votes WHERE item=watch::uuid);
 END $$;
+-- A newer instruction takes precedence over an old plan, even when a
+-- model is already working and the daily budget cannot buy a new call.
+DO $$
+DECLARE
+  ns text := 'sample_'||gen_random_uuid();
+  ticket text := encode(public.gen_random_bytes(32),'hex');
+  plan jsonb := '{"tasks":[{"kind":"prepare","title":"Compare lenses","detail":"Weight limit",
+      "steps":["Estimate weight","Make a shortlist"],"due":0,"refs":[0,1]}],
+      "watch":{"query":"lightweight lenses","refs":[0,1]}}';
+  reminder jsonb := jsonb_build_object('title','Pack lights','detail','Pack a torch','kind','remind',
+    'due',ratchet_private.agenda_ms(now()+interval '3 days'),'refs','[0]'::jsonb);
+  key jsonb; job jsonb; profile jsonb; task jsonb;
+BEGIN
+  INSERT INTO ratchet_private.accounts(installation,tenant,username,role,passhash,radar_enabled)
+    VALUES(ns,'default','owner','operator','',true);
+  INSERT INTO ratchet_private.sessions VALUES(public.digest(ticket,'sha256'),ns,'default','owner',now()+interval '1 hour');
+  PERFORM pg_temp.settings(ns,ticket,true);
+  PERFORM pg_temp.message(ns,ticket,'walk','Lightweight camera kit and lights for hiking');
+  PERFORM pg_temp.message(ns,ticket,'kit','Compare lenses please');
+  key := pg_temp.token(pg_temp.think(ns));
+  ASSERT pg_temp.worker(ns,'check',key)='allowed';
+  PERFORM pg_temp.message(ns,ticket,'kit','Cancel this task.');
+  ASSERT pg_temp.worker(ns,'finish',key||plan)='skipped';
+  ASSERT pg_temp.api(ns,ticket,'agenda')->'entries'='[]'::jsonb;
+  ASSERT pg_temp.api(ns,ticket,'auth')->'items'='[]'::jsonb;
+  PERFORM pg_temp.message(ns,ticket,'kit','Compare my two new lenses');
+  job := pg_temp.think(ns);
+  ASSERT jsonb_array_length(job->'sources')=2 AND job#>>'{sources,1,text}'='Compare my two new lenses';
+  key := pg_temp.token(job);
+  ASSERT pg_temp.worker(ns,'check',key)='allowed';
+  ASSERT pg_temp.worker(ns,'finish',key||jsonb_build_object('tasks',jsonb_build_array(
+    plan#>'{tasks,0}',reminder)))='saved';
+  job := pg_temp.worker(ns,'claim','{"key":"sample"}')::jsonb;
+  key := pg_temp.token(job);
+  ASSERT job->>'kind'='prepare' AND pg_temp.worker(ns,'check',key)='allowed';
+  PERFORM pg_temp.message(ns,ticket,'other','Stop.');
+  PERFORM pg_temp.message(ns,ticket,'kit','Не нужно больше!');
+  ASSERT pg_temp.worker(ns,'finish',key||'{"answer":"late"}')='skipped';
+  profile := pg_temp.api(ns,ticket,'agenda');
+  ASSERT profile @> '{"entries":[{"kind":"prepare","status":"paused"},{"kind":"remind","status":"queued"}]}';
+  ASSERT pg_temp.worker(ns,'claim','{"key":"sample"}')='{}';
+  PERFORM pg_temp.message(ns,ticket,'walk','Please pause this task.');
+  profile := pg_temp.api(ns,ticket,'agenda');
+  SELECT e INTO STRICT task FROM jsonb_array_elements(profile->'entries') e WHERE e->>'kind'='remind';
+  ASSERT task->>'status'='paused';
+  profile := pg_temp.api(ns,ticket,'agenda',jsonb_build_object('action','resume',
+    'revision',profile->'revision','id',task->'id'));
+  ASSERT profile @> '{"entries":[{"kind":"prepare","status":"paused"},{"kind":"remind","status":"queued"}]}';
+  ASSERT pg_temp.worker(ns,'claim','{"key":"sample"}')='{}';
+  PERFORM pg_temp.message(ns,ticket,'new','The stop button is blue');
+  job := pg_temp.think(ns);
+  ASSERT job->'sources'='[{"chat":"new","text":"The stop button is blue"}]'::jsonb;
+  ASSERT job->'titles'='["Pack lights"]'::jsonb;
+  key := pg_temp.token(job);
+  ASSERT pg_temp.worker(ns,'check',key)='allowed';
+  PERFORM pg_temp.api(ns,ticket,'agenda',jsonb_build_object('action','dismiss',
+    'revision',profile->'revision','id',task->'id'));
+  ASSERT pg_temp.worker(ns,'finish',key||'{"tasks":[]}')='skipped';
+  -- The date key changes overnight. A repeated title must not be a way
+  -- to auto-resume paused work, or send its title back to the planner.
+  UPDATE ratchet_private.agenda_entries SET origin='compare lenses/2000-01-01'
+    WHERE owner IN (SELECT id FROM ratchet_private.agenda_state WHERE installation=ns) AND paused;
+  job := pg_temp.think(ns);
+  ASSERT job->'titles'='[]'::jsonb;
+  key := pg_temp.token(job);
+  ASSERT pg_temp.worker(ns,'check',key)='allowed';
+  ASSERT pg_temp.worker(ns,'finish',key||'{"tasks":[{"kind":"prepare","title":"COMPARE   lenses",
+    "detail":"Try again","due":0,"refs":[0]}]}')='saved';
+  profile := pg_temp.api(ns,ticket,'agenda');
+  ASSERT jsonb_array_length(profile->'entries')=1 AND profile#>>'{entries,0,status}'='paused';
+END $$;
+
+-- Existing titles can outlive the 20-message window, but not a source
+-- deletion that happens between the worker's claim and the receipt.
+DO $$
+DECLARE
+  ns text := 'sample_'||gen_random_uuid();
+  ticket text := encode(public.gen_random_bytes(32),'hex');
+  job jsonb; key jsonb;
+BEGIN
+  INSERT INTO ratchet_private.accounts(installation,tenant,username,role,passhash,radar_enabled)
+    VALUES(ns,'default','owner','operator','',true);
+  INSERT INTO ratchet_private.sessions VALUES(public.digest(ticket,'sha256'),ns,'default','owner',now()+interval '1 hour');
+  PERFORM pg_temp.settings(ns,ticket,false);
+  PERFORM pg_temp.message(ns,ticket,'old','Buy a tripod this weekend');
+  key := pg_temp.token(pg_temp.think(ns));
+  ASSERT pg_temp.worker(ns,'check',key)='allowed';
+  ASSERT pg_temp.worker(ns,'finish',key||'{"tasks":[{"kind":"prepare","title":"Tripod checklist",
+    "detail":"Weekend shopping list","due":0,"refs":[0]}]}')='saved';
+  key := pg_temp.token(pg_temp.worker(ns,'claim','{"key":"sample"}')::jsonb);
+  ASSERT pg_temp.worker(ns,'check',key)='allowed';
+  ASSERT pg_temp.worker(ns,'finish',key||'{"answer":"Check the load capacity."}')='saved';
+  FOR n IN 1..20 LOOP PERFORM pg_temp.message(ns,ticket,'later','Choice number '||n); END LOOP;
+  job := pg_temp.think(ns);
+  ASSERT job->'titles'='["Tripod checklist"]'::jsonb AND (job->'sources')::text NOT LIKE '%Buy a tripod%';
+  key := pg_temp.token(job);
+  ASSERT pg_temp.worker(ns,'check',key)='allowed';
+  PERFORM public.ratchet('delete-chat',ns,'old','');
+  ASSERT pg_temp.worker(ns,'finish',key||'{"tasks":[]}')='skipped';
+  ASSERT pg_temp.think(ns)->'titles'='[]'::jsonb;
+END $$;
 ROLLBACK;

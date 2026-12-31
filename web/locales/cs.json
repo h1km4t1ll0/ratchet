@@ -983,5 +983,11 @@
   "If nothing qualifies, Hex may retry once with a shorter query or add “news” in English or Russian.": "Když nic nevyhovuje, Hex může hledání jednou zopakovat s kratším dotazem nebo přidat slovo „news“ nebo „новости“.",
   "Web alerts are on. Hex searches for the phrase below when you follow a topic.": "Upozornění z webu jsou zapnutá. Když začnete sledovat téma, Hex vyhledá níže uvedenou frázi.",
   "Search that matched": "Úspěšný dotaz",
-  "Published": "Zveřejněno"
+  "Published": "Zveřejněno",
+  "Hex Brain": "Paměť Hexe",
+  "High priority": "Vysoká priorita",
+  "Candidates reviewed": "Posouzené výsledky",
+  "Search activity will appear here after the first check.": "Po první kontrole se zde zobrazí historie hledání.",
+  "Memory map": "Mapa paměti",
+  "Each step can use earlier results from the same task.": "Každý krok může využít dřívější výsledky téže úlohy."
 }

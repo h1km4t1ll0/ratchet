@@ -1,0 +1,246 @@
+// The only browser input is a bounded command and the broker's last snapshot ID.
+// Keep node identity inside Chromium. Text or selectors supplied by the page
+// cannot create a reference, and replacing a node never retargets an action.
+const stale = 'Stale browser snapshot or element. Use inspect before deciding what to do next.'
+const unavailable = 'Action unavailable. Inspect again and check the allowed site, action and element.'
+
+function capture({ previous, target, verb, argument, serial }) {
+  const clean = (text, limit) => (text || '').replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').trim().slice(0, limit).toWellFormed()
+  const hidden = '[hidden],[inert],[aria-hidden=true],script,style,noscript,template,iframe,object,embed'
+  const fields = 'input,textarea,select,[contenteditable],[role=textbox],[role=searchbox]'
+  const protectedField = 'input[type=password],input[type=file],input[type=hidden],' +
+    '[autocomplete*=password i],[autocomplete*=one-time-code i],[autocomplete*=cc- i]'
+  const controls = 'a[href],button,input,textarea,select,summary,[role=button],[role=link],' +
+    '[role=checkbox],[role=radio],[role=switch],[role=tab],[role=menuitem]'
+  const visible = el => !el.closest(hidden) && el.checkVisibility({
+    checkOpacity: true, checkVisibilityCSS: true,
+  }) && el.getClientRects().length > 0
+  const onScreen = el => {
+    const box = el.getBoundingClientRect()
+    return box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth
+  }
+  // Body.innerText also exposes textarea defaults and contenteditable text.
+  function excerpt(root, limit, viewport = false) {
+    if (!root || root.matches(fields)) return ''
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    let text = ''
+    for (let count = 0; count < 6000 && text.length < limit; count++) {
+      const node = walker.nextNode()
+      if (!node) break
+      const el = node.parentElement
+      const part = clean(node.data, limit)
+      if (!part || !el || el.closest(fields) || !visible(el) || (viewport && !onScreen(el))) continue
+      text += part + ' '
+    }
+    return clean(text, limit)
+  }
+  function describe(el) {
+    if (!el?.isConnected || !visible(el) || !onScreen(el) || el.closest(protectedField)) return null
+    const tag = el.tagName
+    const type = el.type || ''
+    const text = tag === 'TEXTAREA' || (tag === 'INPUT' &&
+      ['text', 'search', 'email', 'tel', 'url', 'number'].includes(type))
+    const toggle = tag === 'INPUT' && ['checkbox', 'radio'].includes(type)
+    const select = tag === 'SELECT' && !el.multiple
+    const implicit = text ? 'textbox' : toggle ? type : tag === 'SELECT' ? 'combobox' :
+      tag === 'A' ? 'link' : 'button'
+    const role = clean(el.getAttribute('role') || implicit, 30)
+    const labelled = (el.getAttribute('aria-labelledby') || '').split(/\s+/).slice(0, 4)
+      .map(id => id ? excerpt(document.getElementById(id), 90) : '').join(' ').trim()
+    const name = clean(labelled || el.getAttribute('aria-label') || excerpt(el.labels?.[0], 90) ||
+      excerpt(el, 90) || el.placeholder || el.title || type || role, 90)
+    const disabled = !!el.closest(':disabled,[aria-disabled=true]')
+    const readOnly = !!el.readOnly || el.getAttribute('aria-readonly') === 'true'
+    const state = []
+    const actions = []
+    if (disabled) state.push('disabled')
+    else {
+      actions.push('click')
+      if (text && !readOnly) actions.push('fill')
+      if (toggle) actions.push('check')
+      if (toggle && type === 'checkbox') actions.push('uncheck')
+      if (select) actions.push('select')
+    }
+    if (readOnly) state.push('readonly')
+    if (toggle) state.push(el.indeterminate ? 'mixed' : el.checked ? 'checked' : 'unchecked')
+    for (const key of ['checked', 'expanded', 'pressed', 'selected']) {
+      const value = el.getAttribute('aria-' + key)
+      if (['true', 'false', 'mixed'].includes(value)) state.push(key + '=' + value)
+    }
+    const options = []
+    if (select) {
+      const selected = el.selectedOptions[0]
+      if (selected && !selected.closest('[hidden]')) state.push('selected ' + JSON.stringify(clean(selected.label, 64)))
+      for (let i = 0; i < el.options.length && i < 200 && options.length < 12; i++) {
+        const option = el.options[i]
+        if (option.closest(':disabled,[hidden]') || option.label.length > 64) continue
+        options.push({ label: clean(option.label, 64), index: i, value: option.value })
+      }
+    }
+    // Never return field values, destination URLs or option values to the broker.
+    const identity = JSON.stringify([tag, type, role, name, el.name, el.href, el.formAction, el.form?.action])
+    const signature = JSON.stringify([identity, state, actions, options, el.selectedIndex, el.value])
+    const item = { tag, role, name, state, actions, labels: options.map(o => o.label), focused: el === document.activeElement }
+    return { el, identity, signature, item, options }
+  }
+
+  const same = previous && previous.doc === document && previous.url === location.href
+  if (verb) {
+    if (!same) return { error: 'stale' }
+    if (verb === 'press') {
+      const focus = document.activeElement
+      if (focus !== previous.focus) return { error: 'stale' }
+      if (!focus || focus.closest(protectedField) || focus.matches('iframe,frame,embed,object,[contenteditable]'))
+        return { error: 'blocked' }
+      if (focus === document.body) return { element: focus }
+    }
+    if (verb === 'scroll') return { element: document.body }
+    const prior = previous.entries[target]
+    if (!prior) return { error: 'stale' }
+    const now = describe(prior.el)
+    if (!now || prior.signature !== now.signature) return { error: 'stale' }
+    if (!now.item.actions.length || (verb !== 'press' && !now.item.actions.includes(verb))) return { error: 'blocked' }
+    if (verb === 'select') {
+      const choices = now.options.filter(o => o.label === argument)
+      if (choices.length !== 1) return { error: 'blocked' }
+      const option = now.el.options[choices[0].index]
+      for (const other of now.el.options) {
+        if (other !== option && clean(other.label, 64) === argument) return { error: 'blocked' }
+      }
+      return { element: now.el, option }
+    }
+    return { element: now.el }
+  }
+
+  const entries = []
+  const candidates = document.querySelectorAll(controls)
+  // Weak keys preserve a ref across scrolling without retaining detached nodes.
+  const refs = same ? previous.refs : new WeakMap()
+  for (let i = 0; i < candidates.length && i < 2000; i++) {
+    const el = candidates[i]
+    if (!onScreen(el)) continue
+    const row = describe(el)
+    if (!row) continue
+    const old = refs.get(el)
+    row.item.id = old?.identity === row.identity ? old.id : ++serial
+    refs.set(el, { identity: row.identity, id: row.item.id })
+    entries.push(row)
+    if (entries.length >= 100) break
+  }
+  const info = {
+    title: clean(document.title, 100), text: excerpt(document.body, 1800, true),
+    top: Math.round(scrollY), bottom: Math.max(0, document.documentElement.scrollHeight - innerHeight),
+    rows: entries.map(row => row.item), serial,
+  }
+  return { doc: document, url: location.href, focus: document.activeElement, entries, refs, info }
+}
+
+function rowText(id, row) {
+  const parts = [id, row.tag, '@e' + id, row.role, JSON.stringify(row.name), ...row.state]
+  if (row.focused) parts.push('focused')
+  if (row.actions.length) parts.push('[' + row.actions.join(', ') + ']')
+  if (row.labels.length) parts.push('options ' + row.labels.map(label => JSON.stringify(label)).join(', '))
+  return parts.join(' ')
+}
+
+export function browserAgent(page, allowed) {
+  let current
+  let sequence = 0
+  let serial = 0
+  let generation = 0
+  page.on('framenavigated', frame => {
+    if (frame === page.mainFrame()) generation++
+  })
+  const live = () => current?.generation === generation
+  async function inspect() {
+    const prior = current
+    const version = generation
+    const view = await page.evaluateHandle(capture, { previous: live() ? prior.view : null, serial })
+    try {
+      const info = await view.evaluate(v => v.info)
+      serial = info.serial
+      if (version !== generation) return stale
+      const snapshot = 's' + ++sequence
+      const lines = [`Snapshot ${snapshot} · scroll ${info.top}/${info.bottom}`,
+        'Page ' + JSON.stringify(info.title), 'Visible text ' + JSON.stringify(info.text)]
+      const ids = []
+      let focused
+      let remaining = 4300
+      for (const row of info.rows) {
+        const id = row.id
+        if (!Number.isSafeInteger(id) || id < 1 || ids.includes(id)) return unavailable
+        const line = rowText(id, row)
+        remaining -= line.length + 1
+        if (remaining < 0) {
+          lines.push('More controls omitted. Scroll to inspect another area.')
+          break
+        }
+        lines.push(line)
+        if (row.focused) focused = ids.length
+        ids.push(id)
+      }
+      current = { view, generation, snapshot, ids, focused }
+      return lines.join('\n')
+    } finally {
+      if (current?.view !== view) await view.dispose().catch(() => {})
+      else await prior?.view.dispose().catch(() => {})
+    }
+  }
+
+  async function act({ input, snapshot }) {
+    if (typeof input !== 'string' || Buffer.byteLength(input) > 2048 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(input))
+      return unavailable
+    if (input === 'inspect' || input === 'observe') return inspect()
+    if (!live() || !snapshot || snapshot !== current.snapshot) return stale
+    const [, verb, ref, argument] = input.match(/^(open|click|fill|check|uncheck|select|press|scroll) (\S+)(?: (.+))?$/u) || []
+    if (!verb || Boolean(argument) !== ['fill', 'select'].includes(verb)) return unavailable
+    if (verb === 'open') {
+      if (!allowed(ref)) return unavailable
+      await page.goto(ref, { waitUntil: 'domcontentloaded', timeout: 12000 })
+      return inspect()
+    }
+    let target
+    if (verb === 'press') {
+      if (!['Enter', 'Tab', 'Escape'].includes(ref)) return unavailable
+      target = current.focused
+    } else if (verb === 'scroll') {
+      if (!['up', 'down'].includes(ref)) return unavailable
+    } else {
+      const id = ref.match(/^(?:@e)?([1-9]\d*)$/)?.[1]
+      target = current.ids.indexOf(Number(id))
+      if (target < 0) return stale
+    }
+    const checked = await page.evaluateHandle(capture, { previous: current.view, target, verb, argument })
+    let element
+    let option
+    try {
+      const error = await checked.evaluate(v => v.error)
+      if (error || !live()) return error === 'blocked' ? unavailable : stale
+      element = (await checked.getProperty('element')).asElement()
+      if (!element || !live()) return stale
+      if (verb === 'click') await element.click()
+      if (verb === 'fill') await element.fill(argument)
+      if (verb === 'check') await element.check()
+      if (verb === 'uncheck') await element.uncheck()
+      if (verb === 'select') {
+        option = (await checked.getProperty('option')).asElement()
+        if (!option) return stale
+        await element.selectOption(option)
+      }
+      if (verb === 'press') await element.press(ref)
+      if (verb === 'scroll') await page.evaluate(top => window.scrollBy({ top, behavior: 'instant' }), ref === 'down' ? 600 : -600)
+    } finally {
+      await option?.dispose().catch(() => {})
+      await element?.dispose().catch(() => {})
+      await checked.dispose().catch(() => {})
+    }
+    return inspect()
+  }
+  return async request => {
+    try {
+      return await act(request)
+    } catch {
+      return live() ? unavailable : stale
+    }
+  }
+}

@@ -75,19 +75,43 @@ pub fn target(device:&str)->Res<String>{
 pub fn act(device:&str,command:&str,screen:&str)->Res<String>{
     let label=target(device)?;
     let kind=device.split('-').next().unwrap_or("");
-    let verb=command.split(' ').next().unwrap_or("");
-    if command.len()>2048 || command.chars().any(|c|c.is_control()) ||
-       !(matches!(verb,"inspect"|"click"|"fill") || (kind=="browser" && matches!(verb,"open"|"press"|"scroll"))){
+    let browser=kind=="browser";
+    let (verb,rest)=command.split_once(' ').unwrap_or((command,""));
+    let (key,value)=rest.split_once(' ').unwrap_or((rest,""));
+    let valid=match verb {
+        "inspect"=>command=="inspect",
+        "observe"|"handoff"=>browser && command==verb,
+        "click"=>!key.is_empty() && key==rest,
+        "fill"=>!key.is_empty() && !value.is_empty(),
+        "check"|"uncheck"=>browser && !key.is_empty() && key==rest,
+        "select"=>browser && !key.is_empty() && !value.is_empty(),
+        "open"=>browser && key==rest && key.starts_with("https://"),
+        "press"=>browser && matches!(rest,"Enter"|"Tab"|"Escape"),
+        "scroll"=>browser && matches!(rest,"up"|"down"),
+        _=>false,
+    };
+    if !valid || command.len()>2048 || command.chars().any(|c|c.is_control()) {
         return Err("Unsupported computer command.".to_string());
     }
+    let mut snapshot="";
+    if browser && !matches!(verb,"inspect"|"observe"|"handoff") {
+        let header=screen.lines().next().unwrap_or("");
+        snapshot=header.strip_prefix("Snapshot ").unwrap_or("").split(' ').next().unwrap_or("");
+        let digits=snapshot.strip_prefix('s').unwrap_or("");
+        if digits.is_empty() || !digits.bytes().all(|c|c.is_ascii_digit()) {
+            return Err("Inspect the browser first.".to_string());
+        }
+    }
     let mut target_info=String::new();
-    if matches!(verb,"click"|"fill") {
-        let n=command.split(' ').nth(1).unwrap_or("").parse::<usize>().unwrap_or(0);
+    if matches!(verb,"click"|"fill"|"check"|"uncheck"|"select") {
+        let number=if browser {key.strip_prefix("@e").unwrap_or(key)} else {key};
+        let n=number.parse::<usize>().unwrap_or(0);
+        if n==0 || n.to_string()!=number {return Err("Use a reference from the latest observation.".to_string());}
         let prefix=format!("{n} ");
         let element=screen.lines().rev().find(|line|line.starts_with(prefix.as_str())).ok_or("Inspect the window first.".to_string())?;
         target_info=format!("\n{element}");
     }
-    if matches!(verb,"press"|"scroll") && screen.is_empty(){return Err("Inspect the window first.".to_string());}
+    if verb=="handoff" {target_info="\nStop Hex and leave Chromium open for local control.".to_string();}
     let provider=crate::config::get()?.provider;
     let approval=format!("{{\"tool\":\"computer\",\"path\":{},\"input\":{}}}",q(&format!("{label} · {provider}{target_info}")),q(command));
     crate::approval::ask(&json::parse(&approval)?)?;
@@ -97,7 +121,7 @@ pub fn act(device:&str,command:&str,screen:&str)->Res<String>{
     let req=path(kind,"request");
     let result=path(kind,"result");
     let _=fs::remove_file(&result);
-    store::save(&req,&format!("{{\"id\":\"{id}\",\"device\":{},\"expires\":{},\"input\":{}}}",q(device),id+3000,q(command)))?;
+    store::save(&req,&format!("{{\"id\":\"{id}\",\"device\":{},\"expires\":{},\"input\":{},\"snapshot\":{}}}",q(device),id+3000,q(command),q(snapshot)))?;
     let answer=wait(&result,&id.to_string());
     let _=fs::remove_file(&req);
     let _=fs::remove_file(&result);
@@ -111,7 +135,16 @@ fn wait(file:&str,id:&str)->Res<String>{
         let data=store::optional(file,65536)?;
         if !data.is_empty(){
             let item=json::parse(&data)?;
-            if item.field("id")?==id {return Ok(item.field("text")?.to_string());}
+            if item.field("id")?==id {
+                let text=item.field("text")?;
+                if text=="@handoff" {
+                    return Err("Hex stopped. Chromium is open for local control. Use /resume in the adapter terminal to enable new requests, or Ctrl+C to disconnect.".to_string());
+                }
+                if text=="@handoff-offline" {
+                    return Err("Hex stopped. Local control requires a terminal. Disconnect the adapter and run it interactively.".to_string());
+                }
+                return Ok(text.to_string());
+            }
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }

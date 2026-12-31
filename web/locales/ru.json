@@ -983,5 +983,11 @@
   "If nothing qualifies, Hex may retry once with a shorter query or add “news” in English or Russian.": "Если ничего не подойдёт, Хекс может один раз повторить поиск, сократив запрос или добавив «новости» или «news».",
   "Web alerts are on. Hex searches for the phrase below when you follow a topic.": "Уведомления включены. Если подписаться на тему, Хекс поищет в интернете по фразе ниже.",
   "Search that matched": "Сработавший запрос",
-  "Published": "Опубликовано"
+  "Published": "Опубликовано",
+  "Hex Brain": "Память Хекса",
+  "High priority": "Высокий приоритет",
+  "Candidates reviewed": "Просмотрено вариантов",
+  "Search activity will appear here after the first check.": "История поиска появится после первой проверки.",
+  "Memory map": "Карта памяти",
+  "Each step can use earlier results from the same task.": "На каждом шаге Хекс может использовать предыдущие результаты этой задачи."
 }

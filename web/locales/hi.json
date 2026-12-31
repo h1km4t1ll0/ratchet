@@ -983,5 +983,11 @@
   "If nothing qualifies, Hex may retry once with a shorter query or add “news” in English or Russian.": "अगर कुछ भी काम का नहीं मिलता, तो Hex एक बार खोज को छोटा करके या ‘news’ या ‘новости’ जोड़कर फिर कोशिश कर सकता है।",
   "Web alerts are on. Hex searches for the phrase below when you follow a topic.": "वेब अलर्ट चालू हैं। किसी विषय को फ़ॉलो करने पर Hex नीचे दिए गए शब्द खोजेगा।",
   "Search that matched": "जिस खोज से नतीजा मिला",
-  "Published": "प्रकाशित"
+  "Published": "प्रकाशित",
+  "Hex Brain": "Hex की यादें",
+  "High priority": "उच्च प्राथमिकता",
+  "Candidates reviewed": "जाँचे गए विकल्प",
+  "Search activity will appear here after the first check.": "पहली जाँच के बाद खोज का विवरण यहाँ दिखेगा।",
+  "Memory map": "स्मृति का नक्शा",
+  "Each step can use earlier results from the same task.": "हर चरण इसी कार्य के पिछले नतीजों का उपयोग कर सकता है।"
 }

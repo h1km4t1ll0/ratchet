@@ -983,5 +983,11 @@
   "If nothing qualifies, Hex may retry once with a shorter query or add “news” in English or Russian.": "Якщо нічого не підійде, Хекс може повторити пошук один раз, скоротивши запит або додавши «news» або «новости».",
   "Web alerts are on. Hex searches for the phrase below when you follow a topic.": "Сповіщення з інтернету ввімкнено. Коли ви підпишетеся на тему, Хекс шукатиме фразу нижче.",
   "Search that matched": "Запит, який дав результат",
-  "Published": "Опубліковано"
+  "Published": "Опубліковано",
+  "Hex Brain": "Пам’ять Хекса",
+  "High priority": "Високий пріоритет",
+  "Candidates reviewed": "Переглянуто варіантів",
+  "Search activity will appear here after the first check.": "Історія пошуку з’явиться після першої перевірки.",
+  "Memory map": "Карта пам’яті",
+  "Each step can use earlier results from the same task.": "На кожному кроці Хекс може враховувати попередні результати цього завдання."
 }

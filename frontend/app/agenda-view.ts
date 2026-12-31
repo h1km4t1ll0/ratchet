@@ -13,7 +13,12 @@ export function valid(data: Agenda) {
     typeof data.zone === 'string' && count(data.calendar) && data.calendar <= 100 && count(data.linked) &&
     Array.isArray(data.entries) && data.entries.length <= 210 && data.entries.every(row =>
       row && uuid(row.id) && ['mail', 'calendar', 'prepare', 'remind'].includes(row.kind) &&
-      ['queued', 'ready', 'done', 'failed'].includes(row.status) && time(row.created) && time(row.due) &&
+      ['queued', 'ready', 'done', 'failed', 'paused'].includes(row.status) && time(row.created) && time(row.due) &&
+      (row.status !== 'paused' || row.kind === 'prepare' || row.kind === 'remind') &&
+      (row.priority === undefined || row.priority === 'normal' || row.priority === 'high') &&
+      (row.goal === undefined || typeof row.goal === 'string') &&
+      (row.steps === undefined || row.kind === 'prepare' && Array.isArray(row.steps) && row.steps.length <= 3 &&
+        row.steps.every(step => step && typeof step.title === 'string' && (step.result === undefined || typeof step.result === 'string'))) &&
       typeof row.title === 'string' && typeof row.detail === 'string' && Array.isArray(row.sources) &&
       row.sources.length <= 4 && row.sources.every(src => src && typeof src.chat === 'string' &&
         /^[a-zA-Z0-9_-]{1,64}$/.test(src.chat) && typeof src.text === 'string')) &&
@@ -64,26 +69,43 @@ export function interests(data: Agenda, profile: Radar) {
     </div>` : ''}`
 }
 
+export function control(row: AgendaEntry) {
+  if (row.priority === undefined || !['prepare', 'remind'].includes(row.kind)) return ''
+  if (row.status === 'paused') return 'resume'
+  return row.status === 'queued' || row.kind === 'remind' && row.status === 'ready' ? 'pause' : ''
+}
+
 function entry(row: AgendaEntry, expanded: boolean) {
   const kind = row.kind === 'remind' ? tr('Reminder') : row.kind === 'calendar' ? tr('Calendar') :
     row.kind === 'mail' ? tr('Mail') : tr('Preparation')
   const detail = row.kind === 'calendar' && row.detail === 'Calendar' ? '' : row.detail
   const glyph = row.kind === 'calendar' ? 'calendar' : row.kind === 'mail' ? 'mail' : row.kind === 'prepare' ? 'bolt' : 'clock'
-  const state = row.status === 'failed' ? tr('Preparation failed after 3 attempts') : row.status === 'ready' ? tr('Ready') : row.status === 'queued' ? tr('Queued') : tr('Done')
+  const state = row.status === 'paused' ? tr('Paused') : row.status === 'failed' ? tr('Preparation failed after 3 attempts') :
+    row.status === 'ready' ? tr('Ready') : row.status === 'queued' ? tr('Queued') : tr('Done')
+  const steps = row.steps || []
+  const complete = steps.filter(s => s.result).length
+  const action = control(row)
+  const controls = action === 'pause' ? button('pause', tr('Pause'), 'pause') :
+    action === 'resume' ? button('resume', tr('Resume'), 'play') : ''
   return `<details class="agenda-entry" data-entry="${row.id}" data-state="${row.status}" ${expanded ? 'open' : ''}>
     <summary>
       <span class="agenda-symbol">${icon(glyph, 19)}</span>
       <span class="agenda-subject">
-        <span class="agenda-meta"><b>${h(kind)}</b> · <time>${h(date(row.due || row.created))}</time> · ${h(state)}</span>
+        <span class="agenda-meta"><b>${h(kind)}</b>${row.priority === 'high' ? ' · <em>' + h(tr('High priority')) + '</em>' : ''}
+          · <time>${h(date(row.due || row.created))}</time> · ${h(state)}${steps.length ? ' · ' + complete + '/' + steps.length : ''}</span>
         <strong dir="auto">${h(row.title)}</strong>
         ${detail ? `<span class="agenda-snippet" dir="auto">${h(detail)}</span>` : ''}
       </span>
     </summary>
     <div class="agenda-content">
-      ${detail ? `<p dir="auto">${h(detail)}</p>` : ''}
+      ${row.goal ? `<p dir="auto">${h(row.goal)}</p>` : ''}
+      ${steps.length ? `<ol class="initiative-steps">${steps.map((s, i) => `<li data-complete="${!!s.result}">
+        <span>${s.result ? icon('check', 14) : i + 1}</span><div><strong dir="auto">${h(s.title)}</strong>
+        ${s.result ? `<p dir="auto">${h(s.result)}</p>` : ''}</div></li>`).join('')}</ol>` : ''}
+      ${detail && !steps.some(s => s.result === detail) ? `<p dir="auto">${h(detail)}</p>` : ''}
       ${row.sources.map(src => `<div class="agenda-source"><blockquote dir="auto">${h(src.text)}</blockquote>
         <a class="deep-link" href="#/chats/${h(src.chat)}">${icon('chat', 14)}${h(tr('Open source chat'))}${icon('right', 14)}</a></div>`).join('')}
-      <div class="agenda-buttons">${button('dismiss', tr('Delete'), 'trash')}
+      <div class="agenda-buttons">${button('dismiss', tr('Delete'), 'trash')}${controls}
         ${row.status !== 'done' && row.status !== 'failed' ? button('done', tr('Done'), 'check', 'secondary') : ''}</div>
     </div>
   </details>`
@@ -92,7 +114,8 @@ function entry(row: AgendaEntry, expanded: boolean) {
 export function feed(data: Agenda, all: boolean, opened: Set<string>) {
   const ready = data.entries.filter(row => row.status === 'ready')
   const queued = data.entries.filter(row => row.status === 'queued').sort((a, b) => a.due - b.due)
-  const pending = [...ready, ...data.entries.filter(row => row.status === 'failed'), ...queued]
+  const pending = [...ready, ...data.entries.filter(row => row.status === 'failed'), ...queued, ...data.entries.filter(row => row.status === 'paused')]
+    .sort((a, b) => Number(b.priority === 'high' && b.status !== 'paused') - Number(a.priority === 'high' && a.status !== 'paused'))
   const done = data.entries.filter(row => row.status === 'done')
   const rows = all ? [...pending, ...done] : pending.slice(0, 3)
   return rows.map(row => entry(row, opened.has(row.id))).join('') +
@@ -107,6 +130,7 @@ export function settings(data: Agenda, eligible: boolean, zone: string) {
   return `${choice('semantic', tr('Tasks from chats'),
     tr('Up to 12 times a day, Hex sends Codex up to 20 short messages from your chats, previous task titles, local time and time zone. Each plan can add up to 2 tasks. Preparing a result can take up to 3 extra Codex requests per task. No email, calendar or external actions. Turning this off deletes chat tasks.'),
     data.semantic, !data.semantic && !eligible)}
+    <p class="agenda-hint">${h(tr('Each step can use earlier results from the same task.'))}</p>
     ${!eligible ? `<p class="agenda-hint">${h(tr('Requires Radar and the Codex provider.'))}</p>` : ''}
     ${data.paired === false && data.semantic ? `<p class="agenda-hint">${h(tr('Connect Codex'))} <code>./ratchet codex</code></p>` : ''}
     ${data.memory === undefined ? '' : choice('memory', tr('Remember my interests'),

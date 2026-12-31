@@ -163,6 +163,8 @@ DECLARE
   links jsonb;
   link jsonb;
   fresh jsonb := '[]';
+  log_entry jsonb;
+  recent jsonb;
   urls text[] := '{}';
   titles text[] := '{}';
   requested_at timestamptz := clock_timestamp();
@@ -187,7 +189,9 @@ BEGIN
           ELSE '[]'::jsonb END,
         'history',coalesce((
           SELECT jsonb_agg(jsonb_build_object('query',coalesce(v.search_phrase,i.query),'url',v.url,'title',v.title,
-              'site',v.site,'vote',v.vote) ORDER BY v.seq DESC)
+              'site',v.site,'vote',v.vote) || CASE WHEN v.voted_at IS NULL THEN '{}'::jsonb
+                ELSE jsonb_build_object('age',greatest(0,floor(extract(epoch FROM requested_at-v.voted_at)))::bigint)
+                END ORDER BY v.seq DESC)
             FROM radar_items i JOIN radar_votes v ON v.item=i.id
             WHERE i.installation=ns AND i.tenant=r.tenant AND i.username=r.username
         ),'[]'::jsonb),
@@ -271,6 +275,17 @@ BEGIN
     IF NOT instant OR data->'matchedQuery' IS DISTINCT FROM to_jsonb(item.retry_query) THEN RETURN 'skipped'; END IF;
     data := data-'matchedQuery';
   ELSIF data ? 'matchedQuery' THEN RETURN 'skipped'; END IF;
+  -- Older engines do not report counts. Do not invent a measurement.
+  IF data ?| ARRAY['candidates','route'] THEN
+    IF jsonb_typeof(data->'candidates') IS DISTINCT FROM 'number'
+        OR data->>'candidates' !~ '^(0|[1-9][0-9]{0,2})$'
+        OR (data->>'candidates')::int>112 OR NOT data ? 'route'
+        OR coalesce(data->>'route','') NOT IN ('feed','mixed','web','reference','cars') THEN RETURN 'skipped'; END IF;
+    log_entry := jsonb_strip_nulls(jsonb_build_object(
+      'at',floor(extract(epoch FROM requested_at)*1000)::bigint,'route',data->'route',
+      'query',item.query,'matchedQuery',item.retry_query,'candidates',data->'candidates'));
+    data := data-ARRAY['candidates','route'];
+  END IF;
   IF data-'token'<>'{}'::jsonb THEN
     IF NOT radar_label(data->'reason',280) OR (NOT scout AND data ? 'alternatives') THEN RETURN 'skipped'; END IF;
     links := coalesce(data->'alternatives','[]'::jsonb);
@@ -303,8 +318,19 @@ BEGIN
   -- started and retain the actual finish timestamp for display.
   -- Keep the previous read result when the search yields no new leads.
   -- Never attribute the primary's explanation to a different listing.
+  recent := item.activity;
+  IF log_entry IS NOT NULL THEN
+    IF fresh='[]'::jsonb OR fresh#>>'{0,url}'<>data->>'url' THEN
+      log_entry := log_entry||'{"matches":0}';
+    ELSE
+      log_entry := log_entry||jsonb_build_object('matches',jsonb_array_length(fresh),
+        'site',data->>'site','title',data->>'title','reason',data->>'reason');
+    END IF;
+    -- Keep only eight decisions per topic, erased with the originating watch.
+    recent := jsonb_build_array(log_entry) || (recent-7);
+  END IF;
   IF fresh='[]'::jsonb OR fresh#>>'{0,url}'<>data->>'url' THEN
-    UPDATE radar_items SET checked_at=requested_at,token=gen_random_uuid(),web_until=NULL,
+    UPDATE radar_items SET checked_at=requested_at,token=gen_random_uuid(),web_until=NULL,activity=recent,
       instant_attempt_at=CASE WHEN instant THEN requested_at ELSE instant_attempt_at END,
       instant_attempts=CASE WHEN instant THEN 0 ELSE instant_attempts END,
       scout_checked_at=CASE WHEN scout AND NOT instant THEN item.scout_attempt_at ELSE scout_checked_at END WHERE id=item.id;
@@ -317,7 +343,7 @@ BEGIN
     urls := ARRAY(SELECT l->>'url' FROM jsonb_array_elements(fresh) l);
     IF item.url IS NOT NULL AND NOT item.bundle THEN urls := array_append(urls,item.url); END IF;
   END IF;
-  UPDATE radar_items SET checked_at=requested_at,seen=false,token=gen_random_uuid(),web_until=NULL,
+  UPDATE radar_items SET checked_at=requested_at,seen=false,token=gen_random_uuid(),web_until=NULL,activity=recent,
       title=data->>'title',url=data->>'url',reason=data->>'reason',site=data->>'site',excerpt=data->>'excerpt',
       instant_attempt_at=CASE WHEN instant THEN requested_at ELSE instant_attempt_at END,
       instant_attempts=CASE WHEN instant THEN 0 ELSE instant_attempts END,

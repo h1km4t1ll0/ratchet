@@ -12,6 +12,7 @@ const pages: Record<string, string> = {
   tools: 'tool',
   chats: 'history',
   inbox: 'inbox',
+  brain: 'brain',
   rules: 'evolve',
   stats: 'stats',
   settings: 'settings',

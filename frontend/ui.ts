@@ -9,6 +9,7 @@ import { h, button, ib, date, field, submit, item } from './controls.js'
 export const nav: Record<string, string> = localized(() => ({
   history: tr('All chats'),
   inbox: tr('From Hex'),
+  brain: tr('Hex Brain'),
   tool: tr('Tools'),
   skill: tr('Skills'),
   memory: tr('Knowledge base'),
@@ -84,7 +85,7 @@ export function rail(s: State, page: string, id: string, me: User) {
     ${me.inboxAvailable === true && me.role !== 'viewer' ?
       `<button class="inbox-link ${page === 'inbox' ? 'active' : ''}" data-act="page" data-id="inbox">
         <span class="hex" aria-hidden="true" data-pose="found"></span><span class="clip">${h(nav.inbox)}</span><b hidden></b>${i('shield', 15)}
-      </button>` : ''}
+      </button>${button('page', 'orbit', nav.brain, 'brain', page === 'brain' ? 'active' : '')}` : ''}
     <div class="navtitle">${tr('Recent chats')}</div>
     <div class="recent">${
       s.sessions

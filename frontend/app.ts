@@ -20,6 +20,7 @@ import { client } from './app/client.js'
 import { modelSettings } from './app/settings.js'
 import { accountActions } from './app/account.js'
 import { personalInbox } from './app/inbox.js'
+import { brainPage } from './app/brain.js'
 import { personalRadar } from './app/radar.js'
 import { toolRemoval } from './app/tool-removal.js'
 import { memoryActions } from './app/memory.js'
@@ -178,7 +179,7 @@ let pageData: { messages?: Message[]; members?: Members; stats?: Stats; patches?
   renderId = 0,
   settingsTab = 'model'
 async function render(next = page, reset = false, destination?: string) {
-  if (next === 'inbox') {
+  if (next === 'inbox' || next === 'brain') {
     if (me.inboxAvailable !== true || me.role === 'viewer' || viewerTab) next = 'history'
   } else if (me.role !== 'admin' && !['chat', 'access', 'stats', 'history'].includes(next)) next = 'history'
   if (next !== page || reset) { quick.close(); missions.close() }
@@ -270,6 +271,7 @@ function paint(same: boolean, y: number) {
   const extra = pageData
   chrome()
   if (page === 'inbox') inbox.paint()
+  else if (page === 'brain') brainPage(workspace)
   else if (page === 'chat') {
     const keep = same && $('#feed') && $<HTMLFormElement>('#compose')
     if (keep) dismissMcpMatches()

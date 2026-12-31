@@ -350,6 +350,12 @@ For interests learned from two chats by the optional planner, Hex drops a result
 
 The [Rattle ranker](../src/radar/rank.rt) compares the candidates with your 30 most recent ratings across topics. Shared title terms outside the search phrase carry more weight than the site or topic alone. Recent votes count more. A new account starts with topic match, source quality signals and freshness. A [Rattle contract](../gate/src/radar.rt) checks permission, ranking and inclusive price and year limits on the supplied inputs. The parser and the website supply those inputs. It cannot prove the phrase captures your intent or that a story is accurate. Neither matching nor ranking makes a model call.
 
+For each title term, the ranker starts with one positive and one negative example as a neutral prior. A rating loses half its weight after 14 days. The strongest favorable and unfavorable terms contribute separately. Source and topic carry smaller weights. If you opt into passive feedback, an unanswered exposure counts less after a week and stops influencing ranking after 30 days.
+
+After two ratings on a topic in 28 days, the ranker can give a qualifying article with a new angle four extra points. [Rattle](../gate/src/radar.rt) checks the bonus requires sufficient quality and no negative or ignored signal. This can change the order of close results. It cannot admit an excluded article. Car listings do not get the bonus. The [activity log](AGENDA.md#hex-brain) shows the explanation for the selected item.
+
+Run `sh tests/mission-soak.sh --recommend` to replay the ranking decisions with a scripted search service. The test simulates age and passive signals.
+
 The scheduler checks for work roughly twice a minute. Outside account-wide web alerts it revisits unmatched topics after 15 minutes. A failed search leaves the previous check time unchanged. A two-minute database lease prevents concurrent browser requests for the same watch. Each account has up to 20 topics. Unconfirmed clues expire after seven days. Up to 256 URL fingerprints per watch prevent repeats beyond the training window.
 
 Deleting either source chat removes the linked watch and feedback. **Forget topic** does the same and mutes the topic with a fingerprint (up to 20). **Turn off and erase Radar** also removes the mute list. Database administrators and backups remain inside the trust boundary.

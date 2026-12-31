@@ -8,12 +8,14 @@ import * as view from './agenda-view.js'
 import type { Workspace } from './workspace.js'
 
 type Update =
-  | { action: 'done' | 'dismiss'; id: string }
+  | { action: 'done' | 'dismiss' | 'pause' | 'resume'; id: string }
   | { action: 'calendar'; events: ReturnType<typeof calendar> }
   | { action: 'settings'; semantic: boolean; mail: boolean; zone: string; memory?: boolean }
 
 function acknowledged(req: Update, data: Agenda) {
   switch (req.action) {
+    case 'pause': return data.entries.some(row => row.id === req.id && row.status === 'paused')
+    case 'resume': return data.entries.some(row => row.id === req.id && (row.status === 'queued' || row.status === 'ready'))
     case 'done': return data.entries.some(row => row.id === req.id && row.status === 'done')
     case 'dismiss': return !data.entries.some(row => row.id === req.id)
     case 'calendar': return data.calendar === req.events.length
@@ -234,6 +236,11 @@ export function personalAgenda(app: Workspace, badge: () => void, mail: (button:
       if (action === 'retry') return void refresh()
       if (!data) return
       const id = trigger.closest<HTMLElement>('[data-entry]')?.dataset.entry
+      if ((action === 'pause' || action === 'resume') && id) {
+        const row = data.entries.find(entry => entry.id === id)
+        if (row && view.control(row) === action) void write({ action, id })
+        return
+      }
       if (action === 'interests' || action === 'reload') void interests(action === 'reload' || !expanded, true)
       else if (action === 'learn') open('settings')
       else if (action === 'settings' || action === 'calendar' || action === 'dismiss') open(action, id)

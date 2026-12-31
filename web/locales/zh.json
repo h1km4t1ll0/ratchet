@@ -983,5 +983,11 @@
   "If nothing qualifies, Hex may retry once with a shorter query or add “news” in English or Russian.": "如果没有合适的结果，Hex 可以缩短搜索词或加上“news”或“новости”，再试一次。",
   "Web alerts are on. Hex searches for the phrase below when you follow a topic.": "网络提醒已开启。关注话题后，Hex 会搜索下方的词语。",
   "Search that matched": "找到结果的搜索词",
-  "Published": "发布日期"
+  "Published": "发布日期",
+  "Hex Brain": "Hex 的记忆",
+  "High priority": "高优先级",
+  "Candidates reviewed": "已查看的候选结果",
+  "Search activity will appear here after the first check.": "首次检查后，这里将显示搜索记录。",
+  "Memory map": "记忆图谱",
+  "Each step can use earlier results from the same task.": "每一步都可以使用同一任务中之前的结果。"
 }

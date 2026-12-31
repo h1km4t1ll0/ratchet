@@ -20,6 +20,20 @@ Hex can put those clues together and prepare a lightweight packing list. A clear
 
 Ratchet keeps up to 50 chat tasks. Turning off **Tasks from chats** or Radar erases the planner’s context and chat tasks. Deleting a source chat removes the tasks citing it. Revoking access prevents publication of a late result. It cannot recall data already sent to a provider.
 
+### Pause or resume a task
+
+Preparations may have a goal, priority and up to three steps. Expand the task to see its sources and each finished step. A later step receives the previous results for that task. The total budget stays at three preparation requests including retries. **Pause** stops further work and invalidates a pending result. **Resume** uses the saved steps and the remaining budget. A request that already reached Codex still counts.
+
+The planner can pause outstanding work when it recognizes a stop request in the originating chat. Check **From Hex** to confirm the status. Use the buttons on a specific task for precise control. **Delete** removes it.
+
+Run `sh tests/mission-soak.sh --initiative` for a scripted two-step plan, an interruption, a restart and a stale reply.
+
+## Hex Brain
+
+Open **Hex Brain** in the sidebar. On the **Memory map**, pick a topic to trace the link between the original messages and the search. Each quote opens the source chat. **Hex Radar** opens the controls for that topic. You can stop searching for it or forget it. The map shows private interests in this workspace. The shared knowledge base is separate.
+
+The **Activity log** shows up to eight completed checks per topic, starting with the newest. Select **Last checked** to focus on one topic. Expand a row to compare the original phrase and any retry, the candidate count, how many links got through and the reason for the top match. The count includes candidates handed to the ranker on both attempts, which may include duplicates. A check with zero matches sent no new message. Failed requests cannot produce a completed entry. Deleting a topic also removes its activity.
+
 ## Remember my interests
 
 In **From Hex → Set up**, enable **Tasks from chats** and **Remember my interests**. For public searches, open **Interests → Web alerts**. Choose **As soon as found** or **Daily web digest**. Either permission covers current and future topics, including interests that Hex learns later. Your existing daily schedule stays in place until you change it.

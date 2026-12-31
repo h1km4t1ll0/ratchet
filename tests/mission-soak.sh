@@ -3,7 +3,7 @@
 set -eu
 usage() {
     echo "Usage: sh tests/mission-soak.sh PHASES (3-12) GAP_MINUTES (1-1440)" >&2
-    echo "       sh tests/mission-soak.sh --outage | --pair | --single | --radar | --agenda | --interests | --alerts" >&2
+    echo "       sh tests/mission-soak.sh --outage | --pair | --single | --radar | --agenda | --interests | --alerts | --recommend | --initiative" >&2
     exit 2
 }
 if [ "$#" -eq 1 ] && [ "$1" = --outage ]; then
@@ -18,6 +18,10 @@ elif [ "$#" -eq 1 ] && [ "$1" = --interests ]; then
     set -- mission_interests.py 3 1
 elif [ "$#" -eq 1 ] && [ "$1" = --alerts ]; then
     set -- mission_alerts.py 3 1
+elif [ "$#" -eq 1 ] && [ "$1" = --recommend ]; then
+    set -- mission_recommend.py 3 1
+elif [ "$#" -eq 1 ] && [ "$1" = --initiative ]; then
+    set -- mission_initiative.py 3 1
 elif [ "$#" -eq 1 ] && [ "$1" = --single ]; then
     set -- mission_single.py 3 1
 else
@@ -35,7 +39,8 @@ engine=build/runtime/ratchet
     exit 1
 }
 for file in tests/mission_soak.py tests/mission_outage.py tests/mission_pair.py tests/mission_single.py \
-    tests/mission_radar.py tests/mission_agenda.py tests/mission_interests.py tests/mission_alerts.py; do
+    tests/mission_radar.py tests/mission_agenda.py tests/mission_interests.py tests/mission_alerts.py \
+    tests/mission_recommend.py tests/mission_initiative.py; do
     [ -f "$file" ] && [ ! -L "$file" ] || { echo "Expected the local mission drivers." >&2; exit 1; }
 done
 
@@ -115,6 +120,8 @@ docker create --init --pull never --platform linux/amd64 --network "$network" \
     -v "$repo/tests/mission_agenda.py:/suite/mission_agenda.py:ro" \
     -v "$repo/tests/mission_interests.py:/suite/mission_interests.py:ro" \
     -v "$repo/tests/mission_alerts.py:/suite/mission_alerts.py:ro" \
+    -v "$repo/tests/mission_recommend.py:/suite/mission_recommend.py:ro" \
+    -v "$repo/tests/mission_initiative.py:/suite/mission_initiative.py:ro" \
     -e RATCHET_KEY -e RATCHET_DB_URL -e RATCHET_NAMESPACE \
     python:3.12-slim python -B -u "/suite/$1" "$2" "$3" </dev/null >/dev/null
 runner=$(cat "$work/runner.cid")

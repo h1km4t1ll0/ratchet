@@ -139,6 +139,10 @@ fn review(job: &Value, common: Option<&[Value]>) -> Res<()> {
         plan
     } else { "" };
     let feed = if scouting(job) { &[][..] } else { common.unwrap_or(&[]) };
+    let mut candidates = feed.len().min(100) + articles.len().min(12);
+    let mut channel = if route.is_empty() {
+        if browser.is_some() { "mixed" } else { "feed" }
+    } else { route }.to_string();
     let (mut result, delivered) = rank::select(job, feed, articles, now_ms() / 1000, route, None)?;
     if instant(job) && !delivered && route != "cars" {
         if let Some(phrase) = rewrite::alternative(job.field("query")?) {
@@ -147,11 +151,18 @@ fn review(job: &Value, common: Option<&[Value]>) -> Res<()> {
                 let source = next.field("route")?;
                 if !matches!(source, "web" | "reference") { return Err("Invalid retry source".to_string()); }
                 let rows = hits(&next).ok_or("Malformed retry response".to_string())?;
+                candidates += rows.len().min(12);
+                channel = source.to_string();
                 result = rank::select(job, &[], rows, now_ms() / 1000, source, revised)?.0;
             }
         }
     }
-    db::rpc("radar-finish", job.field("id")?, &result)?;
+    let mut report = json::parse(&result)?;
+    if let Value::Object(entries) = &mut report {
+        entries.push(("candidates".to_string(), Value::Scalar(candidates.to_string())));
+        entries.push(("route".to_string(), Value::Text(channel)));
+    }
+    db::rpc("radar-finish", job.field("id")?, &json::encode(&report))?;
     Ok(())
 }
 

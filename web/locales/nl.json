@@ -983,5 +983,11 @@
   "If nothing qualifies, Hex may retry once with a shorter query or add “news” in English or Russian.": "Als er niets past, kan Hex één keer opnieuw zoeken met een kortere zoekopdracht of door ‘news’ of ‘новости’ toe te voegen.",
   "Web alerts are on. Hex searches for the phrase below when you follow a topic.": "Webmeldingen staan aan. Zodra je een onderwerp volgt, zoekt Hex naar de onderstaande woorden.",
   "Search that matched": "Zoekopdracht met resultaat",
-  "Published": "Gepubliceerd"
+  "Published": "Gepubliceerd",
+  "Hex Brain": "Geheugen van Hex",
+  "High priority": "Hoge prioriteit",
+  "Candidates reviewed": "Bekeken resultaten",
+  "Search activity will appear here after the first check.": "Na de eerste controle zie je hier de zoekgeschiedenis.",
+  "Memory map": "Geheugenkaart",
+  "Each step can use earlier results from the same task.": "Elke stap kan eerdere resultaten van dezelfde taak gebruiken."
 }
