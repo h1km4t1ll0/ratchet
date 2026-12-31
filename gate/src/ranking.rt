@@ -74,3 +74,19 @@ pub fn rank_local(consent: bool, direct: bool, measured: bool, age: u64, weight:
         && (weight >= 8 && weight <= 16)
         && observations == 1
 }
+
+/// Compare two opposing explicit votes only for equally admissible matches.
+/// The caller checks both dates and supplies ages in seconds. A tie gives
+/// no evidence of a change, and a longer history needs its own ranking.
+#[total]
+pub fn rank_contrast(enabled: bool, opposite: bool, comparable: bool, younger: u64, older: u64, observations: u64) -> bool
+    ensures { result ≡ ((((enabled && opposite) && comparable) && (ltb younger older && ltb older 1296000)) && eqb observations 2) }
+    ensures scope { result ≡ true → ((enabled && opposite) && comparable) ≡ true }
+    ensures ordered { result ≡ true → ltb younger older ≡ true }
+    ensures fresh { result ≡ true → ltb older 1296000 ≡ true }
+    ensures isolated { result ≡ true → eqb observations 2 ≡ true }
+{
+    (enabled && opposite && comparable)
+        && (younger < older && older < 1296000)
+        && observations == 2
+}
