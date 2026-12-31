@@ -155,6 +155,7 @@ def state(store, record):
         return {"failures": 0, "next": 0, "result": "pending"}
     if (saved.get("result") not in ("ok", "retry", "suspended")
             or type(saved.get("failures")) is not int or not 0 <= saved["failures"] <= 16
+            or (saved["result"] == "retry") != (saved["failures"] > 0)
             or type(saved.get("next")) is not int or not 0 <= saved["next"] < 10**12):
         raise Problem("Invalid local sync status.")
     return {key: saved[key] for key in ("failures", "next", "result")}
@@ -167,7 +168,7 @@ def _save(store, record, outcome, attempts, delay):
         if outcome == "suspended":
             store.write("grant.json", {**record, "running": False})
         store.write("state.json", {"consent": record["consent"], "result": outcome,
-                                   "failures": attempts, "next": int(time.time()) + delay})
+                                   "failures": attempts, "next": int(time.time()) + delay if delay else 0})
         return True
 
 
@@ -205,6 +206,12 @@ def worker(store, once):
         interval = record["config"]["interval"]
         while grant(store) == record:
             previous = state(store, record)
+            # A partially restored directory can pair an old running flag
+            # with a suspension. Only a new consent may clear that evidence.
+            if previous["result"] == "suspended":
+                _save(store, record, "suspended", 0, 0)
+                print("Sync suspended. Check sync status before restoring access.", file=sys.stderr)
+                return 1 if once else 0
             remaining = previous["next"] - time.time()
             if remaining > 0 and (not once or previous["failures"]):
                 if once:

@@ -193,6 +193,21 @@ class HealthPoll(TestCase):
         self.auth.assert_called_once()
         self.scan.assert_called_once()
 
+    def test_restoring_an_old_running_flag_never_resumes_a_suspended_consent(self):
+        self.store.write("state.json", dict(consent=CONSENT, result="suspended", failures=0, next=START))
+        self.assertEqual(self.restart(once=False), 0)
+        self.assert_suspended()
+        self.assertEqual(sync.state(self.store, GRANT)["next"], 0)
+        self.server._post.assert_not_called()
+        self.auth.assert_not_called()
+
+    def test_inconsistent_retry_state_cannot_bypass_the_restart_delay(self):
+        self.store.write("state.json", dict(consent=CONSENT, result="retry", failures=0, next=START + 300))
+        with self.assertRaises(Problem):
+            self.restart()
+        self.server._post.assert_not_called()
+        self.auth.assert_not_called()
+
     def test_suspension_survives_interruption_while_sending_report(self):
         self.scan.side_effect = Revoked(PRIVATE)
         self.server._post.side_effect = self.interrupt_report
