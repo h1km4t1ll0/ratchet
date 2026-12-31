@@ -110,6 +110,19 @@ class Authorization(TestCase):
                 authorize(service, values)
         self.connect.assert_not_called()
 
+    def test_revocation_gates_token_refresh_viewer_and_userinfo(self):
+        for service, creds in (("github", GITHUB), ("calendar", GOOGLE)):
+            with self.assertRaises(Revoked):
+                authorize(service, creds, before_read=Mock(side_effect=Revoked()))
+            self.connect.assert_not_called()
+        self.tls.getresponse.return_value = reply(GRANT)
+        gate = Mock(side_effect=[None, Revoked()])
+        with self.assertRaises(Revoked):
+            authorize("calendar", GOOGLE, before_read=gate)
+        self.assertEqual(gate.call_count, 2)
+        self.connect.assert_called_once()
+        self.assertEqual(self.connect.call_args.args, ("oauth2.googleapis.com",))
+
     def test_changed_google_grant_stops_before_userinfo(self):
         for scope in (DRIVE, CALENDAR.replace("openid ", ""), CALENDAR.split(" ", 1)[1],
                       CALENDAR + " https://www.googleapis.com/auth/calendar"):

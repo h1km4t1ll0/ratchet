@@ -77,12 +77,16 @@ def _google_access(service, form, connected):
     return grant
 
 
-def google_identity(service: str, form: dict, *, connected: bool) -> tuple[Remote, str, str | None]:
+def google_identity(service: str, form: dict, *, connected: bool, before_read=None) -> tuple[Remote, str, str | None]:
     """Bind the bearer to Google UserInfo over TLS. Never trust a browser-supplied identity."""
     try:
+        if before_read:
+            before_read()
         grant = _google_access(service, form, connected)
         token = grant["access_token"]
         api = Remote(service, token)  # Validate the bearer token before it enters any header.
+        if before_read:
+            before_read()
         info = _google("openidconnect.googleapis.com", "GET", "/v1/userinfo",
                        {"Authorization": "Bearer " + token})
         return api, _subject(info.get("sub")), grant.get("refresh_token")
@@ -101,14 +105,16 @@ def check_credentials(service, credentials, *, connected=False):
         raise Revoked("Expected a GitHub OAuth App token.")
 
 
-def authorize(service: str, credentials: dict, *, connected=False) -> tuple[Remote, str]:
+def authorize(service: str, credentials: dict, before_read=None, *, connected=False) -> tuple[Remote, str]:
     """Refresh Google or verify GitHub. Return the immutable subject, never a login or email."""
     check_credentials(service, credentials, connected=connected)
     if service != "github":
-        api, subject, _ = google_identity(service, dict(credentials, grant_type="refresh_token"), connected=connected)
+        api, subject, _ = google_identity(service, dict(credentials, grant_type="refresh_token"),
+                                          connected=connected, before_read=before_read)
         return api, subject
     try:
         api = Remote(service, credentials["token"])
+        api.before_read = before_read
         viewer = api.query("query { viewer { id } }", {}).get("viewer")
         return api, _subject(viewer.get("id") if isinstance(viewer, dict) else None)
     except (OSError, ValueError, RecursionError, http.client.HTTPException):

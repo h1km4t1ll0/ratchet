@@ -40,7 +40,7 @@ def _active(store, record, credentials=None):
 
 def identify(cfg, credentials, before_read=None, expected=None, *, connected=False, review=False):
     auth_options = {"connected": True} if connected else {}
-    api, account = authorize(cfg["service"], credentials, **auth_options)
+    api, account = authorize(cfg["service"], credentials, before_read, **auth_options)
     if expected is not None and digest(cfg["service"], account) != expected:
         raise Revoked("Provider account changed.")
     api.before_read = before_read
@@ -68,41 +68,85 @@ def snapshot(api, cfg, source, identity, now, public_owner=None):
     return events(source, service, rows)
 
 
-def poll(store, record):
+def _eligible(status, record):
+    if (not status["enabled"] or status["consent"] != record["consent"]
+            or (status.get("health") or {}).get("status") == "blocked"):
+        raise Revoked("Sync consent changed.")
+
+
+def _report(local, scope, before, delay):
+    # One compare-and-set against the original receipt. Never refresh a stale
+    # report or replay a request whose result might already have committed.
+    try:
+        if "healthRevision" in before:
+            local.sync("health", *scope, version=before["version"], consent=before["consent"],
+                       healthRevision=before["healthRevision"], status="retry" if delay else "blocked",
+                       delay=delay)
+        elif not delay:
+            local.sync("stop", *scope, consent=before["consent"])
+    except Problem:
+        pass
+
+
+def poll(store, record, *, on_failure=None):
     cfg = record["config"]
     scope = record["source"], cfg["service"]
     started = time.monotonic()
     _active(store, record)
     with session(store, cfg) as local:
         before = local.sync("status", *scope)
-        if not before["enabled"] or before["consent"] != record["consent"]:
-            raise Revoked("Sync consent changed.")
+        _eligible(before, record)
+        reports = "healthRevision" in before
         _active(store, record)
         credentials = credential(store, cfg, "provider")
+        reportable = True
+
+        def guard(*, request=False):
+            # The server may revoke a source while account verification or a
+            # page request is in flight. A failed gate is not a provider error.
+            nonlocal reportable
+            reportable = False
+            _active(store, record, credentials)
+            if reports or request:
+                current = local.sync("status", *scope)
+                _eligible(current, record)
+                if (reports and "healthRevision" not in current) or current["version"] != before["version"]:
+                    raise Problem("Sync changed during verification.")
+                _active(store, record)
+                if time.monotonic() - started > 300:
+                    raise Problem("Sync verification timed out.")
+            reportable = True
+
+        def before_request():
+            # Legacy servers also support status. Recheck even without health.
+            guard(request=True)
+
         try:
+            guard()
             connected = "binding" in record
-            api, account, identity, source = identify(cfg, credentials, lambda: _active(store, record, credentials),
+            api, account, identity, source = identify(cfg, credentials, before_request,
                                                       expected=record["account"], connected=connected)
             if source != record["source"]:
                 raise Revoked("Provider account or source changed.")
-            _active(store, record, credentials)
+            guard()
             now = datetime.now(timezone.utc).replace(microsecond=0)
             items = snapshot(api, cfg, source, identity, now, account if connected else None)
-            _active(store, record, credentials)
+            guard()
             verified = snapshot(api, cfg, source, identity, now, account if connected else None)
             _active(store, record, credentials)
             if items != verified or time.monotonic() - started > 300:
                 raise Problem("Source changed during verification.")
-        except Revoked:
-            # Stop the exact old generation only. Local suspension also works
-            # when the server is offline or another worker has replaced us.
-            if grant(store) == record:
-                try:
-                    local.sync("stop", *scope, consent=record["consent"])
-                except Problem:
-                    pass
+        except Problem as error:
+            if reportable and grant(store) == record:
+                delay = on_failure(error) if on_failure else (0 if isinstance(error, Revoked) else cfg["interval"])
+                if delay is not None:
+                    _report(local, scope, before, delay)
             raise
-        return local.sync("apply", *scope, version=before["version"], consent=record["consent"], events=items)
+        # Apply is the only success report. A lost reply must never be
+        # followed by a failure report that could obscure that success.
+        options = {"interval": cfg["interval"]} if reports else {}
+        return local.sync("apply", *scope, version=before["version"], consent=record["consent"],
+                          events=items, **options)
 
 
 def state(store, record):
@@ -127,6 +171,31 @@ def _save(store, record, outcome, attempts, delay):
         return True
 
 
+def _failure_handler(store, record, previous):
+    # Persist exactly once, before a best-effort report. A restart during an
+    # outage must respect the same delay or the same local suspension.
+    saved = False
+    delay = None
+
+    def save(error):
+        nonlocal saved, delay
+        if not saved:
+            saved = True
+            if isinstance(error, Revoked):
+                outcome, failures, seconds = "suspended", 0, 0
+            else:
+                interval = record["config"]["interval"]
+                failures = min(previous["failures"] + 1, 16)
+                seconds = min(max(interval, 21600), interval * 2 ** (failures - 1))
+                seconds += random.randint(0, min(300, seconds // 5))
+                outcome = "retry"
+            if _save(store, record, outcome, failures, seconds):
+                delay = seconds
+        return delay
+
+    return save
+
+
 def worker(store, once):
     with store.lock("worker.lock"):
         record = grant(store)
@@ -143,17 +212,18 @@ def worker(store, once):
                     return 1
                 time.sleep(min(2, remaining))
                 continue
+            failed = _failure_handler(store, record, previous)
             try:
-                receipt = poll(store, record)
-            except Revoked:
-                _save(store, record, "suspended", 0, 0)
-                print("Sync suspended. Verify access, account and consent.", file=sys.stderr)
-                return 1 if once else 0
-            except Problem:
-                failures = min(previous["failures"] + 1, 16)
-                delay = min(max(interval, 21600), interval * 2 ** (failures - 1))
-                delay += random.randint(0, min(300, delay // 5))
-                _save(store, record, "retry", failures, delay)
+                receipt = poll(store, record, on_failure=failed)
+            except Problem as error:
+                delay = failed(error)
+                if delay is None:
+                    if grant(store) == record:
+                        raise  # A local storage failure must reach the supervisor.
+                    return 1 if once else 0
+                if delay == 0:
+                    print("Sync suspended. Check sync status before restoring access.", file=sys.stderr)
+                    return 1 if once else 0
                 print("Sync unconfirmed. Retry scheduled.", file=sys.stderr)
                 if once:
                     return 1
