@@ -118,6 +118,9 @@ class Remote(BaseHTTPRequestHandler):
                 rpc['id'] = str(req['id'])
             elif mode == 'wrong-rpc':
                 rpc['jsonrpc'] = '1.0'
+            elif mode == 'sse-method':
+                # Matching ID and result, but a response cannot also be a request.
+                rpc['method'] = 'ping'
         if method == 'tools/call' and mode == 'rpc-error':
             rpc = dict(jsonrpc='2.0', id=req['id'], error=dict(code=-32602, message='private remote error'))
         self.respond(method, rpc)
@@ -351,7 +354,7 @@ class McpChat(McpFixture):
 
     def test_bad_reply_cannot_expose_an_untrusted_catalog(self):
         for mode in ('wrong-id', 'string-id', 'wrong-rpc', 'loop', 'bad-schema', 'bad-required',
-                     'bad-hidden-schema', 'duplicate-name', 'double-event', 'sse-partial', 'sse-request',
+                     'bad-hidden-schema', 'duplicate-name', 'double-event', 'sse-partial', 'sse-request', 'sse-method',
                      'truncated', 'changed-session'):
             with self.subTest(mode=mode):
                 self.remote.mode = mode
