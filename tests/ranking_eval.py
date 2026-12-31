@@ -30,7 +30,7 @@ def radar_body(name):
     def child(match):
         visibility, child_name = match.groups()
         inner = radar_body(f"{name}/{child_name}")
-        gate = "use crate::gate;" if child_name in ("vocabulary", "recency", "local", "contrast") else ""
+        gate = "use crate::gate;" if child_name in ("vocabulary", "recency", "local", "contrast", "interactions") else ""
         return f"{visibility or ''}mod {child_name} {{\n{gate}\n{inner}\n}}"
     return re.sub(r"(?m)^(pub )?mod (\w+);$", child, bodies(f"src/radar/{name}.rt"))
 
@@ -385,6 +385,7 @@ if __name__ == "__main__":
         close_calls(binary)
         additional(binary)
         adaptation(binary)
-        for name in ("safety", "local", "ambiguity", "recency", "guardrails", "calibration", "unseen"):
+        for name in ("safety", "local", "ambiguity", "recency", "guardrails", "calibration",
+                     "qualifiers", "interactions", "variants", "unseen"):
             check = runpy.run_path(str(ROOT / f"tests/ranking_{name}.py"))["run"]
             check(binary, request, vote, evaluate)

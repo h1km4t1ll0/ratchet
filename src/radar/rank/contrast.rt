@@ -16,7 +16,7 @@ pub struct Contrast {
 
 // Match the whole residual title. No substring, partial phrase, identifier,
 // qualifier or extra counter can become a cross-watch comparison.
-fn plain(text: &str) -> bool {
+pub fn plain(text: &str) -> bool {
     text.len() <= 1120 && text.chars().all(|c| c.is_alphabetic() || c == ' ')
 }
 
@@ -27,16 +27,19 @@ fn residual<'a>(query: &str, title: &'a str) -> Option<&'a str> {
 }
 
 pub fn fit(enabled: bool, query: &str, samples: &[Sample], rows: &[learning::Example]) -> Option<Contrast> {
-    let [a, b] = samples else { return None; };
     let [first, second] = rows else { return None; };
+    let mut active = samples.iter().filter(|sample| sample.weight > 0);
+    let a = active.next()?;
+    let b = active.next()?;
+    if active.next().is_some() || !a.blocked_terms.is_empty() || !b.blocked_terms.is_empty() { return None; }
     let (left, right) = (a.age?, b.age?);
     let younger = left.min(right);
     let older = left.max(right);
     let comparable = !a.topic.is_empty() && a.topic == b.topic && a.topic != query && a.site == b.site;
-    if !gate::ranking::rank_contrast(enabled, a.up != b.up, comparable, younger, older, samples.len() as u64) {
+    if !gate::ranking::rank_contrast(enabled, a.up != b.up, comparable, younger, older, rows.len() as u64) {
         return None;
     }
-    if !plain(query) || !plain(&a.title) || !plain(&b.title) { return None; }
+    if !plain(query) || !plain(&a.topic) || !plain(&a.title) || !plain(&b.title) { return None; }
     let source = interest::normalize(&a.topic);
     let target = interest::normalize(query);
     if source.is_empty() || target.is_empty() || source == target { return None; }
@@ -64,6 +67,7 @@ pub struct Placed {
     pub reason: String,
     pub impact: context::Impact,
     pub side: Option<bool>,
+    pub site: String,
 }
 
 // A hidden runner-up is never a third vote for a tie just because its
@@ -77,40 +81,43 @@ pub fn insert(ranked: &mut Vec<Placed>, at: usize, item: Placed, keep: usize) {
     if ranked.len() > keep { ranked.pop(); }
 }
 
-impl Contrast {
-    pub fn classify(&self, item: &Article, title: &str, impact: &context::Impact, pref: &Preference,
-        penalty: u64, headline: bool, now: u64) -> Option<bool> {
-        if item.site != self.site || !impact.neutral() || !headline || penalty > 0 ||
-            !pref.unseen || pref.up > 0 || pref.down > 0 || pref.safe_up > 0 || pref.safe_down > 0 ||
-            !plain(&item.title) ||
-            !gate::radar::alert_fresh(item.date != 0, item.date > now, now.saturating_sub(item.date)) {
-            return None;
-        }
-        let cue = semantic::cue(residual(&self.query, title)?);
-        if cue == self.preferred { Some(true) }
-        else if cue == self.other { Some(false) }
-        else { None }
+// A comparison cannot replace an ordinary score, an exploration bonus
+// or a silence penalty. The spelling path has already checked both models.
+pub fn classify(trial: Option<&Contrast>, item: &Article, title: &str, impact: &context::Impact,
+    pref: &Preference, penalty: u64, headline: bool, now: u64) -> Option<bool> {
+    if !headline || penalty > 0 || !pref.unseen || !impact.neutral() || pref.up > 0 ||
+        pref.down > 0 || pref.safe_up > 0 || pref.safe_down > 0 || !plain(&item.title) ||
+        !gate::radar::alert_fresh(item.date != 0, item.date > now, now.saturating_sub(item.date)) {
+        return None;
     }
+    let Some(pair) = trial else { return impact.variant; };
+    if item.site != pair.site { return None; }
+    let cue = semantic::cue(residual(&pair.query, title)?);
+    if cue == pair.preferred { Some(true) }
+    else if cue == pair.other { Some(false) }
+    else { None }
+}
 
-    // Only the two leaders may be compared. A third tied candidate or a
-    // missing publication date makes the choice underdetermined.
-    pub fn resolve(&self, ranked: &mut [Placed]) {
-        if ranked.len() < 2 { return; }
-        let Some(a) = ranked[0].side else { return; };
-        let Some(b) = ranked[1].side else { return; };
-        let tied = |item: &Placed| item.score == ranked[0].score && item.date == ranked[0].date;
-        let comparable = ranked[0].date > 0 && tied(&ranked[1]) && !ranked.get(2).is_some_and(tied);
-        if !gate::ranking::rank_contrast(self.enabled, a != b, comparable, self.younger, self.older, 2) { return; }
-        if b { ranked.swap(0, 1); }
-        let winner = &mut ranked[0];
-        winner.score += 1;
-        winner.impact.contrast();
-        let explanation = "Your opposite ratings broke a tie";
-        if winner.reason.chars().count() + explanation.len() + 3 > 280 {
-            winner.reason = explanation.to_string();
-        } else {
-            winner.reason.push_str(" · ");
-            winner.reason.push_str(explanation);
-        }
+// Only the two leaders may be compared. A third tied candidate or a
+// missing publication date makes the choice underdetermined.
+pub fn resolve(trial: Option<&Contrast>, ranked: &mut [Placed]) {
+    if ranked.len() < 2 { return; }
+    let Some(a) = ranked[0].side else { return; };
+    let Some(b) = ranked[1].side else { return; };
+    let tied = |item: &Placed| item.score == ranked[0].score && item.date == ranked[0].date;
+    let comparable = ranked[0].date > 0 && tied(&ranked[1]) && !ranked.get(2).is_some_and(tied);
+    if let Some(pair) = trial {
+        if !gate::ranking::rank_contrast(pair.enabled, a != b, comparable, pair.younger, pair.older, 2) { return; }
+    } else if !comparable || a == b || ranked[0].site != ranked[1].site { return; }
+    if b { ranked.swap(0, 1); }
+    let winner = &mut ranked[0];
+    winner.score += 1;
+    winner.impact.contrast();
+    let explanation = "Your opposite ratings broke a tie";
+    if winner.reason.chars().count() + explanation.len() + 3 > 280 {
+        winner.reason = explanation.to_string();
+    } else {
+        winner.reason.push_str(" · ");
+        winner.reason.push_str(explanation);
     }
 }

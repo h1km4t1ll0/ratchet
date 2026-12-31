@@ -8,6 +8,7 @@ pub struct Context {
     votes: u64,
     vocabulary: learning::vocabulary::Vocabulary,
     local: learning::local::Local,
+    interactions: learning::interactions::Interactions,
     model: learning::Model,
     policy: bandit::Bandit,
 }
@@ -15,6 +16,7 @@ pub struct Context {
 #[derive(Drop)]
 pub struct Impact {
     pub conflict: bool,
+    pub variant: Option<bool>,
     semantic: u64,
     pairwise: i64,
     context: i64,
@@ -32,12 +34,17 @@ pub fn fit(enabled: bool, query: &str, mut examples: Vec<learning::Example>) -> 
         if row.topic == query && matches!(row.age, Some(age) if age < 15 * 86400) {
             local.extend(&row.families, &mut row.keys);
         }
+    }
+    let interactions = learning::interactions::fit(enabled, &examples);
+    for row in &mut examples {
+        interactions.extend(&row.families, &mut row.keys);
         // If a private cue is the only title evidence, copying its full
         // reward onto the topic and publisher would give an unrelated
         // headline exactly the same prediction. Lexical priors still apply.
-        if row.keys.last().is_some_and(|k| k.starts_with("local:") || k.starts_with("learned:")) &&
-            row.keys.iter().all(|k| k.starts_with("topic:") || k.starts_with("site:") ||
-                k.starts_with("local:") || k.starts_with("learned:")) {
+        let private = |key: &String| key.starts_with("local:") ||
+            key.starts_with("learned:") || key.starts_with("interactions:");
+        if row.keys.last().is_some_and(private) &&
+            row.keys.iter().all(|k| k.starts_with("topic:") || k.starts_with("site:") || private(k)) {
             row.keys.retain(|key| !key.starts_with("topic:") && !key.starts_with("site:"));
         }
     }
@@ -45,19 +52,21 @@ pub fn fit(enabled: bool, query: &str, mut examples: Vec<learning::Example>) -> 
     Context {
         enabled,
         votes: examples.len() as u64,
-        vocabulary, local,
+        vocabulary, local, interactions,
         model: learning::fit(&examples),
         policy: bandit::fit(&examples),
     }
 }
 
 impl Context {
+    pub fn variants(&self) -> bool { self.vocabulary.variants() }
+
     // Exploration must meet the pre-existing evidence and quality rules
     // as well as the new confidence and negative-reward checks.
     pub fn assess(&self, topic: &semantic::Topic, site: &str, title: &str, admitted: bool,
         protected: bool, exploratory: bool, negative: bool) -> Impact {
         let mut delta = Impact {
-            conflict: false, semantic: 0, pairwise: 0, context: 0, explore: 0, votes: 0, pairs: 0,
+            conflict: false, variant: None, semantic: 0, pairwise: 0, context: 0, explore: 0, votes: 0, pairs: 0,
         };
         if !admitted || protected { return delta; }
         let mut description = semantic::describe(topic, site, title, self.votes > 0);
@@ -68,7 +77,12 @@ impl Context {
         if !negative { delta.semantic = description.alignment.min(6); }
         if self.votes == 0 { return delta; }
         self.vocabulary.extend(&description.families, &mut description.keys);
+        if !description.interrupted {
+            let anchors = if description.qualified { &topic.anchors[..] } else { &[] };
+            self.vocabulary.qualify(&description.families, anchors, &mut description.keys);
+        }
         self.local.extend(&description.families, &mut description.keys);
+        if !description.interrupted { self.interactions.extend(&description.families, &mut description.keys); }
         let keys = description.keys;
         let (up, down) = self.model.score(&keys);
         let (good, bad, bonus) = self.policy.estimate(&keys);
@@ -85,6 +99,17 @@ impl Context {
         if gate::ranking::rank_bonus(allowed, novel, negative || down > 0 || bad > 0, bonus) {
             delta.explore = bonus;
         }
+        // A spelling change can also be a change of meaning. Defer the
+        // signal until both eligible alternatives support opposite choices.
+        if allowed && topic.variants && !negative && delta.neutral() && !description.interrupted {
+            if let Some(key) = self.vocabulary.variant(&description.families, &description.forms, &topic.shapes) {
+                let feature = [key];
+                let (yes, no) = self.model.score(&feature);
+                let (liked, disliked, _) = self.policy.estimate(&feature);
+                if yes > 0 && liked > 0 { delta.variant = Some(true); }
+                if no > 0 && disliked > 0 { delta.variant = Some(false); }
+            }
+        }
         delta
     }
 }
@@ -94,10 +119,9 @@ impl Impact {
         !self.conflict && self.semantic == 0 && self.pairwise == 0 && self.context == 0 && self.explore == 0
     }
 
-    // Only an isolated pair of opposing votes can supply this one point.
+    // A corroborated variant keeps the actual training counts.
     pub fn contrast(&mut self) {
-        self.votes = 2;
-        self.pairs = 1;
+        if self.variant.is_none() { self.votes = 2; self.pairs = 1; }
         self.pairwise = 1;
     }
 

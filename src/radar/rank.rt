@@ -326,7 +326,7 @@ pub fn profile(job: &Value) -> Res<Profile> {
     let mut origins = Vec::new();
     for (index, row) in samples.iter_mut().enumerate() {
         if row.weight == 0 { continue; }
-        let topic = semantic::topic(&row.topic);
+        let topic = semantic::topic(&row.topic, false);
         let signals = semantic::describe(&topic, &row.site, &row.title, true);
         if signals.conflict {
             row.blocked_terms = row.words.clone();
@@ -348,7 +348,9 @@ pub fn profile(job: &Value) -> Res<Profile> {
         } else { distinct.push((identity, examples.len())); }
         origins.push(index);
         examples.push(learning::Example {
-            keys: signals.keys, families, topic: row.topic.clone(), up: row.up, weight: row.weight, age: row.age,
+            source: if families.len() == 1 && contrast::plain(&row.title) { topic.phrase } else { String::new() },
+            keys: signals.keys, families, forms: signals.forms,
+            topic: row.topic.clone(), up: row.up, weight: row.weight, age: row.age,
         });
     }
     let query = job.field("query")?;
@@ -364,7 +366,6 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
     let mode = rule.map(|r| r.mode.as_str()).unwrap_or("");
     let mut hidden = 0;
     let query = job.field("query")?;
-    let topic = semantic::topic(query);
     let blocked = list(job, "exclude")?;
     let mut ranked: Vec<contrast::Placed> = Vec::new();
     let limit = if route.is_empty() { 1 } else { 3 };
@@ -372,7 +373,9 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
     let cars = route == "cars";
     let dated = super::instant(job) && !cars;
     let trial = profile.contrast.as_ref().filter(|_| !cars && rule.is_none() && revised.is_none());
-    let keep = if trial.is_some() { 3 } else { limit };
+    let variants = !cars && revised.is_none() && profile.context.variants();
+    let topic = semantic::topic(query, variants);
+    let keep = if variants || trial.is_some() { 3 } else { limit };
     let mut titles = Vec::new();
     if dated {
         for value in list(job, "recentTitles")?.iter().take(32) {
@@ -433,9 +436,9 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
             while at < ranked.len() && (ranked[at].score > score ||
                 (ranked[at].score == score && ranked[at].date >= item.date)) { at += 1; }
             if at >= keep { continue; }
-            let side = trial.and_then(|pair| {
-                pair.classify(&item, &title, &impact, &pref, penalty, headline, now)
-            });
+            let side = if components.is_empty() && (trial.is_some() || variants) {
+                contrast::classify(trial, &item, &title, &impact, &pref, penalty, headline, now)
+            } else { None };
             let source = if cars { "Listing" } else if headline { "Headline" } else { "Article" };
             let matched_topic = revised.filter(|s| s.len() < query.len()).unwrap_or(query);
             let mut reason = if adjusted && rule.is_some_and(|r| r.matches(matched_topic)) {
@@ -472,12 +475,12 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
             // Extra HN runners-up only establish a tie. They cannot change
             // duplicate admission or introduce extra deliveries.
             if at < limit { urls.push(item.url.clone()); }
-            let entry = contrast::Placed { score, date: item.date, url: item.url, fields, reason, impact, side };
+            let entry = contrast::Placed { score, date: item.date, site: item.site, url: item.url, fields, reason, impact, side };
             contrast::insert(&mut ranked, at, entry, keep);
         }
     }
     let mut winner = String::new();
-    if let Some(pair) = trial { pair.resolve(&mut ranked); }
+    contrast::resolve(trial, &mut ranked);
     if let Some(contrast::Placed { fields, reason, impact, .. }) = ranked.first() {
         let ranking = impact.receipt();
         winner = format!(",{fields},\"reason\":{},\"ranking\":{ranking}", q(reason));

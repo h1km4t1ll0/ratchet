@@ -2,6 +2,7 @@
 // discovery phrase and exact title rules never depend on these features.
 mod ambiguity;
 mod morphology;
+pub mod orthography;
 mod phrases;
 use super::interest;
 
@@ -156,6 +157,21 @@ fn labels(word: &str, family: &str) -> (&'static str, &'static str, &'static str
     exact
 }
 
+// A precomposed accented word keeps its exact identity. Only the
+// corroborated spelling lookup can connect it to a different word.
+fn residual(word: &str, family: String) -> String {
+    if family.is_empty() && !word.is_ascii() && !orthography::shape(word).is_empty() {
+        format!("~{word}")
+    } else { family }
+}
+
+// A combining accent otherwise splits a Latin word at a false boundary.
+// This normalization is confined to semantic features.
+fn text(raw: &str) -> String {
+    if raw.is_ascii() || !raw.as_bytes().contains(&0xcc) { return interest::normalize(raw); }
+    interest::normalize(&orthography::compose(raw))
+}
+
 // Map an old literal to the same cue that a more recent headline
 // can correct. Never emit this private lookup in a reason or query.
 pub fn cue(word: &str) -> String {
@@ -163,24 +179,28 @@ pub fn cue(word: &str) -> String {
     let (_, facet, format, _) = labels(word, &family);
     if !format.is_empty() { format!("@format:{format}") }
     else if !facet.is_empty() { format!("@concept:{facet}") }
-    else { family }
+    else { residual(word, family) }
 }
 
 #[derive(Drop)]
 pub struct Topic {
-    phrase: String,
+    pub phrase: String,
+    pub variants: bool,
     domains: Vec<&'static str>,
     requested: Vec<&'static str>,
     roots: Vec<String>,
+    pub shapes: Vec<String>,
+    pub anchors: Vec<String>,
 }
 
 // Reuse the same interpretation of the original topic across candidates.
-pub fn topic(query: &str) -> Topic {
+pub fn topic(query: &str, variants: bool) -> Topic {
     let phrase = if query.len() > 400 { String::new() }
-        else { interest::normalize(query).replace('ё', "е") };
+        else { text(query).replace('ё', "е") };
     let mut domains = Vec::new();
     let mut requested = Vec::new();
     let mut roots = Vec::new();
+    let mut anchors = Vec::new();
     let mut previous = "";
     for word in phrase.split_whitespace() {
         if previous == "machine" && word == "learning" { add(&mut domains, "ai", 2); }
@@ -189,21 +209,36 @@ pub fn topic(query: &str) -> Topic {
         add(&mut domains, domain, 2);
         add(&mut requested, facet, 32);
         add(&mut requested, format, 32);
+        if anchors.len() < 12 {
+            if !format.is_empty() { anchors.push(format!("@format:{format}")); }
+            else if !facet.is_empty() { anchors.push(format!("@concept:{facet}")); }
+            else if !family.is_empty() { anchors.push(family.clone()); }
+        }
         if !family.is_empty() && !roots.contains(&family) { roots.push(family); }
         previous = word;
     }
     if ambiguity::alternate_topic(&phrase) {
         domains.retain(|d| !matches!(*d, "programming" | "systems"));
     }
-    Topic { phrase, domains, requested, roots }
+    let mut shapes = Vec::new();
+    if variants {
+        for token in phrase.split_whitespace().take(12) {
+            let key = orthography::shape(token);
+            if !key.is_empty() { shapes.push(key); }
+        }
+    }
+    Topic { phrase, variants, domains, requested, roots, shapes, anchors }
 }
 
 #[derive(Drop)]
 pub struct Description {
     pub keys: Vec<String>,
     pub families: Vec<String>,
+    pub forms: Vec<(usize, String)>,
     pub alignment: u64,
     pub conflict: bool,
+    pub qualified: bool,
+    pub interrupted: bool,
 }
 
 // Do not learn a pair across a query word, stop word or negation.
@@ -242,10 +277,10 @@ pub fn components(title: &str) -> Vec<String> {
 }
 
 pub fn describe(topic: &Topic, site: &str, title: &str, adaptive: bool) -> Description {
-    let mut result = Description { keys: Vec::new(), families: Vec::new(), alignment: 0, conflict: false };
+    let mut result = Description { keys: Vec::new(), families: Vec::new(), forms: Vec::new(), alignment: 0, conflict: false, qualified: false, interrupted: false };
     if topic.phrase.is_empty() || title.len() > 1120 { return result; }
     let collect = adaptive && !title.contains(['@', '/', '\\']);
-    let title = interest::normalize(title).replace('ё', "е");
+    let title = text(title).replace('ё', "е");
     if title.is_empty() { return result; }
     if ambiguity::conflict(&topic.phrase, &title) || ambiguity::denied(&topic.phrase, &title) {
         result.conflict = true;
@@ -271,11 +306,13 @@ pub fn describe(topic: &Topic, site: &str, title: &str, adaptive: bool) -> Descr
             if paired(pending, next) { continue; }
         }
         if query.contains(&word) || ambiguity::excluded(word) {
+            if !result.families.is_empty() { result.interrupted = true; }
             boundary(&mut result.families);
             continue;
         }
         let family = morphology::family(word);
         if topic.roots.contains(&family) {
+            if !result.families.is_empty() { result.interrupted = true; }
             rephrased = true;
             boundary(&mut result.families);
             continue;
@@ -298,7 +335,13 @@ pub fn describe(topic: &Topic, site: &str, title: &str, adaptive: bool) -> Descr
         if collect && result.families.len() < 12 {
             let token = if !format.is_empty() { format!("@format:{format}") }
                 else if !facet.is_empty() { format!("@concept:{facet}") }
-                else { family };
+                else { residual(word, family) };
+            if token.is_empty() && !matches!(word, "with" | "for" | "of" | "in" | "on" | "the" | "a" |
+                "an" | "and" | "с" | "в" | "на" | "по" | "из" | "для" | "и") { result.interrupted = true; }
+            if !token.is_empty() && !token.starts_with('@') && token != word &&
+                (word.is_ascii() || token.starts_with('~')) {
+                result.forms.push((result.families.len(), word.to_string()));
+            }
             result.families.push(token);
         }
     }
@@ -308,6 +351,7 @@ pub fn describe(topic: &Topic, site: &str, title: &str, adaptive: bool) -> Descr
     let intact = topic.roots.len() > 1 && format!(" {title} ").contains(format!(" {} ", topic.phrase).as_str());
     // Give at most one point for a different inflection in additional
     // context. Repeating the literal query or padding with duplicates is inert.
+    result.qualified = collect && intact;
     let qualification = if !intact { 0 } else if rephrased && additional { 2 } else { 1 };
     result.alignment = (support.len() as u64 * 3 + qualification).min(6);
     let keys = &mut result.keys;

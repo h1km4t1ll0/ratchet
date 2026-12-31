@@ -7,6 +7,7 @@ pub struct Vocabulary {
     // Phrase before single, then lowest uncertainty, then lexical order.
     entries: Vec<(bool, u64, Cue)>,
     seen: Vec<String>,
+    aliases: Vec<(String, String)>,
 }
 
 // Empty families break adjacency. Each row contributes at most once to
@@ -34,12 +35,13 @@ fn cues(families: &[String]) -> Vec<Cue> {
 pub fn fit(enabled: bool, query: &str, rows: &[super::Example]) -> Vocabulary {
     let mut entries = Vec::new();
     let mut seen = Vec::new();
-    if !enabled { return Vocabulary { entries, seen }; }
+    if !enabled { return Vocabulary { entries, seen, aliases: Vec::new() }; }
+    let mut eligible = Vec::new();
     let mut observations = Vec::new();
-    for row in rows.iter().take(30) {
+    for (index, row) in rows.iter().take(30).enumerate() {
         if row.weight == 0 { continue; }
         for cue in cues(&row.families) {
-            observations.push((cue, row.up, row.weight.min(16), row.topic == query));
+            observations.push((cue, row.up, row.weight.min(16), index));
         }
     }
 
@@ -58,15 +60,23 @@ pub fn fit(enabled: bool, query: &str, rows: &[super::Example]) -> Vocabulary {
         let mut local_down: u64 = 0;
         let mut likes = 0;
         let mut dislikes = 0;
+        let mut first = "";
+        let mut independent = false;
         while i < observations.len() && observations[i].0 == *cue {
-            let (_, positive, weight, local) = &observations[i];
+            let (_, positive, weight, index) = &observations[i];
+            let local = rows[*index].topic == query;
+            let source = rows[*index].source.as_str();
+            if !source.is_empty() && matches!(rows[*index].age, Some(age) if age < 15 * 86400) {
+                if first.is_empty() { first = source; }
+                else if first != source { independent = true; }
+            }
             if *positive {
                 up += *weight;
-                if *local { local_up += *weight; }
+                if local { local_up += *weight; }
                 if *weight >= 4 { likes += 1; }
             } else {
                 down += *weight;
-                if *local { local_down += *weight; }
+                if local { local_down += *weight; }
                 if *weight >= 4 { dislikes += 1; }
             }
             i += 1;
@@ -84,13 +94,31 @@ pub fn fit(enabled: bool, query: &str, rows: &[super::Example]) -> Vocabulary {
             // compete for limited space with cleaner evidence.
             let confidence = 1000 * margin / (16 + up + down);
             entries.push((cue.1.is_empty(), 1000 - confidence, cue.clone()));
+            // The softer spelling lookup requires unanimous evidence
+            // from distinct watches in addition to the transfer contract.
+            if independent && margin == support && cue.1.is_empty() {
+                eligible.push(cue.0.clone());
+            }
         }
     }
     entries.sort();
-    Vocabulary { entries, seen }
+    let aliases = super::spelling::fit(rows, eligible);
+    Vocabulary { entries, seen, aliases }
 }
 
 impl Vocabulary {
+    pub fn qualify(&self, families: &[String], anchors: &[String], keys: &mut Vec<String>) {
+        super::qualifiers::extend(&self.entries, families, anchors, keys);
+    }
+
+    pub fn variants(&self) -> bool { !self.aliases.is_empty() }
+
+    pub fn variant(&self, families: &[String], forms: &[(usize, String)], query: &[String]) -> Option<String> {
+        let term = super::spelling::resolve(&self.aliases, &self.seen, families, forms, query)?;
+        let index = self.entries.iter().position(|(single, _, cue)| *single && cue.0 == *term)?;
+        Some(format!("learned:{index}"))
+    }
+
     // Repeated or disputed words need not become features to be familiar.
     // The sorted observations above yield sorted, unique singletons.
     pub fn familiar(&self, families: &[String]) -> bool {

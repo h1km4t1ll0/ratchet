@@ -2,12 +2,18 @@
 // results may enter a ranking. No examples or weights survive between fits.
 pub mod vocabulary;
 pub mod local;
+pub mod interactions;
+mod spelling;
+mod qualifiers;
 
 #[derive(Drop)]
 pub struct Example {
     pub families: Vec<String>,
+    pub forms: Vec<(usize, String)>,
     pub keys: Vec<String>,
     pub topic: String,
+    // A normalized watch for a plain, single-term spelling comparison.
+    pub source: String,
     pub up: bool,
     pub weight: u64,
     pub age: Option<u64>,
