@@ -135,10 +135,10 @@ The [personal agent roadmap](docs/ROADMAP.md) follows one decision across chats,
 | Teach a preference | Click **Improve**, describe the change, compare the response and approve or roll back the rule. |
 | Inspect what Hex remembers | [Hex Brain](docs/AGENDA.md#hex-brain) links each private topic to its source chats. Open the activity log to see how many candidates Hex reviewed, which query worked and when it found nothing. |
 | Pause an initiative | [Hex’s plan](docs/AGENDA.md#let-hex-prepare-something-from-a-conversation) keeps the results of completed steps. You can pause, resume or delete a task in **From Hex**. |
-| Keep personal sources in sync | In **From Hex → Account sync**, choose Google Calendar, Drive or GitHub. Copy the command for [browser sign-in](docs/CONNECTIONS.md#connect-in-your-browser) on the host. You need your own OAuth app. Approve one source, start its worker, then name it or stop it in the inbox. |
-| Get private alerts on the go | Pair the optional [Telegram bridge](docs/TELEGRAM.md) with one private chat. Rate new Radar matches there while the bridge runs. |
-| Follow a long task | Open **Missions** to see completed phases, the current workers and reported usage. Return to the chat to inspect the reports. [Timed observations](docs/TASKS.md) can opt into bounded retries. |
-| Return to a website | Open **Computer → Choose a device → One website**. Use a fresh Docker browser or [save a dedicated profile](docs/COMPUTER.md#keep-a-dedicated-browser-profile). You control the browser until you share it with Hex and your workspace admins. |
+| Keep personal sources in sync | Choose Calendar, Drive or GitHub in **From Hex → Account sync**. [Sign in on the host](docs/CONNECTIONS.md#connect-in-your-browser) with your own OAuth app. Approve a source and start its worker. Select **Check** to see failed or overdue syncs. |
+| Get private alerts on the go | Pair the [Telegram bridge](docs/TELEGRAM.md) with one private chat. Add `--allow-replies` to ask about a result or adjust your preferences by replying to its alert within one hour. |
+| Follow a long task | Open **Missions** for the current phase, workers and reported usage. Load reports from a chat, filter for final results and jump back to the original message. [Timed observations](docs/TASKS.md) can opt into bounded retries. |
+| Return to a website | Choose **Computer → Choose a device → One website**. Use a fresh Docker browser or [save a dedicated profile](docs/COMPUTER.md#keep-a-dedicated-browser-profile). For a saved profile, review `/share 2` to grant Hex and workspace administrators two minutes of access. |
 | See why a result won | [Radar’s Rattle ranker](docs/RECOMMENDATIONS.md) learns from your private ratings across topics. Inspect the score in **Hex Brain**, turn off learning or change the title rules for a topic. |
 | Follow a personal interest | Turn on [Hex Radar](docs/GUIDE.md#hex-radar). Let Hex connect interests across chats or review earlier messages for topics to follow. With [web alerts](docs/GUIDE.md#let-hex-choose-where-to-look), Hex searches in Docker and sends fresh matches to **From Hex** as it finds them or once a day. See the query that worked, the source chats and the publication date. Rate the top result to guide the Rattle ranker. |
 | Let Hex choose what to research | Enable [Remember my interests](docs/AGENDA.md#remember-my-interests). Hex combines clues from two conversations with your past ratings, saves the topic and can bring new finds to **From Hex** on your daily schedule. |
@@ -150,7 +150,7 @@ The [personal agent roadmap](docs/ROADMAP.md) follows one decision across chats,
 | Check the answer before posting | Turn on [Review the final answer](docs/TASKS.md#review-the-final-answer). A fresh model call checks the draft against the findings. Hex can correct it once and ask for another review within the same budget. |
 | Automate a report | Inspect the Rattle source, test it, schedule it and pause or revise it from the job chat. |
 | Delegate safely | Choose a permission mode per message. Configure tools and roles per tenant. Browser and macOS control are opt-in. |
-| Connect an MCP server | [Allow specific tools](docs/MCP.md) for one tenant. Inspect the catalog in **Computer** or with `/mcp docs`. Approve each call in chat, including in Full access mode. |
+| Connect an MCP server | [Allow specific tools](docs/MCP.md) for one tenant. Use `/mcp docs` in chat to search the catalog by name or description. Approve each call, including in Full access mode. |
 | Review agent changes | Ask Hex for a source patch, inspect the diff and compile it separately from the running engine. |
 
 ## Inside the repository
