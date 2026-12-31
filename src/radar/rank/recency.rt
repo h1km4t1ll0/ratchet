@@ -5,36 +5,48 @@ use super::{learning::Example, semantic, Sample};
 #[derive(Drop)]
 struct Evidence {
     cue: String,
+    newest: u64,
     likes: u64,
     dislikes: u64,
     direct_up: u64,
     direct_down: u64,
 }
 
+// Compare opinions at the time of the last dated vote for each cue.
+// Wall-clock decay still controls the strength used by both fits. A quiet
+// week must not bring a superseded preference back to life on day 15.
 fn recent(query: &str, examples: &[Example]) -> Vec<Evidence> {
-    let mut support: Vec<Evidence> = Vec::new();
+    let mut events = Vec::new();
     for row in examples.iter().take(30) {
-        if row.weight < 8 || !matches!(row.age, Some(age) if age < 15 * 86400) { continue; }
+        let Some(age) = row.age else { continue; };
         for (i, cue) in row.families.iter().take(12).enumerate() {
             if cue.is_empty() || row.families[..i].contains(cue) { continue; }
-            let at = match support.binary_search_by(|entry| entry.cue.cmp(cue)) {
-                Ok(index) => index,
-                Err(index) => {
-                    support.insert(index, Evidence {
-                        cue: cue.clone(), likes: 0, dislikes: 0, direct_up: 0, direct_down: 0,
-                    });
-                    index
-                }
-            };
-            let entry = &mut support[at];
-            if row.up {
-                entry.likes += row.weight;
-                if row.topic == query { entry.direct_up += row.weight; }
+            events.push((cue.as_str(), age, row.up, row.topic == query));
+        }
+    }
+    events.sort();
+    let mut support = Vec::new();
+    let mut i = 0;
+    while i < events.len() {
+        let (cue, newest, _, _) = events[i];
+        let mut entry = Evidence {
+            cue: cue.to_string(), newest, likes: 0, dislikes: 0, direct_up: 0, direct_down: 0,
+        };
+        while i < events.len() && events[i].0 == cue {
+            let (_, age, up, direct) = events[i];
+            i += 1;
+            let days = (age - newest) / 86400;
+            if days > 14 { continue; }
+            let weight = 224 / (14 + days);
+            if up {
+                entry.likes += weight;
+                if direct { entry.direct_up += weight; }
             } else {
-                entry.dislikes += row.weight;
-                if row.topic == query { entry.direct_down += row.weight; }
+                entry.dislikes += weight;
+                if direct { entry.direct_down += weight; }
             }
         }
+        support.push(entry);
     }
     support
 }
@@ -48,7 +60,8 @@ fn retired(evidence: &[Evidence], cue: &str, age: Option<u64>, up: bool) -> bool
         (entry.direct_up, entry.direct_down)
     } else { (entry.likes, entry.dislikes) };
     let (opposing, supporting) = if up { (dislikes, likes) } else { (likes, dislikes) };
-    gate::ranking::rank_superseded(age.is_some(), age.unwrap_or(0), opposing, supporting)
+    let elapsed = age.unwrap_or(0).saturating_sub(entry.newest);
+    gate::ranking::rank_superseded(age.is_some(), elapsed, opposing, supporting)
 }
 
 fn withheld(evidence: &[Evidence], key: &str, age: Option<u64>, up: bool) -> bool {

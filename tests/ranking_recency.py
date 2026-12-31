@@ -41,4 +41,15 @@ def run(program, request, vote, evaluate):
         rank = row["ranking"]
         assert rank["semantic"] == rank["explore"] == 0, row
         assert rank["pairwise"] <= 0 and rank["context"] <= 0, row
+    # Merely waiting cannot reactivate the older direction. An unrelated
+    # fresh vote must not reset the clock for this pair of preferences.
+    for days in (0, 7, 14, 15, 16, 28, 60, 120, 165, 190, 210):
+        recent = pairs("guide", "opinion", days * DAY, 1, True)
+        earlier = pairs("guide", "opinion", (40 + days) * DAY, 8)
+        history = [vote("music", "concerts", -1)] + recent + earlier
+        _, row = evaluate(program, [request("geology", ["guide", "opinion"], history)])[0]
+        assert row["title"] == "geology opinion", (days, row)
+    expired = [dict(v, age=v["age"] + 2 * DAY) for v in recent + earlier]
+    _, row = evaluate(program, [request("geology", ["guide", "opinion"], expired)])[0]
+    assert row["title"] == "geology guide" and not any(row["ranking"].values()), row
     print("PASS  recent corrections across exact words, aliases and families independent of row order")
