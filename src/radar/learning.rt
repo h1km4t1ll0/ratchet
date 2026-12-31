@@ -1,6 +1,7 @@
 // Fit one owner's current feedback snapshot. Only the caller decides which
 // results may enter a ranking. No examples or weights survive between fits.
 pub mod vocabulary;
+pub mod local;
 
 #[derive(Drop)]
 pub struct Example {
@@ -9,6 +10,7 @@ pub struct Example {
     pub topic: String,
     pub up: bool,
     pub weight: u64,
+    pub age: Option<u64>,
 }
 
 #[derive(Drop)]

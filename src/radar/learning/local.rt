@@ -1,0 +1,59 @@
+// One fresh vote can connect inflections within its exact query. The
+// semantic pass has already masked private, negated and ambiguous cues.
+// Leave known labels and corroborated families to the existing vocabulary.
+#[derive(Drop)]
+pub struct Local {
+    entries: Vec<String>,
+}
+
+// Require one distinctive residual family. On a single vote there is no
+// basis for picking one component of a phrase, or inferring that a generic
+// headline word is what the owner meant to rate.
+fn single(families: &[String]) -> Option<&String> {
+    let mut words = families.iter().take(12).filter(|word| !word.is_empty());
+    let word = words.next()?;
+    if word.starts_with('@') || word.len() > 64 || word.chars().count() < 5 ||
+        words.any(|other| other != word) { return None; }
+    if matches!(word.as_str(),
+        "article" | "story" | "feature" | "example" | "information" | "report" |
+        "letter" | "issue" | "edition" | "weekly" | "monthly" | "daily" | "event" |
+        "introduction" | "overview" | "summary" | "explained" | "series" | "resource" |
+        "popular" | "trending" | "interesting" | "important" | "useful" | "complete" |
+        "online" | "video" | "audio" | "photo" | "visual" | "image" | "content" |
+        "course" | "workshop" | "collection" | "gallery" | "version" | "project" |
+        "стать" | "истори" | "пример" | "материал" | "подробност" | "информаци" |
+        "онлайн" | "коллекци" | "событи" | "проект" | "популярн" | "интересн" |
+        "полезн" | "полн" | "свеж" | "видео" | "изображени" | "верси") { return None; }
+    Some(word)
+}
+
+pub fn fit(query: &str, rows: &[super::Example]) -> Local {
+    let mut entries = Vec::new();
+    if query.is_empty() { return Local { entries }; }
+    for row in rows.iter().take(30) {
+        if row.topic != query || row.weight < 8 ||
+            !matches!(row.age, Some(age) if age < 15 * 86400) { continue; }
+        let Some(word) = single(&row.families) else { continue; };
+        // Any second observation in this snapshot, even one on another
+        // watch or within a longer headline, requires the transfer policy.
+        let count = rows.iter().take(30).filter(|other| other.weight > 0 &&
+            other.families.iter().take(12).any(|cue| cue == word)).take(2).count();
+        if count == 1 { entries.push(word.clone()); }
+    }
+    entries.sort();
+    Local { entries }
+}
+
+impl Local {
+    pub fn extend(&self, families: &[String], keys: &mut Vec<String>) {
+        if self.entries.is_empty() || keys.len() >= 24 ||
+            keys.iter().any(|key| key.starts_with("learned:") || key.starts_with("local:")) { return; }
+        let mut found = None;
+        for word in families.iter().take(12) {
+            let Ok(index) = self.entries.binary_search(word) else { continue; };
+            if matches!(found, Some(previous) if previous != index) { return; }
+            found = Some(index);
+        }
+        if let Some(index) = found { keys.push(format!("local:{index}")); }
+    }
+}

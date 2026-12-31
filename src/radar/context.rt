@@ -7,6 +7,7 @@ pub struct Context {
     enabled: bool,
     votes: u64,
     vocabulary: learning::vocabulary::Vocabulary,
+    local: learning::local::Local,
     model: learning::Model,
     policy: bandit::Bandit,
 }
@@ -25,14 +26,16 @@ pub struct Impact {
 pub fn fit(enabled: bool, query: &str, mut examples: Vec<learning::Example>) -> Context {
     if !enabled { examples.clear(); }
     let vocabulary = learning::vocabulary::fit(enabled, query, &examples);
+    let local = learning::local::fit(query, &examples);
     for row in &mut examples {
         vocabulary.extend(&row.families, &mut row.keys);
+        local.extend(&row.families, &mut row.keys);
     }
     examples.retain(|row| !row.keys.is_empty());
     Context {
         enabled,
         votes: examples.len() as u64,
-        vocabulary,
+        vocabulary, local,
         model: learning::fit(&examples),
         policy: bandit::fit(&examples),
     }
@@ -55,6 +58,7 @@ impl Context {
         if !negative { delta.semantic = description.alignment.min(6); }
         if self.votes == 0 { return delta; }
         self.vocabulary.extend(&description.families, &mut description.keys);
+        self.local.extend(&description.families, &mut description.keys);
         let keys = description.keys;
         let (up, down) = self.model.score(&keys);
         let (good, bad, bonus) = self.policy.estimate(&keys);

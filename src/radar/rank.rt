@@ -108,7 +108,7 @@ fn terms(title: &str, query: &str) -> Vec<String> {
 #[derive(Drop)]
 struct Sample {
     site: String, topic: String, title: String, words: Vec<String>,
-    up: bool, weight: u64, recent: bool, blocked_terms: Vec<String>,
+    up: bool, weight: u64, age: Option<u64>, recent: bool, blocked_terms: Vec<String>,
 }
 
 // A new vote is 16 units. Hyperbolic decay halves it in 14 days.
@@ -128,7 +128,7 @@ fn train(rows: &[Value]) -> Vec<Sample> {
         let weight = if let Some(seconds) = age { 16 * 14 / (14 + seconds / 86400) }
             else if index < 5 { 12 } else if index < 15 { 8 } else { 4 };
         examples.push(Sample { site: site.to_string(), topic: topic.to_string(),
-            title: title.to_string(), words: terms(title, topic), up, weight, blocked_terms: Vec::new(),
+            title: title.to_string(), words: terms(title, topic), up, weight, age, blocked_terms: Vec::new(),
             recent: matches!(age, Some(seconds) if seconds < 28 * 86400) });
     }
     examples
@@ -326,7 +326,7 @@ pub fn profile(job: &Value) -> Res<Profile> {
         let families = if distinct.contains(&identity) { Vec::new() }
             else { distinct.push(identity); signals.families };
         examples.push(learning::Example {
-            keys: signals.keys, families, topic: row.topic.clone(), up: row.up, weight: row.weight,
+            keys: signals.keys, families, topic: row.topic.clone(), up: row.up, weight: row.weight, age: row.age,
         });
     }
     Ok(Profile { rule: title_rule(job)?, rated, samples, impressions: ignored(job),

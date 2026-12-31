@@ -384,5 +384,6 @@ if __name__ == "__main__":
         close_calls(binary)
         additional(binary)
         adaptation(binary)
-        safety = runpy.run_path(str(ROOT / "tests/ranking_safety.py"))["run"]
-        safety(binary, request, vote, evaluate)
+        for name in ("safety", "local", "ambiguity"):
+            check = runpy.run_path(str(ROOT / f"tests/ranking_{name}.py"))["run"]
+            check(binary, request, vote, evaluate)
