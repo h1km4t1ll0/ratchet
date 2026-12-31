@@ -157,6 +157,27 @@ def training(positive, negative, sign, age=0):
             for phrase, direction in ((positive, sign), (negative, -sign))]
 
 
+def previous_full(name, rows, results):
+    # Keep every earlier reference point intact, and separately compare
+    # the same requests against the immediate predecessor, including the
+    # selected URL and all surviving alternatives after a literal hide.
+    data = json.loads((ROOT / "tests/ranking_previous.json").read_text())
+    suite = data["suites"][name]
+    payload = json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()
+    assert hashlib.sha256(payload).hexdigest() == suite["cases_sha256"]
+    orders = suite["order"].split()
+    assert len(orders) == len(rows) == len(results)
+    outcomes = []
+    for (group, target, query), order, (_, after) in zip(rows, orders, results):
+        before = [query["web"][int(i)] for i in order]
+        visible = [after] + after["alternatives"]
+        assert sorted(row["url"] for row in before) == sorted(row["url"] for row in visible), group
+        outcomes.append((before[0]["title"] == target, after["title"] == target))
+    prior, current = map(sum, zip(*outcomes))
+    print("Full selector", name, "vs", data["source"][:12], f"{prior} -> {current}/{len(rows)}",
+          "gains", outcomes.count((False, True)), "losses", outcomes.count((True, False)))
+
+
 def held_out(program):
     cases = []
     for group, left, right, topic, a, b in CONTRASTS:
@@ -168,6 +189,7 @@ def held_out(program):
                 query["compare"] = True
                 cases.append((group, target, query))
     results = evaluate(program, [query for _, _, query in cases])
+    previous_full("held", cases, results)
     metrics = {}
     learned_signals = set()
     for (group, target, query), (scores, result) in zip(cases, results):
@@ -342,6 +364,7 @@ def adaptation(program):
     assert hashlib.sha256(payload).hexdigest() == fixture["cases_sha256"]
     assert len(rows) == len(fixture["first"]) == 260
     actual = evaluate(program, [query for _, _, query in rows])
+    previous_full("adaptive", rows, actual)
     metrics = {}
     for (group, target, query), prior, (_, result) in zip(rows, fixture["first"], actual):
         titles = [item["title"] for item in query["web"]]
@@ -366,12 +389,18 @@ def adaptation(program):
 
 
 def additional(program):
-    run = runpy.run_path(str(ROOT / "tests/ranking_contrasts.py"))["run"]
+    suite = runpy.run_path(str(ROOT / "tests/ranking_contrasts.py"))
 
     def replay(source, requests):
-        return previous_order(requests) if source is None else evaluate(source, requests)
+        if source is None:
+            return previous_order(requests)
+        results = evaluate(source, requests)
+        rows = suite["cases"](request, vote)
+        assert [row[2] for row in rows] == requests
+        previous_full("contrast", rows, results)
+        return results
 
-    return run(None, program, request, vote, replay)
+    return suite["run"](None, program, request, vote, replay)
 
 
 if __name__ == "__main__":
