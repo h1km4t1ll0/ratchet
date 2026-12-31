@@ -42,3 +42,19 @@ pub fn rank_transfer(enabled: bool, count: u64, support: u64, margin: u64) -> bo
         && (support >= 16 && support <= 480)
         && (margin >= 12 && margin <= support)
 }
+
+/// Retire an old cue when recent votes against it at least match those
+/// for it. A tie can silence a stale cue without learning its opposite.
+/// The caller supplies age in seconds and weights for the same cue.
+#[total]
+pub fn rank_superseded(dated: bool, elapsed: u64, opposing: u64, supporting: u64) -> bool
+    ensures { result ≡ (((dated && not (ltb elapsed 2419200)) && (not (ltb opposing 8) && not (ltb 480 opposing))) && not (ltb opposing supporting)) }
+    ensures measured { result ≡ true → dated ≡ true }
+    ensures stale { result ≡ true → ltb elapsed 2419200 ≡ false }
+    ensures bounded { result ≡ true → (ltb opposing 8 || ltb 480 opposing) ≡ false }
+    ensures conflict { result ≡ true → ltb opposing supporting ≡ false }
+{
+    dated && elapsed >= 2419200
+        && (opposing >= 8 && opposing <= 480)
+        && opposing >= supporting
+}
