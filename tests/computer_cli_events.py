@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 
 class Timeline:
-    def __init__(self, events, broker, adapter, greeting, replies, exit_code):
+    def __init__(self, events, broker, adapter, greeting, replies, exit_code, hello):
         self.pending = list(events)
         self.stamp = 1000
         self.adapter = adapter.stdout
@@ -20,8 +20,9 @@ class Timeline:
         self.interrupt = False
         keys = (e[0] if isinstance(e, tuple) else e for e in events)
         self.terminal = io.StringIO("".join(key + "\n" for key in keys if isinstance(key, str)))
-        requests = [{"ping": True}] + [e for e in events if isinstance(e, dict)]
-        broker.stdout = io.StringIO("".join(json.dumps(e) + "\n" for e in requests))
+        requests = [hello] + [e for e in events if isinstance(e, (dict, bytes))]
+        lines = (e.decode() if isinstance(e, bytes) else json.dumps(e) for e in requests)
+        broker.stdout = io.StringIO("".join(line + "\n" for line in lines))
         broker.stdout.buffer = Mock(read1=lambda n: self.read(broker.stdout, n, "broker"))
         adapter.stdout.buffer.read1.side_effect = lambda n: self.read(adapter.stdout, n, "adapter")
         self.remainder = b""

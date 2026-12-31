@@ -6,14 +6,26 @@ import secrets
 import time
 import unicodedata
 from time import monotonic
+from typing import NamedTuple, Optional
 
 
 _UNAVAILABLE = "Browser reply unavailable. Use inspect."
+_NAMED_LIMITS = ("The selected model can see authenticated content. "
+                 "Shared chat history can include results.")
 _PROFILE_ERRORS = {
     "@handoff", "Invalid browser action.",
     "Stale browser snapshot or element. Use inspect before deciding what to do next.",
     "Action unavailable. Inspect again and check the allowed site, action and element.",
 }
+
+
+class _ProfileReview(NamedTuple):
+    action: str
+    minutes: Optional[int]
+    deadline: float
+    cutoff_ns: int
+    owner: str
+    challenge: str
 
 
 def _reply_text(result):
@@ -97,7 +109,34 @@ class BrowserControl:
         self.refresh = checkpoint is not None or profile is not None
         self.snapshot = ""
         self._sequence = 0
+        self._private = False
+        self._pair = None
         self._set_local(self.refresh)
+
+    @property
+    def private_review(self):
+        return bool(self.profile and self.pending and self.pending.owner)
+
+    def profile_ping(self, private):
+        # Only the broker gets the pairing material. An older bridge must
+        # never advertise a named grant as a tenant-wide release.
+        self.tick()
+        self._private = private is True
+        if not self._private:
+            if self._pair:
+                self._pause()
+            elif self.private_review:
+                self.pending = None
+                self.display("Named sharing unavailable. Review cancelled. Local control is active.")
+        reply = {"grant": "", "until": 0}
+        if self.private_review:
+            reply.update(pair=self.pending.owner, challenge=self.pending.challenge,
+                         reviewUntil=self.pending.cutoff_ns // 1_000_000)
+        elif self.grant and not self.paused:
+            reply.update(grant=self.grant, until=self.until)
+            if self._pair:
+                reply.update(self._pair)
+        return reply
 
     def _set_local(self, paused):
         self.paused = paused
@@ -112,6 +151,7 @@ class BrowserControl:
     def _pause(self):
         previous = self.grant
         self.paused = True
+        self._pair = None
         self.grant = self.until = self.share_until = None
         self.pending = None
         self.refresh = True
@@ -126,7 +166,7 @@ class BrowserControl:
             self.display("Local control. Hex cannot inspect or act. Enter inspect for the current page, "
                          f"/help for commands or {resume}. Do not enter secrets.")
 
-    def _release(self, minutes=None):
+    def _release(self, minutes=None, pair=None):
         if self.profile:
             if not callable(self.signal):
                 self.display("Sharing unavailable. The browser remains under local control.")
@@ -136,9 +176,11 @@ class BrowserControl:
             self.grant = secrets.token_hex(12)
             self.until = self.released + minutes * 60_000
             self.share_until = start + minutes * 60
+            self._pair = pair
             try:
                 self._notify({"profile": "grant", "grant": self.grant, "started": self.released, "until": self.until})
             except BaseException:
+                self._pair = None
                 self.grant = self.until = self.share_until = None
                 raise
             # A blocked write or machine sleep can consume the whole grant.
@@ -155,7 +197,8 @@ class BrowserControl:
             self._pause()
             raise
         if self.profile:
-            self.display(f"Sharing for up to {self._remaining()}. Choose the device again in chat and approve a "
+            scope = f"Requested for {pair['owner']}, subject to code verification" if pair else "Sharing"
+            self.display(f"{scope} for up to {self._remaining()}. Choose the device again in chat and approve a "
                          "new inspection. Use /status for time left or /takeover to stop sharing.")
         else:
             self.display("Local control ended. Hex needs a new approved inspection to continue.")
@@ -168,8 +211,7 @@ class BrowserControl:
         now, wall = self._clock = (monotonic(), time.time_ns())
         rollback = now < previous or wall < stamp
         if self.pending:
-            _, _, deadline, cutoff = self.pending
-            if rollback or now >= deadline or wall >= cutoff:
+            if rollback or now >= self.pending.deadline or wall >= self.pending.cutoff_ns:
                 self.pending = None
         elif rollback or now >= self.share_until or wall >= self.until * 1_000_000:
             self._pause()
@@ -180,12 +222,15 @@ class BrowserControl:
         seconds = math.ceil(min(self.share_until - now, (self.until * 1_000_000 - wall) / 1_000_000_000))
         return f"{seconds // 60:02d}:{seconds % 60:02d}"
 
-    def _status(self):
+    def _status(self, pending=None):
         if self.paused:
-            self.display(f"{self.profile}\nLocal control. Use /share to review access.")
+            notice = f"Review for {pending.owner} cancelled. " if pending and pending.owner else ""
+            self.display(f"{self.profile}\nLocal control. {notice}Use /share to review access.")
             return
-        self.display(f"{self.profile}\nSharing · {self._remaining()} remaining. "
-                     "Use /takeover to stop sharing.")
+        scope = f"Named access for {self._pair['owner']} after code verification" if self._pair else "Sharing"
+        limits = " " + _NAMED_LIMITS if self._pair else ""
+        self.display(f"{self.profile}\n{scope} · {self._remaining()} remaining. "
+                     f"Use /takeover to stop sharing.{limits}")
 
     def interrupt(self, line):
         # An agent action owns the adapter reply. Never issue a nested request.
@@ -278,31 +323,52 @@ class BrowserControl:
         return text
 
     def _profile_command(self, line, pending):
-        share = re.fullmatch(r"/share(?: ([1-5]))?", line)
+        share = re.fullmatch(r"/share(?: ([1-5])(?: ([a-z0-9_-]{2,40}))?)?", line)
         if share or line == "/save-exit":
             action = "share" if share else "save-exit"
             minutes = int(share[1] or "5") if share else None
+            owner = challenge = ""
+            confirmation = f"/confirm {action}"
             if share:
                 duration = "1 minute" if minutes == 1 else f"{minutes} minutes"
-                warning = (f"For up to {duration}, all tenant administrators and the selected model can see "
-                           "authenticated page content. Hex can perform approved actions as the signed-in "
-                           "account. Use /takeover to stop sharing. An action in progress may finish.")
+                if share[2]:
+                    if not self._private:
+                        self.display("Named sharing requires a compatible broker. Local control is active.")
+                        return
+                    owner, challenge = share[2], secrets.token_hex(12)
+                    confirmation += " CODE"
+                    warning = (f"Request access for administrator {owner} for up to {duration}. "
+                               "Ask them to open + → Computer, refresh and read the pairing code there. "
+                               "Verify their identity. Enter the 16 lowercase hex characters only in this "
+                               f"terminal. Keep the code out of chat. {_NAMED_LIMITS}")
+                else:
+                    warning = (f"For up to {duration}, all tenant administrators and the selected model can see "
+                               "authenticated page content.")
+                warning += (" Hex can perform approved actions as the signed-in account. "
+                            "Use /takeover to stop sharing. An action in progress may finish.")
             else:
                 warning = ("Close the browser and save this profile locally, including sign-ins and site "
                            "data. Ctrl+C exits without saving changes. Site actions cannot be undone here.")
-            self.display(f"{self.profile}\n{warning}\nType /confirm {action} within 60 seconds. "
+            self.display(f"{self.profile}\n{warning}\nType {confirmation} within 60 seconds. "
                          "Any other input cancels this review.")
             now, wall = self._clock = (monotonic(), time.time_ns())
-            self.pending = (action, minutes, now + 60, wall + 60_000_000_000)
+            self.pending = _ProfileReview(action, minutes, now + 60, wall + 60_000_000_000, owner, challenge)
         elif line == "/cancel":
             self.display("Review cancelled.")
         elif line.startswith("/confirm "):
-            if not pending or line != "/confirm " + pending[0]:
+            if pending and pending.owner:
+                code = re.fullmatch(r"/confirm share ([a-f0-9]{16})", line)
+                if self._private and code:
+                    self._release(pending.minutes, {"owner": pending.owner, "challenge": pending.challenge,
+                                                    "pin": code[1]})
+                else:
+                    self.display("Named review cancelled. Request a new pairing code.")
+            elif not pending or line != "/confirm " + pending.action:
                 self.display("No matching review. Request a new profile review.")
-            elif pending[0] == "save-exit":
+            elif pending.action == "save-exit":
                 return "save-exit"
             else:
-                self._release(pending[1])
+                self._release(pending.minutes)
         else:
             self.display("Use /share or /share N (1–5 whole minutes) to review profile access, "
                          "/status for time left or /save-exit to review saving and closing.")
@@ -363,7 +429,7 @@ class BrowserControl:
             self._pause()
             line = "inspect"
         elif self.profile and line == "/status":
-            self._status()
+            self._status(pending)
             return
         elif not self.paused:
             if self.profile:
@@ -381,6 +447,8 @@ class BrowserControl:
                 self.display("Review /share (5 minutes) or /share N (1–5 whole minutes), then /confirm share. "
                              "Use /status for time left, /takeover to stop sharing or /save-exit to save and close. "
                              "Use /cancel to discard a review. Ctrl+C exits without saving changes.")
+                if self._private:
+                    self.display("For one administrator, review /share N USER and enter /confirm share CODE.")
             else:
                 self.display("Use /resume to allow new requests.")
             if self.checkpoint is not None:

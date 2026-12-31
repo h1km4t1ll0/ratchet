@@ -38,7 +38,7 @@ def writes(process):
     return [call.args[0].strip() for call in process.stdin.write.call_args_list]
 
 
-class BrowserCLI(unittest.TestCase):
+class ComputerHarness(unittest.TestCase):
     def setUp(self):
         (ROOT / "build").mkdir(exist_ok=True)
         temporary = tempfile.TemporaryDirectory(dir=ROOT / "build")
@@ -61,12 +61,12 @@ class BrowserCLI(unittest.TestCase):
 
     def invoke(self, *args, events=(), replies=(), tty=(True, True, True), tenant="blue", dns=(PIN,),
                status=None, passwords=(PASSPHRASE, PASSPHRASE), greeting="ready", exit_code=0,
-               endpoint="unix:///run/docker.sock", docker_env=None):
+               endpoint="unix:///run/docker.sock", docker_env=None, hello=None, tokens=None):
         # Strings are keystrokes, dictionaries are broker requests. After the
         # scripted events, select the broker's EOF to terminate the pairing.
         broker = self.broker = Mock()
         adapter = self.adapter = Mock()
-        timeline = Timeline(events, broker, adapter, greeting, replies, exit_code)
+        timeline = Timeline(events, broker, adapter, greeting, replies, exit_code, hello or {"ping": True})
         terminal = timeline.terminal
         output = io.StringIO()
         errors = io.StringIO()
@@ -92,7 +92,7 @@ class BrowserCLI(unittest.TestCase):
                     patch.object(sys, "stderr", errors), patch("getpass.getpass", self.prompt), \
                     patch("hashlib.scrypt", self.derive, create=True), \
                     patch("threading.Thread"), patch("time.time_ns", side_effect=clock), \
-                    patch("secrets.token_hex", return_value=GRANT), \
+                    patch("secrets.token_hex", return_value=GRANT, side_effect=tokens), \
                     patch.object(sys, "path", sys.path.copy()), patch.object(sys, "stdin", terminal), \
                     patch.object(sys, "stdout", output), patch.object(sys, "argv", [str(self.script), *args]), \
                     patch("socket.getaddrinfo", self.lookup), patch("subprocess.run", self.install), \
@@ -117,6 +117,7 @@ class BrowserCLI(unittest.TestCase):
             os.chdir(before)
         visible = (output.getvalue(), errors.getvalue(), exit_message, self.launch.call_args_list,
                    self.install.call_args_list, writes(broker))
+        self.errors = errors.getvalue()
         for secret in (PASSPHRASE, base64.b64encode(KEY).decode(), SEALED):
             self.assertNotIn(secret, str(visible))
         self.assertNotIn(PASSPHRASE, str(writes(adapter)))
@@ -158,6 +159,8 @@ class BrowserCLI(unittest.TestCase):
             child.wait.assert_called_once()
         return worker[worker.index("browser.mjs") + 1:]
 
+
+class BrowserCLI(ComputerHarness):
     def test_default_browser_is_offline_and_ephemeral(self):
         out = self.invoke("browser", tty=(False, False, False), events=[{"input": "inspect"}],
                           replies=[{"text": "Snapshot s1 · welcome"}])
@@ -480,7 +483,9 @@ class BrowserCLI(unittest.TestCase):
         self.assertIn("--forget-profile", result.stdout)
         self.assertIn("one OS user", result.stdout)
         self.assertIn("All tenant administrators", result.stdout)
-        self.assertIn("/confirm share", result.stdout)
+        self.assertIn("/share N USER", result.stdout)
+        self.assertIn("/confirm share CODE", result.stdout)
+        self.assertIn("chat history", result.stdout)
         for name in (".env", ".tenants", "workspace", ".toolchain"):
             self.assertFalse((self.root / name).exists())
 

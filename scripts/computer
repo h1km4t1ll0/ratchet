@@ -20,11 +20,18 @@ usage = """Usage
 Profiles keep a dedicated encrypted browser session for one OS user, checkout,
 tenant and site. Choose a name of 1–32 lowercase letters, digits, _ or -,
 starting with a letter or digit. Use a separate passphrase (12+ characters).
-Start under local control. Review /share or /share N for 1 to 5 minutes.
-All tenant administrators can select the device and approve actions while
-shared. Enter /confirm share within 60 seconds to grant access. Use /status
-for time left or /takeover to stop sharing. Review /save-exit to save and
-close. Ctrl+C discards unsaved local changes. Site actions may still finish.
+Start under local control. Choose N from 1 to 5 whole minutes.
+All tenant administrators can select the device and approve actions if you
+review /share (5 minutes) or /share N, then enter /confirm share within
+60 seconds.
+For one administrator, use /share N USER. Ask that administrator to
+refresh + → Computer and read the 16 lowercase hex characters shown there.
+Within 60 seconds, type /confirm share CODE in your private terminal.
+Keep the code out of chat. The selected model receives page text. Shared
+chat history can include results even with access limited to one account.
+Use /status for time left or /takeover to stop sharing. Review /save-exit
+to save and close. Ctrl+C discards unsaved local changes. Site actions may
+still finish.
 Profiles require a local Docker Unix socket. --forget-profile deletes this
 local profile immediately without connecting.
 
@@ -170,6 +177,14 @@ def stop(child):
             child.wait()
 
 
+def broker_fields(pairs):
+    # Ambiguous capabilities must never upgrade or widen a release.
+    fields=dict(pairs)
+    if len(fields)!=len(pairs):
+        raise BrokenPipeError()
+    return fields
+
+
 def pair(command, session=None, profile_label=None):
     viewer=None
     adapter=launch(command, watch, private=session is not None)
@@ -289,15 +304,22 @@ def pair(command, session=None, profile_label=None):
             line=shared_line(broker.stdout, True) if session and control.grant else broker.stdout.readline()
             if not line:
                 break
-            msg=json.loads(line)
+            msg=json.loads(line,object_pairs_hook=broker_fields) if session else json.loads(line)
+            if not isinstance(msg,dict):
+                raise BrokenPipeError()
             if adapter.poll() is not None:
                 break
             if session:
                 session.vault.check()
                 refresh()
-            if msg.get('ping'):
-                reply=(json.dumps({'grant':control.grant or '', 'until':control.until or 0})+'\n'
-                       if session else 'ok\n')
+            if session and 'ping' in msg:
+                # JSON true and 1 compare equal in Python. Only the exact
+                # integer capability enables a named review or keeps it live.
+                private=(len(msg)==2 and msg['ping'] is True and
+                         type(msg.get('private')) is int and msg['private']==1)
+                reply=json.dumps(control.profile_ping(private))+'\n'
+            elif msg.get('ping'):
+                reply='ok\n'
             else:
                 result=control.agent(msg) if control else request(msg)
                 reply=json.dumps(result,ensure_ascii=False)+'\n'
@@ -307,10 +329,13 @@ def pair(command, session=None, profile_label=None):
                 if viewer:
                     print('Private read-only view (keep this link secret): '+viewer.url,flush=True)
                 if session:
-                    print('Local control. Use inspect, then open a URL on the paired site. Review /share for up to '
-                          '5 minutes of approved Hex access. Use /share N for 1 to 5 minutes, /status for time left '
-                          'and /takeover to stop sharing. Use /save-exit to save and '
-                          'close. Ctrl+C discards unsaved changes. Never enter credentials here.', flush=True)
+                    named=('Use /share N USER for one administrator with a pairing code from + → Computer. '
+                           if private else 'This engine does not support named sharing. ')
+                    print('Local control. Use inspect, then open a URL on the paired site. '
+                          'Review /share or /share N for all tenant administrators (1–5 minutes). '
+                          f'{named}Chat history remains shared. Use /status for time left, /takeover to stop sharing '
+                          'or /save-exit to save and close. Ctrl+C discards unsaved changes. '
+                          'Never enter credentials here.', flush=True)
                 elif enabled:
                     print('Local control. Hex cannot inspect or act until /resume. Enter inspect to start or '
                           '/restore to review a checkpoint. Use /save, /forget or /help. Do not enter secrets.', flush=True)
