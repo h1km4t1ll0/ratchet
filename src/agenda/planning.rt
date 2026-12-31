@@ -102,7 +102,7 @@ fn writing(job: &Value) -> Res<(String,usize)> {
     let plan = rows(job,"steps")?;
     if plan.is_empty() { return Ok((fields,3000)); }
     if plan.len() > 3 { return Err(INVALID.to_string()); }
-    let mut previous = Vec::new();
+    let mut previous: Vec<String> = Vec::new();
     for (index,stage) in plan.iter().enumerate() {
         let title = output(stage.field("title")?,120)?;
         if stage.get("result").is_err() {
