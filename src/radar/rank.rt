@@ -1,6 +1,7 @@
 // Content-based recommendation. Rebuild a signed profile from this
 // account's last 30 votes. Erasing an example removes its contribution
 // immediately, without a shared model, embeddings or a training daemon.
+mod recency;
 use super::{context, interest, learning, semantic};
 use crate::json::{Value, quote as q};
 use crate::Res;
@@ -108,7 +109,8 @@ fn terms(title: &str, query: &str) -> Vec<String> {
 #[derive(Drop)]
 struct Sample {
     site: String, topic: String, title: String, words: Vec<String>,
-    up: bool, weight: u64, age: Option<u64>, recent: bool, blocked_terms: Vec<String>,
+    up: bool, weight: u64, age: Option<u64>, recent: bool,
+    blocked_terms: Vec<String>, retired: Vec<String>,
 }
 
 // A new vote is 16 units. Hyperbolic decay halves it in 14 days.
@@ -128,7 +130,8 @@ fn train(rows: &[Value]) -> Vec<Sample> {
         let weight = if let Some(seconds) = age { 16 * 14 / (14 + seconds / 86400) }
             else if index < 5 { 12 } else if index < 15 { 8 } else { 4 };
         examples.push(Sample { site: site.to_string(), topic: topic.to_string(),
-            title: title.to_string(), words: terms(title, topic), up, weight, age, blocked_terms: Vec::new(),
+            title: title.to_string(), words: terms(title, topic), up, weight, age,
+            blocked_terms: Vec::new(), retired: Vec::new(),
             recent: matches!(age, Some(seconds) if seconds < 28 * 86400) });
     }
     examples
@@ -153,7 +156,7 @@ impl Votes {
 
 #[derive(Drop)]
 struct Preference {
-    up: u64, down: u64, recent: u64, unseen: bool, reason: String, safe_up: u64,
+    up: u64, down: u64, recent: u64, unseen: bool, reason: String, safe_up: u64, safe_down: u64,
 }
 
 fn preference(profile: &[Sample], query: &str, site: &str, words: &[String], components: &[String]) -> Preference {
@@ -176,20 +179,25 @@ fn preference(profile: &[Sample], query: &str, site: &str, words: &[String], com
     let mut up = 0;
     let mut down = 0;
     let mut verified = 0;
+    let mut active_down = 0;
     let mut liked = String::new();
     let mut disliked = String::new();
     let mut unseen = !words.is_empty();
     for word in words {
         let mut term = Votes { up: 0, down: 0 };
+        let mut active = Votes { up: 0, down: 0 };
         let mut safe = Votes { up: 0, down: 0 };
         for sample in profile {
             if sample.weight > 0 && sample.words.contains(word) {
                 term.add(sample);
-                if !sample.up || !sample.blocked_terms.contains(word) { safe.add(sample); }
                 unseen = false;
+                if sample.retired.contains(word) { continue; }
+                active.add(sample);
+                if !sample.up || !sample.blocked_terms.contains(word) { safe.add(sample); }
             }
         }
         let (yes, no) = term.estimate(72);
+        active_down = active_down.max(active.estimate(72).1);
         if !components.contains(word) { verified = verified.max(safe.estimate(72).0); }
         if yes > up { up = yes; liked = word.clone(); }
         if no > down { down = no; disliked = word.clone(); }
@@ -211,7 +219,8 @@ fn preference(profile: &[Sample], query: &str, site: &str, words: &[String], com
             else if topic_down > 0 { " · Your ratings lowered the rank for this topic".to_string() }
             else { " · Your ratings lowered the rank for this site".to_string() };
     }
-    Preference { up: gain, down: loss, recent, unseen, reason, safe_up: verified + topic_up + site_up }
+    Preference { up: gain, down: loss, recent, unseen, reason,
+        safe_up: verified + topic_up + site_up, safe_down: active_down + topic_down + site_down }
 }
 
 #[derive(Drop)]
@@ -311,7 +320,8 @@ pub fn profile(job: &Value) -> Res<Profile> {
     }
     let mut examples = Vec::new();
     let mut distinct = Vec::new();
-    for row in &mut samples {
+    let mut origins = Vec::new();
+    for (index, row) in samples.iter_mut().enumerate() {
         if row.weight == 0 { continue; }
         let topic = semantic::topic(&row.topic);
         let signals = semantic::describe(&topic, &row.site, &row.title, true);
@@ -325,12 +335,15 @@ pub fn profile(job: &Value) -> Res<Profile> {
         let identity = (interest::normalize(&row.title), row.up);
         let families = if distinct.contains(&identity) { Vec::new() }
             else { distinct.push(identity); signals.families };
+        origins.push(index);
         examples.push(learning::Example {
             keys: signals.keys, families, topic: row.topic.clone(), up: row.up, weight: row.weight, age: row.age,
         });
     }
+    let query = job.field("query")?;
+    recency::adapt(query, &mut samples, &origins, &mut examples);
     Ok(Profile { rule: title_rule(job)?, rated, samples, impressions: ignored(job),
-        context: context::fit(enabled, job.field("query")?, examples) })
+        context: context::fit(enabled, query, examples) })
 }
 
 pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
@@ -384,15 +397,18 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
             // After admission, exploration can only swing a close contest.
             // Never change a listing's order to try out a new title term.
             let penalty = silence(&profile.impressions, query, &item.site, &words);
+            // Keep original eligibility and protected order. Only the
+            // ranking pass can set aside a specifically superseded term.
+            let loss = if cars || applies { pref.down } else { pref.safe_down };
             let exploratory = gate::radar::radar_explore(pref.recent, pref.unseen && !cars && rule.is_none(),
-                pref.down > 0, penalty > 0, quality);
+                pref.down > 0 || loss > 0, penalty > 0, quality);
             let impact = profile.context.assess(&topic, &item.site, &item.title, admitted,
-                cars || applies, exploratory, pref.down > pref.safe_up);
+                cars || applies, exploratory, pref.down.max(loss) > pref.safe_up);
             // Ambiguity can withhold an old lexical boost after admission.
             // Never undo a negative preference or change a protected result.
             let supported = if impact.conflict { quality }
                 else if cars || applies { support } else { quality + pref.safe_up };
-            let mut score = impact.apply(supported.saturating_sub(pref.down + penalty));
+            let mut score = impact.apply(supported.saturating_sub(loss + penalty));
             let adjusted = gate::preference::adjust(applies, mode == "boost", mode == "lower");
             if adjusted {
                 score = if mode == "boost" { score.saturating_add(32) } else { score.saturating_sub(32) };
@@ -408,9 +424,9 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
             let mut reason = if adjusted && rule.is_some_and(|r| r.matches(matched_topic)) {
                 item.evidence.clone()
             } else { format!("{source} matched “{matched_topic}” · {}", item.evidence) };
-            let mut feedback = if supported == support { pref.reason }
-                else if supported < quality + pref.down { " · Your ratings lowered this result".to_string() }
-                else if supported > quality + pref.down { " · Your ratings favored this result".to_string() }
+            let mut feedback = if supported == support && loss == pref.down { pref.reason }
+                else if supported < quality + loss { " · Your ratings lowered this result".to_string() }
+                else if supported > quality + loss { " · Your ratings favored this result".to_string() }
                 else { String::new() };
             if adjusted {
                 // Keep the rule word out of explanations, even if a rating

@@ -1,0 +1,90 @@
+// The same title can carry several independent preferences. Retire only
+// the stale cue that the owner corrected, never the entire example.
+use super::{learning::Example, semantic, Sample};
+
+#[derive(Drop)]
+struct Evidence {
+    cue: String,
+    likes: u64,
+    dislikes: u64,
+    direct_up: u64,
+    direct_down: u64,
+}
+
+fn recent(query: &str, examples: &[Example]) -> Vec<Evidence> {
+    let mut support: Vec<Evidence> = Vec::new();
+    for row in examples.iter().take(30) {
+        if row.weight < 8 || !matches!(row.age, Some(age) if age < 15 * 86400) { continue; }
+        for (i, cue) in row.families.iter().take(12).enumerate() {
+            if cue.is_empty() || row.families[..i].contains(cue) { continue; }
+            let at = match support.binary_search_by(|entry| entry.cue.cmp(cue)) {
+                Ok(index) => index,
+                Err(index) => {
+                    support.insert(index, Evidence {
+                        cue: cue.clone(), likes: 0, dislikes: 0, direct_up: 0, direct_down: 0,
+                    });
+                    index
+                }
+            };
+            let entry = &mut support[at];
+            if row.up {
+                entry.likes += row.weight;
+                if row.topic == query { entry.direct_up += row.weight; }
+            } else {
+                entry.dislikes += row.weight;
+                if row.topic == query { entry.direct_down += row.weight; }
+            }
+        }
+    }
+    support
+}
+
+// An explicit correction on this watch takes priority over other watches.
+// A balanced recent split can silence an old lead in either direction.
+fn retired(evidence: &[Evidence], cue: &str, age: Option<u64>, up: bool) -> bool {
+    let Ok(i) = evidence.binary_search_by(|e| e.cue.as_str().cmp(cue)) else { return false; };
+    let entry = &evidence[i];
+    let (likes, dislikes) = if entry.direct_up + entry.direct_down > 0 {
+        (entry.direct_up, entry.direct_down)
+    } else { (entry.likes, entry.dislikes) };
+    let (opposing, supporting) = if up { (dislikes, likes) } else { (likes, dislikes) };
+    gate::ranking::rank_superseded(age.is_some(), age.unwrap_or(0), opposing, supporting)
+}
+
+fn withheld(evidence: &[Evidence], key: &str, age: Option<u64>, up: bool) -> bool {
+    if let Some(word) = key.strip_prefix("term:") {
+        return retired(evidence, &semantic::cue(word), age, up);
+    }
+    if key.starts_with("concept:") || key.starts_with("format:") {
+        return retired(evidence, &format!("@{key}"), age, up);
+    }
+    if let Some(context) = key.strip_prefix("context:") {
+        if let Some((_, label)) = context.split_once(':') {
+            return retired(evidence, &format!("@concept:{label}"), age, up) ||
+                retired(evidence, &format!("@format:{label}"), age, up);
+        }
+    }
+    false
+}
+
+pub fn adapt(query: &str, profile: &mut [Sample], origins: &[usize], examples: &mut [Example]) {
+    if !examples.iter().any(|e| matches!(e.age, Some(age) if age >= 28 * 86400)) { return; }
+    let evidence = recent(query, examples);
+    if evidence.is_empty() { return; }
+    for (row, &index) in examples.iter_mut().zip(origins) {
+        let age = row.age;
+        let up = row.up;
+        if !matches!(age, Some(seconds) if seconds >= 28 * 86400) { continue; }
+        row.keys.retain(|key| !withheld(&evidence, key, age, up));
+        for cue in &mut row.families {
+            // Keep a gap. Removing the position would invent a new phrase.
+            if retired(&evidence, cue, age, up) { cue.clear(); }
+        }
+        let source = &mut profile[index];
+        for word in &source.words {
+            if retired(&evidence, &semantic::cue(word), age, up) {
+                source.retired.push(word.clone());
+            }
+        }
+    }
+}

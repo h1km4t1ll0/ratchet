@@ -156,6 +156,16 @@ fn labels(word: &str, family: &str) -> (&'static str, &'static str, &'static str
     exact
 }
 
+// Map an old literal to the same cue that a more recent headline
+// can correct. Never emit this private lookup in a reason or query.
+pub fn cue(word: &str) -> String {
+    let family = morphology::family(word);
+    let (_, facet, format, _) = labels(word, &family);
+    if !format.is_empty() { format!("@format:{format}") }
+    else if !facet.is_empty() { format!("@concept:{facet}") }
+    else { family }
+}
+
 #[derive(Drop)]
 pub struct Topic {
     phrase: String,
