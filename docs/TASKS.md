@@ -24,6 +24,16 @@ If a phase finishes while you open the chat, Hex checks that the saved reply acc
 
 The first phase gathers evidence. Intermediate phases investigate open questions. The last phase summarizes the findings and unresolved issues.
 
+## Check progress in Missions
+
+As a workspace administrator, open **Missions** to see the current task's latest checkpoint and update time. The phase count includes only published reports. A parallel report marked **Report saved, waiting to publish** will count once it appears in chat. Token totals cover only the attempts that reported usage.
+
+**Open chat** focuses the task card for that run. Use **Last report** or, for a completed task, **View result** to find the matching reply in chat. **Review details** opens the current model review when available.
+
+Use the chat controls to start or stop a task. If the task is paused or blocked, check the reason and the last reply before using **Resume** when available.
+
+Under **Mission reports**, choose a chat and select **Load reports**. Hex checks only that chat's last 256 records and lists the latest report it can match to each run. Use **Search missions** to filter locally by goal or run ID. **Final reports only** shows runs with a final reply in those records. **Open report** checks the run, phase and attempt again before jumping to the reply in chat.
+
 ## Compare observations over time
 
 For example, type `/task Compare the error counts in logs/worker.log over the next hour. Report what changed between checks.` Choose **4 phases** and set **Time between observations** to **30 minutes**. Hex reads the first sample now. It waits at least 30 minutes after each saved report before checking again. After the third observation, it summarizes the results immediately. Final review and corrections add no scheduled delay.

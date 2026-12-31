@@ -29,24 +29,89 @@
 .desk-empty .hex { display: block; margin: 0 auto 15px; height: 74px }
 .desk-empty p { margin: 8px auto 24px; max-width: 38ch }
 .desk-empty .primary { margin: auto }
-.desk-status { font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; margin-bottom: 14px }
-.desk-status strong { color: var(--warm) }
+.desk-run {
+  --signal: var(--warm);
+  padding: clamp(18px, 3.4cqi, 28px);
+  background: linear-gradient(130deg, #24262a, #1d1e21 68%);
+}
+.desk-run[data-tone=done] { --signal: var(--green) }
+.desk-run[data-tone=paused] { --signal: #ffd58c }
+.desk-run[data-tone=blocked] { --signal: #ff9a8d }
+.desk-run[data-tone=waiting] { --signal: #adcbef }
+.desk-status, .desk-progress, .desk-found, .desk-counts {
+  font-size: 13px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.desk-status { margin-bottom: 10px }
+.desk-status strong {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--signal);
+  font-weight: 600;
+}
+.desk-status strong::before {
+  content: '';
+  border-radius: 50%;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-inline: 3px 1px;
+  background: currentColor;
+  box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 11%, transparent);
+}
+.desk-run h2 { font-size: clamp(19px, 3cqi, 24px); text-wrap: pretty }
+.desk-advice p { margin-top: 6px; color: #d3d5da }
+.desk-advice .danger { color: #ffafa3 }
+.desk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 16px 0 22px;
+}
+.desk-actions a.deep-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 14px;
+  background: #ff985e;
+  color: #26160e;
+  font-weight: 600;
+  border-radius: 10px;
+  text-decoration: none;
+}
+.desk-actions a.deep-link:hover { background: #ffad7e }
+.desk-actions a.deep-link:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px }
+.desk-actions button { color: #d7d9de }
+.desk-actions button svg { color: var(--dim) }
+.desk-actions button:hover { color: var(--ink) }
+.desk-progress { display: flex; justify-content: space-between; gap: 8px }
+.desk-progress b { color: var(--ink); flex: none }
 .desk-run progress {
   display: block;
   width: 100%;
   height: 5px;
-  accent-color: var(--warm);
-  margin: 22px 0;
+  accent-color: var(--signal);
+  margin: 8px 0 22px;
   overflow: hidden;
   border-radius: 6px;
   border: 0;
   background: var(--line);
 }
 .desk-run progress::-webkit-progress-bar { background: var(--line) }
-.desk-run progress::-webkit-progress-value { background: var(--warm) }
-.desk-ledger { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 34%); gap: 24px; padding: 4px 0 24px }
+.desk-run progress::-webkit-progress-value { background: var(--signal); border-radius: inherit }
+.desk-run progress::-moz-progress-bar { background: var(--signal) }
+.desk-ledger {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 34%);
+  align-items: start;
+  gap: 24px;
+}
+.desk-plan:only-child { grid-column: 1 / -1 }
 .desk-plan { list-style: none; padding: 0; margin: 0 }
-.desk-plan li { display: flex; gap: 12px; color: var(--dim); padding-bottom: 15px; position: relative; line-height: 24px }
+.desk-plan li { display: flex; gap: 12px; color: var(--dim); padding-bottom: 12px; position: relative; line-height: 24px }
 .desk-plan li:last-child { padding-bottom: 0 }
 .desk-plan li:not(:last-child)::after {
   content: '';
@@ -66,12 +131,54 @@
   background: #ffffff0d;
   font-variant-numeric: tabular-nums;
 }
-.desk-plan .done span { background: #14332a; color: var(--green) }
-.desk-plan .current { color: var(--ink); font-weight: 600 }
+.desk-plan li > div { min-width: 0 }
+.desk-plan small { font-size: 12px; font-weight: 400; line-height: 1.4; margin-inline-start: 4px }
+.desk-plan .done span { background: #17362d; color: var(--green) }
+.desk-plan .current, .desk-plan .waiting { color: var(--ink); font-weight: 600 }
 .desk-plan .current span { color: #281709; background: var(--warm) }
-.desk-counts { color: var(--dim); font-size: 13px }
+.desk-plan :is(.current, .waiting) small { color: var(--signal) }
+.desk-plan .staged small { color: #ffd58c }
+.desk-plan :is(.staged, .waiting) > span { box-shadow: inset 0 0 0 1px #ffffff38 }
+.desk-counts { margin-top: -6px }
 .desk-counts > span { padding: 6px 0; border-bottom: 1px solid var(--line) }
 .desk-counts b { color: var(--ink); font-variant-numeric: tabular-nums }
+.desk-counts > small { display: block; font-size: 12px; margin-top: 8px }
+.desk-restart { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 12px }
+.desk-restart .primary { color: #e2e4e6; background: #ffffff09; box-shadow: inset 0 0 0 1px var(--line) }
+.desk-restart .primary:hover { background: #ffffff12 }
+.desk-history { margin-top: 30px }
+.desk-history h2 { font-size: 18px }
+.desk-history h2 + p { margin: 5px 0 14px; font-size: 13px }
+.desk-picker, .desk-filters:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+.desk-picker select, .desk-filters input { margin: 0; min-width: 0; min-height: 42px }
+.desk-picker select { background-color: var(--panel) }
+.desk-picker button { padding-inline: 15px }
+.desk-picker [aria-disabled=true] { opacity: .7; cursor: wait }
+.desk-filters { margin-top: 12px }
+.desk-filters label { margin: 0; display: flex; align-items: center; gap: 9px; position: relative; cursor: pointer }
+.desk-filters label:last-child { font-size: 13px; font-weight: 450; padding-inline: 4px }
+.desk-filters svg { position: absolute; left: 13px; pointer-events: none; color: var(--dim) }
+.desk-filters input[type=search] { padding-left: 38px }
+.desk-filters input[type=checkbox] { width: 17px; height: 17px; flex: none; min-height: 0; padding: 0; accent-color: var(--hot) }
+.desk-history .desk-found:not(:empty) { margin-top: 16px }
+.desk-results { display: grid; list-style: none; padding: 0; margin: 8px 0 0 }
+.desk-results li { min-width: 0; border-top: 1px solid var(--line) }
+.desk-results button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  padding: 12px 10px;
+  gap: 12px;
+  font-weight: 500;
+}
+.desk-results button > svg { color: var(--dim) }
+.desk-results button > strong { color: var(--warm); font-weight: 500; font-size: 13px }
+.desk-results small { display: block; margin-top: 3px; font-size: 12px; font-weight: 400 }
 .desk-symbol { color: var(--warm); padding: 13px; background: #ff9a6217; border-radius: 15px; display: grid }
 .desk-device p { flex: 1 1 230px; padding-inline: 5px; color: var(--ink) }
 .desk-servers { margin: 40px 0 }
@@ -86,6 +193,17 @@
 .desk-servers code { white-space: pre-wrap }
 @media (prefers-reduced-motion:no-preference) {
   .desk-run progress::-webkit-progress-value { transition: width 320ms ease-out }
+  .desk-run progress::-moz-progress-bar { transition: width 320ms ease-out }
+  .desk-actions a, .desk-results button > svg:last-child { transition: background .16s, transform .2s ease-out }
+  .desk-results button:hover > svg:last-child { transform: translateX(3px) }
+  .desk-plan .current > span { animation: desk-step 260ms ease-out }
+  @keyframes desk-step {
+    from { transform: scale(.85); opacity: .6 }
+    to { transform: scale(1); opacity: 1 }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #desk :is(.desk-current, .desk-history) :is(button,input,select) { transition: none }
 }
 @container desk (max-width: 590px) {
   .desk-shell { width: calc(100% - 28px); padding-top: 20px }
@@ -94,4 +212,25 @@
   .desk-device { align-items: start; flex-direction: column; gap: 18px }
   .desk-device p { flex: auto; padding: 0 }
   .desk-shell .primary { width: 100% }
+  .desk-shell .desk-run .desk-status { gap: 5px 12px }
+  .desk-shell .desk-counts > span { gap: 6px }
+  .desk-counts { margin-top: 0 }
+  .desk-history { margin-top: 22px }
+  .desk-picker, .desk-filters:not([hidden]) { grid-template-columns: minmax(0, 1fr); gap: 8px }
+  .desk-filters label:last-child { min-height: 40px }
+  .desk-results button { grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; padding-inline: 5px }
+  .desk-results button > svg:first-child { display: none }
+  .desk-results button > strong { grid-row: 2 }
+  .desk-results button > svg:last-child { grid-row: 1 / 3; grid-column: 2 }
+}
+@container desk (max-width: 440px) {
+  .desk-shell .desk-run .desk-status { align-items: start; flex-direction: column }
+  .desk-status strong { line-height: 1.5 }
+  .desk-actions { gap: 3px; margin: 14px 0 16px }
+  .desk-actions > * { flex: 1 1 auto }
+  .desk-actions a.deep-link { width: 100% }
+  .desk-actions button { padding-inline: 5px; font-size: 13px }
+  .desk-plan small { margin: 0; display: block }
+  .desk-plan li { gap: 9px; padding-bottom: 11px }
+  .desk-run progress { margin-bottom: 16px }
 }

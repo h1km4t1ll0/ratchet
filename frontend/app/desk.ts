@@ -4,10 +4,15 @@ import { errorMessage, required } from '../dom.js'
 import { tr } from '../i18n.js'
 import type { BackgroundTask, State } from '../types.js'
 import { mcpServers, mcpSetupHint } from '../ui.js'
-import { missionGoal, phaseTitles, shortGoal, usageTotals, validTaskStatus } from '../chat/mission.js'
-import { taskLabel } from '../chat/task-review.js'
-import { taskActive, workingPartner, savedPhase } from '../chat/tasks.js'
+import { missionGoal, shortGoal, validTaskStatus } from '../chat/mission.js'
+import { reviewBehind, sameReview } from '../chat/task-review.js'
+import { taskActive } from '../chat/tasks.js'
 import { parseCatalog } from '../chat/mcp.js'
+import { deskBudget } from './desk-budget.js'
+import { deskHistory, type OpenTarget } from './desk-history.js'
+import { deskPhases } from './desk-phases.js'
+import { confirmedReport } from './desk-receipts.js'
+import { deskStatus } from './desk-status.js'
 import type { Workspace, Action } from './workspace.js'
 
 function launch(computer = false) {
@@ -16,33 +21,135 @@ function launch(computer = false) {
 }
 
 function timeline(task: BackgroundTask) {
-  const titles = phaseTitles(task)
-  const partner = workingPartner(task)
-  const staged = savedPhase(task)
-  const phases = Array.from({ length: task.phases }, (_, i) => {
-    const n = i + 1
-    const done = n <= task.completed || n === staged
-    const active = !done && task.status === 'running' && (n === task.completed + 1 || n === partner)
-    return `<li class="${done ? 'done' : active ? 'current' : ''}" ${active ? 'aria-current="step"' : ''}>
-      <span>${done ? icon('check', 15) : n}</span><bdi>${h(titles?.[i] || tr('Phase') + ' ' + n)}</bdi></li>`
-  })
-  return `<section class="desk-run"><div class="desk-status">
-      <strong>${taskLabel(task, partner)}</strong>
-      <span>${h(tr('Phases completed'))} · ${task.completed} / ${task.phases}</span></div>
-    <h2><bdi>${h(shortGoal(missionGoal(task) || task.prompt))}</bdi></h2>
+  const { tone, label, next, updated } = deskStatus(task)
+  const budget = deskBudget(task)
+  const error = task.error ? tr(task.error) : ''
+  const review = task.reviewState && ['requested', 'checking', 'repairing', 'approved', 'rejected'].includes(task.reviewState)
+  const report = task.status === 'completed' ? tr('View result') : tr('Last report')
+  return `<section class="desk-run" data-tone="${tone}" data-run="${h(task.runId)}">
+    <div class="desk-status">
+      <strong role="status">${label}</strong>
+      <span>${updated}</span>
+    </div>
+    <h2><bdi>${h(shortGoal(missionGoal(task) || task.prompt.trim()))}</bdi></h2>
+    <div class="desk-advice">
+      ${next ? `<p>${h(next)}</p>` : ''}
+      ${error && error !== next ? `<p class="danger"><bdi>${h(error)}</bdi></p>` : ''}
+    </div>
+    <div class="desk-actions">
+      <a class="deep-link" data-desk-target="run" href="#/chats/${h(task.id)}">${icon('chat', 17)}${h(tr('Open chat'))}</a>
+      ${task.completed ? `<button type="button" data-desk-target="report">${icon('log', 16)}${h(report)}</button>` : ''}
+      ${review ? `<button type="button" data-desk-target="review">${icon('shield', 16)}${h(tr('Review details'))}</button>` : ''}
+    </div>
+    <div class="desk-progress"><span>${h(tr('Phases completed'))}</span><b>${task.completed} / ${task.phases}</b></div>
     <progress max="${task.phases}" value="${task.completed}" aria-label="${h(tr('Phases completed'))}"></progress>
-    <div class="desk-ledger"><ol class="desk-plan">${phases.join('')}</ol>
-    <div class="desk-counts">${usageTotals(task, true)}</div></div>
-    <a class="deep-link" href="#/chats/${h(task.id)}">${icon('chat', 17)}${h(tr('Open chat'))}${icon('right', 15)}</a>
+    <div class="desk-ledger">${deskPhases(task)}${budget}</div>
+    ${taskActive(task) ? '' : `<div class="desk-restart">${launch()}</div>`}
   </section>`
 }
 
 function missions(task: State['task']) {
-  if (!validTaskStatus(task ?? null)) return `<p>${h(tr('Task updates unavailable. Retrying…'))}</p>`
-  if (task) return timeline(task) + (taskActive(task) ? '' : launch())
+  if (!validTaskStatus(task ?? null)) return `<p role="status">${h(tr('Task updates unavailable. Retrying…'))}</p>`
+  if (task) return timeline(task)
   return `<div class="desk-empty"><span class="hex" aria-hidden="true" data-pose="found"></span>
     <h2>${h(tr('No active mission'))}</h2><p>${h(tr('Plan a task, assign work and review progress in chat.'))}</p>
     ${launch()}</div>`
+}
+
+// Keep the progress element, interactive controls and history filters in
+// place during polling. An update above a focused row must not move it.
+function paintCheckpoint(root: HTMLElement, area: HTMLElement, html: string) {
+  const focused = root.querySelector<HTMLElement>(':focus')
+  const anchor = focused ?? root.querySelector<HTMLElement>('.desk-history')
+  const top = anchor?.getBoundingClientRect().top
+  const scroll = root.scrollTop
+  const draft = document.createElement('template')
+  draft.innerHTML = html
+  const old = area.querySelector<HTMLElement>('.desk-run')
+  const next = draft.content.querySelector<HTMLElement>('.desk-run')
+  if (old && next && old.dataset.run === next.dataset.run) {
+    old.dataset.tone = next.dataset.tone
+    const children = [...next.children]
+    for (const [i, child] of children.entries()) {
+      const current = old.children[i]
+      if (!current) old.append(child)
+      else if (current instanceof HTMLProgressElement && child instanceof HTMLProgressElement) {
+        current.max = child.max
+        current.value = child.value
+      } else if (!current.isEqualNode(child)) current.replaceWith(child)
+    }
+    while (old.children.length > children.length) old.lastElementChild!.remove()
+    if (focused && !focused.isConnected && focused.dataset.deskTarget) {
+      const replacement = [...old.querySelectorAll<HTMLElement>('[data-desk-target]')]
+        .find(item => item.dataset.deskTarget === focused.dataset.deskTarget)
+      replacement?.focus({ preventScroll: true })
+    }
+  } else area.replaceChildren(draft.content)
+  const target = focused ? root.querySelector<HTMLElement>(':focus') : anchor
+  if (target?.isConnected && top != null && (focused || top <= root.getBoundingClientRect().top))
+    root.scrollTop += target.getBoundingClientRect().top - top
+  else root.scrollTop = scroll
+}
+
+function supervise(app: Workspace, root: HTMLElement, content: HTMLElement, current: () => boolean) {
+  const { state, user } = app
+  const area = document.createElement('div')
+  area.className = 'desk-current'
+  content.append(area)
+  let previous = ''
+  let shown: State['task']
+  const update = () => {
+    if (!current()) return
+    const task = state.task
+    if (shown && task && shown.id === task.id && shown.runId === task.runId &&
+        (task.updated < shown.updated || task.completed < shown.completed || reviewBehind(task, shown))) return
+    const html = missions(task)
+    if (previous !== html) paintCheckpoint(root, area, previous = html)
+    // The poller may update the same object in place between clicks.
+    shown = task && validTaskStatus(task) ? { ...task } : null
+  }
+  update()
+  root.addEventListener('checkpoint', update)
+
+  let navigation = 0
+  const open: OpenTarget = async (id, resolve, missing) => {
+    if (!current() || root.closest('[inert]')) return
+    if (app.pending) return app.notice(tr('Finish the current task first'))
+    const request = ++navigation
+    try {
+      await app.render('chat', true, id)
+      if (request !== navigation || app.user !== user || user.role !== 'admin' || app.pending ||
+          app.page !== 'chat' || app.chatId !== id || location.hash !== '#/chats/' + id) return
+      const target = resolve()
+      if (!target) return app.notice(missing)
+      target.tabIndex = -1
+      target.focus({ preventScroll: true })
+      target.scrollIntoView({ block: 'start' })
+    } catch (e) {
+      if (current() && request === navigation) app.notice(errorMessage(e))
+    }
+  }
+  area.onclick = event => {
+    const link = (event.target as Element).closest<HTMLElement>('[data-desk-target]')
+    if (!link || !area.contains(link) || (link instanceof HTMLAnchorElement &&
+        (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey))) return
+    event.preventDefault()
+    const task = shown
+    if (!task || !current() || task.id !== state.task?.id || task.runId !== state.task.runId) return
+    const target = link.dataset.deskTarget
+    void open(task.id, () => {
+      const fresh = app.state.task
+      const card = document.querySelector<HTMLElement>('#feed .task-card')
+      if (!fresh || !validTaskStatus(fresh) || fresh.id !== task.id || fresh.runId !== task.runId ||
+          fresh.phases !== task.phases || fresh.prompt !== task.prompt || fresh.completed < task.completed ||
+          card?.dataset.run !== task.runId) return null
+      if (target === 'review') return sameReview(fresh, task) ? card.querySelector<HTMLElement>('.task-review') : null
+      if (target !== 'report') return card
+      if (!confirmedReport(fresh, app.messages, task.completed)) return null
+      return document.querySelector<HTMLElement>(`#feed .msg[data-task-report="${task.completed}"]`)
+    }, target === 'report' ? tr('Report no longer available in this chat.') : tr('Background task changed.'))
+  }
+  deskHistory(app, content, current, open)
 }
 
 function devices(s: State) {
@@ -78,14 +185,10 @@ export function desk(app: Workspace, action: Action) {
   const root = required('#desk')
   const content = required('.desk-content', root)
   const current = () => root.isConnected && app.state === state && app.page === page && app.user === user && user.role === 'admin'
-  let previous = ''
-  const update = () => {
-    if (!current()) return
-    const next = computer ? devices(state) : missions(state.task)
-    if (previous !== next) content.innerHTML = previous = next
+  if (current()) {
+    if (computer) content.innerHTML = devices(state)
+    else supervise(app, root, content, current)
   }
-  update()
-  if (!computer) root.addEventListener('checkpoint', update)
   root.onclick = async event => {
     const button = (event.target as Element).closest<HTMLButtonElement>('[data-launch],[data-catalog]')
     if (!button || button.disabled || !current()) return
