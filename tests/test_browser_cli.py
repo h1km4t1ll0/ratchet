@@ -16,6 +16,8 @@ import unittest
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+from computer_cli_events import Timeline
 SITE = "https://fixture.test"
 PAGE = {"url": SITE + "/guide/page", "top": 417}
 PIN = "1.1.1.1"
@@ -23,13 +25,11 @@ BUNDLE = ("browser.mjs", "browser-agent.mjs", "browser-network.mjs")
 PROFILE_BUNDLE = ("browser-profile.mjs", "browser-capsule.mjs")
 PROFILE = ("browser", SITE, "--profile", "work")
 SAVE = ("/save-exit", "/confirm save-exit")
+GRANT = "a" * 24
+LOCAL = {"grant": "", "until": 0}
 PASSPHRASE = "synthetic local phrase"
 KEY = b"k" * 32
 SEALED = base64.b64encode(b"opaque fixture bytes" * 3).decode()
-
-
-def pipe(*records):
-    return io.StringIO("".join(json.dumps(record) + "\n" for record in records))
 
 
 def writes(process):
@@ -62,7 +62,10 @@ class BrowserCLI(unittest.TestCase):
                endpoint="unix:///run/docker.sock", docker_env=None):
         # Strings are keystrokes, dictionaries are broker requests. After the
         # scripted events, select the broker's EOF to terminate the pairing.
-        terminal = io.StringIO("".join(e + "\n" for e in events if isinstance(e, str)))
+        broker = self.broker = Mock()
+        adapter = self.adapter = Mock()
+        timeline = Timeline(events, broker, adapter)
+        terminal = timeline.terminal
         output = io.StringIO()
         errors = io.StringIO()
         terminal.isatty = lambda: tty[0]
@@ -70,7 +73,6 @@ class BrowserCLI(unittest.TestCase):
         errors.isatty = lambda: tty[2]
         self.prompt = Mock(side_effect=passwords)
         self.derive = Mock(return_value=KEY)
-        adapter = self.adapter = Mock()
         def response_lines():
             yield greeting + "\n"
             for reply in replies:
@@ -79,16 +81,6 @@ class BrowserCLI(unittest.TestCase):
         adapter.stdout.read.return_value = ""
         adapter.poll.return_value = None
         adapter.wait.return_value = exit_code
-        broker = self.broker = Mock()
-        broker.stdout = pipe({"ping": True}, *(e for e in events if isinstance(e, dict)))
-        # Simultaneous input must give the terminal priority over agent actions.
-        ready = []
-        for event in events:
-            if isinstance(event, KeyboardInterrupt):
-                ready.append(event)
-            else:
-                ready.append(([terminal, broker.stdout] if isinstance(event, str) else [broker.stdout], [], []))
-        ready.append(([broker.stdout], [], []))
         self.lookup = Mock(return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443)) for ip in dns])
         self.install = Mock()
         self.launch = Mock(side_effect=[adapter, broker])
@@ -97,9 +89,8 @@ class BrowserCLI(unittest.TestCase):
         self.view.return_value.url = "http://127.0.0.1:1234/#private-view"
         env = {"HOME": str(self.home), "RATCHET_TENANT": tenant, **(docker_env or {})}
         self.context = Mock(return_value=endpoint + "\n")
-        # /resume releases at 1000 ms. Profile review and confirmation take
-        # two clock reads before release at 1200 ms.
-        clock = range(1_000_000_000, 10_000_000_000, 100_000_000)
+        # A numeric event simulates idle time without a ping.
+        clock = timeline.clock if "--profile" in args else range(1_000_000_000, 10_000_000_000, 100_000_000)
         before = Path.cwd()
         exit_message = None
         try:
@@ -107,11 +98,12 @@ class BrowserCLI(unittest.TestCase):
                     patch.object(sys, "stderr", errors), patch("getpass.getpass", self.prompt), \
                     patch("hashlib.scrypt", self.derive, create=True), \
                     patch("threading.Thread"), patch("time.time_ns", side_effect=clock), \
+                    patch("secrets.token_hex", return_value=GRANT), \
                     patch.object(sys, "path", sys.path.copy()), patch.object(sys, "stdin", terminal), \
                     patch.object(sys, "stdout", output), patch.object(sys, "argv", [str(self.script), *args]), \
                     patch("socket.getaddrinfo", self.lookup), patch("subprocess.run", self.install), \
                     patch("subprocess.check_output", self.context), \
-                    patch("subprocess.Popen", self.launch), patch("select.select", side_effect=ready):
+                    patch("subprocess.Popen", self.launch), patch("select.select", side_effect=timeline.ready):
                 for name in ("browser_origin", "browser_control", "browser_checkpoint",
                              "browser_session", "browser_vault"):
                     sys.modules.pop(name, None)
@@ -270,7 +262,7 @@ class BrowserCLI(unittest.TestCase):
         self.assertEqual(self.check_pair("bridge"), [SITE, PIN, "--profile"])
         self.assertEqual(self.launch.call_args_list[0].kwargs["stderr"], subprocess.DEVNULL)
         self.assertEqual(self.prompt.call_count, 2)
-        self.assertEqual(writes(self.broker), ["ok"])
+        self.assertEqual(json.loads(writes(self.broker)[0]), LOCAL)
         start, end = map(json.loads, writes(self.adapter))
         self.assertRegex(start["scope"], r"^[0-9a-f]{64}$")
         self.assertEqual(start, {"profile": "start", "sealed": "", "scope": start["scope"],
@@ -309,7 +301,7 @@ class BrowserCLI(unittest.TestCase):
     def test_profile_watch_and_share_are_separate_grants(self):
         out = self.invoke(*PROFILE, "--watch", events=[
             {"input": "inspect"}, "/share", {"input": "/confirm share"}, "/confirm share",
-            {"input": "inspect", "id": "1201", "expires": 4201, "profile": "save-exit"},
+            1201, {"input": "inspect", "id": "1201", "expires": 4201, "profile": "save-exit", "grant": GRANT},
             "/takeover", {"input": "inspect"}, "/save-exit",
         ], replies=[{"text": "Snapshot s1 · approved", "sealed": SEALED}, {"text": "Snapshot s2 · local only"}],
             status="disconnected without saving")
@@ -324,9 +316,26 @@ class BrowserCLI(unittest.TestCase):
         self.assertEqual([json.loads(r) for r in writes(self.broker)[1:]], [
             {"text": "@handoff"}, {"text": "@handoff"}, {"text": "Snapshot s1 · approved"}, {"text": "@handoff"},
         ])
-        self.assertEqual([json.loads(r) for r in writes(self.adapter)[1:]],
-                         [{"input": "inspect", "snapshot": ""}] * 2)
+        self.assertEqual(viewer.set_local.call_args_list[1].args, (False, 301000))
+        self.assertEqual([json.loads(r) for r in writes(self.adapter)[1:]], [
+            {"profile": "grant", "grant": GRANT, "started": 1000, "until": 301000},
+            {"input": "inspect", "snapshot": "", "grant": GRANT, "expires": 4201},
+            {"profile": "revoke", "grant": GRANT}, {"input": "inspect", "snapshot": ""},
+        ])
         self.assertFalse(list(self.vault.glob("*.vault")))
+
+    def test_idle_deadline_and_takeover_while_waiting_for_a_private_reply(self):
+        ping = {"ping": True}
+        step = {"input": "inspect", "id": "1201", "expires": 4201, "grant": GRANT}
+        for action, count in (([step, ("/takeover", "adapter")], 4), ([step, ("/takeover", "broker")], 3),
+                              ([step, ("/takeover", "before-send")], 3), ([61000, step], 3)):
+            out = self.invoke(*PROFILE, events=["/share 1", "/confirm share", 1201, ping, *action, ping],
+                              replies=[{"text": "Snapshot s1 · signed-in sample"}], status="disconnected without saving")
+            self.assertEqual([json.loads(r) for r in writes(self.broker)],
+                             [LOCAL, {"grant": GRANT, "until": 61000}, {"text": "@handoff"}, LOCAL])
+            self.assertEqual(json.loads(writes(self.adapter)[-1]), {"profile": "revoke", "grant": GRANT})
+            self.assertEqual(len(writes(self.adapter)), count)
+            self.assertNotIn("signed-in sample", out)
 
     def test_profile_rejects_bad_options_and_redirected_streams_before_contact(self):
         for args in (("--profile", "work"), (SITE, "--profile"), (SITE, "--forget-profile"),
@@ -380,10 +389,11 @@ class BrowserCLI(unittest.TestCase):
             lock.unlink()
             yield {"text": "Snapshot s1 · signed-in sample"}
         self.invoke(*PROFILE, events=[
-            "/share", "/confirm share", {"input": "inspect", "id": "1201", "expires": 4201},
+            "/share", "/confirm share", 1201, {"input": "inspect", "id": "1201", "expires": 4201, "grant": GRANT},
         ], replies=changed(), status="No save confirmed")
-        self.assertEqual(len(writes(self.adapter)), 2)
-        self.assertEqual(writes(self.broker), ["ok"])
+        self.assertEqual(len(writes(self.adapter)), 4)
+        self.assertEqual(json.loads(writes(self.adapter)[-1]), {"profile": "revoke", "grant": GRANT})
+        self.assertEqual(json.loads(writes(self.broker)[0]), LOCAL)
 
     def test_busy_profile_cannot_be_started_or_deleted(self):
         self.invoke(*PROFILE, events=SAVE, replies=[{"sealed": SEALED}])
@@ -422,7 +432,7 @@ class BrowserCLI(unittest.TestCase):
         for reply, code in (({"sealed": "invalid"}, 0), ({"sealed": replacement}, 1)):
             with self.subTest(code=code):
                 self.invoke(*PROFILE, events=SAVE, replies=[reply], exit_code=code, status="No save confirmed")
-                self.assertEqual(writes(self.broker), ["ok"])
+                self.assertEqual(json.loads(writes(self.broker)[0]), LOCAL)
                 self.assertEqual(path.read_bytes(), record)
 
     def test_bad_arguments_and_redirected_review_fail_before_contact(self):

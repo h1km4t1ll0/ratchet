@@ -17,37 +17,93 @@ fn exchange(raw:&str)->Res<String>{
     Ok(reply)
 }
 
+// A profile is absent from device discovery while the terminal owns it.
+// Each release gets a different selector, so approval of a pre-takeover
+// task can never authorize the new grant, even in the same process.
+#[unconfined]
+fn profile_status()->Res<(String,u64)>{
+    let reply=exchange("{\"ping\":true}")?;
+    let fields=json::parse(&reply)?;
+    let grant=fields.field("grant")?;
+    let until=fields.get("until")?.number()?;
+    let now=now_ms();
+    if grant.is_empty() && until==0 {return Ok((String::new(),0));}
+    if grant.len()!=24 || !grant.bytes().all(|c|c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) ||
+        until>now+300000 {return Err("Invalid browser profile grant.".to_string());}
+    if until<=now {return Ok((String::new(),0));}
+    Ok((grant.to_string(),until))
+}
+
 #[unconfined]
 pub fn bridge(kind:&str,label:&str)->Res<()>{
     if !matches!(kind,"browser"|"mac") || label.len()>256 {return Err("Expected browser or mac".to_string());}
     let _guard=store::lock_named(&format!("bridge-{kind}"))?;
-    let token=format!("{kind}-{}",now_ms());
+    let result=serve(kind,label);
+    // Drop discovery on pipe errors as well as a clean disconnect. Keep
+    // the bridge lock until no old status can race a replacement.
+    let _=fs::remove_file(path(kind,"status"));
+    let _=fs::remove_file(path(kind,"request"));
+    let _=fs::remove_file(path(kind,"result"));
+    result
+}
+
+#[unconfined]
+fn serve(kind:&str,label:&str)->Res<()>{
+    let profile=kind=="browser" && label.starts_with("Chromium profile · ");
+    let mut token=format!("{kind}-{}",now_ms());
+    let mut grant=String::new();
+    let mut until=0;
     let req=path(kind,"request");
     let status=path(kind,"status");
     let _=fs::remove_file(&req);
+    let _=fs::remove_file(&status);
+    let _=fs::remove_file(path(kind,"result"));
     let mut ping=0;
     loop{
         let now=now_ms();
         if now>=ping{
-            let reply=exchange("{\"ping\":true}")?;
-            if reply.trim()!="ok"{break;}
-            store::save(&status,&format!("{{\"device\":{},\"label\":{},\"time\":{now}}}",q(&token),q(label)))?;
+            if profile {
+                let next=profile_status()?;
+                grant=next.0;
+                until=next.1;
+                token=format!("browser-{grant}");
+            } else if exchange("{\"ping\":true}")?.trim()!="ok" {break;}
+            if profile && grant.is_empty() {
+                let _=fs::remove_file(&status);
+            } else {
+                let limit=if profile {format!(",\"until\":{until}")}else{String::new()};
+                store::save(&status,&format!("{{\"device\":{},\"label\":{},\"time\":{now}{limit}}}",q(&token),q(label)))?;
+            }
             ping=now+1200;
         }
         let raw=store::optional(&req,16384)?;
         if !raw.is_empty(){
             let v=json::parse(&raw)?;
             let _=fs::remove_file(&req);
-            if v.field("device")?==token && v.get("expires")?.number()?>now {
-                let reply=exchange(&raw)?;
+            let expiry=v.get("expires")?.number()?;
+            let device=v.field("device")?;
+            let valid=device==token && expiry>now_ms() && (!profile || now_ms()<until);
+            let mut output="@handoff".to_string();
+            if valid {
+                let request=if profile {
+                    format!("{{\"id\":{},\"input\":{},\"snapshot\":{},\"expires\":{expiry},\"grant\":{}}}",
+                        q(v.field("id")?),q(v.field("input")?),q(v.field("snapshot")?),q(&grant))
+                }else{raw.clone()};
+                let reply=exchange(&request)?;
                 let answer=json::parse(&reply)?;
                 let text=answer.field("text")?;
-                store::save(&path(kind,"result"),&format!("{{\"id\":{},\"text\":{}}}",q(v.field("id")?),q(text)))?;
+                if !profile || (profile_status()?==(grant.clone(),until) && expiry>now_ms() && until>now_ms()) {
+                    output=text.to_string();
+                }
+                if profile {ping=0;}
+            }
+            if valid || profile {
+                let result=format!("{{\"id\":{},\"device\":{},\"text\":{}}}",q(v.field("id")?),q(device),q(&output));
+                store::save(&path(kind,"result"),&result)?;
             }
         }
         std::thread::sleep(std::time::Duration::from_millis(150));
     }
-    let _=fs::remove_file(&status);
     Ok(())
 }
 
@@ -57,7 +113,16 @@ pub fn devices()->Res<String>{
     if scope::admin(){
         for kind in ["mac","browser"] {
             let text=store::optional(&path(kind,"status"),2048)?;
-            if !text.is_empty() && json::parse(&text)?.get("time")?.number()?+4500>now_ms(){out.push(text);}
+            if text.is_empty(){continue;}
+            let row=json::parse(&text)?;
+            let stamp=row.get("time")?.number()?;
+            let now=now_ms();
+            if now<stamp || now-stamp>=4500 {continue;}
+            if row.field("label")?.starts_with("Chromium profile · ") {
+                let Ok(until)=row.get("until").and_then(|v|v.number()) else {continue;};
+                if until<=now || until>now+300000 {continue;}
+            }
+            out.push(text);
         }
     }
     Ok(format!("[{}]",out.join(",")))
@@ -122,26 +187,34 @@ pub fn act(device:&str,command:&str,screen:&str)->Res<String>{
     let result=path(kind,"result");
     let _=fs::remove_file(&result);
     store::save(&req,&format!("{{\"id\":\"{id}\",\"device\":{},\"expires\":{},\"input\":{},\"snapshot\":{}}}",q(device),id+3000,q(command),q(snapshot)))?;
-    let answer=wait(&result,&id.to_string());
+    let answer=wait(&result,id,device,label.starts_with("Chromium profile · "));
     let _=fs::remove_file(&req);
     let _=fs::remove_file(&result);
     answer
 }
 
 #[unconfined]
-fn wait(file:&str,id:&str)->Res<String>{
+fn wait(file:&str,issued:u64,device:&str,profile:bool)->Res<String>{
+    let id=issued.to_string();
+    let stopped="Profile request stopped or timed out. An action already started may finish. Check /status and inspect again. If local, review /share and reselect the device.";
     for _ in 0..200 {
         relay::cancelled()?;
+        if profile && (now_ms()<issued || now_ms()>=issued+3000) {return Err(stopped.to_string());}
         let data=store::optional(file,65536)?;
         if !data.is_empty(){
             let item=json::parse(&data)?;
-            if item.field("id")?==id {
+            if item.field("id")?==id && item.field("device")?==device {
                 let text=item.field("text")?;
                 if text=="@handoff" {
+                    if profile {return Err(stopped.to_string());}
                     return Err("Hex stopped. Chromium is open for local control. Use /resume in the adapter terminal to enable new requests, or Ctrl+C to disconnect.".to_string());
                 }
                 if text=="@handoff-offline" {
                     return Err("Hex stopped. Local control requires a terminal. Disconnect the adapter and run it interactively.".to_string());
+                }
+                if profile {
+                    target(device)?;
+                    if now_ms()<issued || now_ms()>=issued+3000 {return Err(stopped.to_string());}
                 }
                 return Ok(text.to_string());
             }
