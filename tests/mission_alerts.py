@@ -87,6 +87,10 @@ class Alerts(Soak):
                                     "I like astronomy.", "Думаю купить Toyota Camry"]):
             self.api("chat", id="alert" + str(idx), input=text, radarOwner=owner)
         require(len(radar()["items"]) == 5, "Unexpected watches")
+        # A retry changes only the search phrase. Its result must retain
+        # the original watch's private title rule and evidence.
+        eclipse = next(i for i in radar()["items"] if i["query"] == "solar eclipse diagrams explained")
+        edit("preference", item=eclipse["id"], preference=dict(mode="boost", term="guide"))
         model_calls = len(self.peer.arrivals)
         self.wait_for("three private results", lambda: len(posts()) == 3, timeout=90)
         self.wait_for("all checks complete", lambda: all(i["checked"] for i in radar()["items"]), timeout=60)
@@ -114,6 +118,16 @@ class Alerts(Soak):
         entry, = logs[expected[0]]
         require(entry["candidates"] == 7 and entry["matches"] == 2 and entry["matchedQuery"] == "solar eclipse"
                 and entry["site"] == "example.org" and entry["route"] == "web", "Inaccurate search history")
+        require(entry["query"] == expected[0] and entry["title"] == first["title"]
+                and entry["reason"] == first["reason"] and "title rule raised" in first["reason"]
+                and "guide" not in first["reason"].lower(), "Retry lost the rule or exposed its term")
+        require(entry["ranking"] == dict(semantic=0, pairwise=0, context=0, explore=0, pairs=0, votes=0),
+                "Invented a learned adjustment on a protected retry")
+        require(all(("ranking" in check) == (check["matches"] > 0) for log in logs.values() for check in log),
+                "Missing winner receipt or attributed scores to an empty search")
+        require('"ranking"' not in json.dumps([radar(), cards])
+                and all("pairwise" not in p and "rankRatings" not in p for p in self.peer.prompts),
+                "Ranking details disclosed outside the private journal")
         require(logs["toyota camry"][0]["matches"] == 0, "Empty attempt missing")
         hidden, = logs["birdwatching"]
         require(hidden["candidates"] == hidden["hidden"] == 2 and hidden["matches"] == 0
@@ -127,9 +141,14 @@ class Alerts(Soak):
         require(checked.pop("preference") == rule and checked["nextRun"] > checked["checked"],
                 "Missing rule or instant check did not advance")
         edit("preference", item=birds["id"], preference=None)
+        settings = radar()
+        disabled = edit("rankRatings", enabled=False)
+        require(disabled["rankRatings"] is False and disabled["items"] == settings["items"]
+                and disabled["instant"] and disabled["scout"], "Opt-out changed existing grants or topic rules")
         self.kill()
         self.launch()
         require(posts() == cards and radar()["instant"], "Restart changed attribution or delivery")
+        require(radar()["rankRatings"] is False, "Restart restored rating-based ranking")
         require(journal() == logs, "Restart lost search history")
         cleared = next(item for item in radar()["items"] if item["id"] == birds["id"])
         require(cleared == checked and len(self.peer.searches) == len(expected) and len(self.peer.arrivals) == model_calls,

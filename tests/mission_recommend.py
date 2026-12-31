@@ -2,6 +2,7 @@
 import json
 import os
 import time
+from uuid import uuid4
 
 from mission_radar import Feed
 from mission_soak import Soak, main, post, require
@@ -29,6 +30,9 @@ class Recommendations(Feed):
         # The primary candidates use the real votes and scheduler on every pass.
         hits = [story(101, "Photography film lighting", 100), story(201, "Gardening celebrity trends", 100),
                 story(301, "Sailing offshore tactics", 100)]
+        if self.server.round == 1:
+            # Recency would break this tie against the more specific title.
+            hits += [story(100, "Photography highlights", 100, 30)]
         if self.server.round == 2:
             hits += [
                 story(102, "Photography film at sunrise", 20), story(103, "Photography portraits", 88),
@@ -36,6 +40,9 @@ class Recommendations(Feed):
                 story(104, "Photography film tutorials", 500, 172801),
                 story(105, "Photography film lighting", 500),  # different URL, already rated title
                 story(106, "Photography film tutorial", 4),
+                # Only a shared concept links "darkroom" to the earlier
+                # photography vote. The generic story leads on points.
+                story(401, "Cinema highlights", 40), story(402, "Cinema darkroom techniques", 36),
                 # Opposite rules on the same word must each reverse a 20-point
                 # score gap. A substring match would affect both candidates.
                 story(601, "Knitting woolen socks", 100), story(602, "Knitting with WOOL: a guide", 20),
@@ -123,19 +130,41 @@ class Recommend(Soak):
             require(card["url"].endswith("?id=" + str(key)), f"Unexpected {topic} result: {card['title']}")
             return card["reason"]
 
-        edit("radar", "enable")
+        def rankings(cards):
+            profile = self.api("radar", action="brain", expected=owner)
+            require(profile["rankRatings"] is True, "Lost the rating setting after restart")
+            bounds = dict(semantic=(0, 6), pairwise=(-12, 12), context=(-6, 6),
+                          explore=(0, 4), pairs=(0, 225), votes=(0, 30))
+            receipts = {}
+            for item in profile["items"]:
+                topic = item["query"]
+                card = cards[topic]
+                latest = item["activity"][0]
+                require(latest["title"] == card["title"] and latest["reason"] == card["reason"],
+                        f"Attributed another result's ranking to {topic}")
+                ranking = latest["ranking"]
+                require(ranking.keys() == bounds.keys() and all(
+                    type(ranking[k]) is int and lo <= ranking[k] <= hi for k, (lo, hi) in bounds.items()),
+                    f"Unbounded scores or private training data in {topic} activity")
+                receipts[topic] = ranking
+            return receipts
+
+        require(edit("radar", "enable")["rankRatings"] is True, "Ratings did not default on")
         edit("inbox", "passive", enabled=True)
         watch(["photography", "gardening", "sailing"])
         self.wait_for("three cold-start matches", lambda: len(inbox()) == 3, timeout=60)
         first = inbox()
         require("ratings" not in expect(first, "photography", 101), "Invented a preference at cold start")
         expect(first, "gardening", 201)
+        cold = rankings(first)
+        require(cold["photography"] == dict(semantic=6, pairwise=0, context=0, explore=0, pairs=0, votes=0),
+                "Cold start lost title evidence or invented a vote")
         exposed = first["sailing"]
         self.api("inbox", action="expose", expected=owner, id=exposed["id"])
         self.peer.exposure = {key: exposed[key] for key in ("query", "site", "title")}
         vote(first["photography"], 1)
         vote(first["gardening"], -1)
-        watch(["astronomy", "geology", "stargazing", "drawing", "design", "chalk", "craft", "sculpture"])
+        watch(["astronomy", "geology", "stargazing", "drawing", "design", "chalk", "craft", "sculpture", "cinema"])
         rules = {"knitting": "boost", "weaving": "lower", "crochet": "lower"}
         watch(rules)
         ids = {item["query"]: item["id"] for item in read("radar")["items"]}
@@ -146,7 +175,7 @@ class Recommend(Soak):
         self.kill()
         self.peer.round = 2
         self.launch()
-        self.wait_for("personalized matches", lambda: len(inbox()) == 11 + len(rules), timeout=60)
+        self.wait_for("personalized matches", lambda: len(inbox()) == 12 + len(rules), timeout=60)
         second = inbox()
         require(len(self.peer.history) == 2 and all(0 <= row["age"] < 300 for row in self.peer.history),
                 "Missing vote timestamps or trained on a mere exposure")
@@ -157,6 +186,14 @@ class Recommend(Soak):
         expect(second, "astronomy", 410)
         expect(second, "geology", 421)
         expect(second, "stargazing", 412)
+        learned = rankings(second)
+        ranked = learned["photography"]
+        require(ranked["votes"] == 2 and ranked["pairs"] == 1 and ranked["pairwise"] > 0
+                and ranked["context"] > 0 and ranked["explore"] == 0, "Missing learned preference")
+        transfer = expect(second, "cinema", 402)
+        require("rated useful" in transfer and "film" not in transfer and "photography" not in transfer.lower()
+                and learned["cinema"]["context"] > 0 and learned["cinema"]["semantic"] == 0,
+                "Cross-chat transfer failed or exposed the training example")
         print("PASS  inbox feedback, negative evidence, decayed and legacy votes, cross-topic attribution")
         expect(second, "drawing", 520)
         expect(second, "design", 511)
@@ -171,6 +208,8 @@ class Recommend(Soak):
                 "Missing rule attribution or lower vetoed the only eligible result")
         require("wool" not in (raised + lowered).lower() and all("preference" not in card for card in second.values()),
                 "Private rule copied to a recommendation")
+        require(all(not any(learned[topic].values()) for topic in ("knitting", "crochet")),
+                "Learned ranking interfered with a protected title")
         print("PASS  per-topic title rules, whole words, freshness and private explanations across restart")
 
         # Opposite fresh votes on film now cancel. A new angle can win
@@ -180,8 +219,29 @@ class Recommend(Soak):
         self.peer.round = 3
         self.launch()
         self.wait_for("exploratory match", lambda: "photography" in inbox(), timeout=60)
-        reason = expect(inbox(), "photography", 108)
+        third = inbox()
+        reason = expect(third, "photography", 108)
         require("New angle" in reason and "“portraits”" in reason, "Unexplained exploration")
+        explored = rankings(third)["photography"]
+        require(explored["votes"] == 3 and explored["pairs"] == 2 and explored["explore"] > 0,
+                "Exploration missing from the delivered result's private receipt")
+        before, messages = read("radar"), read("inbox")
+        require('"ranking"' not in json.dumps([before, messages])
+                and all("pairwise" not in p and "rankRatings" not in p for p in self.peer.prompts),
+                "Brain ranking reached polling, inbox or model context")
+        changed = edit("radar", "rankRatings", enabled=False)
+        require(changed["rankRatings"] is False and changed["revision"] != before["revision"]
+                and changed["items"] == before["items"] and not changed["scout"] and not changed["instant"],
+                "Disabling ratings changed title rules, evidence or search permissions")
+        brain = self.api("radar", action="brain", expected=owner)
+        require(brain["rankRatings"] is False and read("radar")["rankRatings"] is False
+                and read("inbox") == messages and messages["passive"], "Opt-out changed messages or silence consent")
+        reply = self.api("inbox", action="reply", expected=owner, id=third["cinema"]["id"],
+                         input="less like this", nonce=str(uuid4()), revision=messages["revision"])
+        rated = next(card for card in reply["messages"] if card["id"] == third["cinema"]["id"])
+        require(rated["vote"] == -1 and "turned off" in rated["replies"][-1]["answer"],
+                "A private reply promised to rank by disabled feedback")
+        print("PASS  cold-start relevance, learned concept transfer, private receipts and independent opt-out")
         require(len(self.peer.arrivals) == calls and not self.peer.searches, "A private preference left the engine")
         require(self.peer.reads and all(row == ("/radar", None, None, "0") for row in self.peer.reads),
                 "The common feed received private data")

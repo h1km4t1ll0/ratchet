@@ -86,15 +86,22 @@ fn local(message: &Value, profile: &Value, input: &str) -> Res<(String,String)> 
     let topic = message.field("query")?;
     let budget = if message.field("site")? == "auto.drom.ru" { budget::revise(topic,input) } else { None };
     let russian = input.chars().any(|c| matches!(c,'а'..='я' | 'А'..='Я' | 'ё' | 'Ё'));
+    let useful = matches!(intent, "more like this" | "useful" | "more" | "полезно" | "больше такого" |
+        "еще такое" | "ещё такое" | "нравится");
+    let less = matches!(intent, "less like this" | "not useful" | "not for me" | "less" | "не моё" |
+        "не мое" | "неинтересно" | "меньше такого" | "не нравится");
     let mut extra = String::new();
-    let answer = if matches!(intent, "more like this" | "useful" | "more" | "полезно" | "больше такого" | "еще такое" | "ещё такое" | "нравится") {
-        extra = ",\"vote\":1".to_string();
-        if russian { "Учту оценку. Похожие варианты получат больший вес.".to_string() }
-        else { "I’ll rank similar matches higher.".to_string() }
-    } else if matches!(intent,"less like this" | "not useful" | "not for me" | "less" | "не моё" | "не мое" | "неинтересно" | "меньше такого" | "не нравится") {
-        extra = ",\"vote\":-1".to_string();
-        if russian { "Буду реже предлагать похожие варианты.".to_string() }
-        else { "I’ll rank similar matches lower.".to_string() }
+    let answer = if useful || less {
+        extra = if useful { ",\"vote\":1".to_string() } else { ",\"vote\":-1".to_string() };
+        let disabled = matches!(profile.get("rankRatings"), Ok(Value::Scalar(s)) if s == "false");
+        match (disabled, russian, useful) {
+            (true, true, _) => "Оценка сохранена. Оценки не влияют на порядок рекомендаций.",
+            (true, false, _) => "Rating saved. You’ve turned off ranking by ratings.",
+            (_, true, true) => "Учту оценку. Похожие варианты получат больший вес.",
+            (_, false, true) => "I’ll rank similar matches higher.",
+            (_, true, false) => "Буду реже предлагать похожие варианты.",
+            (_, false, false) => "I’ll rank similar matches lower.",
+        }.to_string()
     } else if matches!(intent,"what do you know about me" | "my interests" | "my topics" |
         "мои интересы" | "что ты обо мне знаешь" | "что ты знаешь обо мне" | "что ты помнишь обо мне" | "мои темы") {
         let list = topics(profile,message,false)?.join(" · ");
