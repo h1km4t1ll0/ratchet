@@ -26,7 +26,7 @@ pub struct Impact {
 pub fn fit(enabled: bool, query: &str, mut examples: Vec<learning::Example>) -> Context {
     if !enabled { examples.clear(); }
     let vocabulary = learning::vocabulary::fit(enabled, query, &examples);
-    let local = learning::local::fit(query, &examples);
+    let local = learning::local::fit(enabled, query, &examples);
     for row in &mut examples {
         vocabulary.extend(&row.families, &mut row.keys);
         if row.topic == query && matches!(row.age, Some(age) if age < 15 * 86400) {

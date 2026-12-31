@@ -30,7 +30,7 @@ def radar_body(name):
     def child(match):
         visibility, child_name = match.groups()
         inner = radar_body(f"{name}/{child_name}")
-        gate = "use crate::gate;" if child_name in ("vocabulary", "recency") else ""
+        gate = "use crate::gate;" if child_name in ("vocabulary", "recency", "local") else ""
         return f"{visibility or ''}mod {child_name} {{\n{gate}\n{inner}\n}}"
     return re.sub(r"(?m)^(pub )?mod (\w+);$", child, bodies(f"src/radar/{name}.rt"))
 

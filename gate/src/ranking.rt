@@ -59,3 +59,18 @@ pub fn rank_superseded(dated: bool, elapsed: u64, opposing: u64, supporting: u64
         && (opposing >= 8 && opposing <= 480)
         && opposing >= supporting
 }
+
+/// Only the same watch may use an isolated title family. The caller counts
+/// recent observations, undated evidence and outstanding opposition.
+#[total]
+pub fn rank_local(consent: bool, direct: bool, measured: bool, age: u64, weight: u64, observations: u64) -> bool
+    ensures { result ≡ (((((consent && direct) && measured) && ltb age 1296000) && (not (ltb weight 8) && not (ltb 16 weight))) && eqb observations 1) }
+    ensures scope { result ≡ true → ((consent && direct) && measured) ≡ true }
+    ensures fresh { result ≡ true → ltb age 1296000 ≡ true }
+    ensures bounded { result ≡ true → (ltb weight 8 || ltb 16 weight) ≡ false }
+    ensures isolated { result ≡ true → eqb observations 1 ≡ true }
+{
+    consent && direct && measured && age < 1296000
+        && (weight >= 8 && weight <= 16)
+        && observations == 1
+}

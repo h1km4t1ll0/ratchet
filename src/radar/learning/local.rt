@@ -27,12 +27,12 @@ fn single(families: &[String]) -> Option<&String> {
     Some(word)
 }
 
-pub fn fit(query: &str, rows: &[super::Example]) -> Local {
+pub fn fit(enabled: bool, query: &str, rows: &[super::Example]) -> Local {
     let mut entries = Vec::new();
     if query.is_empty() { return Local { entries }; }
     for row in rows.iter().take(30) {
-        if row.topic != query || row.weight < 8 ||
-            !matches!(row.age, Some(age) if age < 15 * 86400) { continue; }
+        let direct = row.topic == query;
+        if !direct { continue; }
         let Some(word) = single(&row.families) else { continue; };
         // A second recent vote, an undated observation or opposition
         // requires the full transfer policy. Weak, older agreement cannot
@@ -40,7 +40,8 @@ pub fn fit(query: &str, rows: &[super::Example]) -> Local {
         let count = rows.iter().take(30).filter(|other| other.weight > 0 &&
             (other.up != row.up || !matches!(other.age, Some(age) if age >= 15 * 86400)) &&
             other.families.iter().take(12).any(|cue| cue == word)).take(2).count();
-        if count == 1 { entries.push(word.clone()); }
+        if gate::ranking::rank_local(enabled, direct, row.age.is_some(), row.age.unwrap_or(0),
+            row.weight, count as u64) { entries.push(word.clone()); }
     }
     entries.sort();
     Local { entries }
