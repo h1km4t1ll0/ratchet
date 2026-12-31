@@ -79,7 +79,7 @@ def browser_bundle(store, cfg, record):
     return bundle
 
 
-def replace_credentials(store, cfg, record, provider, password, *, expected=None):
+def replace_credentials(store, cfg, record, provider, password, *, expected):
     """Rotate one reviewed bundle while reconnect holds the worker and control locks."""
     from .sync_poll import grant
     prior = grant(store)
@@ -91,7 +91,7 @@ def replace_credentials(store, cfg, record, provider, password, *, expected=None
     local = dict(password=password)
     check_password(local)
     previous = browser_bundle(store, cfg, record)
-    if (expected is not None and previous != expected or grant(store) != prior
+    if (previous != expected or grant(store) != prior
             or config(store.read("config.json")) != cfg or connection(store, cfg) != record):
         raise Revoked(_INVALID)
     bundle = dict(binding=record["binding"], provider=provider, ratchet=local)

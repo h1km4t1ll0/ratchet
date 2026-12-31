@@ -53,6 +53,7 @@ class CredentialReplacement(TestCase):
         with Store(self.path) as store, store.lock("worker.lock"), store.lock("control.lock"):
             self.record = links.connection(store, self.cfg)
             self.key = self.record["binding"]
+            self.reviewed = dict(binding=self.key, provider=self.old, ratchet=dict(password=OLD_PASSWORD))
             if granted:
                 self.grant = dict(config=self.cfg, binding=self.key, account=account, source=source,
                                   consent=str(uuid4()), running=False)
@@ -62,7 +63,9 @@ class CredentialReplacement(TestCase):
 
     def replace(self, provider=GITHUB, password=PASSWORD, **checks):
         with Store(self.path) as store, store.lock("worker.lock"), store.lock("control.lock"):
+            checks.setdefault("expected", self.reviewed)
             links.replace_credentials(store, self.cfg, self.record, provider, password, **checks)
+            self.reviewed = dict(binding=self.key, provider=provider, ratchet=dict(password=password))
 
     def files(self):
         return {p.name: p.read_bytes() for p in self.path.iterdir()}
@@ -212,6 +215,7 @@ class CredentialReplacement(TestCase):
 
     def test_changed_credentials_since_review_are_never_overwritten(self):
         self.prepare()
+        self.rejected(expected=None)
         with Store(self.path) as store:
             reviewed = store.read("secrets.json")
             for change in (dict(provider=dict(token="gho_another_fixture")), dict(ratchet=dict(password=PASSWORD))):
