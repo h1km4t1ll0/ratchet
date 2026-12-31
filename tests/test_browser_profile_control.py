@@ -9,6 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runtime/computer")
 from browser_control import BrowserControl
 from browser_view import View
 
+SNAPSHOT = 'Snapshot s{} · scroll 0/0\nPage "Ratchet"\nVisible text "Synthetic"'
+
 
 class ProfileControl(unittest.TestCase):
     profile = "profile demo · tenant workshop · https://example.org"
@@ -20,7 +22,7 @@ class ProfileControl(unittest.TestCase):
         self.clock = clock.start()
         self.addCleanup(wall.stop)
         self.addCleanup(clock.stop)
-        self.request = Mock(return_value={"text": "Snapshot s5 · scroll 0/0"})
+        self.request = Mock(return_value={"text": SNAPSHOT.format(5)})
         self.output = []
         self.local = []
         self.signals = []
@@ -104,7 +106,7 @@ class ProfileControl(unittest.TestCase):
         self.send("inspect")
         self.send("click @e1", 1002, snapshot="s4")
         self.request.assert_called_once()
-        self.request.return_value = {"text": "Snapshot s5 · scroll 0/0"}
+        self.request.return_value = {"text": SNAPSHOT.format(5)}
         self.send("observe", 1003)
         self.request.reset_mock()
         self.send("click @e1", 1003, snapshot="s5")
@@ -125,7 +127,7 @@ class ProfileControl(unittest.TestCase):
         self.send({"profile": "save-exit"})
         self.send("inspect", snapshot={"checkpoint": "capture"})
         self.request.assert_not_called()
-        self.request.return_value = {"text": "Snapshot s8 · scroll 0/0", "profile": "PRIVATE"}
+        self.request.return_value = {"text": SNAPSHOT.format(8), "profile": "PRIVATE"}
         result = self.send("inspect", profile="save-exit", checkpoint="restore", url="PRIVATE")
         self.assertNotIn("PRIVATE", result)
         self.request.assert_called_once_with({"input": "inspect", "snapshot": "",
@@ -133,6 +135,61 @@ class ProfileControl(unittest.TestCase):
         for serial, bad in enumerate((None, [], {"profile": "PRIVATE"}, {"text": {"profile": "PRIVATE"}}), 1002):
             self.request.return_value = bad
             self.assertNotIn("PRIVATE", str(self.send("inspect", serial)))
+
+    def test_only_complete_canonical_snapshots_can_enable_actions(self):
+        self.share()
+        valid = SNAPSHOT.format(9).replace("Synthetic", "PRIVATE")
+        row = '\n1 INPUT @e1 textbox "Note" [click, fill]'
+        for issued, text in enumerate((
+                "PRIVATE", "Snapshot s9 · PRIVATE", "Snapshot s9 · scroll 0/0",
+                valid.replace("s9", "s0"), valid.replace("s9", "s09"), valid.replace("s9", "s" + "9" * 5000),
+                valid.replace("0/0", "0/-1"), valid.replace("0/0", "0/0 extra"), valid.replace("Page", "Other"),
+                valid + "\nSnapshot s10 · scroll 0/0", valid + "\x1b", valid + row + row,
+                valid + row.replace("@e1", "@e2"), valid + "\n2 INPUT @e2 textbox",
+                valid.replace("PRIVATE", "PRIVATE\ud800")), 1001):
+            with self.subTest(issued=issued):
+                self.request.return_value = {"text": text}
+                self.assertEqual(self.send("inspect", issued), "Browser reply unavailable. Use inspect.")
+                self.assertEqual(self.control.snapshot, "")
+                self.assertTrue(self.control.refresh)
+        accepted = valid.replace("0/0", "-2/24").replace("PRIVATE", "Пример 🌍") + row
+        self.request.return_value = {"text": accepted}
+        self.assertEqual(self.send("observe", 1080), accepted)
+        self.assertEqual(self.control.snapshot, "s9")
+
+    def test_snapshot_numbers_never_rewind_across_errors_or_ownership_changes(self):
+        self.enter("inspect")
+        self.share()
+        for issued, number in enumerate((5, 6, 6, 4), 1001):
+            self.request.return_value = {"text": SNAPSHOT.format(number)}
+            self.assertEqual(self.send("inspect", issued).startswith("Snapshot "), issued == 1002)
+        self.request.reset_mock()
+        self.send("click @e1", 1005, snapshot="s6")
+        self.request.assert_not_called()
+        self.control.interrupt("/takeover")
+        self.share()
+        self.request.return_value = {"text": SNAPSHOT.format(6)}
+        self.assertNotIn("Synthetic", self.send("inspect", 1101))
+
+    def test_one_supported_command_per_profile_request(self):
+        self.enter("/share 1")
+        self.enter("inspect\n/confirm share")
+        self.enter("/confirm share")
+        self.assertTrue(self.control.paused)
+        self.request.assert_not_called()
+        self.share()
+        self.send("inspect")
+        self.request.reset_mock()
+        for issued, command in enumerate(("inspect", "handoff", "click @e1 extra", "fill 01 abc", "press F12",
+                                          "open http://example.org", "fill 1 x\n/confirm share", "fill 1 \u2028",
+                                          "select 3 \udfff", "fill @e1 " + "й" * 1024, " /resume"), 1002):
+            self.send(command, issued, snapshot="s5")
+        self.request.assert_not_called()
+        error = "Action unavailable. Inspect again and check the allowed site, action and element."
+        self.request.return_value = {"text": error}
+        self.assertEqual(self.send("fill @e1 А Б", 1090, snapshot="s5"), self.request.return_value["text"])
+        self.request.assert_called_once()
+        self.assertTrue(self.control.refresh)
 
     def test_takeover_and_handoff_revoke_until_new_review(self):
         self.share()
@@ -417,7 +474,7 @@ class ProfileControl(unittest.TestCase):
         for issued, clock, delta in ((1002, self.wall, 2_902_000_000), (4003, self.clock, 3)):
             def late(_):
                 clock.return_value += delta
-                return {"text": "Snapshot s8 · PRIVATE"}
+                return {"text": SNAPSHOT.format(8)}
 
             self.request.side_effect = late
             self.assertEqual(self.send("inspect", issued), "@handoff")
@@ -427,6 +484,9 @@ class ProfileControl(unittest.TestCase):
             self.wall.return_value += 100_000_000
         self.request.assert_called_with({"input": "inspect", "snapshot": "", "grant": self.control.grant,
                                          "expires": 7003})
+        self.request.side_effect = None
+        self.request.return_value = {"text": SNAPSHOT.format(8)}
+        self.assertNotIn("Synthetic", self.send("observe", 4004))
 
 
 if __name__ == "__main__":

@@ -27,6 +27,8 @@ PROFILE = ("browser", SITE, "--profile", "work")
 SAVE = ("/save-exit", "/confirm save-exit")
 GRANT = "a" * 24
 LOCAL = {"grant": "", "until": 0}
+APPROVED = 'Snapshot s1 · scroll 0/0\nPage "approved"\nVisible text ""'
+LOCAL_PAGE = 'Snapshot s2 · scroll 0/0\nPage "local only"\nVisible text ""'
 PASSPHRASE = "synthetic local phrase"
 KEY = b"k" * 32
 SEALED = base64.b64encode(b"opaque fixture bytes" * 3).decode()
@@ -64,7 +66,7 @@ class BrowserCLI(unittest.TestCase):
         # scripted events, select the broker's EOF to terminate the pairing.
         broker = self.broker = Mock()
         adapter = self.adapter = Mock()
-        timeline = Timeline(events, broker, adapter)
+        timeline = Timeline(events, broker, adapter, greeting, replies, exit_code)
         terminal = timeline.terminal
         output = io.StringIO()
         errors = io.StringIO()
@@ -73,14 +75,6 @@ class BrowserCLI(unittest.TestCase):
         errors.isatty = lambda: tty[2]
         self.prompt = Mock(side_effect=passwords)
         self.derive = Mock(return_value=KEY)
-        def response_lines():
-            yield greeting + "\n"
-            for reply in replies:
-                yield json.dumps(reply) + "\n"
-        adapter.stdout.readline.side_effect = response_lines()
-        adapter.stdout.read.return_value = ""
-        adapter.poll.return_value = None
-        adapter.wait.return_value = exit_code
         self.lookup = Mock(return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443)) for ip in dns])
         self.install = Mock()
         self.launch = Mock(side_effect=[adapter, broker])
@@ -107,11 +101,13 @@ class BrowserCLI(unittest.TestCase):
                 for name in ("browser_origin", "browser_control", "browser_checkpoint",
                              "browser_session", "browser_vault"):
                     sys.modules.pop(name, None)
-                if status is None:
-                    runpy.run_path(str(self.script))
-                else:
-                    with self.assertRaises(SystemExit) as stopped:
+                with timeline.vault_checks(self.root / "runtime/computer"):
+                    if status is None:
                         runpy.run_path(str(self.script))
+                    else:
+                        with self.assertRaises(SystemExit) as stopped:
+                            runpy.run_path(str(self.script))
+                if status is not None:
                     exit_message = stopped.exception.code
                     if status == 0:
                         self.assertEqual(exit_message, 0)
@@ -303,7 +299,7 @@ class BrowserCLI(unittest.TestCase):
             {"input": "inspect"}, "/share", {"input": "/confirm share"}, "/confirm share",
             1201, {"input": "inspect", "id": "1201", "expires": 4201, "profile": "save-exit", "grant": GRANT},
             "/takeover", {"input": "inspect"}, "/save-exit",
-        ], replies=[{"text": "Snapshot s1 · approved", "sealed": SEALED}, {"text": "Snapshot s2 · local only"}],
+        ], replies=[{"text": APPROVED, "sealed": SEALED}, {"text": LOCAL_PAGE}],
             status="disconnected without saving")
         self.assertEqual(self.check_pair("bridge"), [SITE, PIN, "--profile", "--watch"])
         self.assertEqual(self.launch.call_args_list[0].kwargs["stderr"], subprocess.PIPE)
@@ -314,7 +310,7 @@ class BrowserCLI(unittest.TestCase):
         for part in (viewer.url, "/confirm share", "local only", "work", "blue", SITE):
             self.assertIn(part, out)
         self.assertEqual([json.loads(r) for r in writes(self.broker)[1:]], [
-            {"text": "@handoff"}, {"text": "@handoff"}, {"text": "Snapshot s1 · approved"}, {"text": "@handoff"},
+            {"text": "@handoff"}, {"text": "@handoff"}, {"text": APPROVED}, {"text": "@handoff"},
         ])
         self.assertEqual(viewer.set_local.call_args_list[1].args, (False, 301000))
         self.assertEqual([json.loads(r) for r in writes(self.adapter)[1:]], [
@@ -330,12 +326,23 @@ class BrowserCLI(unittest.TestCase):
         for action, count in (([step, ("/takeover", "adapter")], 4), ([step, ("/takeover", "broker")], 3),
                               ([step, ("/takeover", "before-send")], 3), ([61000, step], 3)):
             out = self.invoke(*PROFILE, events=["/share 1", "/confirm share", 1201, ping, *action, ping],
-                              replies=[{"text": "Snapshot s1 · signed-in sample"}], status="disconnected without saving")
+                              replies=[{"text": APPROVED}], status="disconnected without saving")
             self.assertEqual([json.loads(r) for r in writes(self.broker)],
                              [LOCAL, {"grant": GRANT, "until": 61000}, {"text": "@handoff"}, LOCAL])
             self.assertEqual(json.loads(writes(self.adapter)[-1]), {"profile": "revoke", "grant": GRANT})
             self.assertEqual(len(writes(self.adapter)), count)
-            self.assertNotIn("signed-in sample", out)
+            self.assertNotIn(APPROVED, out)
+
+    def test_final_vault_check_cannot_release_an_expired_or_revoked_reply(self):
+        ping = {"ping": True}
+        step = {"input": "inspect", "id": "1201", "expires": 4201, "grant": GRANT}
+        start = ["/share 1", "/confirm share", 1201]
+        for event, after in ((4201, {"grant": GRANT, "until": 61000}), (61000, LOCAL), ("/takeover", LOCAL)):
+            self.invoke(*PROFILE, events=[*start, step, (event, "adapter-vault"), ping, KeyboardInterrupt()],
+                        replies=[{"text": APPROVED}])
+            self.assertEqual(list(map(json.loads, writes(self.broker))), [LOCAL, {"text": "@handoff"}, after])
+        self.invoke(*PROFILE, events=[*start, ping, ("/takeover", "broker-vault"), KeyboardInterrupt()])
+        self.assertEqual(list(map(json.loads, writes(self.broker))), [LOCAL, LOCAL])
 
     def test_profile_rejects_bad_options_and_redirected_streams_before_contact(self):
         for args in (("--profile", "work"), (SITE, "--profile"), (SITE, "--forget-profile"),
@@ -387,7 +394,7 @@ class BrowserCLI(unittest.TestCase):
         def changed():
             lock, = self.vault.glob("*.lock")
             lock.unlink()
-            yield {"text": "Snapshot s1 · signed-in sample"}
+            yield {"text": APPROVED}
         self.invoke(*PROFILE, events=[
             "/share", "/confirm share", 1201, {"input": "inspect", "id": "1201", "expires": 4201, "grant": GRANT},
         ], replies=changed(), status="No save confirmed")

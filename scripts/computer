@@ -186,6 +186,10 @@ def pair(command, session=None, profile_label=None):
                 control.interrupt('/takeover')
                 raise BrokenPipeError()
             control.interrupt(local.rstrip('\r\n'))
+        def refresh():
+            while control.grant and select.select([sys.stdin],[],[],0)[0]:
+                interrupt()
+            control.tick()
         def shared_line(stream, readable=False):
             # A pipe may deliver half a command. Never block in readline()
             # while the user can still revoke access. The protocol is a
@@ -210,19 +214,21 @@ def pair(command, session=None, profile_label=None):
                 if b'\n' in data:
                     if data.index(b'\n')!=len(data)-1:
                         raise BrokenPipeError()
-                    while control.grant and select.select([sys.stdin],[],[],0)[0]:
-                        interrupt()
-                    control.tick()
+                    refresh()
                     return data.decode('utf-8')
         def request(message):
             if session and 'grant' in message:
-                while control.grant and select.select([sys.stdin],[],[],0)[0]:
-                    interrupt()
-                control.tick()
+                refresh()
                 if control.grant!=message['grant']:
                     return {'text':'@handoff'}
                 signal(message)
-                return json.loads(shared_line(adapter.stdout))
+                result=json.loads(shared_line(adapter.stdout))
+                # Vault I/O may stall past a deadline or a terminal takeover.
+                # Keep it inside BrowserControl.agent's final grant and clock
+                # checks, before accepting a snapshot or returning page text.
+                session.vault.check()
+                refresh()
+                return result
             signal(message)
             line=adapter.stdout.readline(65537)
             if not line or len(line) > 65536 or not line.endswith('\n'):
@@ -286,15 +292,13 @@ def pair(command, session=None, profile_label=None):
                 break
             if session:
                 session.vault.check()
-                control.tick()
+                refresh()
             if msg.get('ping'):
                 reply=(json.dumps({'grant':control.grant or '', 'until':control.until or 0})+'\n'
                        if session else 'ok\n')
             else:
                 result=control.agent(msg) if control else request(msg)
                 reply=json.dumps(result,ensure_ascii=False)+'\n'
-            if session:
-                session.vault.check()
             broker.stdin.write(reply)
             if msg.get('ping') and not announced:
                 print(label+' · '+tenant+' · Connected until Ctrl+C',flush=True)

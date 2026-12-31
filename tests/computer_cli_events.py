@@ -1,34 +1,69 @@
 """Synthetic stdin, adapter and broker readiness for the foreground CLI tests."""
 
+from contextlib import nullcontext
 import io
 import json
-from unittest.mock import Mock
+import sys
+from unittest.mock import Mock, patch
 
 
 class Timeline:
-    def __init__(self, events, broker, adapter):
+    def __init__(self, events, broker, adapter, greeting, replies, exit_code):
         self.pending = list(events)
         self.stamp = 1000
         self.adapter = adapter.stdout
-        self.terminal = io.StringIO("".join((e[0] if isinstance(e, tuple) else e) + "\n"
-                                           for e in events if isinstance(e, (tuple, str))))
+        self.adapter.readline.side_effect = self.response_lines(greeting, replies)
+        self.adapter.read.return_value = ""
+        adapter.poll.return_value = None
+        adapter.wait.return_value = exit_code
+        self.delayed = None
+        self.interrupt = False
+        keys = (e[0] if isinstance(e, tuple) else e for e in events)
+        self.terminal = io.StringIO("".join(key + "\n" for key in keys if isinstance(key, str)))
         requests = [{"ping": True}] + [e for e in events if isinstance(e, dict)]
         broker.stdout = io.StringIO("".join(json.dumps(e) + "\n" for e in requests))
         broker.stdout.buffer = Mock(read1=lambda n: self.read(broker.stdout, n, "broker"))
         adapter.stdout.buffer.read1.side_effect = lambda n: self.read(adapter.stdout, n, "adapter")
         self.remainder = b""
 
+    @staticmethod
+    def response_lines(greeting, replies):
+        yield greeting + "\n"
+        for reply in replies:
+            yield json.dumps(reply) + "\n"
+
     def read(self, stream, limit, source):
         if self.remainder:
             result, self.remainder = self.remainder, b""
             return result
         line = stream.readline(limit).encode()
+        if self.during(source + "-vault"):
+            self.delayed = self.pending.pop(0)[0]
         if self.during(source):
             # A terminal line becomes available after select reported only
             # the pipe, while the other half of the same record is in transit.
             self.remainder = line[3:]
             return line[:3]
         return line
+
+    def vault_checks(self, runtime):
+        if not any(isinstance(e, tuple) and e[1].endswith("-vault") for e in self.pending):
+            return nullcontext()
+        sys.path.insert(0, str(runtime))
+        from browser_vault import ProfileVault
+        check = ProfileVault.check
+
+        def delayed(vault):
+            # The next check after a complete pipe record still validates the
+            # actual fixture vault. Simulate time passing or a queued keystroke.
+            check(vault)
+            event, self.delayed = self.delayed, None
+            if isinstance(event, int):
+                self.stamp = event
+            elif event is not None:
+                self.interrupt = True
+
+        return patch.object(ProfileVault, "check", delayed)
 
     def during(self, source):
         event = self.pending[0] if self.pending else None
@@ -39,6 +74,9 @@ class Timeline:
 
     def ready(self, readers, _writes, _errors, timeout):
         if len(readers) == 1:
+            if self.interrupt:
+                self.interrupt = False
+                return readers, [], []
             if self.during("before-send"):
                 self.pending.pop(0)
                 return readers, [], []

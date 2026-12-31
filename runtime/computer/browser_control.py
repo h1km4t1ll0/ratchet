@@ -4,17 +4,71 @@ import math
 import re
 import secrets
 import time
+import unicodedata
 from time import monotonic
+
+
+_UNAVAILABLE = "Browser reply unavailable. Use inspect."
+_PROFILE_ERRORS = {
+    "@handoff", "Invalid browser action.",
+    "Stale browser snapshot or element. Use inspect before deciding what to do next.",
+    "Action unavailable. Inspect again and check the allowed site, action and element.",
+}
 
 
 def _reply_text(result):
     text = result.get("text") if isinstance(result, dict) else None
-    return text if isinstance(text, str) else "Browser reply unavailable. Use inspect."
+    return text if isinstance(text, str) else _UNAVAILABLE
 
 
 def _snapshot(text):
     match = re.match(r"^Snapshot (s[0-9]+) ", text)
     return match[1] if match else ""
+
+
+def _profile_sequence(text):
+    # browserProtocol produces three mandatory lines, then at most 100
+    # numbered controls. Page text cannot introduce a second physical row.
+    if len(text) > 9000 or any(c != "\n" and unicodedata.category(c) in
+                              ("Cc", "Cf", "Cs", "Zl", "Zp") for c in text):
+        return 0
+    lines = text.split("\n")
+    if not 3 <= len(lines) <= 103:
+        return 0
+    # Reverse-flow containers can scroll to a negative top offset.
+    header = re.fullmatch(r"Snapshot s([1-9][0-9]{0,15}) · scroll "
+                          r"(?:0|-?[1-9][0-9]{0,9})/(?:0|[1-9][0-9]{0,9})", lines[0])
+    if not header or int(header[1]) >= 2**53:
+        return 0
+    if not (re.fullmatch(r'Page "(?:[^"\\]|\\["\\]){0,100}"', lines[1])
+            and re.fullmatch(r'Visible text "(?:[^"\\]|\\["\\]){0,1800}"', lines[2])):
+        return 0
+    seen = set()
+    remaining = 4300
+    for index, row in enumerate(lines[3:], 3):
+        if index == len(lines) - 1 and row == "More controls omitted. Scroll to inspect another area.":
+            break
+        remaining -= len(row) + 1
+        ref = re.fullmatch(r'([1-9][0-9]{0,15}) \S+ @e\1 .{0,30} "(?:[^"\\]|\\["\\]){0,90}"(?: .+)?', row)
+        if remaining < 0 or not ref or int(ref[1]) >= 2**53 or ref[1] in seen:
+            return 0
+        seen.add(ref[1])
+    return int(header[1])
+
+
+def _profile_action(command):
+    # Keep one bounded command on the private pipe. The adapter owns
+    # origin, current element identity and actionability checks.
+    if len(command) > 2048 or any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in command):
+        return False
+    if len(command.encode("utf-8")) > 2048:
+        return False
+    if command in ("inspect", "observe", "press Enter", "press Tab", "press Escape", "scroll up", "scroll down"):
+        return True
+    if re.fullmatch(r"open https://[a-zA-Z0-9.-]+(?::443)?(?:[/?#]\S*)?", command):
+        return True
+    action = re.fullmatch(r"(click|check|uncheck|fill|select) (?:@e)?([1-9][0-9]{0,15})(?: (.+))?", command)
+    return bool(action and int(action[2]) < 2**53 and bool(action[3]) == (action[1] in ("fill", "select")))
 
 
 class BrowserControl:
@@ -42,6 +96,7 @@ class BrowserControl:
         self.on_control = on_control
         self.refresh = checkpoint is not None or profile is not None
         self.snapshot = ""
+        self._sequence = 0
         self._set_local(self.refresh)
 
     def _set_local(self, paused):
@@ -172,6 +227,12 @@ class BrowserControl:
         snapshot = message.get("snapshot", "")
         if not isinstance(command, str) or not isinstance(snapshot, str) or command.startswith("/"):
             return {"text": "Unsupported browser request."}
+        if self.profile:
+            if command in ("inspect", "observe", "handoff"):
+                if snapshot:
+                    return {"text": "Unsupported browser request."}
+            elif not _profile_action(command):
+                return {"text": "Unsupported browser request."}
         if command not in ("inspect", "observe", "handoff"):
             if self.refresh or (self.profile and snapshot != self.snapshot):
                 return {"text": "Use inspect before acting on the current page."}
@@ -188,21 +249,33 @@ class BrowserControl:
             now, wall = self._clock
             deadline = now + (expires * 1_000_000 - wall) / 1_000_000_000
             request.update(grant=grant, expires=expires)
-        result = self.request(request)
+        text = _reply_text(self.request(request))
+        # Consume the sequence even on a late reply. Check both clocks
+        # after parsing so validation cannot extend the release deadline.
+        if self.profile:
+            text = self._profile_reply(text)
         self.tick()
         if self.paused or grant != self.grant or (self.profile and (
                 self._clock[0] >= deadline or self._clock[1] >= expires * 1_000_000)):
             self.snapshot = ""
             self.refresh = True
             return {"text": "@handoff"}
-        text = _reply_text(result)
-        current = _snapshot(text)
-        if self.profile:
-            self.snapshot = current
-            self.refresh = not current
-        elif current:
+        if not self.profile and _snapshot(text):
             self.refresh = False
         return {"text": text}
+
+    def _profile_reply(self, text):
+        # A local inspection and a new grant both use the same adapter
+        # sequence. Errors invalidate targets without resetting this bound.
+        sequence = _profile_sequence(text)
+        if sequence <= self._sequence:
+            self.snapshot = ""
+            self.refresh = True
+            return text if text in _PROFILE_ERRORS else _UNAVAILABLE
+        self._sequence = sequence
+        self.snapshot = f"s{sequence}"
+        self.refresh = self.paused
+        return text
 
     def _profile_command(self, line, pending):
         share = re.fullmatch(r"/share(?: ([1-5]))?", line)
@@ -236,7 +309,10 @@ class BrowserControl:
 
     def _show(self, result):
         text = _reply_text(result)
-        self.snapshot = _snapshot(text)
+        if self.profile:
+            text = self._profile_reply(text)
+        else:
+            self.snapshot = _snapshot(text)
         self.display("".join(c for c in text if c.isprintable() or c == "\n"))
 
     def _capture(self):
@@ -329,5 +405,8 @@ class BrowserControl:
             except (OSError, ValueError):
                 self.display("Checkpoint unavailable. Check file permissions and use a simple public path on "
                              "the paired site without a query or fragment. Local control is still active.")
+            return
+        if self.profile and not _profile_action(line):
+            self.display("Unsupported browser command. Use /help.")
             return
         self._show(self.request({"input": line, "snapshot": self.snapshot}))
