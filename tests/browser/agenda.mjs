@@ -171,6 +171,7 @@ export async function checkAgenda(page) {
       await page.evaluate(() => localStorage.setItem('ratchet.language', 'en'))
       await route.fallback()
     }, { times: 1 })
+    await checkpoint(page)
     await page.reload()
     await button('settings').click()
     assert.equal(await page.locator('html').getAttribute('lang'), 'ru')
@@ -185,6 +186,7 @@ export async function checkAgenda(page) {
     assert.equal(await button('interests').count(), 0)
     data = { ...data, memory: false, paired: true, revision: uuid(20) }
     provider = 'codex'
+    await checkpoint(page)
     await page.reload()
     await button('interests').click()
     await button('learn').click()
@@ -275,6 +277,7 @@ export async function checkAgenda(page) {
     const other = { ...source, id: uuid(71), count: 0, hint: '01234abc', checked: null }
     data = { ...data, connections: [source, other], revision: uuid(23) }
     await page.setViewportSize({ width: 320, height: 720 })
+    await checkpoint(page)
     await page.reload()
     await button('connections').click()
     assert.match(await modal.innerText(), /Google Drive[\s\S]*a1bb1212[\s\S]*Last checked/)
@@ -362,6 +365,7 @@ export async function checkAgenda(page) {
     await close()
     const beforeSetup = writes().length
     data = { ...data, connections: [], revision: uuid(31) }
+    await checkpoint(page)
     await page.reload()
     await button('connections').click()
     assert.equal(await modal.locator('[data-service]').count(), 4)
@@ -386,6 +390,7 @@ export async function checkAgenda(page) {
     assert.equal(writes().length, beforeSetup)
     console.log('PASS  private sync grants show freshness, require confirmation and isolate removal')
 
+    await checkpoint(page)
     // A delayed private read may not repopulate another page.
     hold = new Promise(resolve => { release = resolve })
     const response = page.waitForResponse(r => r.url() === base + '/api' && r.request().postDataJSON().op === 'agenda')
