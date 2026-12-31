@@ -1124,5 +1124,6 @@
   "Open report": "Abrir informe",
   "Review details": "Ver revisión",
   "View search in Hex Brain": "Ver búsqueda en Hex Brain",
-  "This search is no longer in the activity log.": "Esta búsqueda ya no figura en el registro de actividad."
+  "This search is no longer in the activity log.": "Esta búsqueda ya no figura en el registro de actividad.",
+  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "En macOS, usa el comando sugerido para revisar la sincronización al iniciar sesión. La instalación requiere confirmación."
 }

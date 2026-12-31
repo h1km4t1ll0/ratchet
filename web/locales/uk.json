@@ -1124,5 +1124,6 @@
   "Open report": "Відкрити звіт",
   "Review details": "Результати перевірки",
   "View search in Hex Brain": "Переглянути пошук у Hex Brain",
-  "This search is no longer in the activity log.": "Цього пошуку більше немає в журналі дій."
+  "This search is no longer in the activity log.": "Цього пошуку більше немає в журналі дій.",
+  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "На Mac запропонована команда покаже налаштування синхронізації під час входу в систему. Для встановлення потрібне окреме підтвердження."
 }

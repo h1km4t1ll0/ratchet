@@ -1124,5 +1124,6 @@
   "Open report": "Öppna rapport",
   "Review details": "Visa granskningen",
   "View search in Hex Brain": "Visa sökningen i Hex Brain",
-  "This search is no longer in the activity log.": "Sökningen finns inte längre i aktivitetsloggen."
+  "This search is no longer in the activity log.": "Sökningen finns inte längre i aktivitetsloggen.",
+  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "På macOS visar det föreslagna kommandot en förhandsvisning av synkronisering vid inloggning. Du måste bekräfta installationen."
 }

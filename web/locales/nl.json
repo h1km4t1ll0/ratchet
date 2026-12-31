@@ -1124,5 +1124,6 @@
   "Open report": "Rapport openen",
   "Review details": "Beoordeling bekijken",
   "View search in Hex Brain": "Zoekopdracht bekijken in Hex Brain",
-  "This search is no longer in the activity log.": "Deze zoekopdracht staat niet meer in het activiteitenlogboek."
+  "This search is no longer in the activity log.": "Deze zoekopdracht staat niet meer in het activiteitenlogboek.",
+  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "Op macOS toont de voorgestelde opdracht een voorbeeld van synchronisatie bij het inloggen. Bevestig de installatie apart."
 }

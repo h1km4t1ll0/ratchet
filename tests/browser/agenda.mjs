@@ -404,6 +404,13 @@ export async function checkAgenda(page) {
     assert.match(await modal.locator('[data-state=late]').innerText(), /Check the sync process/)
     assert.equal(await modal.locator('[data-state=stopped] small').count(), 0)
     await fits(modal)
+    for (const [index, hints] of [[0, 1], [1, 0], [4, 0]]) {
+      await button('locate-source').nth(index).click()
+      assert.equal(await modal.getByText(/preview sync at login/).count(), hints)
+      assert.equal(await modal.locator('.agenda-help').innerText(), './ratchet personal sync locate ' + connected[index].hint)
+      await fits(modal)
+      await button('sources').click()
+    }
     data = { ...data, connections: [connected[0]], revision: uuid(34) }
     await button('check-source').click()
     await modal.locator('[data-state=blocked]').waitFor({ state: 'detached' })

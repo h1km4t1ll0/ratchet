@@ -1124,5 +1124,6 @@
   "Open report": "打开报告",
   "Review details": "查看复核结果",
   "View search in Hex Brain": "在 Hex Brain 中查看搜索记录",
-  "This search is no longer in the activity log.": "活动日志中已无此搜索记录。"
+  "This search is no longer in the activity log.": "活动日志中已无此搜索记录。",
+  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "在 macOS 上，使用建议的命令预览登录时的同步设置。安装需要单独确认。"
 }

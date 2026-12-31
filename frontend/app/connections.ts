@@ -67,6 +67,7 @@ function locate(link: SyncSource) {
   return `${title(link)}
     ${terminal('locate ' + link.hint)}
     <p>${h(tr('Find the matching setup on this computer. Verify the folder before running the suggested status command.'))}</p>
+    ${link.enabled && link.health?.status === 'ok' ? `<p>${h(tr('On macOS, preview sync at login with the suggested command. Installation requires confirmation.'))}</p>` : ''}
     <div role="status"></div>
     <div class="agenda-buttons">${button('sources', tr('Back'), 'left', 'secondary')}</div>`
 }

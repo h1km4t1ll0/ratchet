@@ -1124,5 +1124,6 @@
   "Open report": "レポートを開く",
   "Review details": "レビューを表示",
   "View search in Hex Brain": "Hex Brain で検索の詳細を見る",
-  "This search is no longer in the activity log.": "この検索はアクティビティログに残っていません。"
+  "This search is no longer in the activity log.": "この検索はアクティビティログに残っていません。",
+  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "macOS では、表示されたコマンドでログイン時の同期設定を確認できます。インストールには確認が必要です。"
 }

@@ -1124,5 +1124,6 @@
   "Open report": "Otevřít přehled",
   "Review details": "Zobrazit výsledek kontroly",
   "View search in Hex Brain": "Zobrazit hledání v Hex Brain",
-  "This search is no longer in the activity log.": "Toto hledání už v přehledu aktivit není."
+  "This search is no longer in the activity log.": "Toto hledání už v přehledu aktivit není.",
+  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "V macOS si navrženým příkazem zobrazíte náhled synchronizace při přihlášení. Instalaci musíte potvrdit."
 }

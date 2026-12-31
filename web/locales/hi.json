@@ -1124,5 +1124,6 @@
   "Open report": "रिपोर्ट खोलें",
   "Review details": "समीक्षा देखें",
   "View search in Hex Brain": "Hex Brain में खोज देखें",
-  "This search is no longer in the activity log.": "यह खोज अब गतिविधि लॉग में नहीं है।"
+  "This search is no longer in the activity log.": "यह खोज अब गतिविधि लॉग में नहीं है।",
+  "On macOS, preview sync at login with the suggested command. Installation requires confirmation.": "macOS पर सुझाई गई कमांड से लॉगिन के समय सिंक का पूर्वावलोकन करें। इंस्टॉल करने के लिए पुष्टि आवश्यक है।"
 }
