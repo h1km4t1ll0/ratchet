@@ -75,6 +75,13 @@ REVOKE ALL ON ratchet_private.agenda_sources FROM PUBLIC;
 -- identity, full digest and worker's consent token never enter the profile.
 ALTER TABLE ratchet_private.agenda_sources ADD COLUMN IF NOT EXISTS handle uuid NOT NULL DEFAULT gen_random_uuid();
 ALTER TABLE ratchet_private.agenda_sources ADD COLUMN IF NOT EXISTS label text NOT NULL DEFAULT '';
+-- No report is inferred from old grants or historical checked timestamps.
+-- A separate report revision rejects late failures without invalidating a scan.
+ALTER TABLE ratchet_private.agenda_sources
+  ADD COLUMN IF NOT EXISTS health_revision uuid NOT NULL DEFAULT gen_random_uuid(),
+  ADD COLUMN IF NOT EXISTS health_status text CHECK(health_status IN ('ok','retry','blocked')),
+  ADD COLUMN IF NOT EXISTS health_seen timestamptz,
+  ADD COLUMN IF NOT EXISTS health_delay integer CHECK(health_delay=0 OR health_delay BETWEEN 300 AND 86700);
 CREATE UNIQUE INDEX IF NOT EXISTS agenda_source_handle ON ratchet_private.agenda_sources(owner,handle);
 ALTER TABLE ratchet_private.agenda_entries ADD COLUMN IF NOT EXISTS sync_source text;
 DO $$
@@ -167,6 +174,15 @@ RETURNS bigint LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
 $$;
 REVOKE ALL ON FUNCTION ratchet_private.agenda_ms(timestamptz) FROM PUBLIC;
 
+CREATE OR REPLACE FUNCTION ratchet_private.agenda_source_health(s ratchet_private.agenda_sources)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $$
+  SELECT CASE WHEN s.enabled AND s.health_status IS NOT NULL THEN
+    jsonb_build_object('status',s.health_status,'seen',agenda_ms(s.health_seen),
+      'next',CASE WHEN s.health_status='blocked' THEN 0 ELSE agenda_ms(s.health_seen)+s.health_delay*1000 END)
+  END
+$$;
+REVOKE ALL ON FUNCTION ratchet_private.agenda_source_health(ratchet_private.agenda_sources) FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION ratchet_private.agenda_profile(a ratchet_private.agenda_state)
 RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $$
   SELECT jsonb_build_object('revision',a.revision,'semantic',a.semantic,'memory',a.memory,'mail',a.mail,'zone',a.zone,
@@ -179,7 +195,8 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $
       'calendar',count(*) FILTER(WHERE kind='calendar' AND sync_source IS NULL),
       'connections',coalesce((SELECT jsonb_agg(jsonb_build_object(
         'id',s.handle,'hint',left(s.source,8),'service',s.service,'enabled',s.enabled,'label',s.label,
-        'checked',agenda_ms(s.checked),'count',(SELECT count(*) FROM agenda_entries e
+        'checked',agenda_ms(s.checked),'health',agenda_source_health(s),
+        'count',(SELECT count(*) FROM agenda_entries e
           WHERE e.owner=s.owner AND e.sync_source=s.source)) ORDER BY s.service,s.handle)
         FROM agenda_sources s WHERE s.owner=a.id),'[]'::jsonb),
       'entries',coalesce(jsonb_agg(jsonb_build_object('id',id,'kind',kind,'title',title,'detail',detail,
@@ -287,6 +304,7 @@ CREATE OR REPLACE FUNCTION ratchet_private.agenda_sync(a ratchet_private.agenda_
 RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
 DECLARE
   link agenda_sources%ROWTYPE;
+  current_scan boolean; scan_time timestamptz; delay_seconds int; report_status text;
   key_id text := data->>'source'; provider_name text := data->>'service';
   invalid constant text := '{"error":"Invalid sync request."}';
   stale constant text := '{"error":"Sync changed. Check the current consent."}';
@@ -303,27 +321,66 @@ BEGIN
     IF link.owner IS NULL AND (SELECT count(*) FROM agenda_sources WHERE owner=a.id)>=6 THEN RETURN invalid; END IF;
     INSERT INTO agenda_sources(owner,source,service) VALUES(a.id,key_id,provider_name)
       ON CONFLICT(owner,source) DO UPDATE SET consent=gen_random_uuid(),handle=gen_random_uuid(),
-        enabled=true,version=gen_random_uuid();
+        enabled=true,version=gen_random_uuid(),health_revision=gen_random_uuid(),
+        health_status=NULL,health_seen=NULL,health_delay=NULL;
     UPDATE agenda_state SET revision=gen_random_uuid() WHERE id=a.id RETURNING * INTO a;
   ELSIF data<>'{"action":"sync-status"}'::jsonb THEN
     IF link.owner IS NULL OR data->'consent' IS DISTINCT FROM to_jsonb(link.consent) THEN RETURN stale; END IF;
     data := data-'consent';
+    current_scan := link.enabled AND link.health_status IS DISTINCT FROM 'blocked'
+      AND data->'version' IS NOT DISTINCT FROM to_jsonb(link.version);
     IF data='{"action":"sync-stop"}'::jsonb THEN
-      UPDATE agenda_sources SET enabled=false,version=gen_random_uuid() WHERE owner=a.id AND source=key_id;
+      UPDATE agenda_sources SET enabled=false,version=gen_random_uuid(),health_revision=gen_random_uuid(),
+          health_status=NULL,health_seen=NULL,health_delay=NULL
+        WHERE owner=a.id AND source=key_id;
     ELSIF data='{"action":"sync-remove"}'::jsonb THEN
       DELETE FROM agenda_sources WHERE owner=a.id AND source=key_id;
       UPDATE agenda_state SET revision=gen_random_uuid() WHERE id=a.id RETURNING * INTO a;
-    ELSIF data-ARRAY['version','events']='{"action":"sync-apply"}'::jsonb THEN
-      IF NOT link.enabled OR data->'version' IS DISTINCT FROM to_jsonb(link.version) THEN RETURN stale; END IF;
+    ELSIF data-ARRAY['version','events','interval']='{"action":"sync-apply"}'::jsonb THEN
+      IF NOT current_scan THEN RETURN stale; END IF;
+      -- A legacy scan still advances checked, but supplies no next attempt.
+      IF data ? 'interval' THEN
+        IF jsonb_typeof(data->'interval') IS DISTINCT FROM 'number'
+            OR data->>'interval' !~ '^[0-9]{3,5}$' THEN RETURN invalid; END IF;
+        delay_seconds := (data->>'interval')::int;
+        IF delay_seconds NOT BETWEEN 300 AND 86400 THEN RETURN invalid; END IF;
+      END IF;
       IF NOT agenda_reconcile(link,data->'events') THEN RETURN invalid; END IF;
-      UPDATE agenda_sources SET version=gen_random_uuid(),checked=clock_timestamp() WHERE owner=a.id AND source=key_id;
+      scan_time := clock_timestamp();
+      UPDATE agenda_sources SET version=gen_random_uuid(),checked=scan_time,health_revision=gen_random_uuid(),
+          health_status=CASE WHEN delay_seconds IS NOT NULL THEN 'ok' END,
+          health_seen=CASE WHEN delay_seconds IS NOT NULL THEN scan_time END,health_delay=delay_seconds
+        WHERE owner=a.id AND source=key_id;
+    ELSIF data-ARRAY['version','healthRevision','status','delay']='{"action":"sync-health"}'::jsonb THEN
+      IF NOT current_scan OR data->'healthRevision' IS DISTINCT FROM to_jsonb(link.health_revision) THEN
+        RETURN stale;
+      END IF;
+      IF jsonb_typeof(data->'delay') IS DISTINCT FROM 'number'
+          OR data->>'delay' !~ '^[0-9]{1,5}$' THEN RETURN invalid; END IF;
+      delay_seconds := (data->>'delay')::int;
+      IF data->'status'='"retry"'::jsonb AND delay_seconds BETWEEN 300 AND 86700 THEN
+        report_status := 'retry';
+      ELSIF data->'status'='"blocked"'::jsonb AND delay_seconds=0 THEN
+        -- Keep the owner's grant visible, but fence all scans until explicit reauthorization.
+        report_status := 'blocked';
+        link.version := gen_random_uuid();
+      ELSE RETURN invalid;
+      END IF;
+      UPDATE agenda_sources SET version=link.version,health_revision=gen_random_uuid(),
+          health_status=report_status,health_seen=clock_timestamp(),health_delay=delay_seconds
+        WHERE owner=a.id AND source=key_id;
     ELSE RETURN invalid;
     END IF;
   END IF;
   SELECT * INTO link FROM agenda_sources WHERE owner=a.id AND source=key_id;
-  RETURN jsonb_build_object('source',key_id,'service',provider_name,'consent',link.consent,
-    'version',coalesce(link.version,a.revision),'enabled',coalesce(link.enabled,false),'checked',agenda_ms(link.checked),
-    'count',(SELECT count(*) FROM agenda_entries WHERE owner=a.id AND sync_source=key_id))::text;
+  RETURN (jsonb_build_object('source',key_id,'service',provider_name,'consent',link.consent,
+    'version',coalesce(link.version,a.revision),'checked',agenda_ms(link.checked),
+    -- Worker eligibility differs from the profile's historical grant. Even
+    -- legacy workers must stop before contacting a blocked provider again.
+    'enabled',coalesce(link.enabled,false) AND link.health_status IS DISTINCT FROM 'blocked',
+    'count',(SELECT count(*) FROM agenda_entries WHERE owner=a.id AND sync_source=key_id))
+    || CASE WHEN link.owner IS NULL THEN '{}'::jsonb ELSE
+      jsonb_build_object('healthRevision',link.health_revision,'health',agenda_source_health(link)) END)::text;
 END $$;
 REVOKE ALL ON FUNCTION ratchet_private.agenda_sync(ratchet_private.agenda_state,jsonb) FROM PUBLIC;
 
@@ -366,7 +423,8 @@ BEGIN
     IF NOT FOUND THEN RETURN stale; END IF;
   ELSIF action IN ('disconnect','erase-source') AND data-ARRAY['action','id']='{}'::jsonb THEN
     IF action='disconnect' THEN
-      UPDATE agenda_sources SET enabled=false,version=gen_random_uuid()
+      UPDATE agenda_sources SET enabled=false,version=gen_random_uuid(),health_revision=gen_random_uuid(),
+          health_status=NULL,health_seen=NULL,health_delay=NULL
         WHERE owner=a.id AND handle::text=data->>'id' AND enabled;
     ELSE
       DELETE FROM agenda_sources WHERE owner=a.id AND handle::text=data->>'id';
