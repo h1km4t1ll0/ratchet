@@ -49,6 +49,11 @@ async function change(code: string) {
   document.documentElement.lang = locale = code
   document.getElementById('veil')!.ariaLabel = tr('Close menu')
   refresh.forEach((update) => update())
+}
+
+// Only an explicit selection may change the shared preference. Startup
+// can finish after a newer selection in another tab.
+function remember(code: string) {
   try {
     localStorage.setItem(storageKey, code)
   } catch {
@@ -115,8 +120,9 @@ export async function setupLanguages(redraw: () => void, notice: Notice) {
       } finally {
         menu.ariaBusy = 'false'
       }
+      remember(code)
       redraw()
-    }
+    } else remember(code)
     if (menu.matches(':popover-open')) menu.hidePopover()
     trigger()?.focus({ preventScroll: true })
   })

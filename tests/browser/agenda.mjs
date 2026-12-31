@@ -164,8 +164,16 @@ export async function checkAgenda(page) {
     provider = 'mock'
     data = { ...data, linked: 0, semantic: false, mail: false, entries: [] }
     await page.evaluate(() => localStorage.setItem('ratchet.language', 'ru'))
+    // Another tab switches to English while this one loads the Russian
+    // dictionary. Completing the older request must not revert the choice.
+    await page.route(base + '/locales/ru.json', async route => {
+      await page.evaluate(() => localStorage.setItem('ratchet.language', 'en'))
+      await route.fallback()
+    }, { times: 1 })
     await page.reload()
     await button('settings').click()
+    assert.equal(await page.locator('html').getAttribute('lang'), 'ru')
+    assert.equal(await page.evaluate(() => localStorage.getItem('ratchet.language')), 'en')
     await fits(modal)
     assert.ok(await modal.locator('[name=semantic]').isDisabled())
     assert.ok(await modal.locator('[name=mail]').isDisabled())
@@ -176,7 +184,6 @@ export async function checkAgenda(page) {
     assert.equal(await button('interests').count(), 0)
     data = { ...data, memory: false, paired: true, revision: uuid(20) }
     provider = 'codex'
-    await page.evaluate(() => localStorage.setItem('ratchet.language', 'en'))
     await page.reload()
     await button('interests').click()
     await button('learn').click()
