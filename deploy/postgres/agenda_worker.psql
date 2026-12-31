@@ -25,6 +25,7 @@ DECLARE
   body jsonb;
   pending boolean;
   stop boolean;
+  withheld boolean;
   intent jsonb;
 BEGIN
   IF holder.installation IS NULL OR NOT holder.radar_enabled OR holder.role NOT IN ('admin','operator')
@@ -48,14 +49,20 @@ BEGIN
       THEN RETURN 'skipped'; END IF;
     PERFORM 1 FROM events WHERE seq=candidate.seq AND value=candidate.value FOR SHARE;
     IF NOT FOUND THEN RETURN 'skipped'; END IF;
+    -- A live citation outlives the planner's twenty-turn context. Do not
+    -- let a delayed observation reuse that event for a second watch.
+    IF EXISTS(SELECT FROM radar_items WHERE intent_ref=candidate.seq) THEN RETURN 'skipped'; END IF;
     stop := agenda_stop(data->>'text');
     IF a.memory AND candidate.created_at>=a.memory_since THEN
       intent := interest_intent(radar_quote('sessions/'||(data->>'chat'),candidate.value));
     END IF;
+    -- Do not promote a quoted, ambiguous or negated correction into
+    -- positive planner evidence. Only a parsed, consented fact can pause
+    -- a watch. A bare task withdrawal retains its independent scope.
+    withheld := stop OR intent IS NOT NULL OR (a.memory AND interest_objection(data->>'text'));
     pending := EXISTS(SELECT FROM agenda_context WHERE owner=a.id AND NOT withdrawn AND seq>a.processed);
     INSERT INTO agenda_context(owner,seq,chat,body,withdrawn)
-      VALUES(a.id,candidate.seq,data->>'chat',CASE WHEN stop OR intent IS NOT NULL THEN '' ELSE data->>'text' END,
-        stop OR intent IS NOT NULL)
+      VALUES(a.id,candidate.seq,data->>'chat',CASE WHEN withheld THEN '' ELSE data->>'text' END,withheld)
       ON CONFLICT DO NOTHING;
     IF NOT FOUND THEN RETURN 'skipped'; END IF;
     IF intent IS NOT NULL THEN PERFORM pause_interest(a,candidate.seq,intent); END IF;
@@ -79,7 +86,7 @@ BEGIN
       WHERE id=a.id AND token IS NOT NULL AND (job='think' OR (job='prepare' AND EXISTS(
         SELECT FROM agenda_entries WHERE owner=a.id AND id::text=a.target AND paused)));
     -- Coalesce follow-up turns without extending the wait on every message.
-    IF NOT stop AND intent IS NULL AND NOT pending AND (a.token IS NULL OR a.lease_until<=clock_timestamp()) THEN
+    IF NOT withheld AND NOT pending AND (a.token IS NULL OR a.lease_until<=clock_timestamp()) THEN
       UPDATE agenda_state SET think_after=greatest(think_after,clock_timestamp()+interval '45 seconds')
         WHERE id=a.id;
     END IF;

@@ -321,7 +321,7 @@ BEGIN
           OR NOT radar_label(data->'source',280) OR NOT radar_label(data->'chat',64)
           OR data->>'chat' !~ '^[A-Za-z0-9_-]{1,64}$' THEN RETURN 'skipped'; END IF;
       phrase := lower(regexp_replace(trim(data->>'query'),'[[:space:]]+',' ','g'));
-      IF public.digest(phrase,'sha256')=ANY(holder.radar_muted)
+      IF interest_objection(data->>'source') OR public.digest(phrase,'sha256')=ANY(holder.radar_muted)
           OR interest_held(holder,phrase) THEN RETURN 'skipped'; END IF;
       SELECT * INTO prior FROM radar_items WHERE installation=ns AND tenant=holder.tenant
         AND username=holder.username AND query=phrase;
@@ -414,8 +414,13 @@ BEGIN
         WHERE installation=ns AND tenant=holder.tenant AND username=holder.username
           AND id::text=data->>'item' AND fingerprint IS NULL;
       IF NOT FOUND THEN RETURN stale; END IF;
-    ELSIF holder.radar_enabled AND data-'item'='{"op":"radar","action":"resumeInterest"}'::jsonb THEN
+    ELSIF holder.radar_enabled AND data-'item' IN ('{"op":"radar","action":"resumeInterest"}'::jsonb,
+        '{"op":"radar","action":"resumeLocal"}'::jsonb) THEN
+      -- A local decision withdraws both the per-query web grant and any
+      -- participation in account-wide Scout, in the same locked update.
       UPDATE radar_items SET intent_paused=false,intent_ref=NULL,intent_resumed_at=clock_timestamp(),
+          web=web AND data->>'action'='resumeInterest',
+          scout_excluded=scout_excluded OR data->>'action'='resumeLocal',
           token=gen_random_uuid(),web_until=NULL
         WHERE installation=ns AND tenant=holder.tenant AND username=holder.username
           AND id::text=data->>'item' AND fingerprint IS NULL AND intent_paused;

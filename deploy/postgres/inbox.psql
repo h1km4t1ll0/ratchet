@@ -292,6 +292,7 @@ BEGIN
         IF NOT radar_label(turn->'query',100) THEN RETURN invalid; END IF;
         phrase := lower(regexp_replace(trim(turn->>'query'),'[[:space:]]+',' ','g'));
         IF watch.url IS DISTINCT FROM message.url OR watch.query<>message.query OR watch.web OR watch.fixed_query
+            OR watch.intent_paused OR interest_held(owner,phrase) OR interest_objection(turn->>'input')
             OR public.digest(phrase,'sha256')=ANY(owner.radar_muted)
             OR EXISTS(SELECT FROM radar_items WHERE installation=ns AND tenant=owner.tenant
               AND username=owner.username AND query=phrase) THEN RETURN stale; END IF;

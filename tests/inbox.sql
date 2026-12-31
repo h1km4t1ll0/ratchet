@@ -170,6 +170,13 @@ BEGIN
   ASSERT pg_temp.box(ns,ticket,ask||jsonb_build_object('answer',repeat('x',2001))) ? 'error';
   ASSERT pg_temp.box(ns,ticket,ask||old) ? 'error';
   ASSERT pg_temp.box(ns,ticket)=box;
+  -- Neither a fresh inbox snapshot nor a reply to an old delivery can
+  -- rewrite a paused watch. Reject the entire combined vote and reply.
+  UPDATE ratchet_private.radar_items SET intent_paused=true WHERE id=watch;
+  ASSERT pg_temp.box(ns,ticket,ask) ? 'error';
+  ASSERT pg_temp.box(ns,ticket)=box;
+  ASSERT EXISTS(SELECT FROM ratchet_private.radar_items WHERE id=watch AND query='car' AND intent_paused);
+  UPDATE ratchet_private.radar_items SET intent_paused=false WHERE id=watch;
   receipt := pg_temp.box(ns,ticket,ask);
   ASSERT receipt->'messages'->0 @> '{"seen":true,"vote":1,"title":"Match 103","query":"car",
     "replies":[{"input":"Only hybrids, please."}]}';
