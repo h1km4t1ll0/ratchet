@@ -4,7 +4,31 @@ use crate::json::quote as q;
 use std::fs;
 use std::io::Write;
 
-fn path(kind:&str,part:&str)->String{scope::temp(&format!("computer-{kind}-{part}"))}
+// Tenant names can contain hyphens, but never a dot. A device request
+// must not alias another tenant's relay queue or status file.
+fn path(kind:&str,part:&str)->String{scope::temp(&format!("computer.{kind}.{part}"))}
+
+// The request owner keeps the file until its wait ends. Serialize only
+// publication and removal. Never wait for a user or a pipe under this lock.
+#[unconfined]
+fn mailbox(kind:&str)->Res<fs::File>{
+    let file=fs::OpenOptions::new().create(true).write(true).open(path(kind,"mailbox")).map_err(ioerr)?;
+    file.lock().map_err(ioerr)?;
+    Ok(file)
+}
+
+#[unconfined]
+fn reset_mailbox(kind:&str)->Res<()>{
+    let _guard=mailbox(kind)?;
+    let _=fs::remove_file(path(kind,"request"));
+    let _=fs::remove_file(path(kind,"result"));
+    Ok(())
+}
+
+#[unconfined]
+fn outstanding(req:&str,raw:&str)->Res<bool>{
+    Ok(store::optional(req,16384)?==raw && relay::cancelled().is_ok())
+}
 
 #[unconfined]
 fn exchange(raw:&str)->Res<String>{
@@ -37,13 +61,12 @@ fn profile_status()->Res<(String,u64)>{
 #[unconfined]
 pub fn bridge(kind:&str,label:&str)->Res<()>{
     if !matches!(kind,"browser"|"mac") || label.len()>256 {return Err("Expected browser or mac".to_string());}
-    let _guard=store::lock_named(&format!("bridge-{kind}"))?;
+    let _guard=store::lock_named(&format!("computer.{kind}.bridge"))?;
     let result=serve(kind,label);
     // Drop discovery on pipe errors as well as a clean disconnect. Keep
     // the bridge lock until no old status can race a replacement.
     let _=fs::remove_file(path(kind,"status"));
-    let _=fs::remove_file(path(kind,"request"));
-    let _=fs::remove_file(path(kind,"result"));
+    reset_mailbox(kind)?;
     result
 }
 
@@ -55,9 +78,9 @@ fn serve(kind:&str,label:&str)->Res<()>{
     let mut until=0;
     let req=path(kind,"request");
     let status=path(kind,"status");
-    let _=fs::remove_file(&req);
     let _=fs::remove_file(&status);
-    let _=fs::remove_file(path(kind,"result"));
+    reset_mailbox(kind)?;
+    let mut consumed=String::new();
     let mut ping=0;
     loop{
         let now=now_ms();
@@ -79,7 +102,12 @@ fn serve(kind:&str,label:&str)->Res<()>{
         let raw=store::optional(&req,16384)?;
         if !raw.is_empty(){
             let v=json::parse(&raw)?;
-            let _=fs::remove_file(&req);
+            let nonce=v.field("nonce")?;
+            if nonce==consumed {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                continue;
+            }
+            consumed=nonce.to_string();
             let expiry=v.get("expires")?.number()?;
             let device=v.field("device")?;
             let valid=device==token && expiry>now_ms() && (!profile || now_ms()<until);
@@ -89,6 +117,12 @@ fn serve(kind:&str,label:&str)->Res<()>{
                     format!("{{\"id\":{},\"input\":{},\"snapshot\":{},\"expires\":{expiry},\"grant\":{}}}",
                         q(v.field("id")?),q(v.field("input")?),q(v.field("snapshot")?),q(&grant))
                 }else{raw.clone()};
+                // A cancelled or superseded request cannot authorize the
+                // cached command. The reader never deletes a newer request.
+                {
+                    let _guard=mailbox(kind)?;
+                    if !outstanding(&req,&raw)? || expiry<=now_ms() || (profile && until<=now_ms()) {continue;}
+                }
                 let reply=exchange(&request)?;
                 let answer=json::parse(&reply)?;
                 let text=answer.field("text")?;
@@ -98,8 +132,13 @@ fn serve(kind:&str,label:&str)->Res<()>{
                 if profile {ping=0;}
             }
             if valid || profile {
-                let result=format!("{{\"id\":{},\"device\":{},\"text\":{}}}",q(v.field("id")?),q(device),q(&output));
-                store::save(&path(kind,"result"),&result)?;
+                let _guard=mailbox(kind)?;
+                if outstanding(&req,&raw)? {
+                    if profile && (expiry<=now_ms() || until<=now_ms()) {output="@handoff".to_string();}
+                    let result=format!("{{\"id\":{},\"nonce\":{},\"device\":{},\"text\":{}}}",
+                        q(v.field("id")?),q(nonce),q(device),q(&output));
+                    store::save(&path(kind,"result"),&result)?;
+                }
             }
         }
         std::thread::sleep(std::time::Duration::from_millis(150));
@@ -113,7 +152,9 @@ pub fn devices()->Res<String>{
     if scope::admin(){
         for kind in ["mac","browser"] {
             let text=store::optional(&path(kind,"status"),2048)?;
-            if text.is_empty(){continue;}
+            // A killed bridge cannot clean up its heartbeat. Do not list
+            // or accept its device while the old timestamp is still fresh.
+            if text.is_empty() || store::try_lock_named(&format!("computer.{kind}.bridge"))?.is_some(){continue;}
             let row=json::parse(&text)?;
             let stamp=row.get("time")?.number()?;
             let now=now_ms();
@@ -182,19 +223,24 @@ pub fn act(device:&str,command:&str,screen:&str)->Res<String>{
     crate::approval::ask(&json::parse(&approval)?)?;
     relay::cancelled()?;
     target(device)?;
-    let id=now_ms();
+    let nonce=crate::fresh_id()?;
     let req=path(kind,"request");
     let result=path(kind,"result");
-    let _=fs::remove_file(&result);
-    store::save(&req,&format!("{{\"id\":\"{id}\",\"device\":{},\"expires\":{},\"input\":{},\"snapshot\":{}}}",q(device),id+3000,q(command),q(snapshot)))?;
-    let answer=wait(&result,id,device,label.starts_with("Chromium profile · "));
-    let _=fs::remove_file(&req);
-    let _=fs::remove_file(&result);
+    let id={
+        let _guard=mailbox(kind)?;
+        let _=fs::remove_file(&result);
+        let issued=now_ms();
+        store::save(&req,&format!("{{\"id\":\"{issued}\",\"nonce\":{},\"device\":{},\"expires\":{},\"input\":{},\"snapshot\":{}}}",
+            q(&nonce),q(device),issued+3000,q(command),q(snapshot)))?;
+        issued
+    };
+    let answer=wait(&result,id,&nonce,device,label.starts_with("Chromium profile · "));
+    reset_mailbox(kind)?;
     answer
 }
 
 #[unconfined]
-fn wait(file:&str,issued:u64,device:&str,profile:bool)->Res<String>{
+fn wait(file:&str,issued:u64,nonce:&str,device:&str,profile:bool)->Res<String>{
     let id=issued.to_string();
     let stopped="Profile request stopped or timed out. An action already started may finish. Check /status and inspect again. If local, review /share and reselect the device.";
     for _ in 0..200 {
@@ -203,7 +249,7 @@ fn wait(file:&str,issued:u64,device:&str,profile:bool)->Res<String>{
         let data=store::optional(file,65536)?;
         if !data.is_empty(){
             let item=json::parse(&data)?;
-            if item.field("id")?==id && item.field("device")?==device {
+            if item.field("id")?==id && item.field("nonce")?==nonce && item.field("device")?==device {
                 let text=item.field("text")?;
                 if text=="@handoff" {
                     if profile {return Err(stopped.to_string());}
@@ -212,10 +258,9 @@ fn wait(file:&str,issued:u64,device:&str,profile:bool)->Res<String>{
                 if text=="@handoff-offline" {
                     return Err("Hex stopped. Local control requires a terminal. Disconnect the adapter and run it interactively.".to_string());
                 }
-                if profile {
-                    target(device)?;
-                    if now_ms()<issued || now_ms()>=issued+3000 {return Err(stopped.to_string());}
-                }
+                target(device)?;
+                if profile && (now_ms()<issued || now_ms()>=issued+3000) {return Err(stopped.to_string());}
+                relay::cancelled()?;
                 return Ok(text.to_string());
             }
         }
