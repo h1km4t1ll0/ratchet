@@ -11,6 +11,10 @@ class Problem(Exception):
     """User-safe error. Never include request credentials or remote bodies."""
 
 
+class Revoked(Problem):
+    """Authentication failed. Require fresh consent before polling again."""
+
+
 def _exchange(conn, method, path, headers, body=None, limit=2 * 1024**2):
     try:
         data = None if body is None else json.dumps(body, ensure_ascii=False).encode()
@@ -18,6 +22,8 @@ def _exchange(conn, method, path, headers, body=None, limit=2 * 1024**2):
             raise Problem("Request too large. Select fewer events.")
         conn.request(method, path, body=data, headers=headers)
         response = conn.getresponse()
+        if response.status == 401:
+            raise Revoked("Access expired or was revoked.")
         if response.status != 200:
             raise Problem("Request refused. Check the source, permissions and current login.")
         raw = response.read(limit + 1)
@@ -92,11 +98,13 @@ class Agenda:
             headers["Cookie"] = self._cookie
         conn = http.client.HTTPConnection("127.0.0.1", self._port, timeout=10)
         result, cookie = _exchange(conn, "POST", "/api", headers, {"op": op, **args}, 4 * 1024**2)
+        if op == "login" and "error" in result:
+            raise Revoked("Ratchet login failed.")
         if "data" not in result:
             raise Problem("Unexpected Ratchet response.")
         if op == "login":
             if result["data"] is not True or not re.fullmatch("ratchet_session=[a-f0-9]{64}", cookie):
-                raise Problem("Ratchet login failed.")
+                raise Revoked("Ratchet login failed.")
             self._cookie = cookie
         return result["data"]
 
