@@ -223,8 +223,11 @@ class SyncCLI(TestCase):
     def test_restart_update_and_scoped_deletion(self):
         self.enable()
         self.invoke("once")
-        self.assertEqual(self.calls, ["login", "me", "sync-status", "viewer", "repository",
-                                      "issues", "issues", "sync-apply", "logout"])
+        # The legacy API still supports status. Require a fresh gate before
+        # viewer identity, repository resolution and both collection passes.
+        self.assertEqual(self.calls, ["login", "me", "sync-status", "sync-status", "viewer",
+                                      "sync-status", "repository", "sync-status", "issues",
+                                      "sync-status", "issues", "sync-apply", "logout"])
         item = dict(id=digest(SOURCE, ISSUE["id"])[:32], title="GitHub #42 · " + ISSUE["title"],
                     start=1767225600000)
         self.assertEqual(self.writes, [[item]])
