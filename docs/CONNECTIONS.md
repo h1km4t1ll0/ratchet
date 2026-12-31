@@ -178,11 +178,11 @@ Ratchet stores titles, timestamps, service labels, hashed identifiers and sync s
 
 ### Review or stop a source in Hex
 
-Open **From Hex → Account sync** and choose **Check**. Match the eight-character identifier to the `hint` from `./ratchet personal sync status "$store"`. **Sync allowed** records your consent. Check the foreground process or its supervisor to confirm that a worker is running.
+Open **From Hex → Account sync** and choose **Refresh**. Match the eight-character identifier to the `hint` from `./ratchet personal sync status "$store"`. **Sync allowed** records your consent. Check the foreground process or its supervisor to confirm that a worker is running.
 
 If you forgot the setup directory, choose **Check status** on the source card. Copy the command to the computer that runs sync. For example, `./ratchet personal sync locate a1b2c3d4` looks for a matching grant in private `~/.ratchet-sync-*` directories without contacting a provider. Review the suggested directory before running the printed status command. Short identifiers can collide. If there are multiple matches, or your store lives elsewhere, use its original path.
 
-The card shows the last reported outcome and the next expected check. The terminal flags a late report as soon as the expected time passes. Hex gives the worker five more minutes before showing **Sync report overdue**. Choose **Check** to refresh the cards.
+The card shows the last reported outcome and the next expected check. The terminal flags a late report as soon as the expected time passes. Hex gives the worker five more minutes before showing **Sync report overdue**. Choose **Refresh** to get the latest report.
 
 After a successful scan, expect `local` and `server` to be `enabled`, `matches` to be true and `result` to be `ok`. The `stored` count includes dismissed and expired entries. Use `checked` to see when Ratchet last accepted a complete scan, even if no items changed. Failed attempts leave this time and the stored items intact.
 
