@@ -30,6 +30,9 @@ pub fn route(raw: &str, ticket: &str, out: &mut http::Live) -> Res<(String, Stri
         let reply = db::rpc("auth", ticket, raw)?;
         let data = json::parse(&reply)?;
         if let Ok(e) = data.field("error") { return Err(e.to_string()); }
+        if op == "radar" {
+            return Ok((empty, crate::radar::capabilities(&reply)?));
+        }
         if let Ok(token) = data.field("cookie") {
             if token.len() != 64 || !token.chars().all(|c| c.is_ascii_hexdigit()) {
                 return Err("invalid session".to_string());

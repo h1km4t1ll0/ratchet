@@ -1,5 +1,5 @@
 // Radar only sees a new message from the signed-in author. Treat a short
-// first-person declaration as evidence. Never forward the query to a feed.
+// first-person declaration as evidence. External search needs its own grant.
 fn excluded(word: &str) -> bool {
     matches!(word,
         "no" | "not" | "never" | "none" | "neither" | "stop" | "forget" | "avoid" |
@@ -11,7 +11,10 @@ fn excluded(word: &str) -> bool {
         "salary" | "diagnosis" | "medication" | "health" | "patient" | "medical" |
         "confidential" | "private" | "пароль" | "пароля" | "пароли" | "ключ" | "ключи" |
         "токен" | "логин" | "код" | "секрет" | "телефон" | "адрес" | "паспорт" |
-        "счет" | "счёт" | "диагноз" | "здоровье" | "лекарства" | "зарплата")
+        "счет" | "счёт" | "диагноз" | "здоровье" | "лекарства" | "зарплата" |
+        "деньги" | "болезнь" | "болит" | "лечение" | "врач" | "врача" | "анализы" |
+        "медицинский" | "долг" | "кредит" | "налоги" | "ипотека" | "мой" | "моя" |
+        "doctor" | "pain" | "treatment" | "diagnosed" | "debt" | "mortgage" | "insurance")
 }
 
 // Reject the whole input on a strong privacy or ambiguity signal. In
@@ -48,7 +51,8 @@ fn prefix(words: &[&str]) -> Option<usize> {
         ["i", "want", "to", "learn" | "know", "more", "about", ..] => 6,
         ["i", "want", "to", "learn", "about", ..] => 5,
         ["i", "want", "to", "learn" | "explore" | "study", ..] => 4,
-        ["i", "keep", "reading", "about", ..] => 4,
+        ["i", "keep", "reading", "about", ..] | ["i", "want", "to", "buy", ..] => 4,
+        ["i", "like" | "love" | "enjoy" | "follow", ..] => 2,
         ["i've" | "i’ve", "been", "reading", "about", ..] => 4,
         ["i", "am", "really" | "very", "interested", "in", ..] => 5,
         ["i'm" | "i’m", "really" | "very", "interested", "in", ..] => 4,
@@ -60,12 +64,13 @@ fn prefix(words: &[&str]) -> Option<usize> {
         ["хочу", "узнать", "больше", "о" | "об" | "про", ..] => 4,
         ["хочу", "разобраться", "в" | "во" | "с", ..] => 3,
         ["хочу", "узнать", "о" | "об" | "про", ..] => 3,
-        ["хочу" | "планирую", "изучить" | "освоить", ..] |
+        ["хочу" | "планирую", "изучить" | "освоить" | "купить" | "подобрать", ..] |
         ["читаю", "про", ..] | ["слежу", "за", ..] => 2,
         ["мне", "очень" | "сейчас", "интересно" | "интересна" | "интересен" | "интересны", ..] => 3,
         ["мне", "интересно" | "интересна" | "интересен" | "интересны", ..] |
         ["меня", "интересует" | "интересуют", ..] => 2,
-        ["интересуюсь" | "изучаю" | "увлекаюсь" | "ищу", ..] => 1,
+        ["мне", "нравится" | "нравятся", ..] => 2,
+        ["люблю" | "обожаю" | "интересуюсь" | "изучаю" | "увлекаюсь" | "ищу", ..] => 1,
         _ => return None,
     };
     i += skipped;
@@ -100,7 +105,7 @@ fn term(word: &str) -> &str {
     }
 }
 
-fn normalize(text: &str) -> String {
+pub fn normalize(text: &str) -> String {
     let lower = text.to_lowercase();
     let mut words = Vec::new();
     for word in lower.split(|c: char| !c.is_alphanumeric()) {
@@ -154,8 +159,8 @@ pub fn infer(text: &str) -> Option<(String, String, String)> {
     result
 }
 
-// Incidental mentions may identify a known technology, never a person,
-// organization, place or arbitrary phrase from the question.
+// Keep aliases stable across languages. Other questions use a short
+// phrase extracted below, with the same two-question threshold.
 fn technology(word: &str) -> Option<&'static str> {
     let name = match term(word) {
         "rust" => "Rust",
@@ -186,7 +191,7 @@ fn request(words: &[&str]) -> bool {
         ["how" | "what" | "where" | "when" | "which" | "why", ..] |
         ["can" | "could" | "would", "you", "explain" | "show" | "describe" | "recommend", ..] |
         ["explain" | "show" | "describe" | "recommend" | "tell", ..] |
-        ["как" | "чем" | "почему" | "зачем" | "что" | "какие" | "какой" | "какая" | "где", ..] |
+        ["как" | "чем" | "почему" | "зачем" | "что" | "какие" | "какой" | "какая" | "какую" | "сколько" | "где" | "когда", ..] |
         ["подскажи" | "объясни" | "расскажи" | "покажи" | "посоветуй", ..] => true,
         _ => false,
     }
@@ -202,9 +207,9 @@ pub fn hint(text: &str) -> Option<(String, String, String)> {
     let lower = body.to_lowercase();
     let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
     let start = if matches!(words.first().copied(), Some("please") | Some("пожалуйста")) { 1 } else { 0 };
-    if words.len() < start + 3 || !request(&words[start..]) { return None; }
+    if words.len() < start + 2 || !request(&words[start..]) { return None; }
     let mut found = "";
-    for word in words {
+    for &word in &words {
         if matches!(word,
             "vs" | "versus" | "or" | "and" | "compare" | "hate" | "dislike" | "quit" | "against" |
             "и" | "или" | "против" | "сравни" | "ненавижу" | "перестать" | "без" | "избежать" |
@@ -217,8 +222,51 @@ pub fn hint(text: &str) -> Option<(String, String, String)> {
         if !found.is_empty() && found != name { return None; }
         found = name;
     }
-    if found.is_empty() { return None; }
+    if found.is_empty() {
+        let phrase = subject(&words[start + 1..])?;
+        return Some((phrase.to_string(), normalize(&phrase), source.to_string()));
+    }
     Some((found.to_string(), normalize(found), source.to_string()))
+}
+
+// Keep a contiguous noun phrase, dropping common question frames and
+// trailing qualifiers. A first guess is local and cannot authorize web
+// access. Reject unresolved pronouns instead of guessing the referent.
+fn subject(words: &[&str]) -> Option<String> {
+    let mut phrase = Vec::new();
+    for &word in words {
+        if matches!(word, "my" | "his" | "her" | "our" | "their" | "your" | "мои" | "моего" |
+            "мою" | "ваш" | "твой" | "нашего" | "наши" | "ему" | "его" | "её" | "ее") {
+            return None;
+        }
+        if matches!(word,
+            "для" | "при" | "без" | "с" | "со" | "из" | "на" | "по" | "до" | "от" | "за" |
+            "под" | "в" | "во" | "об" | "о" | "про" | "чтобы" | "мне" | "бы" | "ли" | "же" |
+            "к" | "у" | "там" | "такое" | "такой" | "такую" | "такие" | "сейчас" | "главное" |
+            "так" | "интересна" | "интересны" | "популярен" | "популярна" | "популярны" | "заниматься" |
+            "узнать" | "попробовать" | "освоить" | "изучать" | "разобраться" | "занятия" | "изучение" |
+            "пожалуйста" | "есть" | "нужно" | "лучше" | "стоит" | "работает" | "работают" |
+            "начать" | "найти" | "сделать" | "заняться" | "научиться" | "подобрать" | "выбрать" |
+            "настроить" | "купить" | "заказать" | "взять" | "посмотреть" | "почитать" |
+            "можно" | "бывают" | "хороший" | "хорошая" | "хорошие" | "лучший" | "лучшая" | "лучшие" |
+            "a" | "an" | "the" | "is" | "are" | "it" | "i" | "me" | "do" | "you" | "please" |
+            "can" | "could" | "would" | "should" | "about" | "with" | "of" | "to" | "at" | "on" |
+            "for" | "like" | "in" | "from" | "near" | "by" | "as" | "does" | "how" | "work" |
+            "more" | "most" | "much" | "best" | "good" | "why" | "buy" | "choose" | "get" |
+            "started" | "start" | "learn" | "try" | "find" | "practice" | "recommend" | "explain" |
+            "show" | "describe" | "tell" | "cost" | "worth" | "use" | "beginner" | "first" |
+            "into" | "popular" | "so" | "begin" | "interested" | "explore" | "study" | "know") {
+            if !phrase.is_empty() { break; }
+            continue;
+        }
+        if !topic_word(word) || phrase.len() >= 5 { return None; }
+        phrase.push(word);
+    }
+    let label = phrase.join(" ");
+    if label.chars().count() < 4 || label.chars().count() > 80 ||
+        matches!(label.as_str(), "дела" | "жизнь" | "день" | "нового" | "думаешь" | "помочь" |
+            "так" | "сегодня" | "завтра" | "hello" | "today" | "think" | "help" | "there") { return None; }
+    Some(label)
 }
 
 pub fn matches(query: &str, title: &str) -> bool {
@@ -227,4 +275,32 @@ pub fn matches(query: &str, title: &str) -> bool {
     if needle.chars().count() < 2 { return false; }
     let padded = format!(" {needle} ");
     format!(" {} ", normalize(title)).contains(padded.as_str())
+}
+
+// Require all significant words. Compare inflected forms conservatively
+// for longer words, never substrings (Rust and Trust remain distinct).
+fn root(word: &str) -> &str {
+    for ending in ["ией", "ами", "ями", "ого", "ему", "ыми", "ому", "ой", "ий", "ый",
+        "ая", "ую", "ое", "ые", "ие", "ых", "ах", "ях", "ом", "ем", "ам", "ия", "ии",
+        "ию", "ей", "ям", "а", "я", "ы", "и", "у", "ю", "е", "s"] {
+        if let Some(short) = word.strip_suffix(ending) {
+            if short.chars().count() >= 4 { return short; }
+        }
+    }
+    word
+}
+
+pub fn related(query: &str, text: &str) -> bool {
+    if matches(query, text) { return true; }
+    if query.len() > 400 || text.len() > 2048 { return false; }
+    let phrase = normalize(query);
+    let haystack = normalize(text);
+    let mut significant = false;
+    for word in phrase.split_whitespace() {
+        if word.chars().count() < 2 { continue; }
+        let needle = root(word);
+        if !haystack.split_whitespace().any(|token| root(token) == needle) { return false; }
+        significant = true;
+    }
+    significant
 }

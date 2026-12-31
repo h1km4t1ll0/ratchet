@@ -92,6 +92,27 @@ ALTER TABLE ratchet_private.radar_items
   ADD COLUMN IF NOT EXISTS first_created_at timestamptz;
 ALTER TABLE ratchet_private.radar_items
   ADD COLUMN IF NOT EXISTS first_slot text GENERATED ALWAYS AS ('sessions/'||first_chat) STORED;
+-- Web consent covers one immutable search phrase. A fresh token binds a
+-- network request and its eventual reply to the same observation.
+ALTER TABLE ratchet_private.radar_items
+  ADD COLUMN IF NOT EXISTS web boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS token uuid NOT NULL DEFAULT gen_random_uuid(),
+  ADD COLUMN IF NOT EXISTS web_until timestamptz,
+  ADD COLUMN IF NOT EXISTS site text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS excerpt text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS rated_urls bytea[] NOT NULL DEFAULT '{}';
+UPDATE ratchet_private.radar_items SET site='news.ycombinator.com'
+  WHERE url IS NOT NULL AND site='' AND starts_with(url,'https://news.ycombinator.com/');
+-- The original watch determines the owner and lifetime of every example.
+-- A sequence orders simultaneous votes without trusting client timestamps.
+CREATE TABLE IF NOT EXISTS ratchet_private.radar_votes (
+  item uuid NOT NULL REFERENCES ratchet_private.radar_items(id) ON DELETE CASCADE,
+  seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  url text NOT NULL, title text NOT NULL, site text NOT NULL,
+  vote smallint NOT NULL CHECK (vote IN (-1,1)),
+  UNIQUE(item,url)
+);
+REVOKE ALL ON ratchet_private.radar_votes FROM PUBLIC;
 DO $$
 BEGIN
   IF NOT EXISTS(SELECT FROM pg_catalog.pg_constraint
@@ -214,6 +235,31 @@ BEGIN
       UPDATE radar_items SET seen=true WHERE installation=ns AND tenant=holder.tenant
         AND username=holder.username AND id::text=data->>'item' AND url IS NOT NULL AND NOT seen;
       IF NOT FOUND THEN RETURN stale; END IF;
+    ELSIF holder.radar_enabled AND data-ARRAY['item','enabled']='{"op":"radar","action":"web"}'::jsonb
+        AND jsonb_typeof(data->'enabled')='boolean' THEN
+      UPDATE radar_items SET web=(data->>'enabled')::boolean,token=gen_random_uuid(),web_until=NULL,
+          checked_at=CASE WHEN url IS NULL THEN NULL ELSE checked_at END
+        WHERE installation=ns AND tenant=holder.tenant AND username=holder.username AND id::text=data->>'item'
+          AND fingerprint IS NULL AND web<>(data->>'enabled')::boolean;
+      IF NOT FOUND THEN RETURN stale; END IF;
+    ELSIF holder.radar_enabled AND data-ARRAY['item','url','useful']='{"op":"radar","action":"vote"}'::jsonb
+        AND jsonb_typeof(data->'useful')='boolean' THEN
+      -- Accept only the displayed URL. The client cannot supply a title,
+      -- features, host or a weight to train on.
+      SELECT * INTO prior FROM radar_items WHERE installation=ns AND tenant=holder.tenant
+        AND username=holder.username AND id::text=data->>'item' AND url=data->>'url' FOR UPDATE;
+      IF NOT FOUND THEN RETURN stale; END IF;
+      INSERT INTO radar_votes(item,url,title,site,vote)
+        VALUES(prior.id,prior.url,prior.title,prior.site,CASE WHEN (data->>'useful')::boolean THEN 1 ELSE -1 END);
+      DELETE FROM radar_votes WHERE seq IN (
+        SELECT v.seq FROM radar_votes v JOIN radar_items i ON i.id=v.item
+          WHERE i.installation=ns AND i.tenant=holder.tenant AND i.username=holder.username
+          ORDER BY v.seq DESC OFFSET 30);
+      -- Keep 256 short URL fingerprints per watch for deduplication
+      -- beyond the account's 30 training examples. Forgetting erases both.
+      UPDATE radar_items SET checked_at=NULL,web_until=NULL,seen=true,title=NULL,url=NULL,reason=NULL,site='',excerpt='',
+          token=gen_random_uuid(),rated_urls=array_prepend(public.digest(prior.url,'sha256'),rated_urls[1:255])
+        WHERE id=prior.id;
     ELSIF holder.radar_enabled AND data-'item'='{"op":"radar","action":"dismiss"}'::jsonb THEN
       DELETE FROM radar_items WHERE installation=ns AND tenant=holder.tenant
         AND username=holder.username AND id::text=data->>'item' RETURNING public.digest(query,'sha256') INTO muted;
@@ -232,6 +278,9 @@ BEGIN
 
   SELECT jsonb_agg(jsonb_build_object(
       'id',id,'topic',topic,'query',query,'source',source,'chat',chat,
+      'web',web,'site',site,'excerpt',excerpt,
+      'rated',(SELECT count(*) FROM radar_votes WHERE item=id),
+      'lastVote',coalesce((SELECT vote FROM radar_votes WHERE item=id ORDER BY seq DESC LIMIT 1),0),
       'created',floor(extract(epoch FROM created_at)*1000)::bigint,
       'checked',coalesce(floor(extract(epoch FROM checked_at)*1000)::bigint,0),
       'status',CASE WHEN fingerprint IS NOT NULL THEN 'noticed' WHEN url IS NULL THEN 'watching' ELSE 'found' END,
@@ -247,8 +296,8 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION ratchet_private.radar_access(text,text,jsonb,boolean) FROM PUBLIC;
 
--- Internal service operations. The trusted worker receives only opaque IDs,
--- the phrases to compare locally and creation times, not owners or excerpts.
+-- Private history stays at the engine. Only the exact query of a confirmed
+-- watch can be sent to a browser, after a fresh check of the token.
 CREATE OR REPLACE FUNCTION ratchet_private.radar_worker(operation text, ns text, k text, v text)
 RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
 DECLARE
@@ -266,26 +315,56 @@ BEGIN
   ELSIF operation='radar-due' AND k='' AND v='' THEN
     DELETE FROM radar_items WHERE installation=ns AND fingerprint IS NOT NULL
       AND created_at<statement_timestamp()-interval '168 hours';
-    SELECT jsonb_agg(jsonb_build_object('id',r.id,'query',r.query,
+    -- If a worker disappeared, recover its lease with a new token. A late
+    -- reply from the original browser cannot complete the new observation.
+    UPDATE radar_items SET token=gen_random_uuid(),web_until=NULL
+      WHERE installation=ns AND web_until<=statement_timestamp();
+    SELECT jsonb_agg(jsonb_build_object('id',r.id,'query',r.query,'web',r.web,'token',r.token,
+        'history',coalesce((
+          SELECT jsonb_agg(jsonb_build_object('query',i.query,'url',v.url,'title',v.title,
+              'site',v.site,'vote',v.vote) ORDER BY v.seq DESC)
+            FROM radar_items i JOIN radar_votes v ON v.item=i.id
+            WHERE i.installation=ns AND i.tenant=r.tenant AND i.username=r.username
+        ),'[]'::jsonb),
+        'exclude',ARRAY(
+          SELECT i.url FROM radar_items i WHERE i.installation=ns AND i.tenant=r.tenant
+            AND i.username=r.username AND i.url IS NOT NULL
+          UNION
+          SELECT v.url FROM radar_items i JOIN radar_votes v ON v.item=i.id
+            WHERE i.installation=ns AND i.tenant=r.tenant AND i.username=r.username
+          ORDER BY 1),
         'created',floor(extract(epoch FROM r.created_at)*1000)::bigint) ORDER BY r.queued,r.id)
       INTO due FROM (
-        SELECT i.id,i.query,i.created_at,coalesce(i.checked_at,i.created_at) AS queued
+        SELECT i.id,i.tenant,i.username,i.query,i.web,i.token,i.created_at,coalesce(i.checked_at,i.created_at) AS queued
         FROM radar_items i JOIN accounts a USING(installation,tenant,username)
         WHERE i.installation=ns AND a.radar_enabled AND a.role IN ('admin','operator')
-          AND i.fingerprint IS NULL AND i.url IS NULL AND (i.checked_at IS NULL OR i.checked_at<=cutoff)
+          AND i.fingerprint IS NULL AND i.url IS NULL AND i.web_until IS NULL
+          AND (i.checked_at IS NULL OR i.checked_at<=cutoff)
         ORDER BY queued,i.id LIMIT 32
       ) r;
     RETURN coalesce(due,'[]'::jsonb)::text;
   END IF;
-  IF operation<>'radar-finish' OR k !~ '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$' THEN
+  IF k IS NULL OR k !~ '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$' THEN
     RETURN 'skipped';
   END IF;
+  IF operation='radar-check' THEN
+    -- Claim only after rechecking consent. A second engine that saw the
+    -- same pending job cannot authorize a duplicate network request.
+    UPDATE radar_items i SET web_until=clock_timestamp()+interval '2 minutes' FROM accounts a
+      WHERE i.id=k::uuid AND i.installation=ns AND i.web AND i.token::text=v AND i.web_until IS NULL
+        AND a.installation=ns AND a.tenant=i.tenant AND a.username=i.username
+        AND a.radar_enabled AND a.role IN ('admin','operator') AND i.fingerprint IS NULL
+        AND i.url IS NULL AND (i.checked_at IS NULL OR i.checked_at<=cutoff);
+    IF FOUND THEN RETURN 'allowed'; END IF;
+    RETURN 'skipped';
+  END IF;
+  IF operation<>'radar-finish' THEN RETURN 'skipped'; END IF;
   data := v::jsonb;
-  IF jsonb_typeof(data) IS DISTINCT FROM 'object' THEN RETURN 'skipped'; END IF;
-  IF data<>'{}'::jsonb AND (data-ARRAY['title','url','reason']<>'{}'::jsonb
+  IF jsonb_typeof(data) IS DISTINCT FROM 'object' OR NOT data ? 'token' THEN RETURN 'skipped'; END IF;
+  IF data-'token'<>'{}'::jsonb AND (data-ARRAY['token','title','url','reason','site','excerpt']<>'{}'::jsonb
       OR NOT radar_label(data->'title',280) OR NOT radar_label(data->'reason',280)
-      OR NOT radar_label(data->'url',64)
-      OR data->>'url' !~ '^https://news[.]ycombinator[.]com/item[?]id=[1-9][0-9]{0,18}$') THEN
+      OR NOT radar_label(data->'url',1024) OR NOT radar_label(data->'site',80)
+      OR ((data->>'excerpt') IS DISTINCT FROM '' AND NOT radar_label(data->'excerpt',320))) THEN
     RETURN 'skipped';
   END IF;
 
@@ -296,16 +375,25 @@ BEGIN
     FOR UPDATE OF a;
   IF NOT FOUND THEN RETURN 'skipped'; END IF;
   SELECT * INTO item FROM radar_items WHERE id=k::uuid AND installation=ns AND url IS NULL AND fingerprint IS NULL
+    AND token::text=data->>'token' AND (NOT web OR web_until>clock_timestamp())
     AND (checked_at IS NULL OR checked_at<=cutoff) FOR UPDATE;
   IF NOT FOUND THEN RETURN 'skipped'; END IF;
-  IF data='{}'::jsonb OR EXISTS(SELECT FROM radar_items WHERE installation=ns AND tenant=item.tenant
-        AND username=item.username AND url=data->>'url') THEN
-    UPDATE radar_items SET checked_at=clock_timestamp() WHERE id=item.id;
+  IF data ? 'url' AND (
+      split_part(data->>'url','/',3)<>data->>'site'
+      OR NOT (data->>'url' ~ '^https://news[.]ycombinator[.]com/item[?]id=[1-9][0-9]{0,18}$'
+        OR (item.web AND (data->>'url' ~ '^https://news[.]google[.]com/rss/articles/[A-Za-z0-9_-]+$'
+          OR data->>'url' ~ '^https://(en|ru)[.]wikipedia[.]org/[?]curid=[1-9][0-9]*$')))) THEN
+    RETURN 'skipped';
+  END IF;
+  IF data-'token'='{}'::jsonb OR EXISTS(SELECT FROM radar_items WHERE installation=ns AND tenant=item.tenant
+        AND username=item.username AND (url=data->>'url' OR public.digest(data->>'url','sha256')=ANY(rated_urls))) THEN
+    UPDATE radar_items SET checked_at=clock_timestamp(),token=gen_random_uuid(),web_until=NULL WHERE id=item.id;
     RETURN 'checked';
   END IF;
 
-  UPDATE radar_items SET checked_at=clock_timestamp(),seen=false,
-      title=data->>'title',url=data->>'url',reason=data->>'reason' WHERE id=item.id;
+  UPDATE radar_items SET checked_at=clock_timestamp(),seen=false,token=gen_random_uuid(),web_until=NULL,
+      title=data->>'title',url=data->>'url',reason=data->>'reason',
+      site=data->>'site',excerpt=data->>'excerpt' WHERE id=item.id;
   UPDATE accounts SET radar_revision=gen_random_uuid()
     WHERE installation=ns AND tenant=item.tenant AND username=item.username;
   RETURN 'found';

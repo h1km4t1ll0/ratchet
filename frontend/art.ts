@@ -3,6 +3,9 @@ const paths: Record<string, string> = {
   shrink: 'M20 10h-6V4m0 6 7-7M4 14h6v6m0-6-7 7',
   table: 'M3 4h18v16H3zM3 9h18M3 14h18M10 9v11',
   monitor: 'M3 4h18v13H3zM12 17v4M8 21h8',
+  globe: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM3 12h18M12 3c5 4 5 14 0 18-5-4-5-14 0-18Z',
+  thumbUp: 'M7 10v11H3V10h4l4-7h1q3 0 2 4l-.5 3H19q3 0 2 4l-1 5q-.5 2-3 2H7',
+  thumbDown: 'M7 14V3H3v11h4l4 7h1q3 0 2-4l-.5-3H19q3 0 2-4l-1-5q-.5-2-3-2H7',
   link: 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',
   chip: 'M6 5h12q1 0 1 1v12q0 1-1 1H6q-1 0-1-1V6q0-1 1-1ZM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
   server:

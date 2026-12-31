@@ -18,6 +18,11 @@ export interface RadarItem {
   firstChat?: string
   firstCreated?: number
   status: 'noticed' | 'watching' | 'found'
+  web?: boolean
+  site?: string
+  excerpt?: string
+  rated?: number
+  lastVote?: -1 | 0 | 1
   title: string
   url: string
   reason: string
@@ -26,6 +31,7 @@ export interface RadarItem {
 }
 export interface Radar {
   enabled: boolean
+  webAvailable?: boolean
   revision: string
   items: RadarItem[]
 }

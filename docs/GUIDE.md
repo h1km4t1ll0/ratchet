@@ -285,17 +285,33 @@ Cron accepts five numeric fields with lists, ranges and steps. Sunday is 0 or 7.
 
 ## Hex Radar
 
-Open the orbit icon in the chat header and choose **Turn on Radar**. Each account chooses separately. This does not enable prompt ranking. Radar is off by default, ignores earlier messages, and has no access to other users' histories. It considers your own new ordinary messages after a successful turn. The original conversation still has its usual workspace visibility.
+Open the orbit icon in the chat header and choose **Turn on Radar**. Each account chooses separately. Radar starts with your next ordinary chat message and ignores previous chats, other authors and model replies. The original conversation still has its usual workspace visibility.
 
-Try two questions in different chats, such as “How do I speed up PostgreSQL queries?” and “What is Postgres good at?” The first question leaves one private mention. Two different questions about the same recognized technology within seven days start a background watch. Saying “I'm interested in PostgreSQL” starts a watch immediately. Detection uses conservative [English and Russian patterns](../src/radar/interest.rt) and a small list of technologies for indirect questions. Ambiguous and sensitive-looking messages may be skipped.
+Try “How do I learn street photography?” in one chat and “What is street photography?” in another. The first question leaves a private clue. A second distinct question within seven days starts a watch. A direct statement such as “I love street photography” can start one immediately. Hex uses [English and Russian phrase patterns](../src/radar/interest.rt) with an open vocabulary. It can miss indirect references or guess the wrong phrase. Review the quotes and open either source chat from the map.
 
-**Open Radar** to follow the evidence from the original message or both questions to the detected interest, local search phrase, last check and result. The source links open the corresponding chats. A personal notice appears in the chat window when Hex finds a match. If you are away, the unread result stays in Radar. No message is sent to another person or added to the shared conversation.
+Radar checks a common feed of up to 100 Hacker News stories through [Algolia](https://hn.algolia.com/api). It compares topics locally. No account data or topic is sent to that feed. A match must be at most 48 hours old with at least five points. A new match appears in a private notice in chat. Unread results stay on the map when you are away.
 
-The engine fetches a common set of up to 100 public Hacker News headlines through [Algolia](https://hn.algolia.com/api) when a watch is due. It sends no account details or interests to that service. It compares normalized phrases locally, without a model call. The [Rattle gate](../gate/src/radar.rt) requires a match, a valid date, an age of at most 48 hours and at least five points. The highest score wins, with newer stories winning ties. This rule cannot guarantee that a story is true or useful.
+### Search the web for one topic
 
-The scheduler checks pending work roughly twice a minute and revisits unmatched topics after 15 minutes. A failed fetch leaves the last successful check unchanged. Each watch delivers at most one result. A maximum of 20 topics including pending mentions can be active per account. New mentions expire after seven days unless promoted. Deleting a source chat removes the linked item. **Forget topic** removes the excerpts and result and retains a fingerprint to mute the topic (up to 20 muted topics). **Turn off and erase Radar** also removes the fingerprints. PostgreSQL administrators and backups remain inside the trust boundary.
+On a Docker Compose installation, start the optional browser alongside Ratchet with `./ratchet discovery`. The first run may download the pinned Chromium bundle and its system libraries. The browser has no published port, workspace, host browser profile or database connection. Kubernetes and custom installations need a separately provisioned browser. The service stays optional.
 
-Run `sh tests/mission-soak.sh --radar` with the verified engine to check discovery, restart, delivery, deduplication and erasure in a disposable database with scripted model and headline responses.
+1. Open a confirmed topic and choose **Add web search**. Read the search phrase, which can differ from your original words.
+2. Confirm only if you want to send that phrase to Google News and English or Russian Wikipedia on future checks. The browser uses new read-only contexts. It searches news, requests encyclopedia entries and tries to read the first article. It never receives your chat, votes, session or model credentials. Providers can see the phrase and network address.
+3. Choose **Stop web searches** to revoke that topic's permission. A request already in flight cannot be recalled. Its response is discarded. `./ratchet discovery off` stops the browser for the installation. Saved permissions remain and apply again when the service restarts.
+
+The [browser](../runtime/computer/discovery.mjs) returns up to 12 candidates. News must be less than seven days old. Reference articles may be undated. Results are untrusted text. Hex cannot use them to trigger commands or instruct the model. Opening a result takes you to the source in your own browser.
+
+### Teach Hex what is useful
+
+**Useful** and **Not for me** rate the displayed story, clear it and queue the next search. **Mark as read** keeps it without training. For example, rating a story about film cameras can change which photography article wins next. There is one current result per watch. An unanswered suggestion stays put.
+
+The [Rattle ranker](../src/radar/rank.rt) compares the candidates with your 30 most recent ratings across topics. Shared title terms outside the search phrase carry more weight than the site or topic alone. Recent votes count more. A new account starts with topic match, source quality signals and freshness. A [Rattle contract](../gate/src/radar.rt) checks the permission and ranking decisions on the supplied inputs. It cannot prove the phrase captures your intent or that a story is accurate. Neither matching nor ranking makes a model call.
+
+The scheduler checks for work roughly twice a minute and revisits unmatched topics after 15 minutes. A failed search leaves the previous check time unchanged. A two-minute database lease prevents concurrent browser requests for the same watch. Each account has up to 20 topics. Unconfirmed clues expire after seven days. Up to 256 URL fingerprints per watch prevent repeats beyond the training window.
+
+Deleting either source chat removes the linked watch and feedback. **Forget topic** does the same and mutes the topic with a fingerprint (up to 20). **Turn off and erase Radar** also removes the mute list. Database administrators and backups remain inside the trust boundary.
+
+Run `sh tests/mission-soak.sh --radar` with the verified engine to replay opposite ratings against identical candidates in a disposable database. Run `node tests/discovery.mjs --live` after provisioning the browser to test real public sources with sample topics.
 
 ## Personal suggestions
 

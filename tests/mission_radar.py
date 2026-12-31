@@ -9,6 +9,12 @@ from mission_soak import Fixture, Soak, main, require
 
 class Feed(Fixture):
     def do_GET(self):
+        if self.path == "/health":
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+            return
         self.server.reads.append((self.path, self.headers.get("Authorization"),
                                   self.headers.get("Cookie"), self.headers.get("Content-Length")))
         if self.path != "/radar":
@@ -35,12 +41,41 @@ class Feed(Fixture):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_POST(self):
+        if self.path != "/search":
+            return super().do_POST()
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.searches.append((request, self.headers.get("Authorization"), self.headers.get("Cookie")))
+        now = int(time.time())
+
+        def result(identifier, title, days):
+            return dict(site="news.google.com", title=title, excerpt="Example",
+                        url="https://news.google.com/rss/articles/" + identifier,
+                        created_at_i=now - days * 86400 - 60)
+
+        candidates = [
+            result("initial", "Street photography with film cameras", 0),
+            result("city", "Street photography in Paris", 1),
+            result("film", "Film cameras for street photography", 5),
+            result("expired", "Film cameras and street photography", 10),
+            result("irrelevant", "An unrelated film", 0),
+            dict(result("bad", "Street photography", 0), url="https://other.invalid/private"),
+        ]
+        body = json.dumps(dict(hits=candidates)).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
 
 class Radar(Soak):
     def run(self):
         os.environ["RATCHET_TLS"] = f"http://127.0.0.1:{self.peer.server_port}"
+        os.environ["RATCHET_DISCOVERY"] = os.environ["RATCHET_TLS"]
         self.peer.reads = []
-        self.peer.answers = ["I am interested in Rust."] * 12
+        self.peer.searches = []
+        self.peer.answers = ["I am interested in Rust."] * 24
         self.launch(first=True)
         self.api("config", provider="local", model="fixture", toolProtocol="native",
                  token="", tools="read", steps="2")
@@ -97,7 +132,46 @@ class Radar(Soak):
         require(not profile()["items"], "Dismissed topic came back")
         edit("reset")
         require(not self.api("me")["radarEnabled"], "Could not disable Radar")
+        require(not self.peer.searches, "External search without permission")
         print("PASS  private topic discovery, restart, source tracking and bounded headline delivery")
+
+        def result():
+            return self.wait_for("a web result", lambda: next(
+                (item for item in profile()["items"] if item["status"] == "found"), None), timeout=55)
+
+        # Replay the same pool from a clean profile. Only the rating differs.
+        for useful, expected in [(True, "film"), (False, "city")]:
+            edit("enable")
+            chat("private", "How do I reset my password?")
+            require(not profile()["items"], "Kept a private question")
+            chat("topic", "What is street photography?")
+            chat("again", "What is street photography!")
+            require(profile()["items"][0]["status"] == "noticed", "Punctuation promoted a watch")
+            chat("more", "How do I learn street photography?")
+            watch = profile()["items"][0]
+            require(watch["status"] == "watching" and not watch["web"] and watch["rated"] == 0,
+                    "Fresh topic inherited consent or votes")
+            edit("web", item=watch["id"], enabled=True)
+            calls = len(self.peer.arrivals)
+            self.kill()
+            self.launch()
+            first = result()
+            require(first["url"].endswith("/initial"), "Unexpected cold start")
+            edit("seen", item=first["id"])
+            require(profile()["items"][0]["rated"] == 0, "Reading trained the profile")
+            edit("vote", item=first["id"], url=first["url"], useful=useful)
+            self.kill()
+            self.launch()
+            next_hit = result()
+            require(next_hit["url"].endswith("/" + expected) and next_hit["rated"] == 1,
+                    "The saved rating did not change the ranking")
+            require(next_hit["lastVote"] == (1 if useful else -1), "Incorrect rating receipt")
+            require(len(self.peer.arrivals) == calls, "Recommendations requested a model")
+            edit("web", item=first["id"], enabled=False)
+            edit("reset")
+        require(self.peer.searches == [({"query": "street photography"}, None, None)] * 4,
+                "Unexpected external disclosure or duplicate request")
+        print("PASS  two chats, topic consent, isolated browser request and opposite rankings after restart")
 
 
 if __name__ == "__main__":

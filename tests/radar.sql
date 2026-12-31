@@ -15,7 +15,10 @@ RETURNS text LANGUAGE sql AS $$
 $$;
 CREATE FUNCTION pg_temp.finish_radar(ns text, item text, data jsonb)
 RETURNS text LANGUAGE sql AS $$
-  SELECT public.ratchet('radar-finish',ns,item,data::text)->>'value'
+  SELECT public.ratchet('radar-finish',ns,item,(
+    jsonb_build_object('token',(SELECT token FROM ratchet_private.radar_items WHERE id::text=item)) ||
+    CASE WHEN data='{}'::jsonb THEN data ELSE '{"site":"news.ycombinator.com","excerpt":""}'::jsonb||data END
+  )::text)->>'value'
 $$;
 DO $$
 DECLARE
@@ -93,7 +96,7 @@ BEGIN
   first_id := item->>'id';
   ASSERT item=jsonb_build_object('id',first_id::uuid,'topic','Rust','query','rust','source',add_req->'source',
     'chat','sample','created',(item->>'created')::bigint,'checked',0,'status','watching',
-    'title','','url','','reason','','seen',true);
+    'title','','url','','reason','','seen',true,'web',false,'site','','excerpt','','rated',0,'lastVote',0);
   ASSERT (item->>'created')::bigint BETWEEN 1000000000000 AND 9000000000000;
   ASSERT pg_temp.add_radar(ns,person_key,add_req||jsonb_build_object(
     'query',' rust ','revision',profile->'revision'))='skipped';
@@ -104,7 +107,9 @@ BEGIN
   ASSERT (SELECT count(*) FROM ratchet_private.events WHERE space=ns)=1;
   ASSERT (SELECT count(*) FROM ratchet_private.objects WHERE space=ns)=1;
   due := (public.ratchet('radar-due',ns,'','')->>'value')::jsonb;
-  ASSERT due=jsonb_build_array(jsonb_build_object('id',first_id,'query','rust','created',item->'created'));
+  ASSERT due=jsonb_build_array(jsonb_build_object('id',first_id,'query','rust','created',item->'created',
+    'token',(due->0->>'token')::uuid,'web',false,'history','[]'::jsonb,'exclude','[]'::jsonb));
+  ASSERT due->0->>'token' IS NOT NULL AND NOT item ? 'token';
   ASSERT public.ratchet('radar-due',ns||'_other','','')->>'value'='[]';
   ASSERT pg_temp.finish_radar(ns||'_other',first_id,article)='skipped';
   ASSERT pg_temp.finish_radar(ns,'not-an-id',article)='skipped';
@@ -113,7 +118,8 @@ BEGIN
   ASSERT public.ratchet('radar-due',ns,'','')->>'value'='[]';
   ASSERT (pg_temp.radar(ns,person_key,req)->'items'->0->>'checked')::bigint>0;
   UPDATE ratchet_private.radar_items SET checked_at=now()-interval '16 minutes' WHERE id=first_id::uuid;
-  ASSERT (public.ratchet('radar-due',ns,'','')->>'value')::jsonb=due;
+  ASSERT ((public.ratchet('radar-due',ns,'','')->>'value')::jsonb#-'{0,token}')=(due#-'{0,token}');
+  ASSERT pg_temp.finish_radar(ns,first_id,article||jsonb_build_object('token',due->0->'token'))='skipped';
   FOR invalid IN SELECT value FROM jsonb_array_elements('[
     {"url":"http://news.ycombinator.com/item?id=2"},{"url":"https://news.ycombinator.com/item?id=1#test"},
     {"url":"https://news.ycombinator.com/item?id=1\n"},{"url":"https://example.org"},
@@ -264,7 +270,8 @@ BEGIN
   ASSERT item->>'source'=second_msg AND item->>'chat'='two' AND NOT item ? 'fingerprint';
   ASSERT NOT EXISTS(SELECT FROM ratchet_private.radar_items WHERE installation=ns AND fingerprint IS NOT NULL);
   due := (public.ratchet('radar-due',ns,'','')->>'value')::jsonb;
-  ASSERT due=jsonb_build_array(jsonb_build_object('id',item->'id','query','rust','created',item->'created'));
+  ASSERT due=jsonb_build_array(jsonb_build_object('id',item->'id','query','rust','created',item->'created',
+    'token',(due->0->>'token')::uuid,'web',false,'history','[]'::jsonb,'exclude','[]'::jsonb));
   ASSERT pg_temp.finish_radar(ns,item->>'id',article)='found';
   PERFORM public.ratchet('delete-chat',ns,'one','');
   profile := pg_temp.radar(ns,ticket,req);
@@ -306,5 +313,172 @@ BEGIN
   profile := pg_temp.radar(ns,ticket,req);
   profile := pg_temp.radar(ns,ticket,req||jsonb_build_object('action','reset','revision',profile->'revision'));
   ASSERT profile->'items'='[]'::jsonb AND NOT EXISTS(SELECT FROM ratchet_private.radar_items WHERE installation=ns);
+END $$;
+CREATE FUNCTION pg_temp.watch(ns text, item text)
+RETURNS jsonb LANGUAGE sql AS $$
+  SELECT entry FROM jsonb_array_elements((public.ratchet('radar-due',ns,'','')->>'value')::jsonb) entry
+    WHERE entry->>'id'=item
+$$;
+DO $$
+DECLARE
+  ns text := 'test_' || replace(gen_random_uuid()::text,'-','');
+  ticket text := encode(public.gen_random_bytes(32),'hex');
+  other text := encode(public.gen_random_bytes(32),'hex');
+  req jsonb := '{"op":"radar","action":"read","expected":{"tenant":"default","username":"owner"}}';
+  req2 jsonb := req||'{"expected":{"tenant":"default","username":"member"}}';
+  add_req jsonb := '{"topic":"Baking","query":"Baking","source":"I am interested in baking.","chat":"sample"}';
+  article jsonb := '{"title":"Baking bread","url":"https://en.wikipedia.org/?curid=123",
+    "site":"en.wikipedia.org","excerpt":"Sourdough guide","reason":"Matches Baking"}';
+  story jsonb := '{"title":"Baking news","url":"https://news.google.com/rss/articles/AA-b_1",
+    "site":"news.google.com","excerpt":"","reason":"Baking stories"}';
+  profile jsonb; member jsonb; row_data jsonb; due jsonb; bad jsonb; web_req jsonb; vote_req jsonb;
+  id1 text; id2 text; pending text; token text; url text; first_token text;
+BEGIN
+  ASSERT NOT has_table_privilege('ratchet_api','ratchet_private.radar_votes','SELECT');
+  INSERT INTO ratchet_private.accounts(installation,tenant,username,role,passhash)
+    VALUES(ns,'default','owner','admin',''),(ns,'default','member','operator','');
+  INSERT INTO ratchet_private.sessions VALUES
+    (public.digest(ticket,'sha256'),ns,'default','owner',now()+interval '1 hour'),
+    (public.digest(other,'sha256'),ns,'default','member',now()+interval '1 hour');
+  PERFORM public.ratchet('append',ns,'sessions/sample',jsonb_build_object(
+    'role','user','content',add_req->'source')::text||chr(10));
+  profile := pg_temp.radar(ns,ticket,req||jsonb_build_object(
+    'action','enable','revision',pg_temp.radar(ns,ticket,req)->'revision'));
+  member := pg_temp.radar(ns,other,req2||jsonb_build_object(
+    'action','enable','revision',pg_temp.radar(ns,other,req2)->'revision'));
+  ASSERT pg_temp.add_radar(ns,ticket,add_req||jsonb_build_object(
+    'revision',profile->'revision','expected',req->'expected'))='added';
+  ASSERT pg_temp.add_radar(ns,other,add_req||jsonb_build_object(
+    'revision',member->'revision','expected',req2->'expected'))='added';
+  profile := pg_temp.radar(ns,ticket,req);
+  member := pg_temp.radar(ns,other,req2);
+  id1 := profile->'items'->0->>'id';
+  id2 := member->'items'->0->>'id';
+  first_token := pg_temp.watch(ns,id1)->>'token';
+  ASSERT public.ratchet('radar-check',ns,id1,first_token)->>'value'='skipped';
+  ASSERT public.ratchet('radar-finish',ns,id1,article::text)->>'value'='skipped';
+  ASSERT pg_temp.finish_radar(ns,id1,article)='skipped'; -- No web consent.
+  ASSERT pg_temp.hint_radar(ns,ticket,add_req||jsonb_build_object('query','bread',
+    'revision',profile->'revision','expected',req->'expected','fingerprint',repeat('1',64)))='noticed';
+  profile := pg_temp.radar(ns,ticket,req);
+  pending := profile->'items'->0->>'id';
+  web_req := req||jsonb_build_object('action','web','revision',profile->'revision','item',id1,'enabled',true);
+  ASSERT pg_temp.radar(ns,ticket,web_req||jsonb_build_object('item',pending)) ? 'error';
+  ASSERT pg_temp.radar(ns,ticket,web_req||jsonb_build_object('item',id2)) ? 'error';
+  ASSERT pg_temp.radar(ns,ticket,web_req||'{"enabled":"true"}') ? 'error';
+  ASSERT pg_temp.radar(ns,ticket,web_req||'{"query":"custom"}') ? 'error';
+  profile := pg_temp.radar(ns,ticket,web_req);
+  due := pg_temp.watch(ns,id1);
+  token := due->>'token';
+  ASSERT due->>'web'='true' AND token<>first_token AND position(token in profile::text)=0;
+  ASSERT pg_temp.finish_radar(ns,id1,article)='skipped'; -- No claim yet.
+  ASSERT public.ratchet('radar-check',ns,id1,token)->>'value'='allowed';
+  ASSERT public.ratchet('radar-check',ns,id1,token)->>'value'='skipped'; -- A competing worker.
+  ASSERT pg_temp.watch(ns,id1) IS NULL;
+  ASSERT public.ratchet('radar-check',ns,id2,token)->>'value'='skipped';
+  ASSERT public.ratchet('radar-check',ns||'_other',id1,token)->>'value'='skipped';
+  ASSERT pg_temp.radar(ns,ticket,web_req) ? 'error';
+  profile := pg_temp.radar(ns,ticket,web_req||jsonb_build_object('revision',profile->'revision','enabled',false));
+  ASSERT public.ratchet('radar-check',ns,id1,token)->>'value'='skipped';
+  profile := pg_temp.radar(ns,ticket,web_req||jsonb_build_object('revision',profile->'revision'));
+  first_token := pg_temp.watch(ns,id1)->>'token';
+  ASSERT public.ratchet('radar-check',ns,id1,first_token)->>'value'='allowed';
+  ASSERT pg_temp.finish_radar(ns,id1,article||jsonb_build_object('token',token))='skipped';
+  UPDATE ratchet_private.radar_items SET web_until=now()-interval '1 second' WHERE id=id1::uuid;
+  ASSERT pg_temp.finish_radar(ns,id1,article)='skipped'; -- Reply after a lease expired.
+  token := pg_temp.watch(ns,id1)->>'token';
+  ASSERT token<>first_token AND public.ratchet('radar-check',ns,id1,token)->>'value'='allowed';
+  ASSERT pg_temp.finish_radar(ns,id1,article||jsonb_build_object('token',first_token))='skipped';
+  FOR bad IN SELECT value FROM jsonb_array_elements('[
+    {"url":"http://en.wikipedia.org/?curid=123"},{"url":"https://en.wikipedia.org/?curid=0"},
+    {"url":"https://en.wikipedia.org/?curid=1#test"},{"url":"https://en.wikipedia.org/?curid=1&x=2"},
+    {"url":"https://en.wikipedia.org:443/?curid=1"},{"url":"https://en.wikipedia.org@attacker.org/?curid=1"},
+    {"site":"news.google.com"},{"site":null},{"excerpt":null},{"excerpt":[]},{"excerpt":"\u202e"},
+    {"site":"news.google.com","url":"https://news.google.com/rss/articles/a?redirect=evil"},
+    {"site":"news.google.com","url":"https://news.google.com/rss/articles/../redirect"}
+  ]') LOOP
+    ASSERT pg_temp.finish_radar(ns,id1,article||bad)='skipped';
+  END LOOP;
+  ASSERT pg_temp.finish_radar(ns,id1,article||jsonb_build_object('excerpt',repeat('x',321)))='skipped';
+  ASSERT pg_temp.finish_radar(ns,id1,article||jsonb_build_object(
+    'url','https://en.wikipedia.org/?curid='||repeat('1',1024)))='skipped';
+  ASSERT public.ratchet('radar-finish',ns,id1,(article||jsonb_build_object('token',token))::text)->>'value'='found';
+  ASSERT public.ratchet('radar-check',ns,id1,token)->>'value'='skipped';
+  profile := pg_temp.radar(ns,ticket,req);
+  row_data := profile->'items'->0;
+  ASSERT row_data @> article AND row_data->>'web'='true';
+  profile := pg_temp.radar(ns,ticket,req||jsonb_build_object('action','seen','item',id1,'revision',profile->'revision'));
+  ASSERT pg_temp.watch(ns,id1) IS NULL; -- Reading is not a vote and cannot trigger another search.
+  profile := pg_temp.radar(ns,ticket,web_req||jsonb_build_object('revision',profile->'revision','enabled',false));
+  ASSERT pg_temp.watch(ns,id1) IS NULL;
+  vote_req := req||jsonb_build_object('action','vote','revision',profile->'revision',
+      'item',id1,'url',article->'url','useful',true);
+  ASSERT pg_temp.radar(ns,ticket,vote_req||'{"useful":1}') ? 'error';
+  ASSERT pg_temp.radar(ns,ticket,vote_req||'{"title":"invented"}') ? 'error';
+  ASSERT pg_temp.radar(ns,ticket,vote_req||'{"url":"another"}') ? 'error';
+  ASSERT pg_temp.radar(ns,other,vote_req||jsonb_build_object(
+      'expected',req2->'expected','revision',member->'revision')) ? 'error';
+  profile := pg_temp.radar(ns,ticket,vote_req);
+  row_data := profile->'items'->1;
+  ASSERT row_data @> '{"web":false,"rated":1,"lastVote":1,"status":"watching","title":"","url":"","excerpt":""}';
+  ASSERT position('Baking bread' in profile::text)=0;
+  ASSERT pg_temp.radar(ns,ticket,vote_req) ? 'error';
+  ASSERT pg_temp.radar(ns,ticket,vote_req||jsonb_build_object('revision',profile->'revision')) ? 'error';
+  due := pg_temp.watch(ns,id1);
+  ASSERT due->'history'=jsonb_build_array((article-ARRAY['excerpt','reason'])||'{"query":"baking","vote":1}');
+  ASSERT due->'exclude'=jsonb_build_array(article->'url') AND due->>'web'='false';
+  ASSERT pg_temp.watch(ns,id2) @> '{"history":[],"exclude":[],"web":false}';
+  ASSERT pg_temp.watch(ns,id2)->'history'='[]'::jsonb AND pg_temp.watch(ns,id2)->'exclude'='[]'::jsonb;
+  ASSERT pg_temp.finish_radar(ns,id1,story)='skipped';
+  profile := pg_temp.radar(ns,ticket,web_req||jsonb_build_object('revision',profile->'revision'));
+  ASSERT public.ratchet('radar-check',ns,id1,pg_temp.watch(ns,id1)->>'token')->>'value'='allowed';
+  ASSERT pg_temp.finish_radar(ns,id1,article)='checked'; -- Already rated.
+  ASSERT pg_temp.watch(ns,id1) IS NULL;
+  UPDATE ratchet_private.radar_items SET checked_at=now()-interval '16 minutes' WHERE id=id1::uuid;
+  ASSERT public.ratchet('radar-check',ns,id1,pg_temp.watch(ns,id1)->>'token')->>'value'='allowed';
+  ASSERT pg_temp.finish_radar(ns,id1,story)='found';
+  profile := pg_temp.radar(ns,ticket,req);
+  profile := pg_temp.radar(ns,ticket,vote_req||jsonb_build_object(
+      'revision',profile->'revision','url',story->'url','useful',false));
+  ASSERT profile->'items'->1 @> '{"rated":2,"lastVote":-1,"web":true}';
+  ASSERT pg_temp.watch(ns,id1)->'history'->0 @> '{"vote":-1,"title":"Baking news"}';
+  FOR i IN 1..31 LOOP
+    url := 'https://ru.wikipedia.org/?curid='||i;
+    ASSERT public.ratchet('radar-check',ns,id1,pg_temp.watch(ns,id1)->>'token')->>'value'='allowed';
+    ASSERT pg_temp.finish_radar(ns,id1,article||jsonb_build_object('site','ru.wikipedia.org','url',url))='found';
+    profile := pg_temp.radar(ns,ticket,req);
+    profile := pg_temp.radar(ns,ticket,vote_req||jsonb_build_object('url',url,'revision',profile->'revision'));
+  END LOOP;
+  due := pg_temp.watch(ns,id1);
+  ASSERT jsonb_array_length(due->'history')=30 AND jsonb_array_length(due->'exclude')=30;
+  ASSERT due->'history'->0->>'url'=url AND profile->'items'->1->>'rated'='30';
+  ASSERT public.ratchet('radar-check',ns,id1,due->>'token')->>'value'='allowed';
+  ASSERT pg_temp.finish_radar(ns,id1,article)='checked'; -- Outside training horizon, still blocked.
+  -- The same account can learn across topics. Web consent is topic-local.
+  ASSERT pg_temp.add_radar(ns,ticket,add_req||jsonb_build_object('query','bread',
+      'expected',req->'expected','revision',profile->'revision'))='added';
+  ASSERT pg_temp.watch(ns,pending)->'history'=due->'history';
+  ASSERT pg_temp.watch(ns,pending)->>'web'='false';
+  url := 'https://news.ycombinator.com/item?id=501';
+  ASSERT pg_temp.finish_radar(ns,pending,jsonb_build_object(
+      'title','Sourdough recipe','url',url,'reason','Bread'))='found';
+  UPDATE ratchet_private.radar_items SET checked_at=now()-interval '16 minutes' WHERE id=id1::uuid;
+  ASSERT pg_temp.watch(ns,id1)->'exclude' ? url;
+  profile := pg_temp.radar(ns,ticket,req);
+  profile := pg_temp.radar(ns,ticket,vote_req||jsonb_build_object(
+      'item',pending,'url',url,'revision',profile->'revision'));
+  due := pg_temp.watch(ns,id1);
+  ASSERT jsonb_array_length(due->'history')=30 AND due->'history'->0->>'query'='bread';
+  profile := pg_temp.radar(ns,ticket,req||jsonb_build_object(
+      'action','dismiss','item',pending,'revision',profile->'revision'));
+  ASSERT profile->'items'->0->>'rated'='29';
+  ASSERT NOT EXISTS(SELECT FROM ratchet_private.radar_votes WHERE item=pending::uuid);
+  ASSERT NOT pg_temp.watch(ns,id1)->'exclude' ? url;
+  ASSERT pg_temp.radar(ns,other,req2)=member;
+  ASSERT (SELECT count(*) FROM ratchet_private.objects WHERE space=ns)=1;
+  ASSERT (SELECT count(*) FROM ratchet_private.events WHERE space=ns)=1;
+  PERFORM public.ratchet('delete-chat',ns,'sample','');
+  ASSERT NOT EXISTS(SELECT FROM ratchet_private.radar_votes WHERE item=id1::uuid);
+  ASSERT pg_temp.radar(ns,ticket,req)->'items'='[]'::jsonb;
 END $$;
 ROLLBACK;

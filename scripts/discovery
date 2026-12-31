@@ -1,0 +1,21 @@
+#!/bin/sh
+# Prepare the same locked linux/amd64 browser used by ./ratchet computer.
+# No running engine, tenant data, browser profile or API key is needed.
+set -eu
+cd "$(dirname "$0")/.."
+umask 022
+target=.toolchain/computer
+source=runtime/computer
+mkdir -p "$target/lib"
+if ! cmp -s "$target/installed" "$source/package-lock.json" ||
+   [ ! -x "$target/node_modules/node-linux-x64/bin/node" ] ||
+   [ ! -f "$target/node_modules/@sparticuz/chromium/bin/chromium.br" ] ||
+   [ ! -f "$target/node_modules/playwright-core/package.json" ]; then
+    cp "$source/package.json" "$source/package-lock.json" "$target/"
+    (cd "$target" && npm ci --force --ignore-scripts --no-audit --no-fund)
+    cp "$source/package-lock.json" "$target/installed"
+fi
+if [ ! -s "$target/lib/libsqlite3.so.0" ] || [ ! -s "$target/lib/libnssckbi.so" ]; then
+    docker run --rm -i --platform linux/amd64 --tmpfs /var/lib/apt --tmpfs /var/cache/apt \
+        --tmpfs /tmp:exec -v "$PWD/$target/lib:/out" ubuntu:24.04 sh -es < "$source/runtime.sh"
+fi

@@ -313,7 +313,7 @@ BEGIN
   END IF;
   CASE op
   WHEN 'auth' THEN result := ratchet_private.auth(ns,k,v::jsonb);
-  WHEN 'radar-add','radar-hint','radar-due','radar-finish' THEN result := ratchet_private.radar_worker(op,ns,k,v);
+  WHEN 'radar-add','radar-hint','radar-due','radar-check','radar-finish' THEN result := ratchet_private.radar_worker(op,ns,k,v);
   WHEN 'task-publish' THEN result := ratchet_private.task_publish(ns,k,v);
   WHEN 'task-finish' THEN result := ratchet_private.task_publish(ns,k,v,true);
   WHEN 'task-route' THEN

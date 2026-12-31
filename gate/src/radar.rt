@@ -9,3 +9,25 @@ pub fn radar_alert(matched: bool, dated: bool, age: u64, points: u64) -> bool
 {
     matched && dated && age <= 172800 && points >= 5
 }
+
+/// A queued request carries an earlier grant. Check the same watch again
+/// immediately before disclosure, including its current consent token.
+#[total]
+pub fn radar_search(configured: bool, requested: bool, current: bool) -> bool
+    ensures { result ≡ ((configured && requested) && current) }
+    ensures consent { result ≡ true → (requested && current) ≡ true }
+{
+    configured && requested && current
+}
+
+/// Likes can reorder eligible results. They cannot introduce a duplicate,
+/// a stale item or an unrelated result into the inbox.
+#[total]
+pub fn radar_pick(matched: bool, eligible: bool, novel: bool, support: u64, penalty: u64) -> bool
+    ensures { result ≡ (((matched && eligible) && novel) && ltb penalty support) }
+    ensures evidence { result ≡ true → (matched && eligible) ≡ true }
+    ensures new_result { result ≡ true → novel ≡ true }
+    ensures positive { result ≡ true → ltb penalty support ≡ true }
+{
+    matched && eligible && novel && support > penalty
+}

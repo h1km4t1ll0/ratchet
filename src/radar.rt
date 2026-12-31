@@ -1,6 +1,7 @@
 // A private watch has no chat posting, tool execution, or model capability.
 // The web client renders a result only inside its owner's authenticated view.
 mod interest;
+mod rank;
 use crate::{Res, db, http, json, now_ms};
 use crate::json::{Value, quote as q};
 
@@ -20,7 +21,7 @@ pub fn prepare(identity: &Value, request: &Value, ticket: &str) -> Option<(bool,
     let text = request.field("input").ok()?;
     let declared = interest::infer(text);
     let implicit = declared.is_none();
-    let (topic, query, source) = match declared {
+    let (mut topic, mut query, source) = match declared {
         Some(item) => item,
         None => interest::hint(text)?,
     };
@@ -28,43 +29,79 @@ pub fn prepare(identity: &Value, request: &Value, ticket: &str) -> Option<(bool,
     let read = format!("{{\"op\":\"radar\",\"action\":\"read\",\"expected\":{expected}}}");
     let profile = json::parse(&db::rpc("auth", ticket, &read).ok()?).ok()?;
     if !matches!(profile.get("enabled"), Ok(Value::Scalar(s)) if s == "true") { return None; }
+    if implicit {
+        // Reuse a previous weak topic if the inflection changes. Never
+        // rewrite a grant, its search phrase or a confirmed watch.
+        if let Ok(Value::Array(items)) = profile.get("items") {
+            for item in items {
+                if item.field("status").ok()? != "noticed" { continue; }
+                let previous = item.field("query").ok()?;
+                if interest::related(previous, &query) && interest::related(&query, previous) {
+                    topic = item.field("topic").ok()?.to_string();
+                    query = previous.to_string();
+                    break;
+                }
+            }
+        }
+    }
     let revision = profile.field("revision").ok()?;
     let extra = if implicit {
-        let fingerprint = db::task_digest(&text.trim().to_lowercase()).ok()?;
+        let fingerprint = db::task_digest(&interest::normalize(text)).ok()?;
         format!(",\"fingerprint\":{}", q(&fingerprint))
     } else { String::new() };
     Some((implicit, format!("{{\"expected\":{expected},\"revision\":{},\"topic\":{},\"query\":{},\"source\":{},\"chat\":{}{extra}}}",
         q(revision), q(&topic), q(&query), q(&source), q(chat))))
 }
 
-fn story(row: &Value, now: u64) -> Option<(u64, u64, String, String)> {
-    let id = row.field("objectID").ok()?;
-    if id.is_empty() || id.len() > 19 || id.starts_with('0') || !id.bytes().all(|c| c.is_ascii_digit()) { return None; }
-    let title = row.field("title").ok()?.trim();
-    if title.is_empty() || title.chars().count() > 280 || title.chars().any(|c| c.is_control()
-        || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')) { return None; }
-    let points = row.get("points").ok()?.number().ok()?;
-    let published = row.get("created_at_i").ok()?.number().ok()?;
-    if published > now || published == 0 { return None; }
-    Some((points, published, title.to_string(), format!("https://news.ycombinator.com/item?id={id}")))
+// Only the sidecar's public search endpoint can receive a topic. It sees
+// one approved search phrase without any account data or chat excerpts.
+#[unconfined]
+pub fn capabilities(raw: &str) -> Res<String> {
+    let origin = http::env("RATCHET_DISCOVERY", "");
+    let available = !origin.is_empty() && http::models(&format!("{origin}/health"), "").is_ok();
+    let mut profile = json::parse(raw)?;
+    if let Value::Object(entries) = &mut profile {
+        entries.push(("webAvailable".to_string(), Value::Scalar(available.to_string())));
+        return Ok(json::encode(&profile));
+    }
+    Err("Invalid Radar profile".to_string())
 }
 
-fn best(query: &str, rows: &[Value], now: u64) -> String {
-    let mut winner = "{}".to_string();
-    let mut highest = 0;
-    let mut latest = 0;
-    for row in rows.iter().take(100) {
-        let Some((points, published, title, url)) = story(row, now) else { continue; };
-        if points < highest || (points == highest && published <= latest) { continue; }
-        let dated = published > 0 && published <= now;
-        let age = now.saturating_sub(published);
-        if !gate::radar::radar_alert(interest::matches(query, &title), dated, age, points) { continue; }
-        let reason = format!("Headline matched “{query}” · {points} points on Hacker News · {} h old at review.", age / 3600);
-        winner = format!("{{\"title\":{},\"url\":{},\"reason\":{}}}", q(&title), q(&url), q(&reason));
-        highest = points;
-        latest = published;
+#[unconfined]
+fn discover(job: &Value) -> Res<Value> {
+    let wanted = matches!(job.get("web"), Ok(Value::Scalar(s)) if s == "true");
+    if !wanted { return Ok(Value::Array(Vec::new())); }
+    let origin = http::env("RATCHET_DISCOVERY", "");
+    let query = job.field("query")?;
+    if origin.is_empty() || query.is_empty() || query.chars().count() > 100 {
+        return Err("Web search unavailable".to_string());
     }
-    winner
+    let grant = db::rpc("radar-check", job.field("id")?, job.field("token")?)?;
+    if !gate::radar::radar_search(!origin.is_empty(), wanted, grant == "allowed") {
+        return Err("Web search expired".to_string());
+    }
+    let body = format!("{{\"query\":{}}}", q(query));
+    let raw = http::post_limit(&format!("{origin}/search"), &body, "", 131072)?;
+    json::parse(&raw)
+}
+
+fn hits(data: &Value) -> Option<&[Value]> {
+    if let Ok(Value::Array(rows)) = data.get("hits") { return Some(rows); }
+    None
+}
+
+#[unconfined]
+fn review(job: &Value, common: Option<&[Value]>) -> Res<()> {
+    let requested = matches!(job.get("web"), Ok(Value::Scalar(s)) if s == "true");
+    let browser = if requested { Some(discover(job)?) } else { None };
+    let articles = match &browser {
+        Some(results) => hits(results).ok_or("Malformed search response".to_string())?,
+        None => &[],
+    };
+    if common.is_none() && !requested { return Err("News feed unavailable".to_string()); }
+    let result = rank::select(job, common.unwrap_or(&[]), articles, now_ms() / 1000)?;
+    db::rpc("radar-finish", job.field("id")?, &result)?;
+    Ok(())
 }
 
 #[unconfined]
@@ -72,14 +109,14 @@ fn tick() -> Res<()> {
     let due = json::parse(&db::rpc("radar-due", "", "")?)?;
     let Value::Array(watches) = due else { return Err("Invalid Radar queue".to_string()); };
     if watches.is_empty() { return Ok(()); }
-    let feed = json::parse(&http::headlines()?)?;
-    let Value::Array(rows) = feed.get("hits")? else { return Err("Invalid headline feed".to_string()); };
-    if rows.is_empty() { return Err("Empty headline feed".to_string()); }
-    let now = now_ms() / 1000;
-    for item in watches.iter().take(32) {
-        let result = best(item.field("query")?, rows, now);
-        db::rpc("radar-finish", item.field("id")?, &result)?;
+    let feed = http::headlines().and_then(|raw| json::parse(&raw)).ok();
+    let common = feed.as_ref().and_then(hits).filter(|rows| !rows.is_empty());
+    let mut processed = false;
+    for job in watches.iter().take(32) {
+        // A failing source or revoked grant cannot interrupt another watch.
+        if review(job, common).is_ok() { processed = true; }
     }
+    if !processed { return Err("No successful reviews".to_string()); }
     Ok(())
 }
 
