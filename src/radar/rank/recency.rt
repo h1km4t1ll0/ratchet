@@ -69,9 +69,26 @@ fn retired(evidence: &[Evidence], cue: &str, age: Option<u64>, up: bool) -> bool
     gate::ranking::rank_superseded(age.is_some(), elapsed, opposing, supporting)
 }
 
-fn withheld(evidence: &[Evidence], key: &str, age: Option<u64>, up: bool) -> bool {
+// Keep this scratch space inside the job. At most 30 titles have 16
+// lexical terms and four literal model keys each. Stop caching long
+// before that bound on a snapshot of entirely distinct words.
+fn literal(evidence: &[Evidence], cache: &mut Vec<(String, String)>,
+    word: &str, age: Option<u64>, up: bool) -> bool {
+    let index = match cache.binary_search_by(|(name, _)| name.as_str().cmp(word)) {
+        Ok(i) => i,
+        Err(i) => {
+            let cue = semantic::cue(word);
+            if cache.len() >= 96 { return retired(evidence, &cue, age, up); }
+            cache.insert(i, (word.to_string(), cue));
+            i
+        }
+    };
+    retired(evidence, &cache[index].1, age, up)
+}
+
+fn withheld(evidence: &[Evidence], cache: &mut Vec<(String, String)>, key: &str, age: Option<u64>, up: bool) -> bool {
     if let Some(word) = key.strip_prefix("term:") {
-        return retired(evidence, &semantic::cue(word), age, up);
+        return literal(evidence, cache, word, age, up);
     }
     if key.starts_with("concept:") || key.starts_with("format:") {
         return retired(evidence, &format!("@{key}"), age, up);
@@ -91,18 +108,19 @@ pub fn adapt(query: &str, profile: &mut [Sample], origins: &[usize], examples: &
     if !examples.iter().any(|e| matches!(e.age, Some(age) if age >= cutoff)) { return; }
     let evidence = recent(query, examples);
     if evidence.is_empty() { return; }
+    let mut cache = Vec::new();
     for (row, &index) in examples.iter_mut().zip(origins) {
         let age = row.age;
         let up = row.up;
         if !matches!(age, Some(seconds) if seconds >= cutoff) { continue; }
-        row.keys.retain(|key| !withheld(&evidence, key, age, up));
+        row.keys.retain(|key| !withheld(&evidence, &mut cache, key, age, up));
         for cue in &mut row.families {
             // Keep a gap. Removing the position would invent a new phrase.
             if retired(&evidence, cue, age, up) { cue.clear(); }
         }
         let source = &mut profile[index];
         for word in &source.words {
-            if retired(&evidence, &semantic::cue(word), age, up) {
+            if literal(&evidence, &mut cache, word, age, up) {
                 source.retired.push(word.clone());
             }
         }
