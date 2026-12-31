@@ -5,17 +5,20 @@ import { tr } from '../i18n.js'
 import type { Radar, RadarItem, RadarPreference, RadarSuggestion, User } from '../types.js'
 import type { Workspace } from './workspace.js'
 import { followed, reviewHistory } from './radar-history.js'
+import { hold, resumed, reviewPause, source, validIntent, type Resume } from './radar-pause.js'
 import {
   alternatives, button, changeHour, consent, digest, listing, matched, modeTitle, nextCheck,
   publication, schedule, validScout, type ScoutAction,
 } from './scout.js'
+
+export { pauseReason } from './radar-pause.js'
 
 type Request =
   | ScoutAction
   | { action: 'read' }
   | { action: 'follow'; revision: string; row: RadarSuggestion }
   | { action: 'enable' | 'reset'; revision: string }
-  | { action: 'dismiss' | 'seen' | 'resumeScout' | 'resumeInterest'; revision: string; item: string }
+  | { action: 'dismiss' | 'seen' | 'resumeScout' | Resume; revision: string; item: string }
   | { action: 'web'; revision: string; item: string; enabled: boolean }
   | { action: 'vote'; revision: string; item: string; url: string; useful: boolean }
 
@@ -25,15 +28,6 @@ const uuid = (value: string) => typeof value === 'string' &&
 export const validTitleWord = (term: string) => typeof term === 'string' && /^[\p{Alphabetic}\p{N}]{2,32}$/u.test(term)
 export const ruleAction = (mode: RadarPreference['mode']) =>
   mode === 'hide' ? tr('Hide matches') : mode === 'lower' ? tr('Rank lower') : tr('Rank higher')
-
-function validIntent({ intentPaused, intentReason, intentChat, intentSource, status, scout, nextRun, web }: RadarItem) {
-  const empty = intentReason === undefined && intentChat === undefined && intentSource === undefined
-  if (intentPaused !== true) return empty && (intentPaused === undefined || intentPaused === false)
-  return status !== 'noticed' && scout === false && nextRun === 0 && typeof web === 'boolean' &&
-    (empty || ((intentReason === 'postponed' || intentReason === 'cancelled') && typeof intentChat === 'string' &&
-      /^[a-zA-Z0-9_-]{1,64}$/.test(intentChat) && typeof intentSource === 'string' && !!intentSource.trim() &&
-      [...intentSource].length <= 160))
-}
 
 export function validRadar(profile: Radar) {
   if (!profile || !uuid(profile.revision) || typeof profile.enabled !== 'boolean' ||
@@ -67,21 +61,9 @@ const unread = (item: RadarItem) => linked(item) && !item.seen
 function latest(items: RadarItem[]) {
   return items.filter(unread).sort((a, b) => b.checked - a.checked)[0]
 }
-export const pauseReason = (item: RadarItem) => item.intentReason === 'postponed' ? tr('Purchase postponed') :
-  item.intentReason === 'cancelled' ? tr('Search cancelled') : tr('Paused')
 const label = (item: RadarItem) => item.intentPaused ? tr('Paused') :
   item.status === 'noticed' ? tr('One mention') : !linked(item) ? tr('Watching') :
   item.seen ? publication(item) : tr('New match')
-
-// Draw the evidence from the private account response. Never treat a stored
-// excerpt or a public headline as Markdown, a command or a navigation target.
-function source(text: string, chat: string, created?: number) {
-  return `<blockquote dir="auto">${h(text)}</blockquote>
-    <div class="radar-origin">
-      <a class="deep-link radar-source" href="#/chats/${h(chat)}">${h(tr('Open source chat'))}${icon('right', 14)}</a>
-      ${created === undefined ? '' : `<time>${h(date(created))}</time>`}
-    </div>`
-}
 
 function canSearch(item: RadarItem) {
   const q = item.query
@@ -91,16 +73,7 @@ function canSearch(item: RadarItem) {
 
 function watch(item: RadarItem, profile: Radar, admin: boolean) {
   const available = profile.webAvailable === true
-  if (item.intentPaused) return `<div class="radar-node radar-watch radar-hold">
-    <div class="radar-lookup">
-      <b>${icon('pause', 16)}${h(pauseReason(item))}</b>
-      <strong dir="auto">${h(item.query)}</strong>
-      ${item.intentSource && item.intentChat ? source(item.intentSource, item.intentChat) : ''}
-      <small>${h(tr('Hex will wait for you to resume this topic.'))}</small>
-    </div>
-    ${button('resumeInterest', item.web ? tr('Resume web searches') : tr('Resume searches'), 'play', 'secondary')}
-    ${item.web ? button('web', tr('Stop web searches'), 'pause') : ''}
-  </div>`
+  if (item.intentPaused) return hold(item)
   if (item.status === 'noticed') return `<div class="radar-node radar-hint">
     <b>${icon('chat', 16)}${h(tr('One mention'))}</b>
     <p>${h(tr('Hex will watch this topic if you bring it up again within seven days.'))}</p>
@@ -280,20 +253,22 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
         </span>${icon('right', 16)}</button></div>`)
     toastTimer = window.setTimeout(hide, 12000)
   }
-  async function request(account: User, body: Request) {
+  async function request(account: User, body: Request, before?: Radar) {
     const expected = { tenant: account.tenant, username: account.username }
     const result = body.action === 'follow'
       ? await app.api('radarFollow', { expected, revision: body.revision, event: body.row.event })
       : await app.api('radar', { ...body, expected })
+    if (account.username !== expected.username || account.tenant !== expected.tenant) throw Error()
     if (!validRadar(result) || (body.action !== 'read' && (body.revision === result.revision ||
       result.enabled !== (body.action !== 'reset')))) throw Error()
     if (body.action === 'follow' && !followed(result, body.row)) throw Error()
     if (body.action === 'scout' && (result.scout !== body.enabled || result.hour !== body.hour ||
       result.zone !== body.zone || (body.instant === undefined ? result.instant : result.instant !== body.instant))) throw Error()
-    if (body.action === 'vote' || body.action === 'web' || body.action === 'resumeScout' || body.action === 'resumeInterest') {
+    if ((body.action === 'resumeLocal' || body.action === 'resumeInterest') &&
+        !resumed(before, result, body.item, body.action)) throw Error()
+    if (body.action === 'vote' || body.action === 'web' || body.action === 'resumeScout') {
       const item = result.items.find(row => row.id === body.item)
       if (!item || (body.action === 'resumeScout' && !item.scout) || (body.action === 'web' && item.web !== body.enabled) ||
-          (body.action === 'resumeInterest' && item.intentPaused !== false) ||
           (body.action === 'vote' && (!item.rated || item.lastVote !== (body.useful ? 1 : -1) || item.url === body.url)))
         throw Error()
     }
@@ -338,12 +313,14 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
       return
     }
     const account = owner
+    const { username, tenant } = account
     const hash = location.hash
     const token = ++generation
     hide()
     app.dialog(tr('Hex Radar'), '<section id="radar"></section>')
     const root = required('#radar', modal)
-    const validDialog = () => active() && token === generation && modal.open &&
+    const validDialog = () => active() && account.username === username && account.tenant === tenant &&
+      token === generation && modal.open && !document.hidden &&
       modal.contains(root) && hash === location.hash && ['chat', 'inbox', 'brain'].includes(app.page)
     modal.addEventListener('close', () => {
       if (!modal.open) {
@@ -354,11 +331,14 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
     }, { once: true })
     let selected = trigger.dataset.topic || '', confirm: 'reset' | 'dismiss' | 'web' | 'scout' | undefined, profile: Radar | undefined
     let digestRequested = trigger.hasAttribute('data-digest')
+    let pauseRequested = trigger.hasAttribute('data-review-pause')
+    let reviewing: ReturnType<typeof reviewPause> | undefined
     let busy = false
     const past = reviewHistory(app, account, root, validDialog, failed)
     function failed() {
       if (!validDialog()) return
       past.clear()
+      reviewing = undefined
       profile = undefined
       root.innerHTML = `<p role="alert">${h(tr('Could not refresh Radar. Try again.'))}</p>
         ${button('refresh', tr('Refresh'), 'refresh', 'secondary')}`
@@ -394,15 +374,22 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
       try {
         if (writing) await writing.catch(() => {})
         if (!validDialog()) return
-        const promise = request(account, body)
+        const promise = request(account, body, profile)
         if (body.action !== 'read') writing = promise
         const result = await promise.finally(() => { if (writing === promise) writing = undefined })
         if (token !== generation || !active()) return
         if (validDialog() || body.action !== 'read') update(result, false)
         if (!validDialog()) return
+        reviewing = undefined
         profile = result
         confirm = undefined
-        if (digestRequested && body.action === 'read' && profile.enabled && profile.webAvailable && profile.scout !== undefined) {
+        if (pauseRequested && body.action === 'read') {
+          // A stale Brain link must never fall back to another topic.
+          const item = profile.items.find(row => row.id === selected)
+          if (!item?.intentPaused) return failed()
+          pauseRequested = false
+          reviewing = reviewPause(root, profile, item)
+        } else if (digestRequested && body.action === 'read' && profile.enabled && profile.webAvailable && profile.scout !== undefined) {
           digestRequested = false
           confirm = 'scout'
           show('[data-radar=cancel]')
@@ -432,6 +419,14 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
       if (!profile) return
       const revision = profile.revision
       const item = profile.items.find(row => row.id === selected)
+      if (reviewing) {
+        const decision = reviewing(control, profile, item)
+        if (decision === 'cancel') {
+          reviewing = undefined
+          show('[data-radar=reviewPause]')
+        } else if (decision) void load({ action: decision, item: selected, revision })
+        return
+      }
       if (action === 'history' || action === 'older') {
         void past.preview(profile, action === 'older')
       } else if (action === 'historyBack') {
@@ -453,8 +448,8 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
       } else if (action === 'stopScout') {
         const request = schedule(root, profile, false)
         if (request) void load(request)
-      } else if (action === 'resumeInterest' && item?.intentPaused) {
-        void load({ action, item: selected, revision })
+      } else if (action === 'reviewPause' && item?.intentPaused && !confirm) {
+        reviewing = reviewPause(root, profile, item)
       } else if (action === 'resumeScout' && item && !item.scout && profile.webAvailable && profile.scout && canSearch(item)) {
         void load({ action, item: selected, revision })
       } else if (action === 'web' && item && item.status !== 'noticed') {

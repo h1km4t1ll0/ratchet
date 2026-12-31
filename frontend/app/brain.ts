@@ -123,6 +123,27 @@ function rule(item: RadarItem, editing = false) {
     ${controls}</section>`
 }
 
+function pause(item: RadarItem) {
+  if (!item.intentPaused) return ''
+  const { intentSource, intentChat, intentAt } = item
+  const evidence = intentSource && intentChat ? `
+    <blockquote dir="auto">${h(intentSource)}</blockquote>
+    <div class="brain-citation">
+      <a class="deep-link brain-hold" href="#/chats/${h(intentChat)}">
+        ${h(tr('Open source chat'))}${icon('right', 14)}</a>
+      ${intentAt === undefined ? '' : `<time datetime="${new Date(intentAt).toISOString()}">${h(date(intentAt))}</time>`}
+    </div>` : `<small>${h(tr('Source no longer available'))}</small>`
+  return `<div class="brain-pause">
+    ${evidence}
+    <div class="brain-resume">
+      <div><small>${h(tr('Check the original query before resuming. Hex has not changed it.'))}</small>
+        <bdi>${h(item.query)}</bdi></div>
+      <button type="button" class="secondary" aria-haspopup="dialog" data-act="radar" data-review-pause
+        data-topic="${h(item.id)}">${h(tr('Review pause'))}${icon('right', 15)}</button>
+    </div>
+  </div>`
+}
+
 function map(items: RadarItem[], current: RadarItem) {
   const row = current.activity?.[0]
   const rating = current.lastVote === 1 ? tr('Useful') : tr('Not for me')
@@ -145,16 +166,14 @@ function map(items: RadarItem[], current: RadarItem) {
             current.learned ? tr('Linked across two chats') :
             current.status === 'noticed' ? tr('One mention') : tr('Watching'))}</span>
           <strong dir="auto">${h(current.topic)}</strong>
-          ${current.topic.toLowerCase() !== current.query ? `<bdi>${h(current.query)}</bdi>` : ''}
+          ${!current.intentPaused && current.topic.toLowerCase() !== current.query ? `<bdi>${h(current.query)}</bdi>` : ''}
         </div>
+        ${pause(current)}
         <div class="brain-branches">
           <button data-brain="recent">${icon('history', 15)}<small>${h(tr('Last checked'))}</small>
             <b>${h(row || current.checked ? date(row?.at || current.checked) : '—')}</b></button>
           <div>${icon('thumbUp', 15)}<small>${h(tr('Your ratings'))} · ${current.rated || 0}</small>
             <b>${current.lastVote ? h(tr('Last rating')) + ' · ' + h(rating) : '—'}</b></div>
-          ${current.intentSource && current.intentChat ? `<a class="deep-link brain-source brain-hold"
-            href="#/chats/${h(current.intentChat)}"><span>${icon('pause', 15)}${h(tr('Paused'))} ·
-              ${h(tr('Open source chat'))}${icon('right', 14)}</span><bdi>${h(current.intentSource)}</bdi></a>` : ''}
         </div>
       </div>
       ${rule(current)}
@@ -176,7 +195,7 @@ function acknowledged(before: Radar, after: Radar, change: Change) {
   const topics = new Map(before.items.map(item => [item.id, item]))
   // Check times, schedules and the discovery health probe can change independently.
   const unchanged = [
-    'status', 'query', 'matchedQuery', 'web', 'scout', 'intentPaused', 'intentReason', 'intentChat', 'intentSource',
+    'status', 'query', 'matchedQuery', 'web', 'scout', 'intentPaused', 'intentReason', 'intentChat', 'intentSource', 'intentAt',
     'topic', 'source', 'chat', 'created', 'firstSource', 'firstChat', 'firstCreated', 'learned', 'rated', 'lastVote',
     'title', 'url', 'reason', 'site', 'excerpt', 'publishedAt', 'bundle',
   ] as const
@@ -317,10 +336,19 @@ export function brainPage(app: Workspace) {
       event.target.removeAttribute('aria-invalid')
   })
   root.addEventListener('click', event => {
-    if (!event.isTrusted || !allowed() || !(event.target instanceof Element)) return
+    if (!event.isTrusted || !(event.target instanceof Element)) return
     const trigger = event.target.closest<HTMLButtonElement>('button')
-    if (!trigger || trigger.disabled || !shell.contains(trigger) || trigger.closest('[inert]') ||
-        shell.hasAttribute('aria-busy')) return
+    if (!trigger) return
+    const ready = allowed() && !trigger.disabled && shell.contains(trigger) && !trigger.closest('[inert]') &&
+      !shell.hasAttribute('aria-busy')
+    // The document-level Radar handler must receive only the selected pause.
+    if (trigger.closest('.brain-pause') || trigger.hasAttribute('data-review-pause')) {
+      if (!ready || tab !== 'map' || trigger !== shell.querySelector('.brain-pause [data-review-pause]') ||
+          trigger.dataset.topic !== selected || !data?.items.some(i => i.id === selected && i.intentPaused))
+        event.stopPropagation()
+      return
+    }
+    if (!ready) return
     const { brain, node, jump } = trigger.dataset
     if (brain === 'refresh') return void load()
     if (!data) return

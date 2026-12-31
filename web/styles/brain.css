@@ -100,6 +100,26 @@
 .brain-core span { justify-content: center; font-size: 13px; color: var(--soft) }
 .brain-core strong { font-size: 21px; line-height: 1.28; letter-spacing: -.025em }
 .brain-core bdi { color: #debbac }
+.brain-pause {
+  width: min(100%, 520px);
+  margin: 12px auto 0;
+  padding: 14px 16px;
+  background: #212328;
+  border: 1px solid var(--wire);
+  border-radius: 13px;
+}
+.brain-pause blockquote {
+  white-space: pre-wrap;
+  margin: 0 0 7px;
+  border-inline-start: 2px solid #a16547;
+  padding-inline-start: 10px;
+}
+.brain-citation, .brain-resume { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap }
+.brain-citation, .brain-pause small { color: var(--dim); font-size: 13px }
+.brain-resume { border-top: 1px solid var(--edge); margin-top: 12px; padding-top: 10px }
+.brain-resume > div { flex: 1 1 190px; min-width: 0 }
+.brain-resume bdi { display: block; margin-top: 3px; white-space: pre-wrap; font-weight: 550 }
+.brain-resume button { min-height: 42px; max-width: 100%; white-space: normal }
 .brain-branches { position: relative; padding-top: 49px }
 .brain-branches::before, .brain-branches::after { content: ''; position: absolute; pointer-events: none }
 .brain-branches::before { top: 0; height: 24px; left: 50%; border-left: 1px solid var(--wire) }
@@ -214,6 +234,8 @@
   .brain-focus footer { gap: 2px }
 }
 @container memory (max-width: 440px) {
+  .brain-pause { padding: 12px }
+  .brain-resume button { width: 100%; margin-top: 4px }
   .brain-detail { padding-inline: 0 }
   .brain-options { display: grid; grid-template-columns: minmax(0, 1fr) }
 }

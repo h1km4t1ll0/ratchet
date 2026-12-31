@@ -24,7 +24,8 @@ export async function checkBrain(page) {
   }
   const paused = { ...topic, id: uuid(42), topic: 'Urban wildlife', query: 'urban wildlife', activity: [],
     source: 'Watching foxes.', firstSource: 'Urban walks', firstChat: 'park', intentPaused: true,
-    intentReason: 'postponed', intentChat: 'later', intentSource: 'Pause this until spring.', web: true, scout: false, nextRun: 0 }
+    intentReason: 'purchased', intentChat: 'later', intentAt: now - 9000,
+    intentSource: 'I already bought  Urban wildlife <img data-probe>.', web: true, scout: false, nextRun: 0 }
   const noticed = { ...topic, id: uuid(43), status: 'noticed', learned: false, topic: 'Birds', query: 'birds',
     activity: [], source: 'Birdwatching', firstSource: undefined, firstChat: undefined, firstCreated: undefined }
   const profile = { enabled: true, rankRatings: true, revision: uuid(101), items: [topic, paused, noticed],
@@ -36,9 +37,9 @@ export async function checkBrain(page) {
     revision: uuid(99), entries: [task] }
   let hold, release, delay, requested
   const actions = [], writes = [], toggles = []
-  let session = owner, reads = 0, invalidReceipt
+  let session = owner, reads = 0, invalidReceipt, radarItems
   const word = 'Объектив42', shortWord = '夜景', longWord = '𐐀'.repeat(32)
-  const privateTerms = [word, shortWord, longWord, 'किताब', 'Café']
+  const privateTerms = [word, shortWord, longWord, 'किताब', 'Café', paused.intentSource]
   const staysPrivate = async () => {
     const storage = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, decodeURI(location.href)]))
     for (const term of privateTerms) assert(!storage.includes(term))
@@ -61,7 +62,12 @@ export async function checkBrain(page) {
       }
       // Only a Brain read carries activity. A write returns an ordinary Radar snapshot.
       const snapshot = () => ({ ...profile, items: profile.items.map(({ activity, ...row }) => row) })
-      if (req.action === 'read') return reply(snapshot())
+      if (req.action === 'read') {
+        assert.deepEqual(req, { op: 'radar', action: 'read', expected })
+        const result = snapshot()
+        if (radarItems) result.items = radarItems.map(({ activity, ...row }) => row)
+        return reply(result)
+      }
       if (req.action === 'rankRatings') {
         toggles.push(req)
         assert.deepEqual(req, { op: 'radar', action: 'rankRatings', expected,
@@ -107,8 +113,21 @@ export async function checkBrain(page) {
   }
   const brain = page.locator('#brain')
   const go = () => page.locator('#rail [data-id=brain]').click()
-  const fits = () => brain.evaluate(el => [el, ...el.querySelectorAll('.brain-map,.brain-log,.brain-focus,.brain-rule,.brain-options')]
+  const fits = () => brain.evaluate(el => [el, ...el.querySelectorAll('.brain-map,.brain-log,.brain-focus,.brain-rule,.brain-options,.brain-pause')]
     .every(e => e.scrollWidth <= e.clientWidth + 1))
+  const review = brain.getByRole('button', { name: 'Review pause' })
+  const checkPause = async () => {
+    assert.equal(await review.getAttribute('data-topic'), paused.id)
+    assert.equal(await review.getAttribute('data-act'), 'radar')
+    assert(await review.evaluate(el => el.hasAttribute('data-review-pause')))
+    assert.equal((await brain.locator('.brain-core span').innerText()).trim(), 'Already purchased')
+    assert.equal(await brain.locator('.brain-pause bdi').textContent(), paused.query)
+    assert.equal(await brain.locator('.brain-pause blockquote').textContent(), paused.intentSource)
+    assert.equal(await brain.locator('.brain-pause time').getAttribute('datetime'), new Date(paused.intentAt).toISOString())
+    assert.equal(await brain.locator('[data-probe]').count(), 0)
+    assert(await fits())
+    await staysPrivate()
+  }
   const rule = name => brain.locator('[data-rule=' + name + ']')
   const field = brain.locator('#brain-term')
   const toggle = brain.getByRole('switch', { name: 'Use my ratings to rank results' })
@@ -162,6 +181,7 @@ export async function checkBrain(page) {
     await brain.locator('[data-node="' + paused.id + '"]').click()
     assert.equal(await brain.locator('.brain-map a').first().getAttribute('href'), '#/chats/park')
     assert.equal(await brain.locator('.brain-hold').getAttribute('href'), '#/chats/later')
+    await checkPause()
     await rule('edit').click()
     await field.fill(shortWord)
     assert.equal(await toggle.getAttribute('aria-checked'), 'true')
@@ -170,7 +190,7 @@ export async function checkBrain(page) {
     assert.equal(await field.inputValue(), shortWord)
     await mode('hide').check()
     await change(paused, { mode: 'hide', term: shortWord })
-    assert((await brain.locator('.brain-hold').innerText()).includes(paused.intentSource))
+    await checkPause()
     await brain.locator('[data-node="' + topic.id + '"]').click()
     assert.equal(await saved.count(), 0)
     await rule('edit').click()
@@ -232,7 +252,8 @@ export async function checkBrain(page) {
       await rule('edit').waitFor()
       assert.equal(await saved.count(), 0)
     }
-    for (invalidReceipt of [{ stale: true }, { changes: { web: false } }, { changes: { preference: null } }]) {
+    for (invalidReceipt of [{ stale: true }, { changes: { web: false } }, { changes: { preference: null } },
+      { changes: { intentAt: paused.intentAt + 1 } }]) {
       await toggleRanking()
       await brain.locator('[data-brain=refresh]').click()
       await toggle.waitFor()
@@ -260,8 +281,43 @@ export async function checkBrain(page) {
     await brain.locator('[data-brain=refresh]').click()
     await brain.locator('[data-node="' + paused.id + '"]').click()
     assert.equal(await saved.locator('bdi').innerText(), shortWord)
-    await brain.locator('[data-act=radar]').first().click()
-    assert.equal(await page.locator('#modal[open] #radar .radar-interest bdi').innerText(), shortWord)
+    await checkPause()
+    const noSource = { ...paused, intentReason: undefined, intentSource: undefined, intentChat: undefined, intentAt: undefined }
+    const refreshPaused = async item => {
+      profile.items[1] = item
+      await brain.locator('[data-brain=refresh]').click()
+      await brain.locator('.brain-shell:not([aria-busy]) [data-review-pause]').waitFor()
+    }
+    await refreshPaused(noSource)
+    assert((await brain.innerText()).includes('Source no longer available'))
+    assert.equal(await brain.locator('.brain-hold, .brain-pause blockquote, .brain-pause time').count(), 0)
+    await refreshPaused({ ...noSource, intentReason: 'postponed', intentSource: paused.intentSource, intentChat: paused.intentChat })
+    assert((await brain.innerText()).includes('Purchase postponed'))
+    assert.equal(await brain.locator('.brain-pause time').count(), 0)
+    await refreshPaused(paused)
+    const radar = page.locator('#modal[open] #radar')
+    await review.evaluate((button, id) => { button.dataset.topic = id }, topic.id)
+    await review.click()
+    assert.equal(await radar.count(), 0)
+    await refreshPaused(paused)
+    // A vanished or resumed topic must never select the first remaining topic.
+    for (radarItems of [[topic, noticed], [topic, { ...noSource, intentPaused: false }, noticed]]) {
+      await review.click()
+      await radar.locator('[role=alert]').waitFor()
+      assert.equal(await radar.locator('.radar-interest, .radar-confirm').count(), 0)
+      await page.keyboard.press('Escape')
+      await radar.waitFor({ state: 'detached' })
+    }
+    // A fresh decision in another chat supersedes the older Brain snapshot.
+    radarItems = [topic, { ...paused, intentReason: 'budget', intentSource: 'My budget changed.' }, noticed]
+    await review.click()
+    await radar.getByRole('button', { name: 'Keep paused' }).waitFor()
+    assert((await radar.innerText()).includes('Budget changed'))
+    assert.equal(await radar.locator('blockquote').textContent(), 'My budget changed.')
+    assert.equal(await radar.locator('.radar-query').textContent(), paused.query)
+    await radar.getByRole('button', { name: 'Keep paused' }).click()
+    assert.equal(await radar.locator('.radar-interest bdi').innerText(), shortWord)
+    radarItems = undefined
     await page.keyboard.press('Escape')
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.locator('#rail .inbox-link').click()

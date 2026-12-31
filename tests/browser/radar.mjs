@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { checkRadarHistory } from './radar-history.mjs'
+import { checkRadarPause } from './radar-pause.mjs'
 import { base, checkpoint, requests } from './fixture.mjs'
 
 // Only Radar responses are scripted. Rendering a finding must never post it
@@ -339,31 +340,9 @@ export async function checkRadar(page) {
     await button('web').waitFor()
     assert.deepEqual(calls.at(-1), { ...expected, action: 'resumeScout', revision: uuid(27) })
     const held = { ...daily, scout: false, intentPaused: true, intentReason: 'postponed', intentChat: 'later',
-      intentSource: 'Пока отложил покупку Camry. <img data-probe src=x>' }
-    answer = auto(281, [held])
-    await button('refresh').click()
-    await button('resumeInterest').waitFor()
-    assert.ok((await panel.innerText()).includes('Purchase postponed'))
-    assert.ok((await panel.innerText()).includes(held.intentSource))
-    assert.equal(await panel.locator('.radar-hold .radar-source').getAttribute('href'), '#/chats/later')
-    assert.equal(await panel.locator('[data-probe],[data-radar=resumeScout]').count(), 0)
-    assert.equal(await button('resumeInterest').innerText(), 'Resume web searches')
-    await fits()
-    await button('resumeInterest').evaluate(el => el.click())
-    assert.equal(calls.at(-1).action, 'read')
-    answer = auto(282, [held])
-    await button('resumeInterest').click()
-    await panel.locator('[role=alert]').waitFor()
-    assert.deepEqual(calls.at(-1), { ...expected, action: 'resumeInterest', revision: uuid(281) })
-    answer = auto(283, [{ ...paused, intentPaused: true }])
-    await button('refresh').click()
-    await button('resumeInterest').waitFor()
-    assert.equal(await panel.locator('.radar-hold .radar-source,[data-radar=web],[data-radar=resumeScout]').count(), 0)
-    assert.equal(await button('resumeInterest').innerText(), 'Resume searches')
-    answer = auto(284, [{ ...paused, intentPaused: false }])
-    await button('resumeInterest').click()
-    await button('resumeScout').waitFor()
-    assert.deepEqual(calls.at(-1), { ...expected, action: 'resumeInterest', revision: uuid(283) })
+      intentAt: now, intentSource: 'Пока отложил  покупку Camry. <img data-probe src=x> <button data-radar="resumeInterest">Go</button>' }
+    await checkRadarPause({ panel, button, fits, calls, expected, auto, daily, held, paused, noticed,
+      reply: data => { answer = data } })
     const foreign = zone === 'UTC' ? 'Asia/Tokyo' : 'UTC'
     answer = { ...auto(29, [daily]), zone: foreign }
     await button('refresh').click()
@@ -404,6 +383,8 @@ export async function checkRadar(page) {
       { instant: true, scout: false }, { instant: 'true' }, { items: [{ ...daily, matchedQuery: true }] },
       { items: [{ ...held, intentChat: '../settings' }] }, { items: [{ ...held, intentPaused: false }] },
       { items: [{ ...held, scout: true }] }, { items: [{ ...held, intentReason: 'resume' }] },
+      { items: [{ ...held, intentChat: 'job-123' }] }, { items: [{ ...held, intentAt: -1 }] },
+      { items: [{ ...held, nextRun }] }, { items: [{ ...held, intentSource: 'Hidden\u202econtrol' }] },
       { items: [{ ...daily, publishedAt: -1 }] }, { items: [{ ...daily, alternatives: [{ ...other, publishedAt: 'today' }] }] }]) {
       answer = { ...auto(32), ...invalid }
       await button('refresh').click()
