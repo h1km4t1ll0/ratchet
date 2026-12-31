@@ -1,5 +1,7 @@
 """Drive the foreground computer command with synthetic terminal and Docker pipes."""
 
+import base64
+import fcntl
 import io
 import json
 import os
@@ -18,6 +20,12 @@ SITE = "https://fixture.test"
 PAGE = {"url": SITE + "/guide/page", "top": 417}
 PIN = "1.1.1.1"
 BUNDLE = ("browser.mjs", "browser-agent.mjs", "browser-network.mjs")
+PROFILE_BUNDLE = ("browser-profile.mjs", "browser-capsule.mjs")
+PROFILE = ("browser", SITE, "--profile", "work")
+SAVE = ("/save-exit", "/confirm save-exit")
+PASSPHRASE = "synthetic local phrase"
+KEY = b"k" * 32
+SEALED = base64.b64encode(b"opaque fixture bytes" * 3).decode()
 
 
 def pipe(*records):
@@ -37,6 +45,7 @@ class BrowserCLI(unittest.TestCase):
         self.home = self.root / "home"
         self.home.mkdir()
         self.store = self.home / ".ratchet-checkpoints"
+        self.vault = self.home / ".ratchet-profiles"
         self.script = self.root / "scripts/computer"
         self.script.parent.mkdir()
         shutil.copyfile(ROOT / "scripts/computer", self.script)
@@ -44,23 +53,41 @@ class BrowserCLI(unittest.TestCase):
         runtime.mkdir(parents=True)
         for name in ("browser_origin.py", "browser_control.py", "browser_checkpoint.py",
                      "browser_view.py", "view.html", "view.js", "view.css",
+                     "browser_session.py", "browser_vault.py", *PROFILE_BUNDLE,
                      "package.json", "package-lock.json", "runtime.sh", *BUNDLE):
             shutil.copyfile(ROOT / "runtime/computer" / name, runtime / name)
 
-    def invoke(self, *args, events=(), replies=(), tty=(True, True), tenant="blue", dns=(PIN,), status=None):
+    def invoke(self, *args, events=(), replies=(), tty=(True, True, True), tenant="blue", dns=(PIN,),
+               status=None, passwords=(PASSPHRASE, PASSPHRASE), greeting="ready", exit_code=0,
+               endpoint="unix:///run/docker.sock", docker_env=None):
         # Strings are keystrokes, dictionaries are broker requests. After the
         # scripted events, select the broker's EOF to terminate the pairing.
         terminal = io.StringIO("".join(e + "\n" for e in events if isinstance(e, str)))
         output = io.StringIO()
+        errors = io.StringIO()
         terminal.isatty = lambda: tty[0]
         output.isatty = lambda: tty[1]
+        errors.isatty = lambda: tty[2]
+        self.prompt = Mock(side_effect=passwords)
+        self.derive = Mock(return_value=KEY)
         adapter = self.adapter = Mock()
-        adapter.stdout.readline.side_effect = ["ready\n", *(json.dumps(r) + "\n" for r in replies)]
+        def response_lines():
+            yield greeting + "\n"
+            for reply in replies:
+                yield json.dumps(reply) + "\n"
+        adapter.stdout.readline.side_effect = response_lines()
+        adapter.stdout.read.return_value = ""
         adapter.poll.return_value = None
+        adapter.wait.return_value = exit_code
         broker = self.broker = Mock()
         broker.stdout = pipe({"ping": True}, *(e for e in events if isinstance(e, dict)))
         # Simultaneous input must give the terminal priority over agent actions.
-        ready = [([terminal, broker.stdout] if isinstance(e, str) else [broker.stdout], [], []) for e in events]
+        ready = []
+        for event in events:
+            if isinstance(event, KeyboardInterrupt):
+                ready.append(event)
+            else:
+                ready.append(([terminal, broker.stdout] if isinstance(event, str) else [broker.stdout], [], []))
         ready.append(([broker.stdout], [], []))
         self.lookup = Mock(return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443)) for ip in dns])
         self.install = Mock()
@@ -68,39 +95,58 @@ class BrowserCLI(unittest.TestCase):
         viewer_module = Mock()
         self.view = viewer_module.View
         self.view.return_value.url = "http://127.0.0.1:1234/#private-view"
-        env = {"HOME": str(self.home), "RATCHET_TENANT": tenant}
-        # /resume releases the browser at 1000 ms, then the broker clock advances.
+        env = {"HOME": str(self.home), "RATCHET_TENANT": tenant, **(docker_env or {})}
+        self.context = Mock(return_value=endpoint + "\n")
+        # /resume releases at 1000 ms. Profile review and confirmation take
+        # two clock reads before release at 1200 ms.
         clock = range(1_000_000_000, 10_000_000_000, 100_000_000)
         before = Path.cwd()
+        exit_message = None
         try:
             with patch.dict(os.environ, env, clear=True), patch.dict(sys.modules, browser_view=viewer_module), \
+                    patch.object(sys, "stderr", errors), patch("getpass.getpass", self.prompt), \
+                    patch("hashlib.scrypt", self.derive, create=True), \
                     patch("threading.Thread"), patch("time.time_ns", side_effect=clock), \
                     patch.object(sys, "path", sys.path.copy()), patch.object(sys, "stdin", terminal), \
                     patch.object(sys, "stdout", output), patch.object(sys, "argv", [str(self.script), *args]), \
                     patch("socket.getaddrinfo", self.lookup), patch("subprocess.run", self.install), \
+                    patch("subprocess.check_output", self.context), \
                     patch("subprocess.Popen", self.launch), patch("select.select", side_effect=ready):
-                for name in ("browser_origin", "browser_control", "browser_checkpoint"):
+                for name in ("browser_origin", "browser_control", "browser_checkpoint",
+                             "browser_session", "browser_vault"):
                     sys.modules.pop(name, None)
                 if status is None:
                     runpy.run_path(str(self.script))
                 else:
                     with self.assertRaises(SystemExit) as stopped:
                         runpy.run_path(str(self.script))
+                    exit_message = stopped.exception.code
                     if status == 0:
-                        self.assertEqual(stopped.exception.code, 0)
+                        self.assertEqual(exit_message, 0)
                     else:
-                        self.assertIn(status, str(stopped.exception.code))
+                        self.assertIn(status, str(exit_message))
         finally:
             os.chdir(before)
+        visible = (output.getvalue(), errors.getvalue(), exit_message, self.launch.call_args_list,
+                   self.install.call_args_list, writes(broker))
+        for secret in (PASSPHRASE, base64.b64encode(KEY).decode(), SEALED):
+            self.assertNotIn(secret, str(visible))
+        self.assertNotIn(PASSPHRASE, str(writes(adapter)))
         return output.getvalue()
 
     def assert_no_contact(self):
         self.lookup.assert_not_called()
+        self.context.assert_not_called()
         self.install.assert_not_called()
         self.launch.assert_not_called()
 
     def check_pair(self, network):
-        worker, broker = [call.args[0] for call in self.launch.call_args_list]
+        worker, broker = [list(call.args[0]) for call in self.launch.call_args_list]
+        if "--profile" in worker:
+            for cmd in (worker, broker):
+                self.assertEqual(cmd.pop(1), "--host=unix:///run/docker.sock")
+            self.assertIn("--ulimit=core=0", worker)
+            self.assertRegex(broker[-1], r"Chromium profile · https://fixture.test · [0-9a-f]{8}$")
         self.assertEqual(worker[:2], ["docker", "run"])
         for flag in ("--rm", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
                      "--log-driver=none", "HOME=/tmp"):
@@ -110,7 +156,7 @@ class BrowserCLI(unittest.TestCase):
         mounts = [worker[i + 1] for i, flag in enumerate(worker) if flag == "-v"]
         bundle = self.root / ".toolchain/computer"
         self.assertEqual(mounts, [str(bundle) + ":/opt/hex:ro"])
-        for name in BUNDLE:
+        for name in BUNDLE + (PROFILE_BUNDLE if "--profile" in worker else ()):
             self.assertEqual((bundle / name).read_bytes(), (self.root / "runtime/computer" / name).read_bytes())
         self.assertFalse(any(flag.startswith(("--mount", "--volume", "--privileged")) for flag in worker))
         self.assertEqual(broker[:4], ["docker", "compose", "exec", "-T"])
@@ -125,7 +171,7 @@ class BrowserCLI(unittest.TestCase):
         return worker[worker.index("browser.mjs") + 1:]
 
     def test_default_browser_is_offline_and_ephemeral(self):
-        out = self.invoke("browser", tty=(False, False), events=[{"input": "inspect"}],
+        out = self.invoke("browser", tty=(False, False, False), events=[{"input": "inspect"}],
                           replies=[{"text": "Snapshot s1 · welcome"}])
         self.assertIn("Chromium · offline", out)
         self.lookup.assert_not_called()
@@ -133,6 +179,11 @@ class BrowserCLI(unittest.TestCase):
         self.assertEqual(self.check_pair("none"), ["", ""])
         self.assertEqual(json.loads(writes(self.broker)[1]), {"text": "Snapshot s1 · welcome"})
         self.assertFalse(self.store.exists())
+        self.assertFalse(self.vault.exists())
+        for name in PROFILE_BUNDLE:
+            self.assertFalse((self.root / ".toolchain/computer" / name).exists())
+        self.prompt.assert_not_called()
+        self.derive.assert_not_called()
 
     def test_reject_mixed_dns_before_install_or_pairing(self):
         self.invoke("browser", SITE, "--checkpoint", dns=(PIN, "127.0.0.1"), status="public IPv4")
@@ -190,7 +241,7 @@ class BrowserCLI(unittest.TestCase):
 
         for tenant, expected in (("other", "No checkpoint found"), ("blue", "Checkpoint deleted"),
                                  ("blue", "No checkpoint found")):
-            out = self.invoke("browser", SITE, "--forget-checkpoint", tty=(False, False),
+            out = self.invoke("browser", SITE, "--forget-checkpoint", tty=(False, False, False),
                               tenant=tenant, status=0)
             self.assert_no_contact()
             self.assertIn(expected, out)
@@ -212,6 +263,168 @@ class BrowserCLI(unittest.TestCase):
                          [True, False, True, False, True])
         viewer.close.assert_called_once()
 
+    def test_profile_save_restart_and_offline_forget(self):
+        out = self.invoke(*PROFILE, events=[*SAVE, "inspect"], replies=[{"sealed": SEALED}])
+        self.assertIn("/confirm save-exit", out)
+        self.assertIn("Encrypted browser profile saved", out)
+        self.assertEqual(self.check_pair("bridge"), [SITE, PIN, "--profile"])
+        self.assertEqual(self.launch.call_args_list[0].kwargs["stderr"], subprocess.DEVNULL)
+        self.assertEqual(self.prompt.call_count, 2)
+        self.assertEqual(writes(self.broker), ["ok"])
+        start, end = map(json.loads, writes(self.adapter))
+        self.assertRegex(start["scope"], r"^[0-9a-f]{64}$")
+        self.assertEqual(start, {"profile": "start", "sealed": "", "scope": start["scope"],
+                                 "key": base64.b64encode(KEY).decode()})
+        self.assertEqual(end, {"profile": "save-exit"})
+        path, = self.vault.glob("*.vault")
+        record = path.read_bytes()
+        self.assertEqual(record, self.derive.call_args.kwargs["salt"] + base64.b64decode(SEALED))
+
+        # A fresh pairing needs a new grant even when resuming an existing profile.
+        self.invoke("browser", "--profile", "work", SITE + "/", events=[
+            {"input": "inspect"}, "/resume", {"input": "inspect"}, "/save-exit", "/cancel", "/confirm save-exit",
+        ], status="disconnected without saving")
+        self.prompt.assert_called_once()
+        self.assertEqual(self.derive.call_args.kwargs["salt"], record[:16])
+        self.assertEqual([json.loads(r) for r in writes(self.adapter)], [{**start, "sealed": SEALED}])
+        self.assertEqual([json.loads(r) for r in writes(self.broker)[1:]], [{"text": "@handoff"}] * 2)
+        self.assertEqual(path.read_bytes(), record)
+
+        self.invoke("browser", SITE)
+        self.assertEqual(self.check_pair("bridge"), [SITE, PIN])
+        self.assertEqual(writes(self.adapter), [])
+        self.prompt.assert_not_called()
+        self.assertEqual(path.read_bytes(), record)
+        for tenant, name, remains in (("other", "work", True), ("blue", "home", True),
+                                       ("blue", "work", False), ("blue", "work", False)):
+            present = path.exists()
+            out = self.invoke("browser", SITE, "--forget-profile", name, tenant=tenant, tty=(False, False, False))
+            self.assertIn("Profile deleted" if present and not remains else "No profile found", out)
+            self.assert_no_contact()
+            self.prompt.assert_not_called()
+            self.derive.assert_not_called()
+            self.assertEqual(path.exists(), remains)
+        self.assertFalse(self.store.exists())
+
+    def test_profile_watch_and_share_are_separate_grants(self):
+        out = self.invoke(*PROFILE, "--watch", events=[
+            {"input": "inspect"}, "/share", {"input": "/confirm share"}, "/confirm share",
+            {"input": "inspect", "id": "1201", "expires": 4201, "profile": "save-exit"},
+            "/takeover", {"input": "inspect"}, "/save-exit",
+        ], replies=[{"text": "Snapshot s1 · approved", "sealed": SEALED}, {"text": "Snapshot s2 · local only"}],
+            status="disconnected without saving")
+        self.assertEqual(self.check_pair("bridge"), [SITE, PIN, "--profile", "--watch"])
+        self.assertEqual(self.launch.call_args_list[0].kwargs["stderr"], subprocess.PIPE)
+        self.view.assert_called_once_with(interactive=True)
+        viewer = self.view.return_value
+        self.assertEqual([call.args[0] for call in viewer.set_local.call_args_list], [True, False, True])
+        viewer.close.assert_called_once()
+        for part in (viewer.url, "/confirm share", "local only", "work", "blue", SITE):
+            self.assertIn(part, out)
+        self.assertEqual([json.loads(r) for r in writes(self.broker)[1:]], [
+            {"text": "@handoff"}, {"text": "@handoff"}, {"text": "Snapshot s1 · approved"}, {"text": "@handoff"},
+        ])
+        self.assertEqual([json.loads(r) for r in writes(self.adapter)[1:]],
+                         [{"input": "inspect", "snapshot": ""}] * 2)
+        self.assertFalse(list(self.vault.glob("*.vault")))
+
+    def test_profile_rejects_bad_options_and_redirected_streams_before_contact(self):
+        for args in (("--profile", "work"), (SITE, "--profile"), (SITE, "--forget-profile"),
+                     (SITE, "--profile", "--watch"), (SITE, "--profile", "work", "--profile", "work"),
+                     (SITE, "--profile", "work", "--forget-profile", "work"),
+                     (SITE, "--forget-profile", "work", "--watch"),
+                     (SITE, "--profile", "work", "--checkpoint"),
+                     (SITE, "--profile", "work", "--forget-checkpoint"),
+                     (SITE, "--forget-profile", "work", "--checkpoint")):
+            with self.subTest(args=args):
+                self.invoke("browser", *args, status="Usage")
+                self.assert_no_contact()
+                self.prompt.assert_not_called()
+        for name in ("../path", "Work", "x" * 33, "work\n", "_unlabeled"):
+            for flag in ("--profile", "--forget-profile"):
+                with self.subTest(name=name, flag=flag):
+                    self.invoke("browser", SITE, flag, name, status="Usage")
+                    self.assert_no_contact()
+                    self.prompt.assert_not_called()
+        for tty in ((False, True, True), (True, False, True), (True, True, False)):
+            with self.subTest(tty=tty):
+                self.invoke(*PROFILE, tty=tty, status="terminal")
+                self.assert_no_contact()
+                self.prompt.assert_not_called()
+        self.invoke("browser", "https://1.1.1.1", "--profile", "work", status="named HTTPS")
+        self.assert_no_contact()
+        self.invoke(*PROFILE, dns=("198.18.0.1",), status="public IPv4")
+        self.install.assert_not_called()
+        self.launch.assert_not_called()
+
+    def test_profile_requires_local_docker_before_unlock_and_pins_the_endpoint(self):
+        for endpoint in ("", "ssh://example.invalid", "tcp://127.0.0.1:2376", "unix://relative",
+                         "unix:///example\nsecond", "unix:///socket?bad"):
+            self.invoke(*PROFILE, endpoint=endpoint, status="local Docker")
+            self.lookup.assert_not_called()
+            self.prompt.assert_not_called()
+            self.launch.assert_not_called()
+        self.invoke(*PROFILE, docker_env={"DOCKER_HOST": "ssh://example.invalid"}, status="local Docker")
+        self.prompt.assert_not_called()
+        self.invoke(*PROFILE, docker_env={"DOCKER_CONTEXT": "desktop-linux"}, events=SAVE,
+                    replies=[{"sealed": SEALED}])
+        self.context.assert_called_once()
+        for call in self.launch.call_args_list:
+            self.assertEqual(call.args[0][:2], ["docker", "--host=unix:///run/docker.sock"])
+            self.assertNotIn("DOCKER_CONTEXT", call.kwargs["env"])
+        self.assertEqual(self.install.call_args_list[-1].args[0][:2], ["docker", "--host=unix:///run/docker.sock"])
+
+    def test_profile_lock_change_during_inspection_withholds_response(self):
+        def changed():
+            lock, = self.vault.glob("*.lock")
+            lock.unlink()
+            yield {"text": "Snapshot s1 · signed-in sample"}
+        self.invoke(*PROFILE, events=[
+            "/share", "/confirm share", {"input": "inspect", "id": "1201", "expires": 4201},
+        ], replies=changed(), status="No save confirmed")
+        self.assertEqual(len(writes(self.adapter)), 2)
+        self.assertEqual(writes(self.broker), ["ok"])
+
+    def test_busy_profile_cannot_be_started_or_deleted(self):
+        self.invoke(*PROFILE, events=SAVE, replies=[{"sealed": SEALED}])
+        path, = self.vault.glob("*.vault")
+        lock, = self.vault.glob("*.lock")
+        record = path.read_bytes()
+        with lock.open("rb") as active:
+            fcntl.flock(active, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            for flag in ("--profile", "--forget-profile"):
+                self.invoke("browser", SITE, flag, "work", status="in use")
+                self.assert_no_contact()
+                self.prompt.assert_not_called()
+                self.assertEqual(path.read_bytes(), record)
+
+    def test_failed_profile_unlock_never_pairs_or_overwrites(self):
+        self.invoke(*PROFILE, passwords=(PASSPHRASE, "different local phrase"), status="did not match")
+        self.launch.assert_not_called()
+        self.derive.assert_not_called()
+        self.invoke(*PROFILE, events=SAVE, replies=[{"sealed": SEALED}])
+        path, = self.vault.glob("*.vault")
+        record = path.read_bytes()
+        self.invoke(*PROFILE, greeting=SEALED, status="Profile could not start")
+        self.launch.assert_called_once()
+        self.assertEqual(writes(self.broker), [])
+        self.assertEqual(path.read_bytes(), record)
+
+    def test_interrupted_or_failed_profile_save_preserves_previous_record(self):
+        self.invoke(*PROFILE, events=SAVE, replies=[{"sealed": SEALED}])
+        path, = self.vault.glob("*.vault")
+        record = path.read_bytes()
+        out = self.invoke(*PROFILE, events=["/save-exit", KeyboardInterrupt()])
+        self.assertIn("No save confirmed", out)
+        self.assertEqual(len(writes(self.adapter)), 1)
+        self.assertEqual(path.read_bytes(), record)
+        replacement = base64.b64encode(b"interrupted replacement" * 3).decode()
+        for reply, code in (({"sealed": "invalid"}, 0), ({"sealed": replacement}, 1)):
+            with self.subTest(code=code):
+                self.invoke(*PROFILE, events=SAVE, replies=[reply], exit_code=code, status="No save confirmed")
+                self.assertEqual(writes(self.broker), ["ok"])
+                self.assertEqual(path.read_bytes(), record)
+
     def test_bad_arguments_and_redirected_review_fail_before_contact(self):
         for args in (("--checkpoint",), ("--forget-checkpoint",), (SITE, SITE), (SITE, "--unknown"),
                      (SITE, "--checkpoint", "--checkpoint"), (SITE, "--checkpoint", "--forget-checkpoint"),
@@ -219,7 +432,7 @@ class BrowserCLI(unittest.TestCase):
             with self.subTest(args=args):
                 self.invoke("browser", *args, status="Usage")
                 self.assert_no_contact()
-        for tty in ((False, True), (True, False)):
+        for tty in ((False, True, True), (True, False, True)):
             with self.subTest(tty=tty):
                 self.invoke("browser", SITE, "--checkpoint", tty=tty, status="interactive terminal")
                 self.assert_no_contact()
@@ -246,6 +459,8 @@ class BrowserCLI(unittest.TestCase):
                                 cwd=self.root, env={"PATH": str(tools), "HOME": str(self.home)},
                                 capture_output=True, text=True, timeout=5, check=True)
         self.assertIn("--forget-checkpoint", result.stdout)
+        self.assertIn("--profile", result.stdout)
+        self.assertIn("--forget-profile", result.stdout)
         for name in (".env", ".tenants", "workspace", ".toolchain"):
             self.assertFalse((self.root / name).exists())
 

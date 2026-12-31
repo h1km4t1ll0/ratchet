@@ -13,7 +13,17 @@ usage = """Usage
   ./ratchet computer browser [https://example.org] [--watch]
   ./ratchet computer browser https://example.org --checkpoint [--watch]
   ./ratchet computer browser https://example.org --forget-checkpoint
+  ./ratchet computer browser https://example.org --profile work [--watch]
+  ./ratchet computer browser https://example.org --forget-profile work
   ./ratchet computer mac com.apple.TextEdit
+
+Profiles keep a dedicated encrypted browser session for one user, checkout,
+tenant and site. Choose a name of 1–32 lowercase letters, digits, _ or -,
+starting with a letter or digit. Use a separate passphrase (12+ characters).
+Start under local control. Review /share for up to five minutes of approved
+Hex actions. Review /save-exit to save and close. Ctrl+C discards changes.
+Profiles require a local Docker Unix socket. --forget-profile deletes this
+local profile immediately without connecting.
 
 Checkpoints require a named HTTPS site and an interactive terminal. Start in local
 control and review /save, /restore or /forget. Only the URL and vertical scroll
@@ -24,6 +34,15 @@ args = sys.argv[2:]
 if kind in ('-h', '--help') or (kind == 'browser' and args == ['--help']):
     print(usage)
     sys.exit(0)
+profile_name = None
+remove_profile = '--forget-profile' in args
+profile_option = '--forget-profile' if remove_profile else '--profile'
+if profile_option in args:
+    index = args.index(profile_option)
+    if kind != 'browser' or index + 1 >= len(args) or not re.fullmatch('[a-z0-9][a-z0-9_-]{0,31}', args[index + 1]):
+        sys.exit(usage)
+    profile_name = args[index + 1]
+    del args[index:index + 2]
 flags = [a for a in args if a.startswith('-')]
 targets = [a for a in args if not a.startswith('-')]
 watch = '--watch' in flags
@@ -32,13 +51,16 @@ forget = '--forget-checkpoint' in flags
 if (len(targets) > 1 or len(flags) != len(set(flags)) or (kind != 'browser' and flags)
         or set(flags) - {'--watch', '--checkpoint', '--forget-checkpoint'}
         or (forget and (watch or enabled)) or (targets and not targets[0])
-        or ((enabled or forget) and not targets)):
+        or (profile_name and (enabled or forget or (remove_profile and watch)))
+        or ((enabled or forget or profile_name) and not targets)):
     sys.exit(usage)
 arg = targets[0] if targets else ''
 checkpoint = None
 tenant = os.environ.get('RATCHET_TENANT','default')
 if not re.fullmatch('[a-zA-Z0-9_-]{1,64}',tenant):
     sys.exit('Invalid tenant')
+interactive = sys.stdin.isatty() and sys.stdout.isatty()
+origin = ''
 if kind == 'mac' and re.fullmatch('[a-zA-Z0-9.-]{1,180}',arg):
     if sys.platform != 'darwin':
         sys.exit('This mode requires macOS.')
@@ -51,12 +73,16 @@ if kind == 'mac' and re.fullmatch('[a-zA-Z0-9.-]{1,180}',arg):
 elif kind == 'browser':
     sys.path.insert(0, str(Path('runtime/computer').resolve()))
     from browser_origin import parse_origin, resolve_pin
-    interactive = sys.stdin.isatty() and sys.stdout.isatty()
+    if profile_name and not remove_profile and not (interactive and sys.stderr.isatty()):
+        sys.exit('Browser profiles require a private interactive terminal.')
     if enabled and not interactive:
         sys.exit('Checkpoints require an interactive terminal for local review.')
     try:
-        origin = parse_origin(arg, checkpoint=enabled or forget) if arg else ''
-        if len(('Chromium · ' + origin).encode()) > 256:
+        origin = parse_origin(arg, checkpoint=enabled or forget or bool(profile_name)) if arg else ''
+        label = ('Chromium profile · ' if profile_name else 'Chromium · ') + (origin or 'offline')
+        if profile_name and not remove_profile:
+            label += ' · ' + os.urandom(4).hex()
+        if len(label.encode()) > 256:
             sys.exit('Site name too long for pairing.')
         if enabled or forget:
             from browser_checkpoint import Checkpoint
@@ -66,14 +92,29 @@ elif kind == 'browser':
                 removed = checkpoint.forget()
                 print(('Checkpoint deleted' if removed else 'No checkpoint found') + ' · ' + tenant + ' · ' + origin)
                 sys.exit(0)
-        pin = resolve_pin(origin, checkpoint=enabled) if origin else ''
     except ValueError as error:
         sys.exit(str(error))
     except (OSError, RuntimeError):
         sys.exit('Cannot access the private checkpoint directory.')
+else:
+    sys.exit(usage)
+
+
+docker = ['docker']
+docker_env = None
+
+
+def browser_worker():
+    try:
+        pin = resolve_pin(origin, checkpoint=enabled or bool(profile_name)) if origin else ''
+    except ValueError as error:
+        sys.exit(str(error))
     directory=Path('.toolchain/computer').resolve()
     directory.mkdir(parents=True,exist_ok=True)
-    for name in ('package.json','package-lock.json','browser.mjs','browser-agent.mjs','browser-network.mjs'):
+    files = ['package.json', 'package-lock.json', 'browser.mjs', 'browser-agent.mjs', 'browser-network.mjs']
+    if profile_name:
+        files += ['browser-capsule.mjs', 'browser-profile.mjs']
+    for name in files:
         (directory/name).write_bytes((Path('runtime/computer')/name).read_bytes())
     marker=directory/'installed'
     lock=(directory/'package-lock.json').read_bytes()
@@ -84,28 +125,31 @@ elif kind == 'browser':
     libraries=directory/'lib'
     libraries.mkdir(exist_ok=True)
     if origin and not all((libraries/name).is_file() for name in ['libsqlite3.so.0','libnssckbi.so']):
-        sp.run(['docker','run','--rm','-i','--platform','linux/amd64','--tmpfs','/var/lib/apt',
+        sp.run(docker + ['run','--rm','-i','--platform','linux/amd64','--tmpfs','/var/lib/apt',
                 '--tmpfs','/var/cache/apt','--tmpfs','/tmp:exec','-v',str(libraries)+':/out',
-                'ubuntu:24.04','sh','-es'],input=Path('runtime/computer/runtime.sh').read_text(),text=True,check=True)
-    worker=['docker','run','--rm','-i','--init','--platform','linux/amd64','--user','1000:1000',
+                'ubuntu:24.04','sh','-es'],env=docker_env,input=Path('runtime/computer/runtime.sh').read_text(),text=True,check=True)
+    worker=docker+['run','--log-driver=none','--rm','-i','--init','--platform','linux/amd64','--user','1000:1000',
         '--network','bridge' if origin else 'none','--read-only','--cap-drop=ALL','--security-opt=no-new-privileges',
         '--pids-limit','128','--memory','1250m','--tmpfs','/tmp:rw,exec,nosuid,size=700m',
         '-e','LD_LIBRARY_PATH=/opt/hex/lib','-e','HOME=/tmp','-e','AWS_EXECUTION_ENV=AWS_Lambda_nodejs22.x',
         '-v',str(directory)+':/opt/hex:ro','-w','/opt/hex','ubuntu:24.04',
         '/opt/hex/node_modules/node-linux-x64/bin/node','browser.mjs',origin,pin]
-    label='Chromium · '+(origin or 'offline')
     # Browser replies, checkpoint details and frames belong only to the foreground process.
-    worker.insert(2, '--log-driver=none')
     if enabled:
         worker.append('--checkpoint')
+    if profile_name:
+        worker.insert(len(docker) + 1, '--ulimit=core=0')
+        worker.append('--profile')
     if watch:
         worker.append('--watch')
-else:
-    sys.exit(usage)
+    return worker
 
-def launch(cmd, capture=False):
-    return sp.Popen(cmd, stdin=sp.PIPE, stdout=sp.PIPE, text=True, bufsize=1,
-                    stderr=sp.PIPE if capture else None)
+
+def launch(cmd, capture=False, private=False):
+    return sp.Popen(cmd, stdin=sp.PIPE, stdout=sp.PIPE, text=True, bufsize=1, env=docker_env,
+                    stderr=sp.PIPE if capture else sp.DEVNULL if private else None)
+
+
 def stop(child):
     if child is None: return
     try:
@@ -121,83 +165,145 @@ def stop(child):
         except sp.TimeoutExpired:
             child.kill()
             child.wait()
-viewer=None
-adapter=launch(worker, watch)
-broker=None
-announced=False
-try:
-    control=None
-    def request(message):
-        adapter.stdin.write(json.dumps(message)+'\n')
-        line=adapter.stdout.readline()
-        if not line:
-            raise BrokenPipeError()
-        return json.loads(line)
-    if watch:
-        from threading import Thread
-        from browser_view import View
-        viewer=View(interactive=interactive)
-        Thread(target=viewer.consume, args=(adapter.stderr.buffer,), daemon=True).start()
-    if kind=='browser':
-        from browser_control import BrowserControl
-        control=BrowserControl(request, interactive, lambda text: print(text, flush=True), checkpoint=checkpoint,
-                               on_control=viewer.set_local if viewer else None)
-    if adapter.stdout.readline().strip()!='ready':
-        if watch:
-            sys.exit('Chromium failed to start. Check Docker and the browser dependencies.')
-        sys.exit('Device disconnected.')
-    test=os.environ.get('RATCHET_TEST_ENGINE','')
-    if test and not re.fullmatch('test_[a-f0-9]{16}',test):
-        sys.exit('Invalid test engine.')
-    docker=['docker','exec','-i'] if test else ['docker','compose','exec','-T']
-    broker=launch(docker+['-e','RATCHET_TENANT='+tenant,test or 'engine','/app/bin/ratchet','bridge',kind,label])
-    while True:
-        # The foreground process is the sole writer to the adapter. Finish any
-        # in-flight action before switching owners and prioritize local input.
-        if control and control.interactive and announced:
-            readable,_,_=select.select([sys.stdin,broker.stdout],[],[])
-            if sys.stdin in readable:
-                local=sys.stdin.readline()
-                if not local:
-                    break
-                control.terminal(local.rstrip('\r\n'))
-                continue
-        line=broker.stdout.readline()
-        if not line:
-            break
-        msg=json.loads(line)
-        if adapter.poll() is not None:
-            break
-        if msg.get('ping'):
-            reply='ok\n'
-        else:
-            result=control.agent(msg) if control else request(msg)
-            reply=json.dumps(result,ensure_ascii=False)+'\n'
-        broker.stdin.write(reply)
-        if msg.get('ping') and not announced:
-            print(label+' · '+tenant+' · Connected until Ctrl+C',flush=True)
-            if viewer:
-                print('Private read-only view (keep this link secret): '+viewer.url,flush=True)
-            if enabled:
-                print('Local control. Hex cannot inspect or act until /resume. Enter inspect to start or '
-                      '/restore to review a checkpoint. Use /save, /forget or /help. Do not enter secrets.', flush=True)
-            elif control and control.interactive:
-                print('Type /takeover here to pause Hex and control the browser.',flush=True)
-                if origin:
-                    print('For reviewed page positions across restarts, pair again with --checkpoint.', flush=True)
-            announced=True
-    if not announced:
-        sys.exit('Could not pair with Ratchet. Check the engine and tenant.')
-except BrokenPipeError:
-    sys.exit('The device or Ratchet engine disconnected.')
-except KeyboardInterrupt:
-    pass
-finally:
+
+
+def pair(command, session=None, profile_label=None):
+    viewer=None
+    adapter=launch(command, watch, private=session is not None)
+    broker=None
+    announced=False
     try:
-        if viewer:
-            viewer.close()
+        control=None
+        if session:
+            session.start(adapter)
+        def request(message):
+            adapter.stdin.write(json.dumps(message)+'\n')
+            line=adapter.stdout.readline(65537)
+            if not line or len(line) > 65536 or not line.endswith('\n'):
+                raise BrokenPipeError()
+            return json.loads(line)
+        if watch:
+            from threading import Thread
+            from browser_view import View
+            viewer=View(interactive=interactive)
+            Thread(target=viewer.consume, args=(adapter.stderr.buffer,), daemon=True).start()
+        if kind=='browser':
+            from browser_control import BrowserControl
+            control=BrowserControl(request, interactive, lambda text: print(text, flush=True), checkpoint=checkpoint,
+                                   on_control=viewer.set_local if viewer else None, profile=profile_label)
+        if adapter.stdout.readline(1024).strip()!='ready':
+            if session:
+                sys.exit('Profile could not start. Check the passphrase, saved profile and Docker. No access was granted.')
+            if watch:
+                sys.exit('Chromium failed to start. Check Docker and the browser dependencies.')
+            sys.exit('Device disconnected.')
+        test=os.environ.get('RATCHET_TEST_ENGINE','')
+        if test and not re.fullmatch('test_[a-f0-9]{16}',test):
+            sys.exit('Invalid test engine.')
+        execution = ['exec','-i'] if test else ['compose','exec','-T']
+        broker=launch(docker+execution+['-e','RATCHET_TENANT='+tenant,test or 'engine','/app/bin/ratchet','bridge',kind,label])
+        while True:
+            # The foreground process is the sole writer to the adapter. Finish any
+            # in-flight action before switching owners and prioritize local input.
+            if control and control.interactive and announced:
+                readable,_,_=select.select([sys.stdin,broker.stdout],[],[])
+                if session:
+                    session.vault.check()
+                    control.tick()
+                if sys.stdin in readable:
+                    local=sys.stdin.readline()
+                    if not local:
+                        break
+                    if control.terminal(local.rstrip('\r\n')) == 'save-exit' and session:
+                        if viewer:
+                            viewer.close()
+                            viewer = None
+                        session.finish(adapter)
+                        adapter = None
+                        print('Encrypted browser profile saved. Disconnected.', flush=True)
+                        return
+                    continue
+            line=broker.stdout.readline()
+            if not line:
+                break
+            msg=json.loads(line)
+            if adapter.poll() is not None:
+                break
+            if session:
+                session.vault.check()
+                control.tick()
+            if msg.get('ping'):
+                reply='ok\n'
+            else:
+                result=control.agent(msg) if control else request(msg)
+                reply=json.dumps(result,ensure_ascii=False)+'\n'
+            if session:
+                session.vault.check()
+            broker.stdin.write(reply)
+            if msg.get('ping') and not announced:
+                print(label+' · '+tenant+' · Connected until Ctrl+C',flush=True)
+                if viewer:
+                    print('Private read-only view (keep this link secret): '+viewer.url,flush=True)
+                if session:
+                    print('Local control. Use inspect, then open a URL on the paired site. Review /share for up to '
+                          '5 minutes of approved Hex access. /takeover stops sharing. Use /save-exit to save and '
+                          'close. Ctrl+C discards unsaved changes. Never enter credentials here.', flush=True)
+                elif enabled:
+                    print('Local control. Hex cannot inspect or act until /resume. Enter inspect to start or '
+                          '/restore to review a checkpoint. Use /save, /forget or /help. Do not enter secrets.', flush=True)
+                elif control and control.interactive:
+                    print('Type /takeover here to pause Hex and control the browser.',flush=True)
+                    if origin:
+                        print('For reviewed page positions across restarts, pair again with --checkpoint.', flush=True)
+                announced=True
+        if not announced:
+            sys.exit('Could not pair with Ratchet. Check the engine and tenant.')
+        if session:
+            sys.exit('Profile disconnected without saving.')
+    except BrokenPipeError:
+        sys.exit('The device or Ratchet engine disconnected.')
+    except KeyboardInterrupt:
+        if session:
+            print('Profile interrupted. No save confirmed.', flush=True)
     finally:
         try:
-            stop(broker)
+            if viewer:
+                viewer.close()
         finally:
-            stop(adapter)
+            try:
+                stop(broker)
+            finally:
+                stop(adapter)
+
+
+if profile_name:
+    from browser_vault import ProfileVault
+    from browser_session import ProfileSession, local_docker
+    profile_label = f'Profile {profile_name} · tenant {tenant} · {origin}'
+    try:
+        with ProfileVault(Path.home() / '.ratchet-profiles', tenant, origin, profile_name) as vault:
+            if remove_profile:
+                result = 'Profile deleted' if vault.forget() else 'No profile found'
+                print(result + ' · ' + profile_label)
+            else:
+                print(profile_label + ' · This dedicated browser may retain signed-in site data.', flush=True)
+                docker.append('--host=' + local_docker())
+                docker_env = os.environ.copy()
+                docker_env.pop('DOCKER_CONTEXT', None)
+                docker_env.pop('DOCKER_HOST', None)
+                profile_session = ProfileSession(vault)
+                profile_session.unlock()
+                try:
+                    pair(browser_worker(), profile_session, profile_label)
+                except (ValueError, OSError, sp.SubprocessError, RecursionError):
+                    sys.exit('Profile operation failed. No save confirmed. Check profile storage and Docker.')
+    except BlockingIOError:
+        sys.exit('Browser profile is in use. Close the other session first.')
+    except (OSError, RuntimeError):
+        sys.exit('Cannot access the private browser profile directory.')
+    except ValueError as error:
+        sys.exit(str(error))
+    except KeyboardInterrupt:
+        sys.exit('Profile cancelled.')
+else:
+    pair(browser_worker() if kind == 'browser' else worker)
