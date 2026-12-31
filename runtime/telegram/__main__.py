@@ -53,6 +53,7 @@ def run(args):
         account.login(secret("Local Ratchet password: "))
         session = Bridge(account, telegram, bot.get("id"), args.telegram_user, allow_replies=args.allow_replies)
         print(f"Send /link {session.code} to @{bot['username']} privately within five minutes.")
+        print("Use /pause for quiet, /resume for new alerts only, or /status to check this session.")
         print("Send /stop or press Ctrl+C to disconnect.")
         delay = 1
         while not session.stopped:

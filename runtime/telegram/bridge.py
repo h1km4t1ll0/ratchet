@@ -7,9 +7,14 @@ import time
 import unicodedata
 from uuid import uuid4
 
-from .identity import _positive, _private, _sender, consistent_batch, reply_target
+from .identity import _positive, _private, _sender, consistent_batch, direct_command, reply_target
+from .notice import alert_notice
 from .reply_text import public_site, short_answer
 from .transport import Backoff, Disconnected, Unavailable
+
+
+SESSION_SECONDS = 12 * 3600
+CONTROL_PRIORITY = {"/status": 1, "/resume": 2, "/pause": 3}
 
 
 @dataclass
@@ -64,7 +69,8 @@ class Bridge:
         self.clock, self.report = clock, report
         self.started = int(clock())
         self.code = secrets.token_urlsafe(16)
-        self.linked = self.stopped = False
+        self.linked = self.stopped = self.paused = False
+        self.paired_at = 0
         self.offset = 0
         self.since = 0
         self.sent = set()
@@ -74,7 +80,7 @@ class Bridge:
         self.message_ids = set()
 
     def _check_session(self):
-        if self.clock() - self.started >= 12 * 3600:
+        if self.clock() - self.started >= SESSION_SECONDS:
             raise Disconnected("This Ratchet session has ended.")
 
     def _send(self, text, **fields):
@@ -85,7 +91,7 @@ class Bridge:
             raise Disconnected("Unexpected Telegram receipt.")
         if self.allow_replies and not self.stopped:
             if (ack["message_id"] in self.message_ids or ack.get("text") != text
-                    or not self.since // 1000 <= ack["date"] <= self.clock() + 15
+                    or not self.paired_at <= ack["date"] <= self.clock() + 15
                     or "reply_markup" in ack and ack["reply_markup"] != fields.get("reply_markup")):
                 raise Disconnected("Unexpected Telegram delivery details.")
             if "reply_to_message" in ack:
@@ -97,15 +103,10 @@ class Bridge:
         return ack
 
     def _command(self, update):
-        message = update.get("message")
-        if (not _private(message, self.user) or not _sender(message.get("from"), self.user)
-                or not self.started <= message["date"] <= self.clock() + 15):
-            return ""
-        text = message.get("text")
-        if text != "/stop" and (update.keys() != {"update_id", "message"}
-                                or self.allow_replies and "reply_to_message" in message):
-            return ""
-        return text
+        text = direct_command(update, self.user)
+        if text and self.started <= update["message"]["date"] <= self.clock() + 15:
+            return text
+        return ""
 
     def _link(self):
         # Snapshot before sending. A fresh process never replays old cards
@@ -114,9 +115,11 @@ class Bridge:
         if self.clock() - self.started >= 300:
             raise Disconnected("Pairing expired.")
         self.since = int(self.clock() * 1000)
+        self.paired_at = self.since // 1000
         self.sent = {row["id"] for row in rows}
         self.code = ""
-        notice = "Linked to Hex. New titles and links will arrive here. Use /stop to disconnect."
+        notice = ("Linked to Hex. New titles and links will arrive here. Use /pause to silence alerts, "
+                  "/resume for new results only, /status to check this session or /stop to disconnect.")
         if self.allow_replies:
             notice += ("\nReply to a result within one hour. Try “why”, “less like this” or a car budget. "
                        "Hex saves your text and can update ratings or searches. Full answers stay in From Hex.")
@@ -232,13 +235,22 @@ class Bridge:
             if isinstance(error, Backoff):
                 raise
 
-    def _deliver(self):
+    def _refresh(self):
         rows = self.account.read()
+        self._check_session()
         live = {row["id"] for row in rows}
         self.uncertain = {key: when for key, when in self.uncertain.items() if key in live}
         self.receipts = {key: receipt for key, receipt in self.receipts.items()
                          if receipt.card in live and self.clock() - receipt.date <= 3600
                          and (not receipt.rated or receipt.target)}
+        if self.paused:
+            self.sent.update(live)
+        return rows
+
+    def _deliver(self):
+        rows = self._refresh()
+        if self.paused:
+            return
         for row in sorted(rows, key=lambda entry: entry["created"]):
             key = row["id"]
             if (key in self.sent or key in self.uncertain or row["vote"] or row["seen"]
@@ -259,6 +271,51 @@ class Bridge:
             self.sent.add(key)
             self.receipts[reply["message_id"]] = Receipt(key, reply["date"], buttons, target)
             return  # Poll for withdrawal again before the next delivery.
+
+    def _control(self, updates):
+        """Apply a pause before any other action can block, even in an unordered poll."""
+        selected, requested = "", 0
+        for update in updates:
+            if update["update_id"] < self.offset:
+                continue
+            command = self._command(update)
+            if command not in CONTROL_PRIORITY:
+                continue
+            message = update["message"]
+            key, date = message["message_id"], message["date"]
+            if key in self.message_ids or date < self.paired_at or self.clock() - date > 120:
+                continue
+            # A losing /resume must not take effect under a different update ID later.
+            self.message_ids.add(key)
+            if CONTROL_PRIORITY[command] >= CONTROL_PRIORITY.get(selected, 0):
+                selected, requested = command, date
+        if selected == "/pause":
+            self.paused = True
+            self.sent.update(self.uncertain)
+            self.uncertain.clear()
+        return selected, requested
+
+    def _notify(self, command, requested):
+        self._refresh()  # Check the owner and snapshot anything queued before resuming.
+        if self.clock() - requested > 120:
+            return
+        resume = command == "/resume" and self.paused
+        text = alert_notice(command, self.paused and not resume, self.allow_replies,
+                            self.started + SESSION_SECONDS - self.clock())
+        try:
+            ack = self._send(text)
+        except (Unavailable, Backoff) as error:
+            self.report("Alert notice unconfirmed. Use /status to check this session.")
+            if isinstance(error, Backoff):
+                raise
+            return
+        self._check_session()
+        if ack.get("text", text) != text or "reply_markup" in ack or "reply_to_message" in ack:
+            raise Disconnected("Unexpected alert notice receipt.")
+        if resume and self.clock() - requested <= 120:
+            # Drop even late arrivals from before the acknowledged resume.
+            self.since = int(self.clock() * 1000) + 1
+            self.paused = False
 
     def tick(self):
         if self.stopped:
@@ -283,15 +340,16 @@ class Bridge:
         # Telegram queued another command or a rating immediately before it.
         if any(item["update_id"] >= self.offset and self._command(item) == "/stop" for item in updates):
             was_linked = self.linked
-            self.linked, self.stopped = False, True
+            self.linked, self.stopped, self.paused = False, True, False
             self.receipts.clear()
             self.message_ids.clear()
             self.code = ""
             if was_linked:
                 self._send("Hex disconnected. Existing messages remain in Telegram.")
             return
-        if self.allow_replies and not consistent_batch(updates, self.user):
+        if not consistent_batch(updates, self.user):
             raise Disconnected("Conflicting Telegram updates. Start a fresh session.")
+        control, requested = self._control(updates) if self.linked else ("", 0)
         for item in fresh:
             self._check_session()
             # Leave subsequent updates pending if a request is interrupted.
@@ -300,15 +358,19 @@ class Bridge:
             if not self.linked:
                 if command == "/link " + self.code:
                     self._link()
+                    control, requested = self._control(updates)
                 continue
-            if command == "/retry":
-                requested = item["message"]["date"]
-                if self.clock() - requested <= 120:
-                    self.uncertain = {key: when for key, when in self.uncertain.items() if when > requested}
+            if command == "/retry" and not self.paused:
+                retry_at = item["message"]["date"]
+                if self.clock() - retry_at <= 120:
+                    self.uncertain = {key: when for key, when in self.uncertain.items() if when > retry_at}
             elif item.keys() == {"update_id", "callback_query"}:
                 self._vote(item["callback_query"])
             elif self.allow_replies:
                 self._reply(item)
-        if self.linked and len(updates) < 50:
+        if control:
+            self._check_session()
+            self._notify(control, requested)
+        elif self.linked and len(updates) < 50:
             self._check_session()
             self._deliver()
