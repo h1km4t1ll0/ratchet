@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="dark">
+  <title>Hex browser · Ratchet</title>
+  <script src="/view.js"></script>
+  <link rel="stylesheet" href="/view.css">
+</head>
+<body data-state="waiting">
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 32 32" width="26" height="26" role="img" aria-label="Ratchet">
+        <path fill="#ff864b" fill-rule="evenodd" d="M13 1h6l1 4 3 1 4-1 3 5-3 3v5l3 3-3 5-4-1-3 2-1 4h-6l-1-4-3-2-4 1-3-5 3-3v-5l-3-3 3-5 4 1 3-1zM16 9l-6 3.5v7L16 23l6-3.5v-7z"/>
+      </svg>
+      <span aria-hidden="true">Ratchet</span>
+    </div>
+    <h1>Hex browser</h1>
+    <div class="privacy">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 15v2"/>
+      </svg>
+      Private · View only
+    </div>
+  </header>
+  <main>
+    <div id="screen">
+      <div id="viewport" hidden>
+        <img id="frame" alt="Hex's Chromium window in Docker" draggable="false">
+      </div>
+      <section id="empty" role="status">
+        <svg class="art" viewBox="0 0 144 108" aria-hidden="true">
+          <path class="guides" d="M6 22V10h12m108 0h12v12m0 62v12h-12M18 96H6V84"/>
+          <rect x="32" y="25" width="94" height="66" rx="8" fill="#222326" stroke="#48494e"/>
+          <rect x="19" y="15" width="94" height="66" rx="8" fill="#18191c" stroke="#696a71"/>
+          <path d="M19 32h94" stroke="#48494e"/>
+          <path d="M29 24h.1m6.9 0h.1m6.9 0h.1" stroke="#aaabb3" stroke-width="3"/>
+          <g class="symbol" transform="translate(66 56)">
+            <path class="view" d="M-17 0Q0-24 17 0Q0 24-17 0Zm22 0a5 5 0 1 1-10 0a5 5 0 1 1 10 0Z"/>
+            <path class="hold" d="M-5-8V8M5-8V8" stroke-width="5"/>
+            <path class="lost" d="M-16-3q4-4 9-5M-10 3q5-4 10-4m-3 11q3-3 6 0M-13-13l26 26M1-9q8 0 15 6"/>
+          </g>
+        </svg>
+        <h2 id="heading">Waiting for the browser</h2>
+        <p id="detail">The preview will appear when Hex sends a frame.</p>
+        <button id="retry" type="button" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v6h-6M20 11a8 8 0 1 0-2 7"/></svg>
+          Retry
+        </button>
+      </section>
+    </div>
+    <div class="bar">
+      <div class="readout">
+        <strong id="status" role="status">Waiting</strong>
+        <span id="size"></span>
+      </div>
+      <div class="controls" role="group" aria-label="Preview controls">
+        <button id="pause" type="button" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path class="normal" d="M8 5v14M16 5v14" stroke-width="3.5"/>
+            <path class="alternate" d="M7 4l12 8-12 8Z" fill="currentColor"/>
+          </svg>
+          <span>Pause</span>
+        </button>
+        <button id="scale" type="button" aria-label="Actual size" title="Actual size" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path class="normal" d="M17 10a7 7 0 1 1-14 0a7 7 0 1 1 14 0Zm-2 5 6 6M7 10h6m-3-3v6"/>
+            <path class="alternate" d="M3 8V5h4m10 0h4v3M3 16v3h4m10 0h4v-3M7 9h10v6H7Z"/>
+          </svg>
+          <span>Actual size</span>
+        </button>
+        <button id="full" type="button" aria-label="Full screen" title="Full screen" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path class="normal" d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/>
+            <path class="alternate" d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </main>
+  <footer>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12q9-14 18 0-9 14-18 0Z"/><circle cx="12" cy="12" r="3"/></svg>
+    This preview can show sensitive page content.
+  </footer>
+</body>
+</html>

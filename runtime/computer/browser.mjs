@@ -37,9 +37,36 @@ page.on('dialog', (d) => d.dismiss())
 page.setDefaultTimeout(5000)
 await ctx.route('**/*', (r) => (allowed(r.request().url()) ? r.continue() : r.abort()))
 await ctx.routeWebSocket('**/*', (s) => s.close())
-await page.setContent(
-  "<h1>Ratchet · Chromium</h1><p>Test page</p><label>Note <input></label><button onclick=\"document.querySelector('p').textContent=document.querySelector('input').value\">Show</button>",
-)
+// A local surface for the first approved inspect, fill and click. Opening a
+// site still requires an explicit command, even when an origin is paired.
+await page.setContent(`<!doctype html><html lang="en"><title>Ratchet · Chromium</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; color: #242323;
+    background: radial-gradient(circle, #dfdcd6 1px, transparent 1px) 0 0/24px 24px, #f8f6f2;
+    font: 18px/1.5 system-ui, sans-serif }
+  main { width: min(94vw, 584px); background: white; border: 1px solid #e1dfd9; border-radius: 24px;
+    padding: 38px; box-shadow: 0 12px 38px #251d100a }
+  header { display: flex; align-items: center; gap: 12px; font-size: 19px; font-weight: 650 }
+  small { margin-left: auto; font-size: 14px; color: #64605a; font-weight: 500 }
+  h1 { font-size: 36px; margin: 32px 0 4px; letter-spacing: -1.2px; line-height: 1.2 }
+  section { color: #655f59 }
+  label { display: block; font-size: 15px; font-weight: 600; margin: 28px 0 6px }
+  div { display: flex; gap: 10px }
+  input, button { border-radius: 12px; font: inherit; padding: 10px 16px }
+  input { min-width: 0; flex: 1; border: 1px solid #d5d1cc }
+  button { background: #ff955d; border: 0; font-weight: 600 }
+  p { color: #674127; overflow-wrap: anywhere; max-height: 6em; overflow: auto; margin: 18px 0 0 }
+  p:empty { display: none }
+</style>
+<main><header><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+  <path fill="#fa7b39" fill-rule="evenodd" d="M13 1h6l1 4 3 1 4-1 3 5-3 3v5l3 3-3 5-4-1-3 2-1 4h-6l-1-4-3-2-4 1-3-5 3-3v-5l-3-3 3-5 4 1 3-1zM16 9l-6 3.5v7L16 23l6-3.5v-7z"/>
+</svg>Ratchet<small>Chromium · ${origin ? 'One site allowed' : 'Offline'}</small></header>
+<h1>Browser ready</h1>
+<section>Try a browser action in chat. Ask Hex to type a note here and click Show. Use sample text only.</section>
+<label for="note">Note</label><div><input id="note" autocomplete="off">
+<button onclick="document.querySelector('p').textContent=document.querySelector('input').value">Show</button></div>
+<p aria-live="polite"></p></main></html>`)
 let refs = []
 async function inspect() {
   for (const item of refs) await item.dispose().catch(() => {})
@@ -95,7 +122,48 @@ async function action(input) {
   } else throw Error()
   return inspect()
 }
+
+// Only the opt-in local viewer reads stderr. The broker owns stdout.
+function watchPage() {
+  const prefix = 'RATCHET_FRAME '
+  const maxBytes = 3 * Math.floor((524288 - prefix.length - 1) / 4)
+  const fields = page.locator(
+    'input,textarea,select,[contenteditable],[role=textbox],[autocomplete],iframe,frame,embed,object',
+  )
+  let active = true
+  let timer
+  let quality = 55
+  function stop() {
+    active = false
+    clearTimeout(timer)
+  }
+  function next(error) {
+    // Wait for the previous write to finish, even if the viewer is slow.
+    if (active && !error) timer = setTimeout(capture, 1000).unref()
+  }
+  async function capture() {
+    const bytes = await page.screenshot({
+      type: 'jpeg', quality, timeout: 2000, caret: 'initial',
+      mask: [fields], maskColor: '#343638',
+    }).catch(() => null)
+    if (!active) return
+    // Navigation, oversized pages and closed viewers must not break tool actions.
+    if (!bytes) return next()
+    if (bytes.length > maxBytes) {
+      // Retry on the next tick with the same masks and a smaller JPEG.
+      quality = Math.max(12, quality - 22)
+      return next()
+    }
+    if (bytes.length < maxBytes / 2) quality = Math.min(55, quality + 5)
+    process.stderr.write(prefix + bytes.toString('base64') + '\n', next)
+  }
+  process.stderr.once('error', stop)
+  void capture()
+  return stop
+}
+
 console.log('ready')
+const stopWatching = process.argv[4] === '--watch' ? watchPage() : undefined
 for await (const line of createInterface({ input: process.stdin })) {
   try {
     console.log(JSON.stringify({ text: await action(JSON.parse(line).input) }))
@@ -105,4 +173,5 @@ for await (const line of createInterface({ input: process.stdin })) {
     )
   }
 }
+stopWatching?.()
 await browser.close()

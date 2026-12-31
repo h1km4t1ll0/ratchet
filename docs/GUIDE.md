@@ -302,3 +302,11 @@ Run one foreground adapter from the repository root. Set `RATCHET_TENANT` for a 
 ```
 
 The first command starts an offline test page. The second uses a temporary Chromium profile for a single HTTPS origin. The third controls a selected application and requires macOS Accessibility access. Select the device in chat and confirm each action. Visible text goes to the selected model. Keep sensitive windows closed. Press Ctrl+C in the terminal to disconnect.
+
+### Watch Hex use Chromium
+
+Start the offline browser with `./ratchet computer browser --watch`. Open the private link printed in the terminal on the same machine. In chat, select the connected Chromium device and ask Hex to type a sample note and click **Show**. Approve the actions you want. To use one site, run `./ratchet computer browser https://example.org --watch`.
+
+The viewer shows the current browser viewport at most once per second. It has no input controls for the remote browser. **Pause** hides the preview and stops fetching frames in that tab. Hex can continue working. Stop the adapter with Ctrl+C to end capture and close the local viewer.
+
+The browser runs inside Docker. The viewer listens on loopback and keeps only the latest frame in memory. Treat the link as a secret. Its key is removed from the address bar on load, so reloading requires the original link. Common form controls and embedded frames are masked, but text on the page, including a submitted note, can be visible. Use sample data and avoid sensitive pages. Without `--watch` the adapter never takes screenshots.

@@ -12,6 +12,7 @@ import { checkCalendarTools } from './browser/calendar-tools.mjs'
 import { checkLocalDraft, checkReuseDrafts } from './browser/local-drafts.mjs'
 import { checkCommands } from './browser/commands.mjs'
 import { checkDevelopWatch } from './browser/develop-watch.mjs'
+import { checkComputerView } from './browser/computer-view.mjs'
 import { checkDevelop } from './browser/develop.mjs'
 import { checkHexViewer } from './browser/hex-viewer.mjs'
 import { checkInlineRetention } from './browser/draft-retention.mjs'
@@ -34,6 +35,7 @@ import { checkTaskSetup } from './browser/task-setup.mjs'
 import { checkMcp } from './browser/mcp.mjs'
 
 async function check(page, click) {
+  await checkComputerView(page.context().browser())
   await checkDevelopWatch(page.context().browser())
   await checkHexViewer(page.context().browser())
   await checkCommands(page, click)

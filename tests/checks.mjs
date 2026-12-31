@@ -80,6 +80,7 @@ else
   execFileSync('go', ['test', 'runtime/runner/request.go', 'runtime/runner/request_test.go'], { stdio: 'inherit' })
 execFileSync('python3', ['-B', '-m', 'unittest', 'discover', '-s', 'tests/live'], { stdio: 'inherit' })
 execFileSync('python3', ['-I', '-B', 'tests/test_codex_host.py'], { stdio: 'inherit' })
+execFileSync('python3', ['-I', '-B', 'tests/test_browser_view.py'], { stdio: 'inherit' })
 for (const name of ['develop_checkout', 'develop_session', 'develop_verify', 'develop', 'develop_recheck',
   'develop_watch', 'develop_chat', 'develop_chat_retry', 'develop_chat_restart', 'develop_chat_shutdown',
   'develop_chat_heartbeat', 'develop_chat_crash', 'develop_focused', 'develop_failures'])

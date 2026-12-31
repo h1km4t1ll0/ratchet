@@ -1,0 +1,119 @@
+"""Loopback-only monitor for the browser adapter. No input or history API."""
+
+import base64
+import binascii
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import secrets
+from threading import Lock, Thread
+from time import monotonic
+
+
+_ASSETS = {
+    "/": ("view.html", "text/html"),
+    "/view.js": ("view.js", "text/javascript"),
+    "/view.css": ("view.css", "text/css"),
+}
+_PREFIX = b"RATCHET_FRAME "
+_LIMIT = 524288
+
+
+class Handler(BaseHTTPRequestHandler):
+    timeout = 4
+
+    def log_message(self, *_):
+        pass
+
+    def send_error(self, code, *_):
+        self.reply(405 if code == 501 else code)
+
+    def reply(self, status, body=b"", mime="text/plain", age=None):
+        self.send_response(status)
+        if status != 204:
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(body)))
+        if age is not None:
+            self.send_header("X-Frame-Age-Ms", str(age))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; "
+                         "img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; "
+                         "base-uri 'none'; form-action 'none'")
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
+    def do_GET(self):
+        host = f"127.0.0.1:{self.server.server_port}"
+        if (self.headers.get_all("Host") != [host]
+                or self.headers.get_all("Origin") not in (None, ["http://" + host])
+                or self.headers.get("Sec-Fetch-Site", "none") not in ("none", "same-origin")):
+            return self.reply(403)
+        if self.path in _ASSETS:
+            name, mime = _ASSETS[self.path]
+            return self.reply(200, Path(__file__).with_name(name).read_bytes(), mime + "; charset=utf-8")
+        if self.path != "/frame":
+            return self.reply(404)
+        auth = self.headers.get_all("Authorization", [])
+        view = self.server.view
+        if (len(auth) != 1 or not auth[0].isascii()
+                or not secrets.compare_digest(auth[0], "Bearer " + view.key)):
+            return self.reply(403)
+        with view.lock:
+            frame = view.latest
+            age = int((monotonic() - frame[0]) * 1000) if frame else -1
+            if not 0 <= age < 4000:
+                view.latest = None
+                frame = None
+        if frame is None:
+            return self.reply(204)
+        self.reply(200, frame[1], "image/jpeg", age)
+
+
+class View:
+    def __init__(self):
+        self.latest = None
+        self.lock = Lock()
+        self.key = secrets.token_hex(32)
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.view = self
+        self.url = f"http://127.0.0.1:{self.server.server_port}/#{self.key}"
+        Thread(target=self.server.serve_forever, args=(0.1,), daemon=True).start()
+
+    def receive(self, line):
+        if len(line) > _LIMIT or not line.startswith(_PREFIX) or not line.endswith(b"\n"):
+            return
+        encoded = line[len(_PREFIX):-1]
+        try:
+            jpeg = base64.b64decode(encoded, validate=True)
+        except binascii.Error:
+            return
+        if jpeg.startswith(b"\xff\xd8\xff") and jpeg.endswith(b"\xff\xd9") and base64.b64encode(jpeg) == encoded:
+            with self.lock:
+                self.latest = (monotonic(), jpeg)
+
+    def consume(self, stream):
+        # Ignore untrusted diagnostics and discard an oversized line in full.
+        try:
+            while line := stream.readline(_LIMIT + 1):
+                if len(line) <= _LIMIT:
+                    self.receive(line)
+                while line and not line.endswith(b"\n"):
+                    line = stream.readline(_LIMIT + 1)
+        finally:
+            with self.lock:
+                self.latest = None
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+        with self.lock:
+            self.latest = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()

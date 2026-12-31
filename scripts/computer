@@ -12,7 +12,13 @@ from urllib.parse import urlsplit
 
 os.chdir(Path(__file__).resolve().parents[1])
 kind = sys.argv[1] if len(sys.argv)>1 else ''
-arg = sys.argv[2] if len(sys.argv)>2 else ''
+args = sys.argv[2:]
+watch = kind == 'browser' and '--watch' in args
+if watch:
+    args.remove('--watch')
+if len(args) > 1 or '--watch' in args:
+    sys.exit('Specify one origin and at most one --watch flag for the browser.')
+arg = args[0] if args else ''
 tenant = os.environ.get('RATCHET_TENANT','default')
 if not re.fullmatch('[a-zA-Z0-9_-]{1,64}',tenant):
     sys.exit('Invalid tenant')
@@ -69,15 +75,44 @@ elif kind == 'browser':
         '-v',str(directory)+':/opt/hex:ro','-w','/opt/hex','ubuntu:24.04',
         '/opt/hex/node_modules/node-linux-x64/bin/node','browser.mjs',origin,pin]
     label='Chromium · '+(origin or 'offline')
+    if watch:
+        # The foreground process owns the frames. Keep them out of Docker logs.
+        worker.insert(2, '--log-driver=none')
+        worker.append('--watch')
 else:
-    sys.exit('Usage: ./ratchet computer browser [https://example.org] | ./ratchet computer mac com.apple.TextEdit')
-def launch(cmd):
-    return sp.Popen(cmd,stdin=sp.PIPE,stdout=sp.PIPE,text=True,bufsize=1)
-adapter=launch(worker)
+    sys.exit('Usage: ./ratchet computer browser [https://example.org] [--watch] | ./ratchet computer mac com.apple.TextEdit')
+def launch(cmd, capture=False):
+    return sp.Popen(cmd, stdin=sp.PIPE, stdout=sp.PIPE, text=True, bufsize=1,
+                    stderr=sp.PIPE if capture else None)
+def stop(child):
+    if child is None: return
+    try:
+        child.stdin.close()
+    except OSError:
+        pass
+    try:
+        child.wait(timeout=4)
+    except sp.TimeoutExpired:
+        child.terminate()
+        try:
+            child.wait(timeout=2)
+        except sp.TimeoutExpired:
+            child.kill()
+            child.wait()
+viewer=None
+adapter=launch(worker, watch)
 broker=None
 announced=False
 try:
+    if watch:
+        from threading import Thread
+        sys.path.insert(0, str(Path('runtime/computer').resolve()))
+        from browser_view import View
+        viewer=View()
+        Thread(target=viewer.consume, args=(adapter.stderr.buffer,), daemon=True).start()
     if adapter.stdout.readline().strip()!='ready':
+        if watch:
+            sys.exit('Chromium failed to start. Check Docker and the browser dependencies.')
         sys.exit('Device disconnected.')
     test=os.environ.get('RATCHET_TEST_ENGINE','')
     docker=['docker','exec','-i'] if re.fullmatch('test_[a-f0-9]{16}',test) else ['docker','compose','exec','-T']
@@ -96,12 +131,21 @@ try:
         broker.stdin.write(reply)
         if msg.get('ping') and not announced:
             print(label+' · '+tenant+' · Connected until Ctrl+C',flush=True)
+            if viewer:
+                print('Private read-only view (keep this link secret): '+viewer.url,flush=True)
             announced=True
+    if not announced:
+        sys.exit('Could not pair with Ratchet. Check the engine and tenant.')
+except BrokenPipeError:
+    sys.exit('The device or Ratchet engine disconnected.')
 except KeyboardInterrupt:
     pass
 finally:
-    for child in (broker,adapter):
-        if child is None: continue
-        child.stdin.close()
-        try: child.wait(timeout=4)
-        except sp.TimeoutExpired: child.terminate()
+    try:
+        if viewer:
+            viewer.close()
+    finally:
+        try:
+            stop(broker)
+        finally:
+            stop(adapter)
