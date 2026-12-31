@@ -196,7 +196,7 @@ class NativeMcp(EngineFixture):
 
     def test_catalog_limits_reject_partial_discovery(self):
         for case, count in [('ninth page', 8), ('129th tool', 8), ('cursor cycle', 3),
-                            ('oversized cursor', 1), ('empty cursor', 1)]:
+                            ('oversized cursor', 1), ('empty cursor', 1), ('null cursor', 1)]:
             with self.subTest(case=case):
                 self.remote.calls.clear()
                 self.remote.closed.clear()
@@ -210,7 +210,7 @@ class NativeMcp(EngineFixture):
                 elif case == 'oversized cursor':
                     pages[0]['nextCursor'] += 'x'
                 else:
-                    pages[0]['nextCursor'] = ''
+                    pages[0]['nextCursor'] = '' if case == 'empty cursor' else None
                 error = self.api('mcpCatalog', id='docs', reject=True)
                 self.assert_private(error)
                 self.assertIn('catalog is invalid or too large', error)
@@ -344,18 +344,16 @@ class NativeMcp(EngineFixture):
         self.assertEqual(discovery['tool_call_id'], 'discover')
         return error, discovery['content']
 
-    def test_invalid_model_arguments_are_rejected_before_review(self):
-        error, listing = self.rejected_proposal(dict(query=42))
-        self.assertIn('inputSchema', listing)
-        self.assertEqual(error, 'MCP arguments do not match the listed tool. '
-                                'Reload the catalog and review the arguments.')
-
     def assert_schema_rejection(self, arguments, **schema):
         self.remote.schemas = {'find': dict(type='object', **schema)}
         error, listing = self.rejected_proposal(arguments)
         self.assertIn('"find"', listing)
+        self.assertIn('inputSchema', listing)
         self.assertEqual(error, 'MCP arguments do not match the listed tool. '
                                 'Reload the catalog and review the arguments.')
+
+    def test_invalid_model_arguments_are_rejected_before_review(self):
+        self.assert_schema_rejection(dict(query=42), properties={'query': {'type': 'string'}})
 
     def test_mixed_enum_rejects_unlisted_boolean(self):
         self.assert_schema_rejection(dict(query=True), properties={'query': {'enum': [False, None, 'true']}})
@@ -376,12 +374,15 @@ class NativeMcp(EngineFixture):
         self.assertEqual(json.loads(self.api('mcpCatalog', id='docs')), [find_tool()])
         self.assertFalse(self.db.requests)
 
-    def test_malformed_hidden_rules_stop_catalog_discovery(self):
-        for schema in (dict(enum=False), dict(properties={'query': {'enum': 'text'}}),
-                       dict(patternProperties=[]), dict(patternProperties={'^x': []})):
-            with self.subTest(schema=schema):
+    def test_malformed_hidden_entries_stop_catalog_discovery(self):
+        rules = (dict(enum=False), dict(properties={'query': {'enum': 'text'}}),
+                 dict(patternProperties=[]), dict(patternProperties={'^x': []}))
+        hidden = [dict(name='blocked', inputSchema=dict(type='object', **s)) for s in rules]
+        hidden.extend([dict(name='blocked'), dict(find_tool(), name='blocked', description=False)])
+        for tool in hidden:
+            with self.subTest(tool=tool):
                 self.remote.calls.clear()
-                self.remote.schemas = {'blocked': dict(type='object', **schema)}
+                self.remote.pages = [dict(tools=[find_tool(), tool])]
                 error = self.api('mcpCatalog', id='docs', reject=True)
                 self.assertEqual(error, 'The MCP tool catalog is invalid or too large.')
                 self.assertEqual([r['method'] for r, _ in self.remote.calls],

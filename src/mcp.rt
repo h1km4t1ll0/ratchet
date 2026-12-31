@@ -198,14 +198,16 @@ fn exchange(endpoint: &mut Endpoint, allowed: &[String], name: &str,
     for id in 2u64..10 {
         let reply = request(endpoint, id, "tools/list", &params)?;
         let result = reply.get("result")?;
-        match result.get("tools")? {
-            Value::Array(tools) => {
-                for tool in tools { add_tool(tool, allowed, &mut names, &mut catalog)?; }
+        match result.get("tools") {
+            Ok(Value::Array(tools)) => {
+                for tool in tools {
+                    add_tool(tool, allowed, &mut names, &mut catalog).map_err(|_| CATALOG.to_string())?;
+                }
             }
             _ => return Err(CATALOG.to_string()),
         }
         if result.get("nextCursor").is_ok() {
-            let cursor = result.field("nextCursor")?;
+            let cursor = result.field("nextCursor").map_err(|_| CATALOG.to_string())?;
             if cursor.is_empty() || cursor.len() > 1024 || cursors.iter().any(|c| c.as_str() == cursor) {
                 return Err(CATALOG.to_string());
             }
