@@ -71,8 +71,8 @@ class LoginSession:
     def run(self, cmd, **kwargs):
         if cmd == ["/bin/launchctl", "print", self.target]:
             return self.inspect()
-        for verb in ("bootstrap", "bootout"):
-            if cmd == ["/bin/launchctl", verb, self.domain, str(self.path)]:
+        for verb, target in (("bootstrap", [self.domain, str(self.path)]), ("bootout", [self.target])):
+            if cmd == ["/bin/launchctl", verb, *target]:
                 self.changes.append(verb)
                 if verb == "bootstrap":
                     self.at_bootstrap()
@@ -264,6 +264,15 @@ class AgentLifecycle(AgentFixture):
         self.cli("stop", "STOP")
         self.assert_clean()
         self.assertEqual(self.login.changes, ["bootstrap"])
+        self.assertEqual(self.contents(), self.original)
+
+    def test_stop_verified_live_job_after_startup_file_disappears(self):
+        self.install()
+        self.path.unlink()
+        self.status("interrupted")
+        self.cli("stop", "STOP")
+        self.assert_clean()
+        self.assertEqual(self.login.changes, ["bootstrap", "bootout"])
         self.assertEqual(self.contents(), self.original)
 
     def test_stale_registration_does_not_adopt_a_new_grant(self):

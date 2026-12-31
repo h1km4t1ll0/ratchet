@@ -103,18 +103,22 @@ def inspect(label):
     return _parse(response.stdout, target)
 
 
-def _change(verb, path):
+def _validate_path(path):
     if (not isinstance(path, Path) or path.anchor != "/" or ".." in path.parts
             or len(path.parts) < 5 or path.parent != Path.home() / "Library" / "LaunchAgents"
             or path.suffix != ".plist" or not _LABEL.fullmatch(path.stem)):
         raise Problem("Invalid login job location.")
-    if _run(verb, domain(), str(path)).returncode:
-        raise Problem(_UNCONFIRMED)
 
 
 def bootstrap(path):
-    _change("bootstrap", path)
+    _validate_path(path)
+    if _run("bootstrap", domain(), str(path)).returncode:
+        raise Problem(_UNCONFIRMED)
 
 
 def bootout(path):
-    _change("bootout", path)
+    # Stop the exact service whose arguments and source path were verified.
+    # A missing or replaced plist must never choose the service to unload.
+    _validate_path(path)
+    if _run("bootout", domain() + "/" + path.stem).returncode:
+        raise Problem(_UNCONFIRMED)

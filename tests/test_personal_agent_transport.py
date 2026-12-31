@@ -79,7 +79,7 @@ class AgentTransport(TestCase):
         self.assertEqual(self.run.call_args_list, [
             call(["/bin/launchctl", "print", TARGET], **options),
             call(["/bin/launchctl", "bootstrap", DOMAIN, str(self.path)], **options),
-            call(["/bin/launchctl", "bootout", DOMAIN, str(self.path)], **options),
+            call(["/bin/launchctl", "bootout", TARGET], **options),
         ])
 
     def test_loaded_job_requires_running_state_and_its_own_pid_to_be_running(self):
