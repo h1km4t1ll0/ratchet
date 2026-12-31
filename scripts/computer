@@ -17,12 +17,14 @@ usage = """Usage
   ./ratchet computer browser https://example.org --forget-profile work
   ./ratchet computer mac com.apple.TextEdit
 
-Profiles keep a dedicated encrypted browser session for one user, checkout,
+Profiles keep a dedicated encrypted browser session for one OS user, checkout,
 tenant and site. Choose a name of 1–32 lowercase letters, digits, _ or -,
 starting with a letter or digit. Use a separate passphrase (12+ characters).
-Start under local control. Review /share or /share N for 1 to 5 minutes of
-approved Hex actions. /status shows time left. /takeover stops sharing.
-Review /save-exit to save and close. Ctrl+C discards changes.
+Start under local control. Review /share or /share N for 1 to 5 minutes.
+All tenant administrators can select the device and approve actions while
+shared. Enter /confirm share within 60 seconds to grant access. Use /status
+for time left or /takeover to stop sharing. Review /save-exit to save and
+close. Ctrl+C discards unsaved local changes. Site actions may still finish.
 Profiles require a local Docker Unix socket. --forget-profile deletes this
 local profile immediately without connecting.
 

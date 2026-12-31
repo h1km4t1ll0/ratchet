@@ -478,6 +478,9 @@ class BrowserCLI(unittest.TestCase):
         self.assertIn("--forget-checkpoint", result.stdout)
         self.assertIn("--profile", result.stdout)
         self.assertIn("--forget-profile", result.stdout)
+        self.assertIn("one OS user", result.stdout)
+        self.assertIn("All tenant administrators", result.stdout)
+        self.assertIn("/confirm share", result.stdout)
         for name in (".env", ".tenants", "workspace", ".toolchain"):
             self.assertFalse((self.root / name).exists())
 
