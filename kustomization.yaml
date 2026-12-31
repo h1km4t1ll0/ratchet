@@ -128,6 +128,7 @@ configMapGenerator:
       - web/styles/agenda.css
       - web/styles/brain.css
       - web/styles/desk.css
+      - web/styles/mcp.css
       - web/styles/mail.css
       - web/styles/base.css
       - web/styles/choices.css
