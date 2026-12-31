@@ -127,7 +127,7 @@
   line-height: 1.45;
 }
 .sync-report span { display: inline-flex; gap: 6px; align-items: center; font-weight: 600 }
-.sync-report small { font-size: inherit; margin-inline-start: auto }
+.sync-report small { font-size: inherit }
 .sync-report small:last-child:not(:nth-child(2)),
 .sync-report[data-state=waiting] small { width: 100%; color: #cfd2d7 }
 .sync-report[data-state=ok] span { color: #80dbc2 }
@@ -145,6 +145,7 @@
 .agenda-connection .agenda-buttons { margin-top: 10px; justify-content: flex-start }
 .agenda-connection .agenda-buttons button { padding: 8px; font-size: 13px; max-width: 100%; white-space: normal }
 .agenda-connection [data-agenda=erase-source] { color: #ffbdaa }
+.agenda-connection [data-agenda=locate-source] { margin-inline-end: auto }
 .agenda-pane .snippet pre.agenda-help { font-size: 13px; user-select: all; color: var(--warm); overflow-wrap: anywhere; white-space: pre-wrap; padding: 12px }
 .agenda-pane .agenda-zone { color: var(--dim); margin-top: 14px; font-size: 13px }
 .agenda-pane:has([name=memory]) > .agenda-buttons {

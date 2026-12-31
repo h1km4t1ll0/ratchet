@@ -1098,5 +1098,6 @@
   "Check the sync process on the computer running Ratchet.": "Проверьте процесс синхронизации на компьютере, где работает Ratchet.",
   "Retry scheduled": "Повторная попытка запланирована",
   "Last sync succeeded": "Синхронизация прошла успешно",
-  "Next check": "Следующая проверка"
+  "Next check": "Следующая проверка",
+  "Find the matching setup on this computer. Verify the folder before running the suggested status command.": "Найдите подключение на этом компьютере. Проверьте папку, прежде чем запускать предложенную команду проверки статуса."
 }

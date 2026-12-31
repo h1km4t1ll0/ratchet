@@ -1098,5 +1098,6 @@
   "Check the sync process on the computer running Ratchet.": "Ratchet が動作しているコンピューターの同期プロセスを確認してください。",
   "Retry scheduled": "再試行を予定しています",
   "Last sync succeeded": "前回の同期に成功しました",
-  "Next check": "次回の確認"
+  "Next check": "次回の確認",
+  "Find the matching setup on this computer. Verify the folder before running the suggested status command.": "このコンピューターで該当の設定を検索します。提案された状態確認コマンドを実行する前にフォルダを確認してください。"
 }

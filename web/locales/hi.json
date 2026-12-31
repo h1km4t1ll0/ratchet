@@ -1098,5 +1098,6 @@
   "Check the sync process on the computer running Ratchet.": "जिस कंप्यूटर पर Ratchet चल रहा है उस पर सिंक प्रक्रिया जाँचें।",
   "Retry scheduled": "दोबारा कोशिश करने का समय तय है",
   "Last sync succeeded": "पिछला सिंक सफल रहा",
-  "Next check": "अगली जाँच"
+  "Next check": "अगली जाँच",
+  "Find the matching setup on this computer. Verify the folder before running the suggested status command.": "इस कंप्यूटर पर मेल खाने वाला सेटअप खोजें। स्थिति जाँचने का सुझाया गया कमांड चलाने से पहले फ़ोल्डर की जाँच करें।"
 }

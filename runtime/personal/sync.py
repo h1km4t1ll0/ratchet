@@ -174,18 +174,22 @@ def main(argv):
     parser = _Parser(prog="./ratchet personal sync", allow_abbrev=False,
                      description="Manage one private, read-only account source.")
     parser.add_argument("action", choices=("connect", "reconnect", "setup", "enable", "once", "run", "status",
-                                           "stop", "remove", "forget", "launchd"))
+                                           "stop", "remove", "forget", "launchd", "locate"))
     parser.add_argument("directory", nargs="?", metavar="SOURCE_OR_DIRECTORY",
                         help="connect [calendar|drive|github] opens browser sign-in. "
                              "reconnect refreshes a stopped browser connection without enabling sync. "
+                             "locate HINT finds the local status command offline. "
                              "Use setup alone or give the absolute private directory for other actions.")
     args = parser.parse_args(argv)
     if args.action == "connect":
         if args.directory not in (None, "calendar", "drive", "github"):
             parser.error("Choose calendar, drive or github.")
-    elif (args.action == "setup") != (args.directory is None):
+    elif args.action != "locate" and (args.action == "setup") != (args.directory is None):
         parser.error("Use setup alone. All other actions require a private directory.")
     try:
+        if args.action == "locate":
+            from .sync_locate import locate
+            return locate(args.directory)
         if args.action == "connect":
             from .connect import connect
             return connect(args.directory, enable)

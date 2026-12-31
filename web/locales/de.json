@@ -1098,5 +1098,6 @@
   "Check the sync process on the computer running Ratchet.": "Prüfe den Synchronisierungsprozess auf dem Rechner, auf dem Ratchet läuft.",
   "Retry scheduled": "Erneuter Versuch geplant",
   "Last sync succeeded": "Letzte Synchronisierung erfolgreich",
-  "Next check": "Nächste Prüfung"
+  "Next check": "Nächste Prüfung",
+  "Find the matching setup on this computer. Verify the folder before running the suggested status command.": "Finde die passende Verbindung auf diesem Computer. Prüfe den Ordner, bevor du den vorgeschlagenen Statusbefehl ausführst."
 }

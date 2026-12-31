@@ -1098,5 +1098,6 @@
   "Check the sync process on the computer running Ratchet.": "Controleer het synchronisatieproces op de computer waarop Ratchet draait.",
   "Retry scheduled": "Nieuwe poging gepland",
   "Last sync succeeded": "Laatste synchronisatie geslaagd",
-  "Next check": "Volgende controle"
+  "Next check": "Volgende controle",
+  "Find the matching setup on this computer. Verify the folder before running the suggested status command.": "Zoek de bijbehorende instellingen op deze computer. Controleer de map voordat je de voorgestelde statusopdracht uitvoert."
 }

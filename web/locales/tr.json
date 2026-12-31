@@ -1098,5 +1098,6 @@
   "Check the sync process on the computer running Ratchet.": "Ratchet çalıştıran bilgisayardaki eşitleme işlemini kontrol edin.",
   "Retry scheduled": "Yeniden deneme planlandı",
   "Last sync succeeded": "Son eşitleme başarılı",
-  "Next check": "Sonraki kontrol"
+  "Next check": "Sonraki kontrol",
+  "Find the matching setup on this computer. Verify the folder before running the suggested status command.": "Bu bilgisayarda ilgili kurulumu bulun. Önerilen durum komutunu çalıştırmadan önce klasörü kontrol edin."
 }

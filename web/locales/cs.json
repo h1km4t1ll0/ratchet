@@ -1098,5 +1098,6 @@
   "Check the sync process on the computer running Ratchet.": "Zkontrolujte proces synchronizace na počítači, kde běží Ratchet.",
   "Retry scheduled": "Další pokus je naplánován",
   "Last sync succeeded": "Poslední synchronizace proběhla úspěšně",
-  "Next check": "Další kontrola"
+  "Next check": "Další kontrola",
+  "Find the matching setup on this computer. Verify the folder before running the suggested status command.": "Najděte připojení v tomto počítači. Před spuštěním navrženého příkazu ke kontrole stavu ověřte složku."
 }

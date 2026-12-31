@@ -32,6 +32,7 @@ function sourceCard(link: SyncSource) {
     ${report(link)}
     <p>${h(checked)} · ${h(tr('Saved'))} ${link.count}</p>
     <div class="agenda-buttons">
+      ${button('locate-source', tr('Check status'), 'terminal', 'secondary')}
       ${link.enabled ? button('disconnect', tr('Stop'), 'pause', 'secondary') : ''}
       ${button('erase-source', tr('Delete'), 'trash')}
     </div></section>`
@@ -55,6 +56,21 @@ export function connections(sources: SyncSource[]) {
     ${button('cancel', tr('Close'), 'close', 'secondary')}</div>`
 }
 
+function terminal(command: string) {
+  return `<p>${h(tr('Run this command on the computer hosting Ratchet.'))}</p>
+    <section class="snippet"><div class="row"><small class="grow">${h(tr('Terminal'))}</small>
+      <button type="button" class="icon" data-agenda="copy-command" aria-label="${h(tr('Copy command'))}">
+        ${icon('copy', 16)}</button></div><pre class="agenda-help">./ratchet personal sync ${h(command)}</pre></section>`
+}
+
+function locate(link: SyncSource) {
+  return `${title(link)}
+    ${terminal('locate ' + link.hint)}
+    <p>${h(tr('Find the matching setup on this computer. Verify the folder before running the suggested status command.'))}</p>
+    <div role="status"></div>
+    <div class="agenda-buttons">${button('sources', tr('Back'), 'left', 'secondary')}</div>`
+}
+
 function guide(id: Service) {
   const command = id === 'manual' ? 'setup' : 'connect ' + id
   const scope = id === 'drive' ? tr('Google grants access to metadata across Drive. Ratchet syncs only the folder you choose.') :
@@ -62,10 +78,7 @@ function guide(id: Service) {
   return `<div class="sync-title">${badge(id)}<div>
     <strong>${h(serviceName(id))}</strong><small>${h(services[id][2]())}</small></div></div>
     ${scope ? `<p class="agenda-hint">${h(scope)}</p>` : ''}
-    <p>${h(tr('Run this command on the computer hosting Ratchet.'))}</p>
-    <section class="snippet"><div class="row"><small class="grow">${h(tr('Terminal'))}</small>
-      <button type="button" class="icon" data-agenda="copy-command" aria-label="${h(tr('Copy command'))}">
-        ${icon('copy', 16)}</button></div><pre class="agenda-help">./ratchet personal sync ${command}</pre></section>
+    ${terminal(command)}
     ${id === 'manual' ? '' : `<p>${h(tr('Enter your OAuth app details in the terminal. Review access in the browser.'))}</p>`}
     <p>${h(tr('Approve the source and start sync. Then check for the first update here.'))}</p>
     <div role="status"></div>
@@ -184,7 +197,7 @@ export function bindConnections(app: Workspace, box: HTMLElement, initial: Agend
     const sources = snapshot.connections || []
     if (key === 'cancel') close()
     else if (key === 'link') mail()
-    else if (key === 'copy-command' && selected) void copyCommand()
+    else if (key === 'copy-command' && box.querySelector('.agenda-help')) void copyCommand()
     else if (key === 'check-source') void check()
     else if (key === 'pick-source' || key === 'add-source') {
       selected = undefined
@@ -195,10 +208,11 @@ export function bindConnections(app: Workspace, box: HTMLElement, initial: Agend
     } else if (id && Object.hasOwn(services, id)) {
       selected = id as Service
       show(guide(selected))
-    } else if (key === 'name-source' || key === 'disconnect' || key === 'erase-source') {
+    } else if (key === 'name-source' || key === 'locate-source' || key === 'disconnect' || key === 'erase-source') {
       const handle = target.closest<HTMLElement>('[data-source]')?.dataset.source
       const link = sources.find(item => item.id === handle)
       if (!link || (key === 'disconnect' && !link.enabled)) return
+      if (key === 'locate-source') return show(locate(link))
       if (key === 'name-source') return rename(link)
       confirm = { action: key, id: link.id }
       show(confirmSource(link, key === 'erase-source'))

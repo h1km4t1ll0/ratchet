@@ -331,6 +331,12 @@ export async function checkAgenda(page) {
     assert.equal(await modal.locator('[data-probe]').count(), 0)
     await fits(modal)
     const named = writes().length
+    await button('locate-source').first().click()
+    assert.equal(await modal.locator('.agenda-help').textContent(), './ratchet personal sync locate ' + source.hint)
+    assert.ok(!(await modal.locator('.agenda-help').innerText()).includes(label))
+    await fits(modal)
+    await button('sources').click()
+    assert.equal(writes().length, named)
     await button('disconnect').first().click()
     await button('cancel').click()
     assert.equal(writes().length, named)

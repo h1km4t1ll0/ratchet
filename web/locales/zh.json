@@ -1098,5 +1098,6 @@
   "Check the sync process on the computer running Ratchet.": "请检查运行 Ratchet 的计算机上的同步进程。",
   "Retry scheduled": "已安排重试",
   "Last sync succeeded": "上次同步成功",
-  "Next check": "下次检查"
+  "Next check": "下次检查",
+  "Find the matching setup on this computer. Verify the folder before running the suggested status command.": "在此计算机上查找匹配的配置。运行建议的状态检查命令前请核对文件夹。"
 }
