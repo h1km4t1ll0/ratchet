@@ -178,28 +178,29 @@ fn preference(profile: &[Sample], query: &str, site: &str, words: &[String], com
     // the headline cannot multiply the reward from one training example.
     let mut up = 0;
     let mut down = 0;
-    let mut verified = 0;
-    let mut active_down = 0;
+    let mut raw_up = 0;
+    let mut raw_down = 0;
     let mut liked = String::new();
     let mut disliked = String::new();
     let mut unseen = !words.is_empty();
     for word in words {
         let mut term = Votes { up: 0, down: 0 };
-        let mut active = Votes { up: 0, down: 0 };
         let mut safe = Votes { up: 0, down: 0 };
         for sample in profile {
             if sample.weight > 0 && sample.words.contains(word) {
                 term.add(sample);
                 unseen = false;
                 if sample.retired.contains(word) { continue; }
-                active.add(sample);
                 if !sample.up || !sample.blocked_terms.contains(word) { safe.add(sample); }
             }
         }
-        let (yes, no) = term.estimate(72);
-        active_down = active_down.max(active.estimate(72).1);
-        if !components.contains(word) { verified = verified.max(safe.estimate(72).0); }
-        if yes > up { up = yes; liked = word.clone(); }
+        let (raw_yes, raw_no) = term.estimate(72);
+        raw_up = raw_up.max(raw_yes);
+        raw_down = raw_down.max(raw_no);
+        // Reasons must use the active word, even if a retired word once
+        // earned precisely the same number of points as its replacement.
+        let (yes, no) = safe.estimate(72);
+        if yes > up && !components.contains(word) { up = yes; liked = word.clone(); }
         if no > down { down = no; disliked = word.clone(); }
     }
     // Even unanimous topic and host votes cannot veto a whole watch.
@@ -219,8 +220,8 @@ fn preference(profile: &[Sample], query: &str, site: &str, words: &[String], com
             else if topic_down > 0 { " · Your ratings lowered the rank for this topic".to_string() }
             else { " · Your ratings lowered the rank for this site".to_string() };
     }
-    Preference { up: gain, down: loss, recent, unseen, reason,
-        safe_up: verified + topic_up + site_up, safe_down: active_down + topic_down + site_down }
+    Preference { up: raw_up + topic_up + site_up, down: raw_down + topic_down + site_down,
+        recent, unseen, reason, safe_up: gain, safe_down: loss }
 }
 
 #[derive(Drop)]

@@ -32,9 +32,12 @@ fn recent(query: &str, examples: &[Example]) -> Vec<Evidence> {
         let mut entry = Evidence {
             cue: cue.to_string(), newest, likes: 0, dislikes: 0, direct_up: 0, direct_down: 0,
         };
+        let mut positive = false;
+        let mut negative = false;
         while i < events.len() && events[i].0 == cue {
             let (_, age, up, direct) = events[i];
             i += 1;
+            if up { positive = true; } else { negative = true; }
             let days = (age - newest) / 86400;
             if days > 14 { continue; }
             let weight = 224 / (14 + days);
@@ -46,7 +49,9 @@ fn recent(query: &str, examples: &[Example]) -> Vec<Evidence> {
                 if direct { entry.direct_down += weight; }
             }
         }
-        support.push(entry);
+        if positive && negative && events[i - 1].1 - newest >= 28 * 86400 {
+            support.push(entry);
+        }
     }
     support
 }
@@ -81,13 +86,15 @@ fn withheld(evidence: &[Evidence], key: &str, age: Option<u64>, up: bool) -> boo
 }
 
 pub fn adapt(query: &str, profile: &mut [Sample], origins: &[usize], examples: &mut [Example]) {
-    if !examples.iter().any(|e| matches!(e.age, Some(age) if age >= 28 * 86400)) { return; }
+    let Some(newest) = examples.iter().filter_map(|row| row.age).min() else { return; };
+    let cutoff = newest.saturating_add(28 * 86400);
+    if !examples.iter().any(|e| matches!(e.age, Some(age) if age >= cutoff)) { return; }
     let evidence = recent(query, examples);
     if evidence.is_empty() { return; }
     for (row, &index) in examples.iter_mut().zip(origins) {
         let age = row.age;
         let up = row.up;
-        if !matches!(age, Some(seconds) if seconds >= 28 * 86400) { continue; }
+        if !matches!(age, Some(seconds) if seconds >= cutoff) { continue; }
         row.keys.retain(|key| !withheld(&evidence, key, age, up));
         for cue in &mut row.families {
             // Keep a gap. Removing the position would invent a new phrase.
