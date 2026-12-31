@@ -109,10 +109,15 @@ def revoke(store, action):
 def main(argv):
     parser = argparse.ArgumentParser(prog="./ratchet personal sync", allow_abbrev=False,
                                      description="Manage one private, read-only account source.")
-    parser.add_argument("action", choices=("enable", "once", "run", "status", "stop", "remove"))
-    parser.add_argument("directory", help="absolute path of the private source directory (0700)")
+    parser.add_argument("action", choices=("setup", "enable", "once", "run", "status", "stop", "remove"))
+    parser.add_argument("directory", nargs="?", help="absolute path of the private source directory (omit for setup)")
     args = parser.parse_args(argv)
+    if (args.action == "setup") != (args.directory is None):
+        parser.error("Use setup alone. All other actions require a private directory.")
     try:
+        if args.action == "setup":
+            from .sync_setup import setup
+            return setup()
         with Store(args.directory) as store:
             if args.action == "enable":
                 return enable(store)

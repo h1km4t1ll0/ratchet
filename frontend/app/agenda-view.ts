@@ -71,7 +71,7 @@ export function connections(sources: SyncSource[]) {
       ${button('erase-source', tr('Delete'), 'trash')}
     </div></section>`).join('') +
     `<p>${h(tr('Connect a calendar, Drive folder or GitHub repository from the terminal.'))}</p>
-    <code class="agenda-help">./ratchet personal sync --help</code>
+    <code class="agenda-help">./ratchet personal sync setup</code>
     <div class="agenda-buttons">${button('cancel', tr('Close'), 'close', 'secondary')}</div>`
 }
 
