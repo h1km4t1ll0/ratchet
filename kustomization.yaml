@@ -35,6 +35,7 @@ configMapGenerator:
       - web/app/memory.js
       - web/app/navigation.js
       - web/app/personal.js
+      - web/app/radar.js
       - web/app/polling.js
       - web/app/settings.js
       - web/app/task-panel.js
@@ -102,6 +103,7 @@ configMapGenerator:
   - name: ratchet-styles
     files:
       - web/styles/access.css
+      - web/styles/radar.css
       - web/styles/base.css
       - web/styles/choices.css
       - web/styles/composer.css

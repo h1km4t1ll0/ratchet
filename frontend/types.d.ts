@@ -5,6 +5,29 @@ export interface User {
   role: Role
   tenant: string
   authenticated: true
+  radarEnabled?: boolean
+}
+export interface RadarItem {
+  id: string
+  topic: string
+  query: string
+  source: string
+  chat: string
+  created: number
+  firstSource?: string
+  firstChat?: string
+  firstCreated?: number
+  status: 'noticed' | 'watching' | 'found'
+  title: string
+  url: string
+  reason: string
+  seen: boolean
+  checked: number
+}
+export interface Radar {
+  enabled: boolean
+  revision: string
+  items: RadarItem[]
 }
 export interface Member { username: string; role: Role; sessions: number }
 export interface Members {
@@ -251,6 +274,7 @@ export interface Results {
   me: User | { authenticated: false; setup: boolean }
   members: Members
   personal: PersonalSuggestions
+  radar: Radar
   stats: Stats
   state: State
   messages: Message[]

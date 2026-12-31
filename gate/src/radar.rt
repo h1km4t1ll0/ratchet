@@ -1,0 +1,11 @@
+/// The caller checks the topic against a public headline and measures its
+/// age in seconds. A missing or future timestamp cannot trigger an alert.
+#[total]
+pub fn radar_alert(matched: bool, dated: bool, age: u64, points: u64) -> bool
+    ensures { result ≡ (((matched && dated) && not (ltb 172800 age)) && not (ltb points 5)) }
+    ensures relevant { result ≡ true → (matched && dated) ≡ true }
+    ensures recent { result ≡ true → ltb 172800 age ≡ false }
+    ensures signal { result ≡ true → ltb points 5 ≡ false }
+{
+    matched && dated && age <= 172800 && points >= 5
+}

@@ -90,6 +90,13 @@ pub fn models(url: &str, token: &str) -> Res<String> {
     request("GET", url, "", token, 4194304, false, &mut silent())
 }
 
+// No parameter can carry a private topic, chat, user or provider token.
+#[unconfined]
+pub fn headlines() -> Res<String> {
+    let origin = env("RATCHET_TLS", "http://web:8091");
+    request("GET", &format!("{origin}/radar"), "", "", 262144, false, &mut silent())
+}
+
 // Poll beneath BufReader so a pause in a header, chunk or UTF-8 character
 // never loses bytes or resends a completion. Storage must still work on Stop.
 #[derive(Drop)]

@@ -185,6 +185,7 @@ export function conversation(app: Workspace, options: ChatOptions) {
       () => api('chat', {
         id: chatId,
         input,
+        radarOwner: app.user.radarEnabled ? { tenant: app.user.tenant, username: app.user.username } : undefined,
         ...options,
         ...context,
         intent: context.intent || intent,

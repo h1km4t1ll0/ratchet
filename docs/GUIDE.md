@@ -283,6 +283,20 @@ Open **Edit schedule** to set a weekly routine. Select the days and enter a time
 
 Cron accepts five numeric fields with lists, ranges and steps. Sunday is 0 or 7. The UTC offset is fixed at creation. Review schedules after daylight saving changes. Manual runs leave the next scheduled time intact. The schedule page lets you pause, edit, resume or delete a task. Results and errors appear in its own chat.
 
+## Hex Radar
+
+Open the orbit icon in the chat header and choose **Turn on Radar**. Each account chooses separately. This does not enable prompt ranking. Radar is off by default, ignores earlier messages, and has no access to other users' histories. It considers your own new ordinary messages after a successful turn. The original conversation still has its usual workspace visibility.
+
+Try two questions in different chats, such as “How do I speed up PostgreSQL queries?” and “What is Postgres good at?” The first question leaves one private mention. Two different questions about the same recognized technology within seven days start a background watch. Saying “I'm interested in PostgreSQL” starts a watch immediately. Detection uses conservative [English and Russian patterns](../src/radar/interest.rt) and a small list of technologies for indirect questions. Ambiguous and sensitive-looking messages may be skipped.
+
+**Open Radar** to follow the evidence from the original message or both questions to the detected interest, local search phrase, last check and result. The source links open the corresponding chats. A personal notice appears in the chat window when Hex finds a match. If you are away, the unread result stays in Radar. No message is sent to another person or added to the shared conversation.
+
+The engine fetches a common set of up to 100 public Hacker News headlines through [Algolia](https://hn.algolia.com/api) when a watch is due. It sends no account details or interests to that service. It compares normalized phrases locally, without a model call. The [Rattle gate](../gate/src/radar.rt) requires a match, a valid date, an age of at most 48 hours and at least five points. The highest score wins, with newer stories winning ties. This rule cannot guarantee that a story is true or useful.
+
+The scheduler checks pending work roughly twice a minute and revisits unmatched topics after 15 minutes. A failed fetch leaves the last successful check unchanged. Each watch delivers at most one result. A maximum of 20 topics including pending mentions can be active per account. New mentions expire after seven days unless promoted. Deleting a source chat removes the linked item. **Forget topic** removes the excerpts and result and retains a fingerprint to mute the topic (up to 20 muted topics). **Turn off and erase Radar** also removes the fingerprints. PostgreSQL administrators and backups remain inside the trust boundary.
+
+Run `sh tests/mission-soak.sh --radar` with the verified engine to check discovery, restart, delivery, deduplication and erasure in a disposable database with scripted model and headline responses.
+
 ## Personal suggestions
 
 Open your account, select **Personal suggestions** and choose **Enable**. This optional view ranks four starter prompts for planning, follow-ups, comparisons and decisions. **Copy** puts a prompt on your clipboard. It never sends a message or starts a task.

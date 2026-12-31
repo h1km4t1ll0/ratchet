@@ -26,7 +26,7 @@ pub fn route(raw: &str, ticket: &str, out: &mut http::Live) -> Res<(String, Stri
         // Account preferences never go through the shared workspace dispatcher.
         return Ok((empty, crate::personal::account(ticket, raw)?));
     }
-    if matches!(op, "bootstrap" | "me" | "login" | "logout" | "password" | "createTenant" | "members" | "addMember" | "removeMember" | "changeRole" | "revokeSessions") {
+    if matches!(op, "radar" | "bootstrap" | "me" | "login" | "logout" | "password" | "createTenant" | "members" | "addMember" | "removeMember" | "changeRole" | "revokeSessions") {
         let reply = db::rpc("auth", ticket, raw)?;
         let data = json::parse(&reply)?;
         if let Ok(e) = data.field("error") { return Err(e.to_string()); }
@@ -48,8 +48,19 @@ pub fn route(raw: &str, ticket: &str, out: &mut http::Live) -> Res<(String, Stri
     let run = role == "operator" && matches!(op, "chat" | "stop");
     if !scope::admin() && !view && !run { return Err("Insufficient permissions".to_string()); }
     store::setup()?;
-    if op == "chat" && request.field("stream").unwrap_or("") == "reasoning" {
-        return Ok((empty, api::dispatch_to(&request, out)?));
+    if op == "chat" {
+        let candidate = crate::radar::prepare(&identity, &request, ticket);
+        let response = if request.field("stream").unwrap_or("") == "reasoning" {
+            api::dispatch_to(&request, out)?
+        } else { api::dispatch(&request)? };
+        if let Some((implicit, record)) = candidate {
+            // The chat is already complete. Never retry a turn to save an interest.
+            let operation = if implicit { "radar-hint" } else { "radar-add" };
+            if db::rpc(operation, ticket, &record).is_err() {
+                eprintln!("Radar could not save an interest.");
+            }
+        }
+        return Ok((empty, response));
     }
     Ok((empty, api::dispatch(&request)?))
 }

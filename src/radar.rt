@@ -1,0 +1,94 @@
+// A private watch has no chat posting, tool execution, or model capability.
+// The web client renders a result only inside its owner's authenticated view.
+mod interest;
+use crate::{Res, db, http, json, now_ms};
+use crate::json::{Value, quote as q};
+
+#[unconfined]
+pub fn prepare(identity: &Value, request: &Value, ticket: &str) -> Option<(bool, String)> {
+    if !matches!(identity.get("radarEnabled"), Ok(Value::Scalar(s)) if s == "true")
+        || request.get("localOnly").is_ok() || request.get("intent").is_ok()
+        || !request.field("device").unwrap_or("").is_empty() { return None; }
+    // Do not attribute a stale tab's message to the new cookie owner.
+    let owner = request.get("radarOwner").ok()?;
+    let tenant = identity.field("tenant").ok()?;
+    let username = identity.field("username").ok()?;
+    if owner.field("tenant").ok()? != tenant || owner.field("username").ok()? != username {
+        return None;
+    }
+    let chat = request.field("id").ok()?;
+    let text = request.field("input").ok()?;
+    let declared = interest::infer(text);
+    let implicit = declared.is_none();
+    let (topic, query, source) = match declared {
+        Some(item) => item,
+        None => interest::hint(text)?,
+    };
+    let expected = format!("{{\"tenant\":{},\"username\":{}}}", q(tenant), q(username));
+    let read = format!("{{\"op\":\"radar\",\"action\":\"read\",\"expected\":{expected}}}");
+    let profile = json::parse(&db::rpc("auth", ticket, &read).ok()?).ok()?;
+    if !matches!(profile.get("enabled"), Ok(Value::Scalar(s)) if s == "true") { return None; }
+    let revision = profile.field("revision").ok()?;
+    let extra = if implicit {
+        let fingerprint = db::task_digest(&text.trim().to_lowercase()).ok()?;
+        format!(",\"fingerprint\":{}", q(&fingerprint))
+    } else { String::new() };
+    Some((implicit, format!("{{\"expected\":{expected},\"revision\":{},\"topic\":{},\"query\":{},\"source\":{},\"chat\":{}{extra}}}",
+        q(revision), q(&topic), q(&query), q(&source), q(chat))))
+}
+
+fn story(row: &Value, now: u64) -> Option<(u64, u64, String, String)> {
+    let id = row.field("objectID").ok()?;
+    if id.is_empty() || id.len() > 19 || id.starts_with('0') || !id.bytes().all(|c| c.is_ascii_digit()) { return None; }
+    let title = row.field("title").ok()?.trim();
+    if title.is_empty() || title.chars().count() > 280 || title.chars().any(|c| c.is_control()
+        || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')) { return None; }
+    let points = row.get("points").ok()?.number().ok()?;
+    let published = row.get("created_at_i").ok()?.number().ok()?;
+    if published > now || published == 0 { return None; }
+    Some((points, published, title.to_string(), format!("https://news.ycombinator.com/item?id={id}")))
+}
+
+fn best(query: &str, rows: &[Value], now: u64) -> String {
+    let mut winner = "{}".to_string();
+    let mut highest = 0;
+    let mut latest = 0;
+    for row in rows.iter().take(100) {
+        let Some((points, published, title, url)) = story(row, now) else { continue; };
+        if points < highest || (points == highest && published <= latest) { continue; }
+        let dated = published > 0 && published <= now;
+        let age = now.saturating_sub(published);
+        if !gate::radar::radar_alert(interest::matches(query, &title), dated, age, points) { continue; }
+        let reason = format!("Headline matched “{query}” · {points} points on Hacker News · {} h old at review.", age / 3600);
+        winner = format!("{{\"title\":{},\"url\":{},\"reason\":{}}}", q(&title), q(&url), q(&reason));
+        highest = points;
+        latest = published;
+    }
+    winner
+}
+
+#[unconfined]
+fn tick() -> Res<()> {
+    let due = json::parse(&db::rpc("radar-due", "", "")?)?;
+    let Value::Array(watches) = due else { return Err("Invalid Radar queue".to_string()); };
+    if watches.is_empty() { return Ok(()); }
+    let feed = json::parse(&http::headlines()?)?;
+    let Value::Array(rows) = feed.get("hits")? else { return Err("Invalid headline feed".to_string()); };
+    if rows.is_empty() { return Err("Empty headline feed".to_string()); }
+    let now = now_ms() / 1000;
+    for item in watches.iter().take(32) {
+        let result = best(item.field("query")?, rows, now);
+        db::rpc("radar-finish", item.field("id")?, &result)?;
+    }
+    Ok(())
+}
+
+#[unconfined]
+pub fn run() {
+    let mut seconds = 15;
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(seconds));
+        // Failed fetches are never recorded as a successful review.
+        seconds = if tick().is_ok() { 30 } else { 180 };
+    }
+}

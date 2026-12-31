@@ -5,8 +5,7 @@ CREATE TABLE IF NOT EXISTS ratchet_private.objects (
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (space, key)
 );
--- A manual action is conditional on the job last displayed. Keep this
--- revision outside the user definition and rotate it even on a manual claim.
+-- Keep the displayed job revision separate and rotate it even on a manual claim.
 ALTER TABLE ratchet_private.objects ADD COLUMN IF NOT EXISTS run_guard uuid;
 UPDATE ratchet_private.objects SET run_guard=gen_random_uuid()
   WHERE run_guard IS NULL AND (starts_with(key,'jobs/') OR starts_with(key,'custom/') OR starts_with(key,'skills/'));
@@ -85,6 +84,7 @@ BEGIN
     WHERE s.hash=public.digest(ticket,'sha256') AND s.expires>now() AND s.installation=ns;
   IF NOT FOUND THEN RETURN jsonb_build_object('authenticated',false,'setup',first_run)::text; END IF;
   IF cmd='personal' THEN RETURN ratchet_private.personal(acc,public.digest(ticket,'sha256'),data); END IF;
+  IF cmd='radar' THEN RETURN ratchet_private.radar_access(ns,ticket,data,false); END IF;
   IF cmd='logout' THEN
     DELETE FROM sessions WHERE hash=public.digest(ticket,'sha256');
     INSERT INTO audit VALUES(now(),ns,acc.tenant,acc.username,cmd,'');
@@ -101,7 +101,8 @@ BEGIN
     RETURN '{"logout":true}';
   END IF;
   IF cmd='me' THEN
-    RETURN jsonb_build_object('authenticated',true,'username',acc.username,'tenant',acc.tenant,'role',acc.role)::text;
+    RETURN jsonb_build_object('authenticated',true,'username',acc.username,'tenant',acc.tenant,
+      'role',acc.role,'radarEnabled',acc.radar_enabled)::text;
   END IF;
   IF acc.role<>'admin' THEN RETURN '{"error":"Administrator privileges required"}'; END IF;
   IF cmd='members' THEN
@@ -312,11 +313,11 @@ BEGIN
   END IF;
   CASE op
   WHEN 'auth' THEN result := ratchet_private.auth(ns,k,v::jsonb);
+  WHEN 'radar-add','radar-hint','radar-due','radar-finish' THEN result := ratchet_private.radar_worker(op,ns,k,v);
   WHEN 'task-publish' THEN result := ratchet_private.task_publish(ns,k,v);
   WHEN 'task-finish' THEN result := ratchet_private.task_publish(ns,k,v,true);
   WHEN 'task-route' THEN
-    -- Bind restart consent to the configured endpoint without recording
-    -- a potentially sensitive URL in the durable task or public status.
+    -- Bind restart consent without saving the endpoint URL in the task or public status.
     result := encode(public.digest(convert_to(v,'UTF8'),'sha256'),'hex');
   WHEN 'task-write' THEN
     -- A client can disconnect while a gateway request is still in flight.

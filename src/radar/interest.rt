@@ -1,0 +1,230 @@
+// Radar only sees a new message from the signed-in author. Treat a short
+// first-person declaration as evidence. Never forward the query to a feed.
+fn excluded(word: &str) -> bool {
+    matches!(word,
+        "no" | "not" | "never" | "none" | "neither" | "stop" | "forget" | "avoid" |
+        "except" | "without" | "don" | "doesn" | "didn" | "isn" | "cannot" |
+        "не" | "нет" | "ни" | "никогда" | "хватит" | "забудь" | "кроме" | "перестал" |
+        "password" | "passwords" | "passphrase" | "passcode" | "credentials" | "token" |
+        "tokens" | "secret" | "secrets" | "key" | "keys" | "apikey" | "login" | "otp" |
+        "ssn" | "passport" | "phone" | "address" | "email" | "account" | "bank" | "card" |
+        "salary" | "diagnosis" | "medication" | "health" | "patient" | "medical" |
+        "confidential" | "private" | "пароль" | "пароля" | "пароли" | "ключ" | "ключи" |
+        "токен" | "логин" | "код" | "секрет" | "телефон" | "адрес" | "паспорт" |
+        "счет" | "счёт" | "диагноз" | "здоровье" | "лекарства" | "зарплата")
+}
+
+// Reject the whole input on a strong privacy or ambiguity signal. In
+// particular, do this before splitting on punctuation or trimming a quote.
+fn eligible(text: &str) -> bool {
+    if text.is_empty() || text.len() > 2048 || text.chars().any(|c| {
+        !c.is_alphabetic() && !c.is_ascii_digit() && !" .,!?’'-".contains(c)
+    }) { return false; }
+    let lower = text.to_lowercase();
+    if lower.contains("can't") || lower.contains("can’t") ||
+        lower.split(|c: char| !c.is_alphanumeric()).any(excluded) { return false; }
+    for word in lower.split_whitespace() {
+        let token = word.trim_end_matches(['.', '!', '?', ',']);
+        // Dotted hosts, phone numbers, IDs and common credential prefixes.
+        if token.contains('.') || token.chars().count() > 32 ||
+            token.chars().filter(|c| c.is_ascii_digit()).count() > 3 ||
+            token.starts_with("sk-") || token.starts_with("ghp-") { return false; }
+    }
+    true
+}
+
+// Count words in the prefix, not UTF-8 bytes. Case folding must never
+// change where the original words used in the display label begin.
+fn prefix(words: &[&str]) -> Option<usize> {
+    let mut i = 0;
+    while i < words.len() && matches!(words[i].trim_end_matches(','),
+        "hi" | "hey" | "lately" | "recently" | "currently" | "actually" | "now" |
+        "привет" | "сейчас" | "недавно" | "кстати" | "очень" | "реально" | "давно" | "я") {
+        i += 1;
+    }
+    if words[i..].starts_with(&["в", "последнее", "время"]) { i += 3; }
+    let rest = &words[i..];
+    let skipped = match rest {
+        ["i", "want", "to", "learn" | "know", "more", "about", ..] => 6,
+        ["i", "want", "to", "learn", "about", ..] => 5,
+        ["i", "want", "to", "learn" | "explore" | "study", ..] => 4,
+        ["i", "keep", "reading", "about", ..] => 4,
+        ["i've" | "i’ve", "been", "reading", "about", ..] => 4,
+        ["i", "am", "really" | "very", "interested", "in", ..] => 5,
+        ["i'm" | "i’m", "really" | "very", "interested", "in", ..] => 4,
+        ["i", "am", "interested", "in", ..] | ["i", "am", "looking", "for", ..] |
+        ["i", "am", "curious", "about", ..] => 4,
+        ["i'm" | "i’m", "interested", "in", ..] | ["i'm" | "i’m", "looking", "for", ..] |
+        ["i'm" | "i’m", "curious", "about", ..] => 3,
+        ["i'm" | "i’m", "into" | "following", ..] => 2,
+        ["хочу", "узнать", "больше", "о" | "об" | "про", ..] => 4,
+        ["хочу", "разобраться", "в" | "во" | "с", ..] => 3,
+        ["хочу", "узнать", "о" | "об" | "про", ..] => 3,
+        ["хочу" | "планирую", "изучить" | "освоить", ..] |
+        ["читаю", "про", ..] | ["слежу", "за", ..] => 2,
+        ["мне", "очень" | "сейчас", "интересно" | "интересна" | "интересен" | "интересны", ..] => 3,
+        ["мне", "интересно" | "интересна" | "интересен" | "интересны", ..] |
+        ["меня", "интересует" | "интересуют", ..] => 2,
+        ["интересуюсь" | "изучаю" | "увлекаюсь" | "ищу", ..] => 1,
+        _ => return None,
+    };
+    i += skipped;
+    if i < words.len() && matches!(words[i], "a" | "an" | "the") { i += 1; }
+    if i < words.len() && matches!(words[i], "new" | "новую" | "новый" | "новые") { i += 1; }
+    Some(i)
+}
+
+// Normalize common technology terms on both sides. Do not stem arbitrary
+// identifiers, e.g. Rust must not be a hit on Trust or RustDesk.
+fn term(word: &str) -> &str {
+    match word {
+        "локальные" | "локальных" | "локальными" | "локальная" => "local",
+        "llms" | "ллм" => "llm",
+        "ии" => "ai",
+        "agents" | "агент" | "агенты" | "агентов" | "агентами" => "agent",
+        "models" | "модели" | "модель" | "моделями" => "model",
+        "clients" | "клиенты" | "клиент" => "client",
+        "databases" => "database",
+        "tools" | "инструменты" => "tool",
+        "postgres" | "постгрес" | "постгресе" => "postgresql",
+        "k8s" | "кубернетес" | "кубернетесе" => "kubernetes",
+        "докер" | "докере" => "docker",
+        "раст" | "расте" => "rust",
+        "рэттл" | "рэтл" | "раттл" => "rattle",
+        "линукс" | "линуксе" => "linux",
+        "wasm" => "webassembly",
+        "питон" | "питоне" => "python",
+        "автомобили" | "машины" | "машинами" | "cars" => "car",
+        "электромобили" | "электромобилями" | "evs" => "ev",
+        _ => word,
+    }
+}
+
+fn normalize(text: &str) -> String {
+    let lower = text.to_lowercase();
+    let mut words = Vec::new();
+    for word in lower.split(|c: char| !c.is_alphanumeric()) {
+        if !word.is_empty() { words.push(term(word)); }
+    }
+    format!(" {} ", words.join(" "))
+        .replace(" large language model ", " llm ")
+        .replace(" машинное обучение ", " machine learning ")
+        .replace(" машинным обучением ", " machine learning ")
+        .replace(" машинном обучении ", " machine learning ")
+        .replace(" языковые model ", " llm ")
+        .replace(" agent ai ", " ai agent ")
+        .replace(" искусственный интеллект ", " ai ")
+        .replace(" искусственным интеллектом ", " ai ")
+        .replace(" базы данных ", " database ")
+        .trim().to_string()
+}
+
+fn topic_word(word: &str) -> bool {
+    word.chars().any(|c| c.is_alphabetic()) &&
+        word.split('-').all(|part| !part.is_empty() && part.chars().all(|c| c.is_alphanumeric())) &&
+        !matches!(word,
+            "my" | "our" | "your" | "his" | "her" | "their" | "who" | "what" | "which" |
+            "when" | "how" | "why" | "if" | "whether" | "that" | "this" | "it" | "and" |
+            "or" | "but" | "anything" | "something" | "everything" | "more" | "please" | "help" |
+            "мой" | "моя" | "мои" | "моей" | "наш" | "твой" | "свой" | "мне" | "что" |
+            "как" | "ли" | "где" | "если" | "когда" | "почему" | "кто" | "это" |
+            "этот" | "всё" | "все" | "и" | "или" | "но" | "а" | "чтобы" | "что-то" | "помощь")
+}
+
+pub fn infer(text: &str) -> Option<(String, String, String)> {
+    if !eligible(text) { return None; }
+    let mut result = None;
+    for part in text.split_inclusive(['.', '!', '?']) {
+        let source = part.trim();
+        if source.ends_with('?') || source.chars().count() > 280 { continue; }
+        let sentence = source.trim_end_matches(['.', '!']);
+        let lower = sentence.to_lowercase();
+        let words: Vec<&str> = lower.split_whitespace().collect();
+        let Some(start) = prefix(&words) else { continue; };
+        let topic = &words[start..];
+        if topic.is_empty() || topic.len() > 6 || topic.iter().any(|word| !topic_word(word)) {
+            continue;
+        }
+        let display = sentence.split_whitespace().skip(start).collect::<Vec<&str>>().join(" ");
+        let query = normalize(&display);
+        if result.is_some() || display.chars().count() > 100 || query.chars().count() > 100 ||
+            query.chars().count() < 2 { return None; }
+        result = Some((display, query, source.to_string()));
+    }
+    result
+}
+
+// Incidental mentions may identify a known technology, never a person,
+// organization, place or arbitrary phrase from the question.
+fn technology(word: &str) -> Option<&'static str> {
+    let name = match term(word) {
+        "rust" => "Rust",
+        "rattle" => "Rattle",
+        "postgresql" => "PostgreSQL",
+        "mysql" => "MySQL",
+        "sqlite" => "SQLite",
+        "redis" => "Redis",
+        "mongodb" => "MongoDB",
+        "linux" => "Linux",
+        "docker" => "Docker",
+        "kubernetes" => "Kubernetes",
+        "nginx" => "NGINX",
+        "python" => "Python",
+        "typescript" => "TypeScript",
+        "javascript" => "JavaScript",
+        "webassembly" => "WebAssembly",
+        "llvm" => "LLVM",
+        "pytorch" => "PyTorch",
+        "llm" => "LLM",
+        _ => return None,
+    };
+    Some(name)
+}
+
+fn request(words: &[&str]) -> bool {
+    match words {
+        ["how" | "what" | "where" | "when" | "which" | "why", ..] |
+        ["can" | "could" | "would", "you", "explain" | "show" | "describe" | "recommend", ..] |
+        ["explain" | "show" | "describe" | "recommend" | "tell", ..] |
+        ["как" | "чем" | "почему" | "зачем" | "что" | "какие" | "какой" | "какая" | "где", ..] |
+        ["подскажи" | "объясни" | "расскажи" | "покажи" | "посоветуй", ..] => true,
+        _ => false,
+    }
+}
+
+// A hint cannot create a watch on its own. The account store requires a
+// second, distinct question. Keep the quote short and literal for review.
+pub fn hint(text: &str) -> Option<(String, String, String)> {
+    if !eligible(text) { return None; }
+    let source = text.trim();
+    let body = source.trim_end_matches(['.', '!', '?']);
+    if source.chars().count() > 280 || body.contains(['.', '!', '?']) { return None; }
+    let lower = body.to_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let start = if matches!(words.first().copied(), Some("please") | Some("пожалуйста")) { 1 } else { 0 };
+    if words.len() < start + 3 || !request(&words[start..]) { return None; }
+    let mut found = "";
+    for word in words {
+        if matches!(word,
+            "vs" | "versus" | "or" | "and" | "compare" | "hate" | "dislike" | "quit" | "against" |
+            "и" | "или" | "против" | "сравни" | "ненавижу" | "перестать" | "без" | "избежать" |
+            "sudo" | "curl" | "wget" | "fn" | "def" | "select" | "insert" | "delete" | "drop" |
+            "quoted" | "said" | "слова" | "цитата" | "сказал" | "сказала" |
+            "corrosion" | "metal" | "snake" | "game" | "baby" | "змея" | "игра" | "игре") {
+            return None;
+        }
+        let Some(name) = technology(word) else { continue; };
+        if !found.is_empty() && found != name { return None; }
+        found = name;
+    }
+    if found.is_empty() { return None; }
+    Some((found.to_string(), normalize(found), source.to_string()))
+}
+
+pub fn matches(query: &str, title: &str) -> bool {
+    if query.len() > 400 || title.len() > 2048 { return false; }
+    let needle = normalize(query);
+    if needle.chars().count() < 2 { return false; }
+    let padded = format!(" {needle} ");
+    format!(" {} ", normalize(title)).contains(padded.as_str())
+}

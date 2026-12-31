@@ -19,6 +19,7 @@ import { skillEditor } from './chat/skills.js'
 import { client } from './app/client.js'
 import { modelSettings } from './app/settings.js'
 import { accountActions } from './app/account.js'
+import { personalRadar } from './app/radar.js'
 import { toolRemoval } from './app/tool-removal.js'
 import { memoryActions } from './app/memory.js'
 import { workspaceView, enterPage } from './app/view.js'
@@ -43,7 +44,7 @@ const drafts = new Map<string, string>()
 
 const api = client({
   authenticated: () => !!me?.authenticated,
-  onSessionEnd: () => { missions.close(); missions.session() },
+  onSessionEnd: () => { radar.end(); missions.close(); missions.session() },
   onProgress(chat) {
     if (page === 'chat' && chat === id) thread()
   },
@@ -59,6 +60,7 @@ const workspace: Workspace = {
   get pending() { return run.pending },
 }
 const settings = modelSettings(workspace)
+const radar = personalRadar(workspace)
 const hex = flows({
   messages: () => messages,
   state: () => s,
@@ -109,6 +111,7 @@ const { thread, chrome: paintChrome, restrict, holdEditor, togglePanel, syncPane
 function chrome() {
   paintChrome()
   missions.paint()
+  if (!viewerTab) radar.paint()
 }
 const skills = skillEditor(workspace, hex.wait, commandAllowed, () => quick.close())
 function redraw() {
@@ -124,6 +127,7 @@ const run = conversation(workspace, {
   },
 })
 const commands: Commands = {
+  radar: (_, trigger) => radar.open(trigger),
   develop: missions.open,
   showDevelopment: missions.showDevelopment,
   taskPanel: () => { quick.close(); missions.close(); togglePanel() },
@@ -460,6 +464,7 @@ async function init() {
   if (me.role === 'admin' && !viewerTab) await api('autoLocal').catch(() => {})
   await routes.follow()
   document.body.classList.remove('locked')
+  if (!viewerTab) radar.start()
 }
 
 const routes = navigation(workspace, action, hex.editJob, missions)

@@ -50,6 +50,8 @@ for file in transitions task-revisions task-finish guards local-reports skill-re
 done
 docker exec -i "$database" psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < "$repo/tests/personal.sql"
 echo 'PASS  personal feedback isolation, consent, replay checks and erasure'
+docker exec -i "$database" psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < "$repo/tests/radar.sql"
+echo 'PASS  Radar privacy, provenance and delivery'
 echo 'PASS  task revisions, atomic claims, competing receipts, stale clocks, namespace isolation and chat deletion'
 docker compose run --name "$ns-runner" -d --no-deps runner >/dev/null
 sh "$repo/tests/launch-engine.sh" "$ns" -p 127.0.0.1::7000 >/dev/null

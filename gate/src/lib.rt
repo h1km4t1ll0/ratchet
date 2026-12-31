@@ -495,5 +495,6 @@ pub fn personal_preference(up: u8, down: u8, prior_up: u8, prior_down: u8) -> bo
     candidate > previous
 }
 
+pub mod radar;
 pub mod reports;
 pub mod tasks;

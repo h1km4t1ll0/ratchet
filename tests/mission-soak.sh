@@ -3,13 +3,15 @@
 set -eu
 usage() {
     echo "Usage: sh tests/mission-soak.sh PHASES (3-12) GAP_MINUTES (1-1440)" >&2
-    echo "       sh tests/mission-soak.sh --outage | --pair | --single" >&2
+    echo "       sh tests/mission-soak.sh --outage | --pair | --single | --radar" >&2
     exit 2
 }
 if [ "$#" -eq 1 ] && [ "$1" = --outage ]; then
     set -- mission_outage.py 3 1
 elif [ "$#" -eq 1 ] && [ "$1" = --pair ]; then
     set -- mission_pair.py 4 1
+elif [ "$#" -eq 1 ] && [ "$1" = --radar ]; then
+    set -- mission_radar.py 3 1
 elif [ "$#" -eq 1 ] && [ "$1" = --single ]; then
     set -- mission_single.py 3 1
 else
@@ -26,7 +28,7 @@ engine=build/runtime/ratchet
     echo "Run scripts/compile first." >&2
     exit 1
 }
-for file in tests/mission_soak.py tests/mission_outage.py tests/mission_pair.py tests/mission_single.py; do
+for file in tests/mission_soak.py tests/mission_outage.py tests/mission_pair.py tests/mission_single.py tests/mission_radar.py; do
     [ -f "$file" ] && [ ! -L "$file" ] || { echo "Expected the local mission drivers." >&2; exit 1; }
 done
 
@@ -102,6 +104,7 @@ docker create --init --pull never --platform linux/amd64 --network "$network" \
     -v "$repo/tests/mission_outage.py:/suite/mission_outage.py:ro" \
     -v "$repo/tests/mission_pair.py:/suite/mission_pair.py:ro" \
     -v "$repo/tests/mission_single.py:/suite/mission_single.py:ro" \
+    -v "$repo/tests/mission_radar.py:/suite/mission_radar.py:ro" \
     -e RATCHET_KEY -e RATCHET_DB_URL -e RATCHET_NAMESPACE \
     python:3.12-slim python -B -u "/suite/$1" "$2" "$3" </dev/null >/dev/null
 runner=$(cat "$work/runner.cid")
