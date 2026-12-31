@@ -22,9 +22,9 @@ pub struct Impact {
     pairs: u64,
 }
 
-pub fn fit(enabled: bool, mut examples: Vec<learning::Example>) -> Context {
+pub fn fit(enabled: bool, query: &str, mut examples: Vec<learning::Example>) -> Context {
     if !enabled { examples.clear(); }
-    let vocabulary = learning::vocabulary::fit(enabled, &examples);
+    let vocabulary = learning::vocabulary::fit(enabled, query, &examples);
     for row in &mut examples {
         vocabulary.extend(&row.families, &mut row.keys);
     }

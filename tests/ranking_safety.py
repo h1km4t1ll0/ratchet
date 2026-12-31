@@ -159,3 +159,25 @@ def caution(program, request, vote, evaluate):
     assert contested["ranking"]["explore"] == familiar["ranking"]["explore"] == 0
     assert novel["ranking"]["explore"] > 0
     print("PASS  ambiguity, negation, qualified phrases, duplicates and disputed exploration")
+
+    # Other chats should not win a disputed transfer against a strong
+    # contrary vote from this watch. One correction can stop the transfer,
+    # but still cannot teach a new direction by itself.
+    elsewhere = [vote(topic, word, direction) for topic in ("rust", "python")
+                 for word, direction in (("woodcut", 1), ("stencil", -1))]
+    correction = [vote("ceramics", "woodcut collection", -1), vote("ceramics", "stencil gallery", 1)]
+    reinforced = [vote("ceramics", "woodcut selection", -1), vote("ceramics", "stencil pieces", 1)]
+    orders = [["woodcuts", "stencils"], ["stencils", "woodcuts"]]
+    aged = [dict(row, age=120 * DAY) for row in elsewhere]
+    for order in orders:
+        before, corrected, changed, other = results([
+            request("ceramics", order, elsewhere),
+            request("ceramics", order, correction + elsewhere),
+            request("ceramics", order, reinforced + correction + aged),
+            request("ceramics", order, [dict(v, query="music") for v in correction] + elsewhere),
+        ])
+        assert before["title"] == other["title"] == "ceramics woodcuts", (before, other)
+        assert corrected["title"] == "ceramics " + order[0], corrected
+        assert all(corrected["ranking"][name] == 0 for name in ("pairwise", "context", "explore")), corrected
+        assert changed["title"] == "ceramics stencils" and changed["ranking"]["context"] > 0, changed
+    print("PASS  local corrections stop cross-chat family transfer before retraining")

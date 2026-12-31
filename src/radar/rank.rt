@@ -330,7 +330,7 @@ pub fn profile(job: &Value) -> Res<Profile> {
         });
     }
     Ok(Profile { rule: title_rule(job)?, rated, samples, impressions: ignored(job),
-        context: context::fit(enabled, examples) })
+        context: context::fit(enabled, job.field("query")?, examples) })
 }
 
 pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,

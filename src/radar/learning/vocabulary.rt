@@ -31,7 +31,7 @@ fn cues(families: &[String]) -> Vec<Cue> {
     result
 }
 
-pub fn fit(enabled: bool, rows: &[super::Example]) -> Vocabulary {
+pub fn fit(enabled: bool, query: &str, rows: &[super::Example]) -> Vocabulary {
     let mut entries = Vec::new();
     let mut seen = Vec::new();
     if !enabled { return Vocabulary { entries, seen }; }
@@ -39,7 +39,7 @@ pub fn fit(enabled: bool, rows: &[super::Example]) -> Vocabulary {
     for row in rows.iter().take(30) {
         if row.weight == 0 { continue; }
         for cue in cues(&row.families) {
-            observations.push((cue, row.up, row.weight.min(16)));
+            observations.push((cue, row.up, row.weight.min(16), row.topic == query));
         }
     }
 
@@ -54,18 +54,28 @@ pub fn fit(enabled: bool, rows: &[super::Example]) -> Vocabulary {
         if cue.1.is_empty() { seen.push(cue.0.clone()); }
         let mut up = 0;
         let mut down = 0;
+        let mut local_up: u64 = 0;
+        let mut local_down: u64 = 0;
         let mut likes = 0;
         let mut dislikes = 0;
         while i < observations.len() && observations[i].0 == *cue {
-            if observations[i].1 {
-                up += observations[i].2;
-                if observations[i].2 >= 4 { likes += 1; }
+            let (_, positive, weight, local) = &observations[i];
+            if *positive {
+                up += *weight;
+                if *local { local_up += *weight; }
+                if *weight >= 4 { likes += 1; }
             } else {
-                down += observations[i].2;
-                if observations[i].2 >= 4 { dislikes += 1; }
+                down += *weight;
+                if *local { local_down += *weight; }
+                if *weight >= 4 { dislikes += 1; }
             }
             i += 1;
         }
+        // A contrary margin of half a fresh vote on this watch blocks
+        // cross-chat transfer. Reversing the learned direction still
+        // requires independent corroboration under the same contract.
+        if (up > down && local_down.saturating_sub(local_up) >= 8) ||
+            (down > up && local_up.saturating_sub(local_down) >= 8) { continue; }
         let count = if up > down { likes } else { dislikes };
         let support = up.max(down);
         let margin = support - up.min(down);
