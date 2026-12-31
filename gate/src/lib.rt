@@ -483,7 +483,6 @@ pub fn event_quantity(minutes: u32, unit: u32, quantity: u32) -> bool
 {
     minutes > 0 && (quantity as u64) * (unit as u64) == minutes as u64
 }
-
 /// Compare Beta(1,1) posterior means by exact cross multiplication.
 /// Products are at most 256 * 512. A tie keeps the earlier suggestion.
 #[total]
@@ -496,5 +495,6 @@ pub fn personal_preference(up: u8, down: u8, prior_up: u8, prior_down: u8) -> bo
 }
 pub mod preference;
 pub mod radar;
+pub mod ranking;
 pub mod reports;
 pub mod tasks;

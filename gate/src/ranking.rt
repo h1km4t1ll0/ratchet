@@ -1,0 +1,27 @@
+/// The caller supplies unsigned magnitudes for the pairwise score and
+/// contextual reward. Reject the entire adjustment if either exceeds its
+/// budget. Feedback cannot admit a rejected item or alter protected order.
+#[total]
+pub fn rank_feedback(enabled: bool, admitted: bool, protected: bool, samples: u64, pairwise: u64, reward: u64) -> bool
+    ensures { result ≡ ((((enabled && admitted) && not protected) && (ltb 0 samples && not (ltb 30 samples))) && (not (ltb 12 pairwise) && not (ltb 6 reward))) }
+    ensures consent { result ≡ true → enabled ≡ true }
+    ensures eligible { result ≡ true → (admitted && not protected) ≡ true }
+    ensures history { result ≡ true → (ltb 0 samples && not (ltb 30 samples)) ≡ true }
+    ensures bounded { result ≡ true → (ltb 12 pairwise || ltb 6 reward) ≡ false }
+{
+    enabled && admitted && !protected
+        && (samples > 0 && samples <= 30)
+        && (pairwise <= 12 && reward <= 6)
+}
+
+/// The confidence bonus requires both the learned ranking decision and
+/// Radar's existing exploration checks. Negative evidence always vetoes it.
+#[total]
+pub fn rank_bonus(allowed: bool, exploratory: bool, opposed: bool, uncertainty: u64) -> bool
+    ensures { result ≡ ((((allowed && exploratory) && not opposed) && ltb 0 uncertainty) && not (ltb 4 uncertainty)) }
+    ensures eligible { result ≡ true → (allowed && exploratory) ≡ true }
+    ensures veto { opposed ≡ true → result ≡ false }
+    ensures bounded { result ≡ true → (ltb 0 uncertainty && not (ltb 4 uncertainty)) ≡ true }
+{
+    allowed && exploratory && !opposed && uncertainty > 0 && uncertainty <= 4
+}
