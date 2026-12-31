@@ -328,6 +328,42 @@ def previous_order(requests):
     return results
 
 
+def adaptation(program):
+    # Independent reviewers fixed the cases and labels before the fit changed.
+    # Include the target strings and cohort names in the digest so labels cannot
+    # move separately from their request. Git history is not required in CI.
+    rows = []
+    for suite in ("reversals", "novel"):
+        make = runpy.run_path(str(ROOT / f"tests/ranking_{suite}.py"))["cases"]
+        rows.extend(make(request, vote))
+    fixture = json.loads((ROOT / "tests/ranking_adaptation.json").read_text())
+    payload = json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()
+    assert hashlib.sha256(payload).hexdigest() == fixture["cases_sha256"]
+    assert len(rows) == len(fixture["first"]) == 260
+    actual = evaluate(program, [query for _, _, query in rows])
+    metrics = {}
+    for (group, target, query), prior, (_, result) in zip(rows, fixture["first"], actual):
+        titles = [item["title"] for item in query["web"]]
+        visible = [result["title"]] + [item["title"] for item in result["alternatives"]]
+        assert len(set(titles)) == 2 and target in titles and prior in ("0", "1")
+        assert sorted(visible) == sorted(titles), (group, visible, titles)
+        control = group == "balanced" or group.startswith("control ")
+        if control:
+            assert target == titles[0]
+        before = titles[int(prior)] == target
+        after = visible[0] == target
+        for key in (group, "order controls" if control else "directional"):
+            metrics.setdefault(key, []).append((before, after))
+    print("Observable evidence, synthetic dependent replays vs", fixture["source"][:12])
+    print("Source-order controls are reported separately from preference targets.")
+    print("cohort                  n  old hits  new hits   wins  losses  unchanged")
+    for group, outcomes in metrics.items():
+        old, new = map(sum, zip(*outcomes))
+        wins = outcomes.count((False, True))
+        losses = outcomes.count((True, False))
+        print(f"{group:21s}{len(outcomes):4d}{old:10d}{new:10d}{wins:7d}{losses:8d}{len(outcomes)-wins-losses:11d}")
+
+
 def additional(program):
     run = runpy.run_path(str(ROOT / "tests/ranking_contrasts.py"))["run"]
 
@@ -347,5 +383,6 @@ if __name__ == "__main__":
         contextual(binary)
         close_calls(binary)
         additional(binary)
+        adaptation(binary)
         safety = runpy.run_path(str(ROOT / "tests/ranking_safety.py"))["run"]
         safety(binary, request, vote, evaluate)
