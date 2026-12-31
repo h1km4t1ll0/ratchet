@@ -10,7 +10,7 @@ Open **Hex Brain → Activity log** and expand a completed search. The entry rec
 
 | Field | Meaning | Range |
 | --- | --- | --- |
-| Topic match | Extra concepts in the title that support the query | 0 to 6 |
+| Topic match | Supporting concepts and intact multiword qualifications | 0 to 6 |
 | Likes vs. dislikes | Preference learned by comparing positive and negative examples | −12 to +12 |
 | Similar results | Predicted reward for the active context | −6 to +6 |
 | Trying something new | Uncertainty bonus for a qualifying new angle | 0 to 4 |
@@ -30,24 +30,37 @@ To erase feedback, forget its topic in Radar or delete a source chat. Turning of
 1. [PostgreSQL](../deploy/postgres/scout.psql) gathers at most 30 ratings for one installation, tenant and username. It supplies the vote's original search phrase even if a later chat revised the active watch. With ratings disabled the worker receives an empty vote history and a separate list of rated titles for duplicate checks.
 2. [Radar](../src/radar.rt) fits one transient profile per job. It uses the same profile and original topic for an authorized retry. The discovery request contains only the approved phrase and, where applicable, the search mode. No training examples, scores, title rules or source quotes are appended. A hide rule prevents the retry.
 3. [Selection](../src/radar/rank.rt) checks the source, age, relevance, duplicate status and existing negative evidence threshold. The lexical score uses a neutral Beta prior, the strongest favorable and unfavorable title terms and small topic and site effects. Only admitted candidates can receive additional points. Manual hide removes a match. Boost and lower move a matching title by up to 32 points. A topic with any rule skips exploration.
-4. [The second pass](../src/radar/context.rt) combines semantic support, learned preference, reward and uncertainty. When the lexical negative score exceeds the positive score, it suppresses positive adjustments. Ties prefer newer publications and then the original source order. The worker reports one primary and at most two alternatives.
+4. [The second pass](../src/radar/context.rt) combines semantic support, learned preference, reward and uncertainty. If a title contradicts the watch, Radar withholds the lexical boost and skips the second pass. A net negative lexical score blocks positive adjustments. These checks happen after admission and preserve the original negative vetoes. Ties prefer newer publications and then the original source order. The worker reports one primary and at most two alternatives.
 5. The database checks the current authorization token again. It validates the six integers and their dependencies before attaching them to a successfully delivered primary. If that primary is a duplicate, the log records zero matches. Another candidate cannot inherit its reason.
 
 ### Learning without a model service
 
-The [English and Russian vocabulary](../src/radar/semantic.rt) maps known terms to domains, facets and editorial formats. Examples include lens and optics, and guide and tutorial. A sparse vector combines those labels with domain interactions, a limited number of known words and a validated publisher when useful. Up to two distinct new facets supporting the query contribute three points each, including on a first visit. The vocabulary cannot interpret arbitrary language. Unknown phrases can still benefit from exact term matches.
+The [English and Russian vocabulary](../src/radar/semantic.rt) maps known terms to domains, facets and editorial formats. It can connect “photography” with “объективы” on a first visit. A [word form](../src/radar/semantic/morphology.rt) can supply an existing label only if the generated form shares its family. Radar checks up to 40 headline tokens. Each new facet that supports the watch adds three points, up to two facets. An intact query with at least two distinct meaningful word families adds one point, or two if another form of a query word appears in additional context. The combined cap stays at six.
+
+[Qualified formats](../src/radar/semantic/phrases.rt) keep “online workshop” together. Liking that format alone cannot boost “online casino” through their shared adjective. [Ambiguity checks](../src/radar/semantic/ambiguity.rt) withhold transfer for conflicting senses, short negations and some mixed-script lookalikes. A watch about Python snakes should not inherit a programming bonus. These heuristics have limited coverage. They can still miss a negation, conflate words or favor a default sense when the query is ambiguous.
 
 Each dated vote weighs `floor(224 / (14 + elapsed_days))` units, starting at 16 and falling to eight after two weeks. Legacy rows without dates use decreasing weights of 12, 8 and 4 by insertion order. They do not establish recent activity.
+
+### What can transfer between chats
+
+A [temporary vocabulary](../src/radar/learning/vocabulary.rt) lets the owner teach Radar a term outside the dictionary. For example, two useful articles about woodcuts can raise a new article about a woodcut on another watch. An ordered pair can carry a preference even if its individual words have equal positive and negative support.
+
+- Each of at most 30 ratings contributes up to 12 family positions and 11 adjacent pairs. A title contributes a cue only once. Copies of the same normalized headline with the same vote direction supply no extra corroboration. Query words and skipped words separate phrases.
+- At least two distinct headlines must support the dominant direction with weight four or more each. That direction needs 16 units in total and a lead of at least 12 over the opposite direction. A contrary margin of eight on the current query blocks transfer even when the owner's other watches strongly support it. One strong local correction can therefore stop a disputed cue. Learning the reverse direction still needs corroboration.
+- Radar prefers ordered pairs, then greater agreement within each group. It computes agreement as `floor(1000 × margin / (16 + total weight))`. The ranker and bandit use up to four additional local indices inside the existing 24-feature vector, alongside known terms, formats, domain interactions and publisher information.
+- The worker rebuilds the vocabulary for each job and discards it afterwards. It skips new word families for titles with excluded terms, email markers or path separators. These filters cannot identify every sensitive word. The job never appends the vocabulary or its indices to a search, delivery reason or activity record. The original source title can still appear in the result. Disabling ratings removes this learning path, while cold topic support remains available.
+
+### Scoring and confidence
 
 The [pairwise ranker](../src/radar/learning.rt) trains a linear function with six deterministic fixed-point updates. Each comparison uses the difference between the liked and disliked vectors. Shared coordinates cancel. A squared hinge penalty targets a 16-point margin, divided by the squared length of that difference. Comparisons use the older vote's weight. Same-topic pairs count four times as much as cross-topic pairs. An L2 penalty scales with the larger class size. A separate evidence cap limits the influence of a few examples. A one-sided history supplies no pairs.
 
 The [contextual bandit](../src/radar/bandit.rt) uses a diagonal approximation to LinUCB. For each binary feature, precision is `A = 16 + positive_mass + negative_mass` and signed reward is `b = positive_mass - negative_mass`. The score rounds six times the average of `b/A`. The bonus rounds up `4 × sqrt(mean(16/A))` using fixed-point comparisons. More observations reduce uncertainty. Decay restores it. This approximation ignores covariance and receives explicit feedback only for displayed results.
 
-[Exploration](../gate/src/radar.rt) requires two recent ratings on the topic within 28 days, a new angle, quality of at least 60 and no negative or unanswered signal. The [additional contracts](../gate/src/ranking.rt) check permission, eligibility, protected order, history size, score bounds and the negative-evidence veto on the supplied inputs. They do not prove the correctness of the feature vocabulary, fit, database, scheduler or a person's intent.
+[Exploration](../gate/src/radar.rt) requires two recent ratings on the topic within 28 days, a new angle, quality of at least 60 and no negative or unanswered signal. Changing the ending of a word in the temporary vocabulary does not earn novelty. Radar also checks individual title features before averaging rewards. Opposition of at least eight units with less than twice as much positive support suppresses the bonus even when the topic is popular. The [additional contracts](../gate/src/ranking.rt) check permission, eligibility, protected order, history size, score bounds and the negative-evidence veto on the supplied inputs. The transfer contract additionally bounds agreeing examples, support and margin. They do not prove the correctness of the feature vocabulary, fit, database, scheduler or a person's intent.
 
 ## Offline evidence
 
-Run `python3 tests/ranking_eval.py` with Python and Rust available. It compiles the Rust-compatible bodies of the same selection and gate functions in a temporary build directory, omitting Rattle annotations. This is a behavioral check. It requires no database, network, provider, or model service.
+Run `python3 -I -B tests/ranking_eval.py` with Python and Rust available. It compiles the Rust-compatible bodies of the same selection and gate functions in a temporary build directory, omitting Rattle annotations. This is a behavioral check. It requires no database, network, provider, or model service.
 
 The fixture trains on four synthetic votes from two topics and ranks two equally recent articles from another topic. The baseline uses the existing lexical preference and admission code. The comparison holds source, age and exact topic match constant, with no rules, silence or exploration. Each of 13 hand-authored contrasts runs with opposite preference histories and both source orders. The 52 replays are dependent. Hit@1 measures whether the preferred item came first. MRR averages the reciprocal of its position.
 
@@ -60,5 +73,24 @@ The fixture trains on four synthetic votes from two topics and ranks two equally
 | All | 52 | 0.577 | 0.846 | 0.788 | 0.923 |
 
 The examples favor concepts in the supplied dictionary. The measurements cannot predict real-world engagement. The ranker missed all four unannounced reversals. In a separate test, newer contradictory votes overcame old preferences. Other fixtures isolate decisions that depend on the pairwise score, contextual reward and confidence bonus. For one fixed comparison context, two fresh ratings earned three exploration points, sixteen earned one, and aging those sixteen by fifteen days restored a second point.
+
+### Comparison with the previous full selector
+
+The [additional contrasts](../tests/ranking_contrasts.py) compare two full selectors on 150 synthetic replays. The [reference](../tests/ranking_reference.json) records the returned source indices at `9b62a5a6659d` and a digest of the ordered input requests. This keeps the test runnable without Git history. The cases and reference were fixed before implementing the new selector. They helped diagnose errors during development, so the final comparison is diagnostic. Reversed orders and signs reuse the same stories.
+
+| Target | Replays | Previous hits | Current hits | Gains | Losses |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Qualified topic | 12 | 5 | 8 | 3 | 0 |
+| Mixed language, cold | 12 | 7 | 9 | 2 | 0 |
+| Cold word forms | 8 | 4 | 8 | 4 | 0 |
+| Inflected feedback | 24 | 12 | 24 | 12 | 0 |
+| Mixed-language feedback | 16 | 10 | 12 | 2 | 0 |
+| Unseen senses | 8 | 4 | 4 | 0 | 0 |
+| Unannounced change of intent | 8 | 2 | 0 | 0 | 2 |
+| Ordered word pairs | 24 | 12 | 24 | 12 | 0 |
+
+Cold cases rose from 16 to 25 hits out of 32. Unseen synonyms stayed at chance. Better transfer also made unannounced reversals worse. Two former source-order wins became losses when the selector followed still-consistent feedback. No change of intent was visible in the input. [Separate checks](../tests/ranking_safety.py) cover a visible correction, reinforced reversal, deletion and interleaved owner histories.
+
+The other 38 replays measure controls. Both versions kept source order in 9 of 10 ambiguous cases, 20 of 20 misleading word similarities and all four rating opt-outs. Both applied all four literal hides. One ambiguous pair still receives a directional preference. These controls do not measure anyone's preferred article.
 
 For integration, [SQL regressions](../tests/ranking.sql) cover owner isolation, revocation, invalid receipts and erasure. With a verified engine, `sh tests/mission-soak.sh --recommend` and `sh tests/mission-soak.sh --alerts` replay the inbox and retry paths against synthetic peers. The [gate mutation suite](../tests/gate.sh) separately checks the formal rejection cases.
