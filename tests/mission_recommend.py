@@ -36,6 +36,12 @@ class Recommendations(Feed):
                 story(104, "Photography film tutorials", 500, 172801),
                 story(105, "Photography film lighting", 500),  # different URL, already rated title
                 story(106, "Photography film tutorial", 4),
+                # Opposite rules on the same word must each reverse a 20-point
+                # score gap. A substring match would affect both candidates.
+                story(601, "Knitting woolen socks", 100), story(602, "Knitting with WOOL: a guide", 20),
+                story(603, "Knitting wool scarves", 100, 172801),
+                story(611, "Weaving with wool", 100), story(612, "Weaving woolen blankets", 20),
+                story(621, "Crochet with wool", 20),
             ]
             for index, name in enumerate(["Astronomy", "Geology", "Stargazing"]):
                 hits += [story(410 + index, name + " film", 20), story(420 + index, name + " guide", 80)]
@@ -128,11 +134,17 @@ class Recommend(Soak):
         vote(first["photography"], 1)
         vote(first["gardening"], -1)
         watch(["astronomy", "geology", "stargazing", "drawing", "design", "chalk", "craft", "sculpture"])
+        rules = {"knitting": "boost", "weaving": "lower", "crochet": "lower"}
+        watch(rules)
+        ids = {item["query"]: item["id"] for item in read("radar")["items"]}
         calls = len(self.peer.arrivals)
+        for topic, mode in rules.items():
+            edit("radar", "preference", item=ids[topic], preference=dict(mode=mode, term="Wool"))
+        require(all(not item["web"] for item in read("radar")["items"]), "A title rule granted web access")
         self.kill()
         self.peer.round = 2
         self.launch()
-        self.wait_for("personalized matches", lambda: len(inbox()) == 11, timeout=60)
+        self.wait_for("personalized matches", lambda: len(inbox()) == 11 + len(rules), timeout=60)
         second = inbox()
         require(len(self.peer.history) == 2 and all(0 <= row["age"] < 300 for row in self.peer.history),
                 "Missing vote timestamps or trained on a mere exposure")
@@ -150,6 +162,14 @@ class Recommend(Soak):
         expect(second, "sculpture", 514)
         require("unanswered" in expect(second, "craft", 513), "Silence vetoed or hid an eligible result")
         print("PASS  opted-in silence changes order only after a day and never vetoes the only hit")
+        raised = expect(second, "knitting", 602)
+        require("title rule" not in expect(second, "weaving", 612), "Applied a rule to part of a word")
+        lowered = expect(second, "crochet", 621)
+        require("title rule raised" in raised and "title rule lowered" in lowered,
+                "Missing rule attribution or lower vetoed the only eligible result")
+        require("wool" not in (raised + lowered).lower() and all("preference" not in card for card in second.values()),
+                "Private rule copied to a recommendation")
+        print("PASS  per-topic title rules, whole words, freshness and private explanations across restart")
 
         # Opposite fresh votes on film now cancel. A new angle can win
         # a close contest, but the high-scoring disliked term stays down.

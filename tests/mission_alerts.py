@@ -35,6 +35,9 @@ class Search(Feed):
                     page("Solar eclipse map", "second", now - 1200)]
         elif query == "astronomy":
             hits = [page("Astronomy discoveries", "direct", now - 300)]
+        elif query == "birdwatching":
+            hits = [page("Birdwatching (SPONSORED) binocular guide", "optics", now - 60),
+                    page("Sponsored birdwatching tours", "tours", now - 120)]
         elif query == "street photography news":
             hits = [page("Street photography in winter", "winter", now - 60)]
         elif query == "toyota camry":
@@ -74,20 +77,26 @@ class Alerts(Soak):
         edit("enable")
         enabled = edit("scout", enabled=True, instant=True, hour=23, zone="UTC")
         require(enabled["instant"], "No grant")
+        # A dry one-word search normally permits a retry with "news".
+        # Hiding both fresh matches must end this check with one request.
+        self.api("chat", id="birds", input="I like birdwatching.", radarOwner=owner)
+        birds, = radar()["items"]
+        rule = dict(mode="hide", term="Sponsored")
+        edit("preference", item=birds["id"], preference=rule)
         for idx, text in enumerate(["I love solar eclipse diagrams explained.", "I enjoy street photography.",
                                     "I like astronomy.", "Думаю купить Toyota Camry"]):
             self.api("chat", id="alert" + str(idx), input=text, radarOwner=owner)
-        require(len(radar()["items"]) == 4, "Unexpected watches")
+        require(len(radar()["items"]) == 5, "Unexpected watches")
         model_calls = len(self.peer.arrivals)
         self.wait_for("three private results", lambda: len(posts()) == 3, timeout=90)
-        self.wait_for("finished car check", lambda: all(i["checked"] for i in radar()["items"]), timeout=60)
+        self.wait_for("all checks complete", lambda: all(i["checked"] for i in radar()["items"]), timeout=60)
         require(len(self.peer.arrivals) == model_calls, "Rewriting used a model")
         require(not self.peer.reads, "Public alerts contacted unrelated feeds")
         for body, auth, cookie in self.peer.searches:
             require(set(body) == {"mode", "query"} and body["mode"] == "instant"
                     and auth is None and cookie is None, "Unexpected browser disclosure")
         expected = ["solar eclipse diagrams explained", "solar eclipse", "astronomy",
-                    "street photography", "street photography news", "toyota camry"]
+                    "street photography", "street photography news", "toyota camry", "birdwatching"]
         require(Counter(r[0]["query"] for r in self.peer.searches) == Counter(expected), "Wrong search budget")
         cards = posts()
         first = cards[expected[0]]
@@ -106,13 +115,26 @@ class Alerts(Soak):
         require(entry["candidates"] == 7 and entry["matches"] == 2 and entry["matchedQuery"] == "solar eclipse"
                 and entry["site"] == "example.org" and entry["route"] == "web", "Inaccurate search history")
         require(logs["toyota camry"][0]["matches"] == 0, "Empty attempt missing")
+        hidden, = logs["birdwatching"]
+        require(hidden["candidates"] == hidden["hidden"] == 2 and hidden["matches"] == 0
+                and "matchedQuery" not in hidden and "birdwatching" not in cards, "Hidden results triggered delivery")
+        require("sponsored" not in json.dumps([logs, cards, self.peer.prompts, self.api("messages", id="birds"),
+                                               self.api("state")]).lower(), "Private title rule leaked")
         require(all("example.org" not in json.dumps(self.api("messages", id="alert" + str(n))) for n in range(4)),
                 "Result leaked to ordinary chats")
         print("PASS  immediate delivery, measured freshness and one scoped retry per empty search")
+        checked = next(item for item in radar()["items"] if item["id"] == birds["id"])
+        require(checked.pop("preference") == rule and checked["nextRun"] > checked["checked"],
+                "Missing rule or instant check did not advance")
+        edit("preference", item=birds["id"], preference=None)
         self.kill()
         self.launch()
         require(posts() == cards and radar()["instant"], "Restart changed attribution or delivery")
         require(journal() == logs, "Restart lost search history")
+        cleared = next(item for item in radar()["items"] if item["id"] == birds["id"])
+        require(cleared == checked and len(self.peer.searches) == len(expected) and len(self.peer.arrivals) == model_calls,
+                "Clearing a rule changed the watch, schedule or request budget")
+        print("PASS  all hits hidden without a retry, private counts and durable rule removal")
         edit("scout", enabled=False, hour=23, zone="UTC")
         require(not radar()["instant"] and not radar()["scout"], "Did not stop alerts")
         print("PASS  no car fallback, no model call, saved receipts and revocation")
