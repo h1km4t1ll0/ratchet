@@ -2,6 +2,7 @@
 
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from io import StringIO
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -9,7 +10,7 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from runtime.personal import connect, connect_store, sync
-from runtime.personal.client import Problem
+from runtime.personal.client import Problem, Revoked
 from runtime.personal.sources import FOLDER, Source
 from runtime.personal.sync_api import config, digest
 from runtime.personal.sync_reconnect import reconnect
@@ -171,6 +172,94 @@ class Reconnect(TestCase):
             self.assertEqual(connect_store.credential(store, self.cfg, "provider"), self.new)
         for hidden in (*self.old.values(), *self.new.values(), OLD_PASSWORD, PASSWORD, self.grant["consent"]):
             self.assertNotIn(hidden, out.getvalue() + err.getvalue())
+
+    def test_expired_drive_recovers_only_after_separate_interactive_approval(self):
+        seen = self.receipt["checked"] + 600000
+        self.receipt.update(enabled=True, paired=True, health=None, healthRevision=str(uuid4()))
+        with Store(self.path) as store:
+            store.write("grant.json", dict(self.grant, running=True))
+            store.delete("state.json")
+        writes = []
+        scans = []
+
+        def local(account, op, **args):
+            if op == "login":
+                self.assertEqual(args["password"], PASSWORD if self.select.called else OLD_PASSWORD)
+                account._cookie = "fixture-cookie"
+                return True
+            if op != "agenda" or args["action"] == "sync-status":
+                return self.local(account, op, **args)
+            self.assertEqual(args["expected"], self.owner)
+            self.assertEqual(args["source"], self.bound["source"])
+            self.assertEqual(args["version"], self.receipt["version"])
+            action = args["action"]
+            writes.append(action)
+            if action != "sync-enable":
+                self.assertEqual(args["consent"], self.receipt["consent"])
+            if action == "sync-health":
+                self.assertEqual(args["healthRevision"], self.receipt["healthRevision"])
+                self.assertEqual((args["status"], args["delay"]), ("blocked", 0))
+                self.receipt.update(enabled=False, health=dict(status="blocked", seen=seen, next=0))
+            elif action == "sync-enable":
+                self.receipt.update(enabled=True, consent=str(uuid4()), health=None)
+            else:
+                self.assertEqual(action, "sync-apply")
+                self.assertEqual(args["interval"], self.cfg["interval"])
+                self.assertEqual(args["events"], [])
+                self.receipt.update(count=0, checked=seen, health=dict(
+                    status="ok", seen=seen, next=seen + args["interval"] * 1000))
+            self.receipt.update(version=str(uuid4()), healthRevision=str(uuid4()))
+            return dict(self.receipt)
+
+        def authorize(service, credentials, gate, *, connected):
+            self.assertEqual((service, connected), ("drive", True))
+            if credentials == self.old:
+                raise Revoked("https://example.invalid/synthetic-failure")
+            self.assertEqual(credentials, self.new)
+            return self.api, SUBJECT
+
+        def get(path, **params):
+            if self.api.before_read:
+                self.api.before_read()
+            if path == "/drive/v3/files":
+                scans.append(params["q"])
+                return dict(incompleteSearch=False, files=[])
+            self.assertEqual(path, "/drive/v3/files/folder-id")
+            return dict(self.api.get.return_value, version="1")
+
+        def command(action, *answers, code=0):
+            out, err = StringIO(), StringIO()
+            out.isatty = err.isatty = lambda: True
+            with (redirect_stdout(out), redirect_stderr(err), patch("sys.stdin.isatty", return_value=True),
+                  patch("builtins.input", side_effect=answers)):
+                self.assertEqual(sync.main([action, str(self.path)]), code)
+            for hidden in (*self.old.values(), *self.new.values(), OLD_PASSWORD, PASSWORD,
+                           self.receipt["consent"], "synthetic-failure"):
+                self.assertNotIn(hidden, out.getvalue() + err.getvalue())
+            if action == "status":
+                return json.loads(out.getvalue())
+
+        self.post.side_effect = local
+        self.api.before_read = None
+        self.api.get.side_effect = get
+        with patch("runtime.personal.sync_poll.authorize", side_effect=authorize):
+            command("once", code=1)
+            blocked = command("status")
+            self.assertEqual((blocked["worker"], blocked["stored"], blocked["checked"]), ("blocked", 3, 1800000000000))
+            command("reconnect", "RECONNECT", "SAVE FILES")
+            command("once", code=1)
+            command("enable", "READ", "")
+            self.assertEqual(command("status")["worker"], "blocked")
+            self.assertEqual(writes, ["sync-health"])
+            self.assertFalse(scans)
+            command("enable", "READ", "ENABLE")
+            self.assertNotEqual(self.grant["consent"], self.receipt["consent"])
+            self.assertEqual(command("status")["worker"], "unknown")
+            self.assertFalse(scans)
+            command("once")
+            self.assertEqual(command("status")["health"]["status"], "ok")
+            self.assertEqual(writes, ["sync-health", "sync-enable", "sync-apply"])
+            self.assertEqual(len(scans), 2)
 
     def test_wrong_oauth_identity_cannot_list_or_load_provider_collections(self):
         self.select.side_effect = SELECT
