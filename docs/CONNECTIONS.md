@@ -2,8 +2,8 @@
 
 Run `./ratchet personal` from the repository root with Python 3.10+. Choose how data enters **From Hex → Hex’s plan**.
 
+- [Connect in your browser](#keep-one-source-in-sync) with `./ratchet personal sync connect`. Choose one source and approve an optional host worker. Each source has separate consent and storage. Sync leaves manual imports, mail and other sources alone.
 - [Preview once](#start-with-one-source) in a private terminal. No Ratchet login, scheduler, extra package or model is required. Saving a selection [replaces the manual calendar snapshot](#save-a-private-snapshot).
-- [Keep one source in sync](#keep-one-source-in-sync) with an optional host process. Each source has separate consent and storage. Sync leaves manual imports, mail and other sources alone.
 
 ## Start with one source
 
@@ -64,7 +64,52 @@ Only the selected titles, timestamps and derived 32-character identifiers enter 
 
 Use a trusted POSIX host running the matching Ratchet server with agenda support. Verify which service owns the port before providing a password. The worker signs in over HTTP on `127.0.0.1` as an operator or admin and contacts the provider over HTTPS. It runs outside Compose. Start one worker per source, up to six sources per Ratchet account including stopped sources.
 
-### Guided setup
+### Connect in your browser
+
+Use a private terminal and the default browser on **the same trusted desktop**. Ratchet uses `/usr/bin/open` on macOS or `/usr/bin/xdg-open` on other POSIX desktops. For a headless host, private GitHub repository or an existing token, use [manual setup](#manual-setup).
+
+Choose one command. The first asks which provider to use.
+
+```sh
+./ratchet personal sync connect
+./ratchet personal sync connect calendar
+./ratchet personal sync connect drive
+./ratchet personal sync connect github
+```
+
+Have the client ID and secret for an approved OAuth app ready. There is no shared Ratchet client. Keep these values, tokens and callback URLs out of chat, command arguments, screenshots and logs.
+
+#### Google Calendar or Drive
+
+[Enable the Calendar or Drive API](https://developers.google.com/workspace/guides/enable-apis), [configure the audience and consent screen](https://developers.google.com/workspace/guides/configure-oauth-consent) and [create a Desktop app client](https://developers.google.com/workspace/guides/create-credentials). Your organization may restrict access and public apps may require verification. For an external app in Testing, add the account as a test user. These [refresh tokens expire after seven days](https://developers.google.com/identity/protocols/oauth2#expiration).
+
+Use a separate grant per service. Browser sign-in requests offline access and [`openid email`](https://developers.google.com/identity/openid-connect/reference) for account information. This permits reading your email address and grants no mailbox access. Ratchet identifies your account by Google's stable ID.
+
+- [Calendar](https://developers.google.com/workspace/calendar/api/auth) adds `calendar.calendarlist.readonly` and `calendar.events.owned.readonly`. These cover your calendar list and events on calendars you own.
+- [Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) adds `drive.metadata.readonly`. This restricted permission covers file metadata beyond the chosen folder.
+
+#### GitHub
+
+[Create a dedicated OAuth App](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app) with authorization callback URL `http://127.0.0.1/`. [GitHub accepts a temporary loopback port](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#loopback-redirect-urls). Ratchet accepts only an [empty scope grant](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps) for public data. Do not grant `repo` or `public_repo`. Use a fresh app if an earlier grant included permissions. The worker keeps the OAuth access token and rechecks the owner and public visibility. If your app issues [expiring tokens](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps), reconnect when access expires. Ratchet does not store the GitHub client secret or renew this token.
+
+#### Sign in and review
+
+1. Enter the Ratchet workspace, username, port, polling interval (5–1440 minutes, default 15) and a fresh local name such as `work`. Review the destination and permissions. Type `CONNECT`, then enter the OAuth client ID and secret at the hidden terminal prompts.
+2. Sign in with the intended provider account and review the app and permissions. Ratchet uses [desktop OAuth](https://developers.google.com/identity/protocols/oauth2/native-app) with PKCE and a one-time state value. The callback and source picker listen briefly on `127.0.0.1`. Each step allows three minutes. If a page expires, close it and run `connect` again.
+3. Ratchet reads account and source metadata. Choose one visible calendar where Google reports the owner role, a Drive folder you can list, or a public GitHub repository you personally own with Issues enabled. Only eligible choices from the first page of up to 100 results appear. Select **Review in terminal** or **Cancel**. Use [manual setup](#manual-setup) if your source is missing.
+4. Check the provider account ID, source, destination and interval in the terminal. To save, confirm the storage method below and enter your local Ratchet password at the hidden prompt. Ratchet checks the login and selection before saving. Keep the original directory and configuration in place. Browser connections bind the credentials to your OS account, directory, source and destination.
+5. The terminal immediately offers a separate review. Type `READ` to recheck both accounts and the source. Review the IDs and type `ENABLE` to grant ongoing access. You can cancel here and enable later. **Saving and enabling import nothing and start no worker.** For the name `work`, set `store="$HOME/.ratchet-sync-work"` and [check the first import](#authorize-and-check-the-first-import).
+
+#### Where credentials go
+
+The provider credentials and local Ratchet password allow continued access. Use a private, owner-controlled home directory outside shared folders, backups and cloud sync. The directory (0700) contains local settings and source identifiers even on macOS.
+
+- On macOS, `SAVE KEYCHAIN` stores credentials in the user's default Keychain. Access follows the Keychain permissions for the Python interpreter. Other code running under that interpreter and OS account may have access. If Keychain access fails, the browser flow stops.
+- On other POSIX desktops, `SAVE FILES` explicitly permits **plaintext** storage in `secrets.json` (0600). Anyone with access to your OS account can read it.
+
+Cancelling before confirming storage leaves no local connection. Provider authorization can survive a cancellation, timeout or failure. [Revoke it separately](#stop-or-remove-a-source). Cancelling after saving leaves local credentials until you use `forget`. If a Keychain write is interrupted, use `forget` on the saved directory before trying again.
+
+### Manual setup
 
 1. Gather the [read-only provider credentials](#provision-credentials) and the calendar ID, Drive folder ID or GitHub owner/repository. The setup command does not obtain OAuth credentials for you.
 2. In a private terminal, run `./ratchet personal sync setup`. Choose a local name such as `work` and an interval in minutes (default 15, minimum 5). A calendar uses a rolling 14-day window.
@@ -110,14 +155,14 @@ Drive and GitHub entries use the last change time. The worker never downloads fi
 Use a secret manager or private editor with history and backups disabled to write two **plaintext** JSON objects directly into the directory. Use exactly the keys below with string values. Protect the disk, host account and backups. Never put secrets in command arguments, environment variables, unit files, chat or `config.json`.
 
 - `ratchet.json` contains only `password` for the configured local account.
-- For Google, `provider.json` contains `client_id`, `client_secret` and `refresh_token`. Enable the corresponding API and use your approved OAuth client’s [authorization code flow with offline access](https://developers.google.com/identity/protocols/oauth2/web-server#offline) to obtain the grant separately. Ratchet refreshes access and checks the [Google account ID](https://developers.google.com/identity/openid-connect/openid-connect). Use separate grants with exactly the scopes below. Missing or extra scopes in the refresh response block import. These permissions can cover more than the chosen source.
+- For Google, `provider.json` contains `client_id`, `client_secret` and `refresh_token`. Enable the corresponding API and use your approved OAuth client’s [authorization code flow with offline access](https://developers.google.com/identity/protocols/oauth2/web-server#offline) to obtain the grant separately. Ratchet refreshes access and checks the [Google account ID](https://developers.google.com/identity/openid-connect/openid-connect). For this manual method, use separate grants with exactly the scopes below. Missing or extra scopes in the refresh response block import. These permissions can cover more than the chosen source.
   - [Calendar](https://developers.google.com/workspace/calendar/api/auth) requires `openid`, `https://www.googleapis.com/auth/calendar.calendarlist.readonly` and `https://www.googleapis.com/auth/calendar.events.owned.readonly`.
   - [Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) requires `openid` and `https://www.googleapis.com/auth/drive.metadata.readonly`.
 - For GitHub, `provider.json` contains only `token`. Create an expiring [fine-grained token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) for the selected repository with read-only **Issues** and **Metadata**. The worker checks the viewer and repository IDs. You control the token’s permissions and rotation.
 
 ### Authorize and check the first import
 
-1. Run `./ratchet personal sync enable "$store"` in a private terminal. Type `READ` to allow account checks. Check the Ratchet destination, provider account and source ID before typing `ENABLE`. This replaces any previous consent for that account and source. It imports nothing and starts no worker.
+1. If you already typed `ENABLE` during `connect`, go to step 2. Otherwise run `./ratchet personal sync enable "$store"` in a private terminal. Type `READ` to allow account checks. Check the Ratchet destination, provider account and source ID before typing `ENABLE`. This replaces any previous consent for that account and source. It imports nothing and starts no worker.
 2. Run `./ratchet personal sync once "$store"` to import **all** eligible entries for this source. Check the count with `./ratchet personal sync status "$store"` and review Hex’s plan. Status contacts only the local server.
 3. Run `./ratchet personal sync run "$store"` in the foreground or use the supervisor below. Keep the directory, including generated `grant.json` and `state.json`, for restarts. Only one worker can hold its lock.
 
@@ -185,8 +230,11 @@ The unit starts with the user manager. For operation across logouts and from boo
 
 - For the example unit, run `systemctl --user disable --now ratchet-work.service`. Stopping the process alone leaves consent in place.
 - Run `./ratchet personal sync stop "$store"` to disable sync and retain entries. Check `status` for confirmation. If the server was offline, repeat the command once it returns.
-- Run `./ratchet personal sync remove "$store"` to delete this source’s entries, consent and generated grant and retry state. Keep the original directory until removal succeeds. Your three input files remain. Remove the old grant before reconfiguring this directory, even to change the polling interval or calendar window.
-- Revoke access separately at [Google](https://support.google.com/accounts/answer/13533235?hl=en) or [GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#deleting-a-personal-access-token). Remove the private files when no longer needed. Revoking a provider grant alone leaves existing Hex entries in place.
+- Run `./ratchet personal sync remove "$store"` to delete this source’s entries, consent and generated grant and retry state. Keep the original directory until removal succeeds. Credentials and configuration remain.
+- For a browser connection, stop the worker and any supervisor. After `remove`, or if you saved without granting sync, run `./ratchet personal sync forget "$store"`. Review the source and type `FORGET` to delete its local Keychain item or `secrets.json` and connection reference. This step works offline when there is no local grant. The directory and settings remain. To change the destination, source or interval, connect again under a fresh name.
+- If the server stays unreachable and you must erase local credentials, stop the worker and run `stop` to disable the local grant. Run `forget` and confirm `FORGET LOCAL` only if you accept losing the local record. **Server consent and mirrored data can remain.** Delete the source in **From Hex → Account sync** when the server returns.
+- For manual setup, remove the old grant before changing the configuration. Delete the private credential files yourself when finished. `forget` applies only to browser connections.
+- Revoke access separately at [Google](https://support.google.com/accounts/answer/13533235?hl=en) or [GitHub OAuth Apps](https://docs.github.com/en/apps/oauth-apps/using-oauth-apps/reviewing-your-authorized-oauth-apps). For a [GitHub personal token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#deleting-a-personal-access-token), delete the token separately. Revoking a provider grant alone leaves existing Hex entries in place.
 
 ### Mail runs separately
 
@@ -198,4 +246,4 @@ The unit starts with the user manager. For operation across logouts and from boo
 python3 -B -m unittest discover -s tests -p 'test_personal*.py'
 ```
 
-These offline tests use synthetic HTTP responses and temporary private directories to exercise all three providers, account changes, deletion, restart, interrupted writes, backoff and file permissions. They do not verify live provider access or supervisor startup. Run [the database fixture](../tests/agenda_sync.sql) only on a disposable PostgreSQL instance after applying [the schema](../deploy/postgres/init.sql).
+These offline tests use synthetic HTTP responses and temporary private directories to exercise browser consent, source selection, account changes, deletion, restart, interrupted writes, backoff and file permissions. They do not verify live provider access, native Keychain behavior or supervisor startup. Run [the database fixture](../tests/agenda_sync.sql) only on a disposable PostgreSQL instance after applying [the schema](../deploy/postgres/init.sql).
