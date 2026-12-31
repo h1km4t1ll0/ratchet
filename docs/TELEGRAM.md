@@ -29,7 +29,7 @@ Rating buttons expire after an hour. Each [callback](https://core.telegram.org/b
 - The bridge skips the existing inbox at pairing. It sends at most one result per poll, oldest first. Ratchet keeps at most 50 inbox cards. Expired, removed, read, rated or malformed results may never reach Telegram.
 - The process keeps its session cookie, delivery receipts and update cursor in memory. An explicit rate limit pauses polling. A lost send response is ambiguous. Check Telegram first, then send `/retry` to the linked bot only if you want to retry all uncertain deliveries. A duplicate is possible if Telegram already accepted a message.
 - Send `/stop` in the same private chat or press **Ctrl+C** in the terminal. Use Ctrl+C if polling is interrupted. The process attempts to sign out when it exits. Removing access, disabling Radar or revoking the Ratchet session prevents subsequent authorized reads. A request already in flight can finish.
-- A session lasts at most 12 hours. Start again and pair with a new code. Results received while the bridge was offline remain in From Hex. Previous buttons stop working. Stopping cannot delete Telegram copies. Revoke a compromised token in BotFather and revoke any exposed Ratchet session.
+- A session lasts at most 12 hours. The bridge checks the deadline again after a long poll and before sending a message or submitting a rating. Start again and pair with a new code. Results received while the bridge was offline remain in From Hex. Previous buttons stop working. Stopping cannot delete Telegram copies. Revoke a compromised token in BotFather and revoke any exposed Ratchet session.
 
 ## Offline verification
 

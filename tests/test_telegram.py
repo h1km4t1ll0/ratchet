@@ -37,6 +37,7 @@ class Bot:
     def __init__(self):
         self.sent, self.answers, self.updates, self.offsets = [], [], [], []
         self.failure = None
+        self.date = NOW
 
     def call(self, method, **body):
         if method == "getUpdates":
@@ -51,7 +52,7 @@ class Bot:
         self.sent.append(body)
         if self.failure:
             raise self.failure
-        return {"chat": CHAT, "date": NOW, "from": SENDER, "message_id": 100 + len(self.sent)}
+        return {"chat": CHAT, "date": self.date, "from": SENDER, "message_id": 100 + len(self.sent)}
 
 
 class TestBridge(unittest.TestCase):
@@ -150,6 +151,61 @@ class TestBridge(unittest.TestCase):
         self.assertTrue(self.session.stopped)
         self.assertNotIn("reply_markup", self.bot.sent[-1])
         self.ratchet.vote.assert_not_called()
+
+    def near_expiry(self):
+        self.poll(self.link)
+        self.clock += 12 * 3600 - 1
+        self.bot.date = self.clock
+        self.cards.append(card(2, created=self.clock * 1000))
+
+    def slow_read(self):
+        self.clock += 1
+        return self.cards
+
+    def test_session_expires_during_long_poll_before_inbox_read(self):
+        self.near_expiry()
+        self.ratchet.read.reset_mock()
+
+        def slow_poll(method, **body):
+            self.assertEqual(method, "getUpdates")
+            self.clock += 1
+            return []
+
+        self.bot.call = slow_poll
+        with self.assertRaises(Disconnected):
+            self.poll()
+        self.ratchet.read.assert_not_called()
+
+    def test_session_expires_during_inbox_read_before_delivery(self):
+        self.near_expiry()
+        self.ratchet.read.side_effect = self.slow_read
+        with self.assertRaises(Disconnected):
+            self.poll()
+        self.assertEqual(len(self.bot.sent), 1)
+
+    def test_session_expires_during_vote_check(self):
+        self.near_expiry()
+        self.poll()
+        token = self.bot.sent[-1]["reply_markup"]["inline_keyboard"][-1][0]["callback_data"]
+        self.ratchet.read.side_effect = self.slow_read
+        with self.assertRaises(Disconnected):
+            self.poll(callback(token, date=self.clock))
+        self.ratchet.vote.assert_not_called()
+        self.assertFalse(self.bot.answers)
+
+    def test_session_expires_during_vote_before_telegram_ack(self):
+        self.near_expiry()
+        self.poll()
+        token = self.bot.sent[-1]["reply_markup"]["inline_keyboard"][-1][0]["callback_data"]
+
+        def slow_vote(identifier, value):
+            self.clock += 1
+
+        self.ratchet.vote.side_effect = slow_vote
+        with self.assertRaises(Disconnected):
+            self.poll(callback(token, date=self.clock))
+        self.ratchet.vote.assert_called_once_with(self.cards[1]["id"], 1)
+        self.assertFalse(self.bot.answers)
 
     def test_revoked_owner_blocks_delivery(self):
         self.poll(self.link)

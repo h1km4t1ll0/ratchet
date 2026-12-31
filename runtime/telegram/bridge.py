@@ -81,7 +81,12 @@ class Bridge:
         self.receipts = {}
         self.uncertain = {}
 
+    def _check_session(self):
+        if self.clock() - self.started >= 12 * 3600:
+            raise Disconnected("This Ratchet session has ended.")
+
     def _send(self, text, **fields):
+        self._check_session()
         return self.telegram.call("sendMessage", chat_id=self.user, text=text, protect_content=True,
                                   link_preview_options={"is_disabled": True}, **fields)
 
@@ -111,6 +116,7 @@ class Bridge:
         self.report("Linked. Waiting for new Hex results.")
 
     def _answer(self, query_id, text):
+        self._check_session()
         try:
             self.telegram.call("answerCallbackQuery", callback_query_id=query_id, text=text)
         except Unavailable:
@@ -137,6 +143,7 @@ class Bridge:
 
         try:
             status = current()
+            self._check_session()
             if status == 0:
                 try:
                     self.account.vote(identifier, value)
@@ -183,12 +190,12 @@ class Bridge:
     def tick(self):
         if self.stopped:
             return
-        if self.clock() - self.started >= 12 * 3600:
-            raise Disconnected("This Ratchet session has ended.")
+        self._check_session()
         if not self.linked and self.clock() - self.started >= 300:
             raise Disconnected("Pairing expired.")
         updates = self.telegram.call("getUpdates", offset=self.offset, timeout=8, limit=50,
                                      allowed_updates=["message", "callback_query"])
+        self._check_session()
         if not isinstance(updates, list) or len(updates) > 50:
             raise Unavailable()
         fresh = []
