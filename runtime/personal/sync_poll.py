@@ -88,16 +88,29 @@ def _report(local, scope, before, delay):
         pass
 
 
-def poll(store, record, *, on_failure=None):
+def _unmanaged():
+    """A foreground worker has no startup registration to revalidate."""
+
+
+def poll(store, record, *, on_failure=None, check=None):
+    # Registration loss is a supervisor exit, never an account failure.
+    check = _unmanaged if check is None else check
+    check()
     cfg = record["config"]
     scope = record["source"], cfg["service"]
     started = time.monotonic()
     _active(store, record)
-    with session(store, cfg) as local:
+    check()
+    login = session(store, cfg)  # Reading the password can block on Keychain.
+    check()
+    with login as local:
+        check()
         before = local.sync("status", *scope)
+        check()
         _eligible(before, record)
         reports = "healthRevision" in before
         _active(store, record)
+        check()
         credentials = credential(store, cfg, "provider")
         reportable = True
 
@@ -106,7 +119,9 @@ def poll(store, record, *, on_failure=None):
             # page request is in flight. A failed gate is not a provider error.
             nonlocal reportable
             reportable = False
+            check()
             _active(store, record, credentials)
+            check()
             if reports or request:
                 current = local.sync("status", *scope)
                 _eligible(current, record)
@@ -115,6 +130,7 @@ def poll(store, record, *, on_failure=None):
                 _active(store, record)
                 if time.monotonic() - started > 300:
                     raise Problem("Sync verification timed out.")
+                check()
             reportable = True
 
         def before_request():
@@ -133,18 +149,22 @@ def poll(store, record, *, on_failure=None):
             items = snapshot(api, cfg, source, identity, now, account if connected else None)
             guard()
             verified = snapshot(api, cfg, source, identity, now, account if connected else None)
+            check()
             _active(store, record, credentials)
             if items != verified or time.monotonic() - started > 300:
                 raise Problem("Source changed during verification.")
         except Problem as error:
+            check()
             if reportable and grant(store) == record:
                 delay = on_failure(error) if on_failure else (0 if isinstance(error, Revoked) else cfg["interval"])
                 if delay is not None:
+                    check()
                     _report(local, scope, before, delay)
             raise
         # Apply is the only success report. A lost reply must never be
         # followed by a failure report that could obscure that success.
         options = {"interval": cfg["interval"]} if reports else {}
+        check()
         return local.sync("apply", *scope, version=before["version"], consent=record["consent"],
                           events=items, **options)
 
@@ -161,10 +181,12 @@ def state(store, record):
     return {key: saved[key] for key in ("failures", "next", "result")}
 
 
-def _save(store, record, outcome, attempts, delay):
+def _save(store, record, outcome, attempts, delay, check):
+    check()
     with store.lock("control.lock"):
         if grant(store) != record:
             return False
+        check()
         if outcome == "suspended":
             store.write("grant.json", {**record, "running": False})
         store.write("state.json", {"consent": record["consent"], "result": outcome,
@@ -172,7 +194,7 @@ def _save(store, record, outcome, attempts, delay):
         return True
 
 
-def _failure_handler(store, record, previous):
+def _failure_handler(store, record, previous, check):
     # Persist exactly once, before a best-effort report. A restart during an
     # outage must respect the same delay or the same local suspension.
     saved = False
@@ -190,26 +212,31 @@ def _failure_handler(store, record, previous):
                 seconds = min(max(interval, 21600), interval * 2 ** (failures - 1))
                 seconds += random.randint(0, min(300, seconds // 5))
                 outcome = "retry"
-            if _save(store, record, outcome, failures, seconds):
+            if _save(store, record, outcome, failures, seconds, check):
                 delay = seconds
         return delay
 
     return save
 
 
-def worker(store, once):
+def worker(store, once, *, check=None):
+    check = _unmanaged if check is None else check
     with store.lock("worker.lock"):
+        check()
         record = grant(store)
         if not record or not record["running"]:
             print("Sync is off. Enable it from a private terminal.", file=sys.stderr)
             return 1 if once else 0
         interval = record["config"]["interval"]
-        while grant(store) == record:
+        while True:
+            check()
+            if grant(store) != record:
+                return 0
             previous = state(store, record)
             # A partially restored directory can pair an old running flag
             # with a suspension. Only a new consent may clear that evidence.
             if previous["result"] == "suspended":
-                _save(store, record, "suspended", 0, 0)
+                _save(store, record, "suspended", 0, 0, check)
                 print("Sync suspended. Check sync status before restoring access.", file=sys.stderr)
                 return 1 if once else 0
             remaining = previous["next"] - time.time()
@@ -219,9 +246,9 @@ def worker(store, once):
                     return 1
                 time.sleep(min(2, remaining))
                 continue
-            failed = _failure_handler(store, record, previous)
+            failed = _failure_handler(store, record, previous, check)
             try:
-                receipt = poll(store, record, on_failure=failed)
+                receipt = poll(store, record, on_failure=failed, check=check)
             except Problem as error:
                 delay = failed(error)
                 if delay is None:
@@ -235,9 +262,8 @@ def worker(store, once):
                 if once:
                     return 1
             else:
-                if not _save(store, record, "ok", 0, interval):
+                if not _save(store, record, "ok", 0, interval, check):
                     return 1 if once else 0
                 print(f"Sync verified. Stored items {receipt['count']}.", flush=True)
                 if once:
                     return 0
-        return 0
