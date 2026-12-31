@@ -77,6 +77,7 @@ async function checkCodex(page, click) {
     await page.unroute(base + '/api', handler)
     await page.setViewportSize(size)
   }
+  if (!await page.isVisible('#rail .agent-nav[open]')) await click('#rail .agent-nav summary')
   await click('#rail [data-id=settings]')
 }
 
@@ -248,6 +249,7 @@ export async function checkTools(page, click) {
   await page.waitForFunction(() => !document.querySelector('[data-tool=read]').checked)
   await click('[data-tool=read]')
   await page.waitForFunction(() => document.querySelector('[data-tool=read]').checked)
+  if (!await page.isVisible('#rail .agent-nav[open]')) await click('#rail .agent-nav summary')
   await click('#rail [data-id=settings]')
   await click('[data-act=probe]')
   await click('.connection [data-act=picker]')

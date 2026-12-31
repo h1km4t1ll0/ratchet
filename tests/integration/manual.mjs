@@ -19,6 +19,7 @@ export async function testManualRun(url, credentials, root, cfg) {
     assert.match(original.executable, /^[0-9a-f]{64}$/)
     assert.deepEqual(await root('runJob', { id, receipt: 'status' }), { id, ok: true })
     await withChat(url, credentials, async (page, click) => {
+      if (!await page.isVisible('#rail .agent-nav[open]')) await click('#rail .agent-nav summary')
       await click('#rail [data-id=clock]')
       for (const [width, ok] of [[375, false], [1280, true]]) {
         await root('config', ok ? cfg : { ...cfg, tools: 'read' })

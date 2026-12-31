@@ -16,6 +16,7 @@ const pages: Record<string, string> = {
   missions: 'missions',
   computer: 'computer',
   rules: 'evolve',
+  evolution: 'evolve',
   stats: 'stats',
   settings: 'settings',
   access: 'access',

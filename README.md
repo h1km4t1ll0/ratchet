@@ -124,6 +124,8 @@ In a [booking test](docs/BOOKING.md), Hex read 13 days from a file and returned 
 
 ## What you control
 
+The [personal agent roadmap](docs/ROADMAP.md) follows one decision across chats, research, feedback and cancellation. It lists what you can try today and how to verify each next step.
+
 | Goal | How it works |
 | --- | --- |
 | Reuse a good prompt | Save a request as a skill. Open **+** or press **Ctrl+/** (**⌘/** on macOS) to search skills and tools. Add instructions to an unsent draft or edit a skill with **Save a copy**. |
@@ -147,7 +149,7 @@ In a [booking test](docs/BOOKING.md), Hex read 13 days from a file and returned 
 | Check the answer before posting | Turn on [Review the final answer](docs/TASKS.md#review-the-final-answer). A fresh model call checks the draft against the findings. Hex can correct it once and ask for another review within the same budget. |
 | Automate a report | Inspect the Rattle source, test it, schedule it and pause or revise it from the job chat. |
 | Delegate safely | Choose a permission mode per message. Configure tools and roles per tenant. Browser and macOS control are opt-in. |
-| Connect an MCP server | [Allow specific tools](docs/MCP.md) for one tenant. Inspect the catalog in **Agent → Computer** or with `/mcp docs`. Approve each call in chat, including in Full access mode. |
+| Connect an MCP server | [Allow specific tools](docs/MCP.md) for one tenant. Inspect the catalog in **Computer** or with `/mcp docs`. Approve each call in chat, including in Full access mode. |
 | Review agent changes | Ask Hex for a source patch, inspect the diff and compile it separately from the running engine. |
 
 ## Inside the repository

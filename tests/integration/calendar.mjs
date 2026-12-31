@@ -14,6 +14,7 @@ export async function testWeeklyEditor(url, credentials, root) {
     await root('pauseJob', { id })
     const before = await saved()
     await withChat(url, credentials, async (page, click) => {
+      if (!await page.isVisible('#rail .agent-nav[open]')) await click('#rail .agent-nav summary')
       await click('#rail [data-id=clock]')
       await page.setViewportSize({ width: 320, height: 680 })
       await click('[data-job="weekly-clock"] [data-act=editJob]')
@@ -52,6 +53,7 @@ export async function testWeeklyEditor(url, credentials, root) {
 export async function testLeapPreview(url, credentials, root) {
   const before = (await root('state')).jobs
   await withChat(url, credentials, async (page, click) => {
+    if (!await page.isVisible('#rail .agent-nav[open]')) await click('#rail .agent-nav summary')
     await click('#rail [data-id=clock]')
     if (before.length) await click('[data-act=makeJob]')
     await click('.hex-request [data-act=writeScript]')

@@ -79,7 +79,11 @@ function toolRow(s: State, key: string, readOnly: boolean) {
 }
 export function rail(s: State, page: string, id: string, me: User) {
   const link = (k: string) => button('page', k === 'computer' ? 'monitor' : k, nav[k], k, k === page ? 'active' : '')
-  const pages = ['computer', 'tool', 'skill', 'memory', 'evolve', 'stats']
+  const pages = ['settings', 'clock', 'tool', 'skill', 'memory', 'stats']
+  const settings = `<details class="agent-nav" ${pages.includes(page) ? 'open' : ''}>
+    <summary>${i('settings')}<span class="grow">${h(nav.settings)}</span>${i('down', 16)}</summary>
+    <div>${button('page', 'model', tr('Model') + ' · ' + tr('Extensions'), 'settings', page === 'settings' ? 'active' : '')}
+    ${pages.slice(1).map(link).join('')}</div></details>`
   const admin = me.role === 'admin'
   return `<div class="brand"><img src="/mark.svg" alt="">Ratchet<button class="icon mobile" data-act="menu" aria-label="${tr('Close')}">${i('close')}</button></div>
     <button class="new" data-act="new">${i('plus', 20)}${tr('New chat')}<kbd>⌘ K</kbd></button>
@@ -97,8 +101,8 @@ export function rail(s: State, page: string, id: string, me: User) {
         .join('') || `<div class="tip">${tr('Your conversations will appear here')}</div>`
     }</div>
     <div class="foot">
-     ${admin ? button('page', 'route', nav.missions, 'missions', page === 'missions' ? 'active' : '') : ''}
-     ${admin ? `${link('clock')}<details class="agent-nav" ${pages.includes(page) ? 'open' : ''}><summary>${i('model')}<span class="grow">${tr('Agent')}</span>${i('down', 16)}</summary><div>${pages.map(link).join('')}</div></details>${link('settings')}` : link('stats')}
+     ${admin ? `${button('page', 'route', nav.missions, 'missions', page === 'missions' ? 'active' : '')}
+       ${link('computer')}${link('evolve')}${settings}` : link('stats')}
      <button class="account" data-act="page" data-id="access"><span class="avatar">${h(me.username[0].toUpperCase())}</span><span class="grow"><b>${h(me.username)}</b><small>${h(me.tenant)} · ${tr('Access')}</small></span>${i('shield', 16)}</button></div>`
 }
 export function top(s: State, page: string, id: string) {

@@ -1,0 +1,37 @@
+# Hex personal agent roadmap
+
+Hex should notice a useful opportunity across a person’s conversations, check it, and decide whether to interrupt them. Each decision should be explainable, reversible and private to that account. The same Rattle engine also runs ordinary chats and development missions without enabling personal discovery.
+
+## Reference journey
+
+1. Mention a purchase in two private chats. With memory enabled, open **Hex Brain** and check the topic, the two source messages and their dates.
+2. Allow public research for that topic. Inspect the search terms, sources, candidate count and freshness. A result can be useful without being urgent.
+3. Open **From Hex**, inspect a result and rate it. An explicit rejection should count more than a missed notification. A lack of attention is weak evidence.
+4. Postpone the purchase in another chat. Any outstanding search must lose its right to publish. Inspect the reason and resume manually if plans change.
+5. Turn off memory or remove a source. Confirm that the removed evidence cannot resurface through a cached decision, a pending worker or another account.
+
+These steps describe the acceptance scenario. The table distinguishes the capabilities in the tree from the work still open. A passing fixture is evidence for its own scenario only.
+
+## Delivery plan
+
+| Priority | Area | Available for review | Next acceptance test |
+| --- | --- | --- | --- |
+| 1 | [Brain](AGENDA.md#hex-brain) | Private topic graph, source messages, decision history and explicit pauses for matched English and Russian requests | Correct a goal, budget, date or relationship, retract a source and see which decisions change. Resolve conflicts across chats without guessing. |
+| 2 | [Personal ranking](GUIDE.md#hex-radar) | Local relevance, bounded exploration, feedback decay, optional learning from silence and notification timing | Compare semantic retrieval, learned ranking and contextual exploration on held-out personal histories. Track useful alerts, missed findings and unwanted interruptions separately. |
+| 3 | [Initiatives](AGENDA.md) | Source-backed private tasks, step results, pause and resume | Derive multiple bounded research missions from one goal. Show estimated value, deadline, sources and cancellation before spending a search budget. |
+| 4 | [Telegram](TELEGRAM.md) | Opt-in private alerts and reaction buttons for the current pairing | Support two-way conversation and reliable delivery during restarts, with explicit account revocation and no duplicate notifications. |
+| 5 | [Computer](COMPUTER.md) | Docker browser, page references, private observation, individual approvals and manual takeover | Restore a consented, isolated workspace across restarts. Demonstrate origin and profile separation, deletion and recovery with synthetic accounts. Evaluate a restricted terminal separately. |
+| 6 | [Personal sources](CONNECTIONS.md) and [MCP](MCP.md) | Mail adapter, reviewed Calendar, Drive and issue snapshots, tenant-specific MCP discovery and tool approvals | Add independent scopes for reading, memory and action. Revoke during sync and verify that neither content nor stale permissions survive. |
+| 7 | [Evolution](COUNT_SCOPE.md) | Rattle tool checks, local before/after examples, manual promotion and review | Detect recurrent failures, generate a contract and candidate, reject weaker contracts, score unseen examples and roll back a promoted regression. Require review for changes to core code or permissions. |
+| 8 | [Missions](TASKS.md) | Bounded phases, independent pairs, usage, checkpoints, review and opt-in retry windows | Run a multi-day mission with multiple restarts and provider interruptions. Reconcile every attempt and prove that external actions were never duplicated. |
+| 9 | [Paired benchmark](BENCHMARK.md) | Reproducible plan, grading, transcript replay and comparison tooling | Publish matched raw results and costs for both pinned revisions. Include failures, recovery and repair tasks before claiming a broader advantage. |
+
+## How to verify a release
+
+- Run `node tests/checks.mjs` and `node tests/browser.mjs` in a clean checkout with the [development dependencies](../README.md#quick-start). Check narrow screens, keyboard navigation and stale responses after switching accounts.
+- Check the [Rattle gate](../gate/src/lib.rt) with `./ratchet prove`. The full engine and runner checks are separate. Report the exact commit, compiler revision and verdict for the executable under test.
+- On a disposable installation with that engine, run `sh tests/mission-soak.sh` separately with `--interests`, `--recommend`, `--initiative`, `--alerts`, `--agenda` and `--radar`. Record which scenarios passed and which need external services.
+- Review each integration with synthetic data before opting into a real account. Keep credentials, private messages and traces out of public evidence.
+- Run `./ratchet benchmark plan` offline to inspect the proposed comparison. A published result needs two actual matched runs.
+
+When a feature lands, update its evidence and name the next failure case. Keep this page independent of any particular developer chat or installation.

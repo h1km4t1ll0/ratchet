@@ -55,6 +55,7 @@ export async function testEditorRecovery(url, credentials, root) {
     const before = await saved()
     assert.equal(before.script, script)
     await withChat(url, credentials, async (page, click) => {
+      if (!await page.isVisible('#rail .agent-nav[open]')) await click('#rail .agent-nav summary')
       await click('#rail [data-id=clock]')
       await page.setViewportSize({ width: 375, height: 720 })
       await click('[data-job="windows-report"] [data-act=editJob]')
