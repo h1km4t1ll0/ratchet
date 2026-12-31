@@ -279,7 +279,11 @@ fn launch(mut task: Task, owner: File, automatic: bool, pairing: String) -> Res<
     // A changed connection loses both grants on manual resume.
     if claim.is_empty() { task.pacing.retry = retry::Retry::cleared(false); }
     let waiting = task.restart.waiting;
-    let contact = contact::Contact::new(&crate::config::get()?, pairing, waiting, task.review.approved())?;
+    let cfg = crate::config::get()?;
+    if automatic && !task.pacing.retry.can_restart(&cfg.provider) {
+        return Err(CHANGED.to_string());
+    }
+    let contact = contact::Contact::new(&cfg, pairing, waiting, task.review.approved())?;
     let timed = task.pacing.enabled();
     task.review.rotate()?;
     // A lost write acknowledgement must not hand a manual launch to the scanner.

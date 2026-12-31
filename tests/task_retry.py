@@ -228,6 +228,25 @@ class ProviderRetry(fixture.RestartFixture):
         self.assertEqual(self.replies(), [fixture.FIRST, SECOND, fixture.FINAL])
         self.assertEqual(self.db.requests, [])
 
+    def test_codex_retry_without_host_marker_still_requires_manual_resume(self):
+        self.db.settings.update(codex="on")
+        with self.bridge(fixture.FIRST):
+            saved = self.checkpoint(codex=True, **REQUEST)
+        # Reconstruct a due heartbeat wait with only its private marker lost.
+        failed = saved["nextPhaseAt"]
+        saved.update(providerRetries=1, providerFailedAt=failed,
+                     providerRetryAt=failed + MINUTE, updated=failed)
+        self.rows["task"] = json.dumps(saved)
+        self.age(1442 * MINUTE)
+        self.assert_idle_restart()
+        with self.bridge(SECOND, fixture.FINAL) as host:
+            self.assertEqual(self.api("taskStatus")["status"], "interrupted")
+            self.assertEqual(host, [])
+            self.api("taskResume", runId=saved["runId"], completed=1)
+            done = self.wait_for("completed")
+            self.assertEqual((len(host), done["callsUsed"]), (2, 3))
+        self.assertEqual(self.replies(), [fixture.FIRST, SECOND, fixture.FINAL])
+
     def test_codex_published_request_never_replays_even_after_a_temporary_failure(self):
         self.db.settings.update(codex="on")
         with self.bridge(fixture.FIRST):

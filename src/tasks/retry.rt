@@ -51,6 +51,13 @@ impl Retry {
         self.count == 0 || (observation > 0 && self.failed >= observation)
     }
 
+    // A missing host marker cannot turn a process-local Codex wait into
+    // a restartable HTTP refusal. Check the provider at worker admission.
+    pub(super) fn can_restart(&self, provider: &str) -> bool {
+        !self.host && (self.count == 0
+            || matches!(provider, "local" | "mlx" | "openai" | "deepseek" | "openrouter"))
+    }
+
     fn set(&mut self, failed: u64, host: bool) -> Res<()> {
         let minutes = match self.count {
             1 => 1,

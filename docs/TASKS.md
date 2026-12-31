@@ -46,7 +46,7 @@ After a saved report, the first model request of the next observation can fail t
 
 Hex releases the workspace between attempts. **Stop**, **Resume** and an engine restart preserve a saved HTTP retry deadline. Changing the model connection requires manual review. Hex never automatically retries the first observation, synthesis, a phase that already used a tool, a read timeout or a lost acknowledgement.
 
-With Codex, Hex can wait for the same paired host to return before dispatch. Checking the host consumes no model attempt. A replacement host or an engine restart during this wait needs your explicit **Resume** after checking the connection. Hex never resends a dispatched Codex request automatically. Relay tasks do not support this option.
+With Codex, Hex can wait for the same paired host to return before dispatch. Checking the host consumes no model attempt. A replacement host or an engine restart during this wait needs your explicit **Resume** after checking the connection. Hex also requires **Resume** if a saved Codex retry is missing the marker that identifies a host wait. Hex never resends a dispatched Codex request automatically. Relay tasks do not support this option.
 
 ## Set a limit for the whole task
 
