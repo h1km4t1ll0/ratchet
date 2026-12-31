@@ -74,6 +74,7 @@ REVOKE ALL ON ratchet_private.agenda_sources FROM PUBLIC;
 -- The inbox sees a short label and a revocable UI handle. The provider
 -- identity, full digest and worker's consent token never enter the profile.
 ALTER TABLE ratchet_private.agenda_sources ADD COLUMN IF NOT EXISTS handle uuid NOT NULL DEFAULT gen_random_uuid();
+ALTER TABLE ratchet_private.agenda_sources ADD COLUMN IF NOT EXISTS label text NOT NULL DEFAULT '';
 CREATE UNIQUE INDEX IF NOT EXISTS agenda_source_handle ON ratchet_private.agenda_sources(owner,handle);
 ALTER TABLE ratchet_private.agenda_entries ADD COLUMN IF NOT EXISTS sync_source text;
 DO $$
@@ -177,7 +178,7 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $
         AND tenant=a.tenant AND username=a.username),
       'calendar',count(*) FILTER(WHERE kind='calendar' AND sync_source IS NULL),
       'connections',coalesce((SELECT jsonb_agg(jsonb_build_object(
-        'id',s.handle,'hint',left(s.source,8),'service',s.service,'enabled',s.enabled,
+        'id',s.handle,'hint',left(s.source,8),'service',s.service,'enabled',s.enabled,'label',s.label,
         'checked',agenda_ms(s.checked),'count',(SELECT count(*) FROM agenda_entries e
           WHERE e.owner=s.owner AND e.sync_source=s.source)) ORDER BY s.service,s.handle)
         FROM agenda_sources s WHERE s.owner=a.id),'[]'::jsonb),
@@ -359,6 +360,10 @@ BEGIN
         AND tenant=holder.tenant AND username=holder.username) THEN RETURN '{"error":"Link a mailbox first."}'; END IF;
     UPDATE agenda_state SET semantic=(data->>'semantic')::boolean,mail=(data->>'mail')::boolean,
       memory=coalesce((data->>'memory')::boolean,a.memory),zone=data->>'zone' WHERE id=a.id;
+  ELSIF data-ARRAY['id','label']='{"action":"name-source"}'::jsonb THEN
+    IF data->'label' IS DISTINCT FROM '""'::jsonb AND NOT radar_label(data->'label',48) THEN RETURN invalid; END IF;
+    UPDATE agenda_sources SET label=data->>'label' WHERE owner=a.id AND handle::text=data->>'id';
+    IF NOT FOUND THEN RETURN stale; END IF;
   ELSIF action IN ('disconnect','erase-source') AND data-ARRAY['action','id']='{}'::jsonb THEN
     IF action='disconnect' THEN
       UPDATE agenda_sources SET enabled=false,version=gen_random_uuid()

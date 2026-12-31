@@ -239,6 +239,21 @@ BEGIN
   SELECT value INTO STRICT saved FROM jsonb_array_elements(profile->'connections') WHERE value->>'hint'='aaaaaaaa';
   ASSERT saved @> '{"enabled":true,"service":"calendar","count":2}' AND saved->>'checked' IS NOT NULL;
   ASSERT position(calendar->>'consent' IN profile::text)=0 AND position(lookup->>'source' IN profile::text)=0;
+  -- Local labels help distinguish multiple connections. No secrets, changes
+  -- to the worker version or names in the provider's activity are needed.
+  packet := jsonb_build_object('action','name-source','id',saved->'id','revision',profile->'revision','label','Personal calendar');
+  ASSERT pg_temp.sync_rpc(ns,member,team||packet||jsonb_build_object('revision',peer_profile->'revision')) ? 'error';
+  ASSERT pg_temp.sync_rpc(ns,ticket,packet||'{"label":null}') ? 'error';
+  ASSERT pg_temp.sync_rpc(ns,ticket,packet||'{"label":"   "}') ? 'error';
+  ASSERT pg_temp.sync_rpc(ns,ticket,packet||jsonb_build_object('label',repeat('x',49))) ? 'error';
+  ASSERT pg_temp.sync_rpc(ns,ticket,packet||'{"enabled":true}') ? 'error';
+  prior := pg_temp.sync_rpc(ns,ticket,packet);
+  ASSERT prior->'entries'=profile->'entries' AND prior->'revision'<>profile->'revision';
+  ASSERT prior @> '{"connections":[{"hint":"aaaaaaaa","label":"Personal calendar","enabled":true}]}';
+  ASSERT pg_temp.sync_rpc(ns,ticket,lookup)=calendar;
+  ASSERT pg_temp.sync_rpc(ns,ticket,packet) ? 'error';
+  profile := pg_temp.sync_rpc(ns,ticket,packet||jsonb_build_object('revision',prior->'revision','label',''));
+  ASSERT NOT profile @> '{"connections":[{"label":"Personal calendar"}]}';
   packet := jsonb_build_object('action','disconnect','id',saved->'id','revision',profile->'revision');
   ASSERT pg_temp.sync_rpc(ns,member,team||packet||jsonb_build_object('revision',peer_profile->'revision')) ? 'error';
   prior := pg_temp.sync_rpc(ns,ticket,packet);

@@ -24,6 +24,7 @@ export interface AgendaEntry {
   sources: { chat: string; text: string }[]
 }
 export interface SyncSource {
+  label?: string
   id: string
   hint: string
   service: 'calendar' | 'drive' | 'github'
