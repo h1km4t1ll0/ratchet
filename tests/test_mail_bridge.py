@@ -24,7 +24,7 @@ DATE = b"Date: Sat, 5 Apr 2025 09:00:00 +0300\r\n\r\n"
 
 
 class Transcript:
-    """Replace IMAP4_SSL.open, keeping imaplib command and response handling."""
+    """Replace only the socket. Let imaplib own its buffers and file handles."""
 
     def __init__(self):
         self.opened = []
@@ -37,12 +37,16 @@ class Transcript:
         self.flags = {}
         self.buffer = b""
 
-    def open(self, client, host, port, timeout):
-        self.opened.append((host, port, timeout, client.ssl_context))
+    def connect(self, client, timeout):
+        self.opened.append((client.host, client.port, timeout, client.ssl_context))
         self.buffer = b"* OK fixture\r\n"
-        client.file = client.sock = self
-        client._readbuf = []
         self.closed = False
+        return self
+
+    def makefile(self, mode):
+        if mode != "rb":
+            raise AssertionError("Unexpected IMAP file mode")
+        return self
 
     def sendall(self, data):
         tag, cmd = data.removesuffix(b"\r\n").split(b" ", 1)
@@ -98,10 +102,10 @@ class MailBridge(unittest.TestCase):
     def setUp(self):
         self.imap = Transcript()
 
-        def connect(client, host, port, timeout):
-            self.imap.open(client, host, port, timeout)
+        def connect(client, timeout):
+            return self.imap.connect(client, timeout)
 
-        imap = patch.object(bridge.imaplib.IMAP4_SSL, "open", connect)
+        imap = patch.object(bridge.imaplib.IMAP4_SSL, "_create_socket", connect)
         imap.start()
         self.addCleanup(imap.stop)
 
