@@ -45,9 +45,12 @@ execFileSync(process.execPath, ['tests/discovery-drom.mjs'], { stdio: 'inherit' 
 execFileSync(process.execPath, ['tests/discovery-scout.mjs'], { stdio: 'inherit' })
 execFileSync(process.execPath, ['tests/computer-network.mjs'], { stdio: 'inherit' })
 execFileSync(process.execPath, ['tests/computer-checkpoint.mjs'], { stdio: 'inherit' })
-for (const name of ['control', 'origin', 'checkpoint', 'cli']) {
-  execFileSync('python3', ['-I', '-B', 'tests/test_browser_' + name + '.py'], { stdio: 'inherit' })
-}
+execFileSync(process.execPath, ['tests/computer-capsule.mjs'], { stdio: 'inherit' })
+execFileSync(process.execPath, ['tests/computer-profile-stdio.mjs'], { stdio: 'inherit' })
+execFileSync('python3', ['-I', '-B', '-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_browser_*.py'], { stdio: 'inherit' })
+if (spawnSync('rustc', ['--version']).error?.code === 'ENOENT')
+  console.log('SKIP  synthetic ranking comparison requires rustc')
+else execFileSync('python3', ['-I', '-B', 'tests/ranking_eval.py'], { stdio: 'inherit' })
 execFileSync('python3', ['-I', '-B', 'tests/test_benchmark.py'], { stdio: 'inherit' })
 for (const name of ['telegram', 'personal']) {
   execFileSync('python3', ['-B', '-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_' + name + '*.py'], { stdio: 'inherit' })
