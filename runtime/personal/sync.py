@@ -181,7 +181,9 @@ def _arguments(argv):
     if argv and argv[0] == "background":
         parser = _Parser(prog=program + " background", allow_abbrev=False,
                          description="Manage a macOS login job for an approved source. "
-                                     "Stopping or removing the job preserves sync consent.")
+                                     "Stopping or removing the job preserves sync consent.",
+                         epilog="After a successful scan, use preview to inspect the job. "
+                                "Install and stop require confirmation in a private terminal.")
         parser.set_defaults(action="background")
         parser.add_argument("operation", choices=("preview", "install", "status", "stop", "remove"))
         parser.add_argument("directory", metavar="DIRECTORY", help="absolute private source directory")
@@ -241,7 +243,11 @@ def main(argv):
             if args.action == "enable":
                 return enable(store)
             if args.action in ("once", "run"):
-                return worker(store, args.action == "once")
+                once = args.action == "once"
+                result = worker(store, once)
+                if once and not result and sys.platform == "darwin" and sys.stdout.isatty():
+                    print('For optional startup at login, review ./ratchet personal sync background preview "$store".')
+                return result
             if args.action == "status":
                 return status(store)
             return revoke(store, args.action)

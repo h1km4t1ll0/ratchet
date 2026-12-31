@@ -68,6 +68,21 @@ class BackgroundCLI(TestCase):
         self.assertEqual(self.background.manage.call_count, len(actions))
         self.background.supervised.assert_not_called()
 
+    def test_only_successful_interactive_macos_scan_offers_a_preview(self):
+        for action, platform, tty, code, offer in (("once", "darwin", True, 0, True),
+                                                  ("run", "darwin", True, 0, False),
+                                                  ("once", "darwin", True, 1, False),
+                                                  ("once", "linux", True, 0, False),
+                                                  ("once", "darwin", False, 0, False)):
+            output = StringIO()
+            output.isatty = lambda: tty
+            with (patch.object(sync, "worker", return_value=code), patch.object(sync.sys, "platform", platform),
+                  redirect_stdout(output)):
+                self.assertEqual(sync.main([action, self.path]), code)
+            self.assertEqual('background preview "$store"' in output.getvalue(), offer)
+            self.assertNotIn(self.path, output.getvalue())
+        self.background.manage.assert_not_called()
+
     def test_internal_dispatch_does_not_fall_back_to_foreground_run(self):
         with patch.object(sync, "worker") as worker:
             self.invoke("supervised", self.path, INSTANCE, code=7)
