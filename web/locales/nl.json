@@ -972,7 +972,16 @@
   "Linked across two chats": "Gekoppeld via twee chats",
   "Remember my interests": "Mijn interesses onthouden",
   "Let Hex connect related interests across chats and learn from your ratings.": "Hex kan onderwerpen uit verschillende chats verbinden en van je beoordelingen leren.",
-  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. The daily web digest searches these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex ontvangt tot 20 onderwerpen met het aantal beoordelingen en, als je dat inschakelt, overgeslagen suggesties. Hex kan per plan één nieuw onderwerp uit twee chats volgen. Het dagelijkse weboverzicht zoekt naar deze onderwerpen als het aanstaat. Als je het geheugen uitzet, verdwijnen de geleerde onderwerpen en hun beoordelingen.",
+  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. Web alerts search these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex ontvangt tot 20 onderwerpen met het aantal beoordelingen en, als je dat inschakelt, overgeslagen suggesties. Hex kan per plan één nieuw onderwerp uit twee chats volgen. Als je webmeldingen aanzet, zoekt Hex ook naar deze onderwerpen. Als je het geheugen uitzet, verdwijnen de geleerde onderwerpen en hun beoordelingen.",
   "Interests from your chats": "Interesses uit je chats",
-  "Choose a topic to see its sources or stop following it.": "Kies een onderwerp om de bronnen te zien of het niet meer te volgen."
+  "Choose a topic to see its sources or stop following it.": "Kies een onderwerp om de bronnen te zien of het niet meer te volgen.",
+  "Web alerts": "Webmeldingen",
+  "As soon as found": "Zodra er een resultaat is",
+  "Every 30 minutes": "Elke 30 minuten",
+  "Hex checks each topic now, then every 30 minutes. Matches go straight to “From Hex”. Read or rate a match to resume checks.": "Hex controleert elk onderwerp nu en daarna elke 30 minuten. Resultaten verschijnen meteen in ‘Van Hex’. Lees of beoordeel een resultaat om weer te laten zoeken.",
+  "Articles must be from the last 7 days. Hex checks Drom listings live.": "Artikelen mogen hooguit 7 dagen oud zijn. Hex controleert advertenties rechtstreeks op Drom.",
+  "If nothing qualifies, Hex may retry once with a shorter query or add “news” in English or Russian.": "Als er niets past, kan Hex één keer opnieuw zoeken met een kortere zoekopdracht of door ‘news’ of ‘новости’ toe te voegen.",
+  "Web alerts are on. Hex searches for the phrase below when you follow a topic.": "Webmeldingen staan aan. Zodra je een onderwerp volgt, zoekt Hex naar de onderstaande woorden.",
+  "Search that matched": "Zoekopdracht met resultaat",
+  "Published": "Gepubliceerd"
 }

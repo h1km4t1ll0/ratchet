@@ -1,0 +1,113 @@
+"""Exercise the verified scheduler and ranker with an intentionally noisy browser."""
+from collections import Counter
+import json
+import os
+import time
+
+from mission_radar import Feed
+from mission_soak import Soak, main, require
+
+
+class Search(Feed):
+    def do_POST(self):
+        if self.path != "/search":
+            return super().do_POST()
+        data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.searches.append((data, self.headers.get("Authorization"), self.headers.get("Cookie")))
+        now = self.server.stamp
+
+        def page(title, slug, stamp):
+            return dict(site="example.org", title=title, url="https://example.org/" + slug,
+                        excerpt="A field report on how to photograph shadows and light at the right moment.",
+                        created_at_i=stamp)
+
+        query = data.get("query")
+        hits = []
+        route = "web"
+        if query == "solar eclipse diagrams explained":
+            hits = [page("Solar eclipse diagrams explained", "old", now - 604800),
+                    page("Solar eclipse diagrams explained", "future", now + 86400),
+                    page("Solar eclipse diagrams explained", "undated", 0)]
+        elif query == "solar eclipse":
+            hits = [page("Lunar eclipse", "wrong", now),
+                    page("Solar eclipse photography guide", "good", now - 30),
+                    page("Solar eclipse predictions", "stale", now - 864000),
+                    page("Solar eclipse map", "second", now - 1200)]
+        elif query == "astronomy":
+            hits = [page("Astronomy discoveries", "direct", now - 300)]
+        elif query == "street photography news":
+            hits = [page("Street photography in winter", "winter", now - 60)]
+        elif query == "toyota camry":
+            route = "cars"
+        body = json.dumps(dict(route=route, hits=hits)).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class Alerts(Soak):
+    def run(self):
+        os.environ["RATCHET_TLS"] = f"http://127.0.0.1:{self.peer.server_port}"
+        os.environ["RATCHET_DISCOVERY"] = os.environ["RATCHET_TLS"]
+        self.peer.reads, self.peer.searches = [], []
+        self.peer.probes = 0
+        self.peer.answers = ["Understood."] * 8
+        self.peer.stamp = int(time.time()) - 10
+        self.launch(first=True)
+        self.api("config", provider="local", model="fixture", toolProtocol="native",
+                 token="", tools="read", steps="2")
+        owner = dict(tenant="default", username="tester")
+
+        def radar():
+            return self.api("radar", action="read", expected=owner)
+
+        def edit(action, **args):
+            return self.api("radar", action=action, expected=owner, revision=radar()["revision"], **args)
+
+        def posts():
+            items = self.api("inbox", action="read", expected=owner)["messages"]
+            return {item["query"]: item for item in items}
+
+        require(radar()["instant"] is False, "Instant mode defaulted on")
+        edit("enable")
+        enabled = edit("scout", enabled=True, instant=True, hour=23, zone="UTC")
+        require(enabled["instant"], "No grant")
+        for idx, text in enumerate(["I love solar eclipse diagrams explained.", "I enjoy street photography.",
+                                    "I like astronomy.", "Думаю купить Toyota Camry"]):
+            self.api("chat", id="alert" + str(idx), input=text, radarOwner=owner)
+        require(len(radar()["items"]) == 4, "Unexpected watches")
+        model_calls = len(self.peer.arrivals)
+        self.wait_for("three private results", lambda: len(posts()) == 3, timeout=90)
+        self.wait_for("finished car check", lambda: all(i["checked"] for i in radar()["items"]), timeout=60)
+        require(len(self.peer.arrivals) == model_calls, "Rewriting used a model")
+        require(not self.peer.reads, "Public alerts contacted unrelated feeds")
+        for body, auth, cookie in self.peer.searches:
+            require(set(body) == {"mode", "query"} and body["mode"] == "instant"
+                    and auth is None and cookie is None, "Unexpected browser disclosure")
+        expected = ["solar eclipse diagrams explained", "solar eclipse", "astronomy",
+                    "street photography", "street photography news", "toyota camry"]
+        require(Counter(r[0]["query"] for r in self.peer.searches) == Counter(expected), "Wrong search budget")
+        cards = posts()
+        first = cards[expected[0]]
+        require(first["matchedQuery"] == expected[1] and first["url"].endswith("/good")
+                and first["publishedAt"] == (self.peer.stamp - 30)*1000, "Incorrect primary attribution")
+        second, = first["alternatives"]
+        require(second["url"].endswith("/second") and second["publishedAt"] == (self.peer.stamp - 1200)*1000,
+                "Invalid alternative or stale article reached the user")
+        require(cards["street photography"]["matchedQuery"] == "street photography news"
+                and cards["astronomy"]["url"].endswith("/direct"), "Incorrect short topic search")
+        require(all("example.org" not in json.dumps(self.api("messages", id="alert" + str(n))) for n in range(4)),
+                "Result leaked to ordinary chats")
+        print("PASS  immediate delivery, measured freshness and one scoped retry per empty search")
+        self.kill()
+        self.launch()
+        require(posts() == cards and radar()["instant"], "Restart changed attribution or delivery")
+        edit("scout", enabled=False, hour=23, zone="UTC")
+        require(not radar()["instant"] and not radar()["scout"], "Did not stop alerts")
+        print("PASS  no car fallback, no model call, saved receipts and revocation")
+
+
+if __name__ == "__main__":
+    main(Alerts, Search)

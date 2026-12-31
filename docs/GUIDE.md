@@ -291,7 +291,7 @@ Try “How do I learn street photography?” in one chat and “What is street p
 
 For example, ask “Что думаешь про Toyota Camry?” in one chat. In another, say “По Camry бюджет до 2,5 млн в Москве”. The [vehicle matcher](../src/radar/vehicle.rt) can connect a named budget to a single matching car from the past seven days. It keeps both sources. A bare amount in another conversation cannot update a watch. If more than one car could match, Hex leaves them alone.
 
-To bring in an earlier interest, choose **Review past chats**. Hex looks for phrases in stored user turns across the workspace and shows the matching quotes. No model or search provider sees this preview. Older messages lack reliable authorship and may lack action metadata. Review only your own statements and choose **Follow** on each one you want. The server rereads that event and checks the account, chat and Radar revision before saving it. The daily web permission, if enabled, covers these new topics too.
+To bring in an earlier interest, choose **Review past chats**. Hex looks for phrases in stored user turns across the workspace and shows the matching quotes. No model or search provider sees this preview. Older messages lack reliable authorship and may lack action metadata. Review only your own statements and choose **Follow** on each one you want. The server rereads that event and checks the account, chat and Radar revision before saving it. The account-wide web permission, if enabled, covers these new topics too.
 
 Radar checks a common feed of up to 100 Hacker News stories through [Algolia](https://hn.algolia.com/api). It compares topics locally. No account data or topic is sent to that feed. A match must be at most 48 hours old with at least five points. A new match appears in a private notice in chat. Unread results stay on the map when you are away.
 
@@ -323,17 +323,24 @@ The [browser](../runtime/computer/discovery.mjs) returns up to 12 candidates. Ne
 
 To let Hex discover new subjects from indirect mentions, enable [Remember my interests](AGENDA.md#remember-my-interests) in **From Hex**. These topics join your other watches. The schedule and the web permission below also apply to them.
 
-Open **Daily web digest → Set up** in Radar. Pick an hour (19:00 by default), check the time zone and choose **Allow web searches**. This separate, account-wide permission applies to existing and future confirmed interests. An old single-topic permission never enables it. A lone question stays private.
+Open **From Hex → Interests → Web alerts → Set up**. If you already receive a daily digest, choose **Edit** beside it. Pick a mode and confirm. This permission covers current and future confirmed interests. Existing digests keep their schedule until you change it. Single-topic grants stay separate. A lone question stays private.
+
+- **As soon as found** queues a first search immediately. Hex checks eligible topics about every 30 minutes and posts a useful result to **From Hex** as soon as the check finishes. The scheduler polls twice a minute and handles queued topics in turn. This is an in-app message. You can close the tab and read it later.
+- **Daily web digest** checks each eligible topic once per local day after your chosen hour (19:00 by default). Check the time zone. A late start can catch up that day. An empty successful search ends that day's check.
+
+In the first mode, if no result qualifies, [Rattle](../src/radar/rewrite.rt) can try one more phrase without a model call. For example, “latest lunar eclipse news” becomes “lunar eclipse”. For short topics Hex can append “news” or “новости”. If a specific subject word drops out of the query, the title or excerpt must still mention it. Hex keeps vehicle searches and numeric constraints intact. The database checks the new phrase against the approved one and authorizes it once. Both phrases can reach public providers.
+
+For immediate alerts, articles and news need a publication timestamp less than seven days old. Future dates and undated pages drop out. Hex also screens for explicit past dates in English and Russian. A recent publication can still contain outdated information. Drom listings get a live availability and filter check instead.
 
 Try “Думаю купить Toyota Camry” and then “В Москве до 2,5 млн от 2018 года” in the same chat. A short purchase statement can start a watch on its own. [Hex](../src/radar/vehicle.rt) can add one follow-up to a single open car search in that chat within an hour. It keeps both quotes on the map. Include the model name when continuing in another chat. A phrase you previously approved individually stays fixed.
 
 - For supported car searches, Hex translates make, model, city, price, year and mileage into [Drom filters](../runtime/computer/drom.mjs). It checks individual listings before delivery. A limited catalog covers common Russian cities and models. Unsupported filters can leave a search empty. Hex never contacts sellers.
-- For other topics, [Hex](../runtime/computer/scout.mjs) looks for relevant Bing results, checks pages from up to four distinct sites and falls back to Google News and Wikipedia if it finds no usable pages. The search provider receives the phrase, potentially including your budget and city. Sites see requests and your server's network address. On networks using synthetic DNS, the browser checks discovered hostnames via Cloudflare DNS.
+- For other topics, [Hex](../runtime/computer/scout.mjs) looks for relevant Bing results, checks pages from up to four distinct sites and falls back to Google News if it finds no usable pages. The daily digest can also include Wikipedia. The search provider receives the phrase, potentially including your budget and city. Sites see requests and your server's network address. On networks using synthetic DNS, the browser checks discovered hostnames via Cloudflare DNS.
 - The [Docker browser](../runtime/computer/scout-transport.mjs) reads public HTTPS documents in disposable contexts. It blocks redirects, private addresses, sign-ins, scripts and subresources. Pages requiring JavaScript, authentication or challenges may yield no matches.
 
-After the chosen hour Hex makes one successful check per eligible topic per local day. A late start can catch up that day. A failed request can retry after five and then fifteen minutes. An empty successful search ends that day's check. You get a private in-app notice with up to three links per topic. Open the map to inspect the quotes, query and sources. Ratings apply to the first result. Hex waits for you to read or rate a digest before replacing it and remembers up to 24 recent links per watch.
+A message contains up to three links for one topic. Open the map to inspect the quotes, original topic, successful search phrase and sources. Ratings apply to the first result. Hex waits for you to read or rate a message before checking that topic again. It remembers recent links per watch. Immediate alerts also compare article titles across your topics. Failed requests can retry after five and then fifteen minutes.
 
-Stop one topic to exclude it from automatic searches until you resume it. Stopping the whole digest restores any separate single-topic permissions. Turn off and erase Radar to withdraw both.
+Stop one topic to exclude it from automatic searches until you resume it. Stopping web alerts restores any separate single-topic permissions. Turn off and erase Radar to withdraw both.
 
 ### Teach Hex what is useful
 
@@ -343,7 +350,7 @@ For interests learned from two chats by the optional planner, Hex drops a result
 
 The [Rattle ranker](../src/radar/rank.rt) compares the candidates with your 30 most recent ratings across topics. Shared title terms outside the search phrase carry more weight than the site or topic alone. Recent votes count more. A new account starts with topic match, source quality signals and freshness. A [Rattle contract](../gate/src/radar.rt) checks permission, ranking and inclusive price and year limits on the supplied inputs. The parser and the website supply those inputs. It cannot prove the phrase captures your intent or that a story is accurate. Neither matching nor ranking makes a model call.
 
-The scheduler checks for work roughly twice a minute. Outside the daily digest it revisits unmatched topics after 15 minutes. A failed search leaves the previous check time unchanged. A two-minute database lease prevents concurrent browser requests for the same watch. Each account has up to 20 topics. Unconfirmed clues expire after seven days. Up to 256 URL fingerprints per watch prevent repeats beyond the training window.
+The scheduler checks for work roughly twice a minute. Outside account-wide web alerts it revisits unmatched topics after 15 minutes. A failed search leaves the previous check time unchanged. A two-minute database lease prevents concurrent browser requests for the same watch. Each account has up to 20 topics. Unconfirmed clues expire after seven days. Up to 256 URL fingerprints per watch prevent repeats beyond the training window.
 
 Deleting either source chat removes the linked watch and feedback. **Forget topic** does the same and mutes the topic with a fingerprint (up to 20). **Turn off and erase Radar** also removes the mute list. Database administrators and backups remain inside the trust boundary.
 

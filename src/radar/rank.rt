@@ -177,7 +177,8 @@ fn list<'a>(item: &'a Value, key: &str) -> Res<&'a [Value]> {
     }
 }
 
-pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str) -> Res<String> {
+pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
+    revised: Option<&str>) -> Res<(String, bool)> {
     let query = job.field("query")?;
     let blocked = list(job, "exclude")?;
     let profile = train(list(job, "history")?);
@@ -185,14 +186,26 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str)
     let limit = if route.is_empty() { 1 } else { 3 };
     let mut urls = Vec::new();
     let cars = route == "cars";
+    let dated = super::instant(job) && !cars;
+    let mut titles = Vec::new();
+    if dated {
+        for value in list(job, "recentTitles")?.iter().take(32) {
+            if let Value::Text(s) = value { titles.push(interest::normalize(s)); }
+        }
+    }
     let learned = matches!(job.get("learned"), Ok(Value::Scalar(s)) if s == "true");
     for (external, rows) in [(false, feed), (true, web)] {
         for row in rows.iter().take(if external { 12 } else { 100 }) {
             let Some(item) = article(row, now, external, query, route) else { continue; };
-            let headline = !external || cars || interest::related(query, &item.title);
+            if dated && ((route != "web" && item.site != "news.google.com") ||
+                !gate::radar::alert_fresh(item.date != 0, item.date > now, now.saturating_sub(item.date))) { continue; }
+            let headline = if let Some(phrase) = revised {
+                super::rewrite::relevant(query, phrase, &item.title, &item.excerpt)
+            } else { !external || cars || interest::related(query, &item.title) };
             let matched = headline || (item.site.ends_with(".wikipedia.org") && interest::related(query, &item.excerpt));
             if !matched || urls.contains(&item.url) { continue; }
             let title = interest::normalize(&item.title);
+            if dated && titles.contains(&title) { continue; }
             let novel = !blocked.iter().any(|v| matches!(v, Value::Text(s) if s.as_str() == item.url.as_str()))
                 && (cars || !profile.iter().any(|sample| sample.title == title));
             let (up, down) = preference(&profile, query, &item);
@@ -208,12 +221,18 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str)
                 (ranked[at].0 == score && ranked[at].1 >= item.date)) { at += 1; }
             if at >= limit { continue; }
             let source = if cars { "Listing" } else if headline { "Headline" } else { "Article" };
-            let mut reason = format!("{source} matched “{query}” · {}", item.evidence);
+            let matched_topic = revised.filter(|s| s.len() < query.len()).unwrap_or(query);
+            let mut reason = format!("{source} matched “{matched_topic}” · {}", item.evidence);
+            if reason.chars().count() > 225 { reason = item.evidence.clone(); }
             if up > down { reason.push_str(" · Ranked higher by your ratings on similar stories"); }
             if down > up { reason.push_str(" · Ranked lower by your ratings on similar stories"); }
             if silence > 0 && reason.chars().count() <= 240 { reason.push_str(" · Similar results went unanswered"); }
-            let fields = format!("\"title\":{},\"url\":{},\"site\":{},\"excerpt\":{}",
+            let mut fields = format!("\"title\":{},\"url\":{},\"site\":{},\"excerpt\":{}",
                 q(&item.title), q(&item.url), q(&item.site), q(&item.excerpt));
+            if dated {
+                fields.push_str(&format!(",\"publishedAt\":{}", item.date * 1000));
+                titles.push(title);
+            }
             urls.push(item.url.clone());
             ranked.insert(at, (score, item.date, fields, reason));
             if ranked.len() > limit { ranked.pop(); }
@@ -228,5 +247,8 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str)
             winner.push_str(&format!(",\"alternatives\":[{}]", others.join(",")));
         }
     }
-    Ok(format!("{{\"token\":{}{winner}}}", q(job.field("token")?)))
+    if let Some(phrase) = revised {
+        winner.push_str(&format!(",\"matchedQuery\":{}", q(phrase)));
+    }
+    Ok((format!("{{\"token\":{}{winner}}}", q(job.field("token")?)), !ranked.is_empty()))
 }

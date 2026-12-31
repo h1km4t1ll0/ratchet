@@ -58,7 +58,7 @@ BEGIN
   admin := pg_temp.radar(ns,owner_key,admin_req);
   profile := pg_temp.radar(ns,person_key,req);
   team := pg_temp.radar(ns,team_key,team_req);
-  ASSERT profile=jsonb_build_object('enabled',false,'scout',false,'hour',19,'zone','','nextRun',0,
+  ASSERT profile=jsonb_build_object('enabled',false,'scout',false,'instant',false,'hour',19,'zone','','nextRun',0,
     'revision',(profile->>'revision')::uuid,'items','[]'::jsonb);
   ASSERT pg_temp.radar(ns,person_key,'{"op":"me"}')->>'radarEnabled'='false';
   ASSERT pg_temp.add_radar(ns,person_key,add_req||jsonb_build_object(

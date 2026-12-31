@@ -972,7 +972,16 @@
   "Linked across two chats": "İki sohbetten ilişkilendirildi",
   "Remember my interests": "İlgi alanlarımı hatırla",
   "Let Hex connect related interests across chats and learn from your ratings.": "Hex farklı sohbetlerdeki konuları ilişkilendirebilir ve puanlarınızdan öğrenebilir.",
-  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. The daily web digest searches these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex en fazla 20 konu ve puanlama sayısı alır. Etkinse atlanan öneriler de sayılır. Hex her planda iki sohbetten bir yeni konu izleyebilir. Günlük web özeti açıksa bu konular internette aranır. Belleği kapatırsanız öğrenilen konular ve ilgili puanlar silinir.",
+  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. Web alerts search these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex en fazla 20 konu ve puanlama sayısı alır. Etkinse atlanan öneriler de sayılır. Hex her planda iki sohbetten bir yeni konu izleyebilir. Web bildirimleri açıksa Hex bu konuları da arar. Belleği kapatırsanız öğrenilen konular ve ilgili puanlar silinir.",
   "Interests from your chats": "Sohbetlerinizden ilgi alanları",
-  "Choose a topic to see its sources or stop following it.": "Kaynaklarını görmek veya takipten çıkmak için bir konu seçin."
+  "Choose a topic to see its sources or stop following it.": "Kaynaklarını görmek veya takipten çıkmak için bir konu seçin.",
+  "Web alerts": "Web bildirimleri",
+  "As soon as found": "Bulur bulmaz",
+  "Every 30 minutes": "30 dakikada bir",
+  "Hex checks each topic now, then every 30 minutes. Matches go straight to “From Hex”. Read or rate a match to resume checks.": "Hex her konuyu hemen, ardından 30 dakikada bir kontrol eder. Sonuçlar doğrudan “Hex’ten” sohbetine gelir. Kontrollerin sürmesi için sonucu okuyun veya değerlendirin.",
+  "Articles must be from the last 7 days. Hex checks Drom listings live.": "Yalnızca son 7 günde yayımlanan yazılar seçilir. Hex ilanları doğrudan Drom üzerinden anlık olarak kontrol eder.",
+  "If nothing qualifies, Hex may retry once with a shorter query or add “news” in English or Russian.": "Uygun sonuç çıkmazsa Hex sorguyu kısaltarak veya “news” veya “новости” ekleyerek bir kez daha deneyebilir.",
+  "Web alerts are on. Hex searches for the phrase below when you follow a topic.": "Web bildirimleri açık. Bir konuyu takip ettiğinizde Hex aşağıdaki ifadeyi arar.",
+  "Search that matched": "Sonuç veren sorgu",
+  "Published": "Yayımlanma tarihi"
 }

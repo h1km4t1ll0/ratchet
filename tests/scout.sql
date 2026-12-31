@@ -338,4 +338,162 @@ BEGIN
       FROM ratchet_private.accounts WHERE installation=ns);
   ASSERT NOT EXISTS(SELECT FROM ratchet_private.radar_items WHERE installation=ns);
 END $$;
+
+CREATE FUNCTION pg_temp.retry(ns text,job jsonb,phrase text)
+RETURNS text LANGUAGE sql AS $$
+  SELECT public.ratchet('radar-retry',ns,job->>'id',
+    jsonb_build_object('token',job->'token','query',phrase)::text)->>'value'
+$$;
+
+-- An immediate check still requires a fresh grant for the first browser
+-- visit and exactly one more authorization for a derived search phrase.
+DO $$
+DECLARE
+  ns text := 'test_' || replace(gen_random_uuid()::text,'-','');
+  ticket text := encode(public.gen_random_bytes(32),'hex');
+  add_req jsonb := '{"expected":{"tenant":"default","username":"owner"},
+    "topic":"Software","query":"Rattle compiler updates","source":"Private note","chat":"sample"}';
+  schedule jsonb := '{"action":"scout","enabled":true,"instant":true,"hour":0,"zone":"UTC"}';
+  phrase text := 'rattle compiler';
+  stamp bigint := floor(extract(epoch FROM now()-interval '1 hour')*1000)::bigint;
+  article jsonb := '{"title":"Compiler update","url":"https://news.ycombinator.com/item?id=999",
+    "site":"news.ycombinator.com","excerpt":"","reason":"New features","matchedQuery":"rattle compiler"}';
+  car jsonb := '{"title":"Camry 2018","url":"https://auto.drom.ru/moscow/toyota/camry/12345678.html",
+    "site":"auto.drom.ru","excerpt":"","reason":"New offer"}';
+  read_box text := '{"action":"read","expected":{"tenant":"default","username":"owner"}}';
+  profile jsonb; job jsonb; other jsonb; old jsonb; receipt jsonb; invalid jsonb; watch text; candidate text;
+BEGIN
+  INSERT INTO ratchet_private.accounts(installation,tenant,username,role,passhash,radar_enabled)
+    VALUES(ns,'default','owner','operator','',true);
+  INSERT INTO ratchet_private.sessions VALUES
+    (public.digest(ticket,'sha256'),ns,'default','owner',now()+interval '1 hour');
+  PERFORM public.ratchet('append',ns,'sessions/sample','{}'||chr(10));
+  ASSERT public.ratchet('radar-add',ns,ticket,(add_req||jsonb_build_object(
+    'revision',pg_temp.scout(ns,ticket)->'revision'))::text)->>'value'='added';
+  profile := pg_temp.scout(ns,ticket);
+  watch := profile#>>'{items,0,id}';
+  ASSERT profile @> '{"instant":false}';
+  schedule := schedule||jsonb_build_object('revision',profile->'revision');
+  FOR invalid IN SELECT * FROM jsonb_array_elements('[{"instant":null},{"instant":"true"},{"enabled":false}]') LOOP
+    ASSERT pg_temp.scout(ns,ticket,schedule||invalid) ? 'error';
+  END LOOP;
+  profile := pg_temp.scout(ns,ticket,schedule-'instant');
+  ASSERT profile @> '{"scout":true,"instant":false}';
+  old := pg_temp.job(ns,watch);
+  ASSERT NOT old ?| ARRAY['instant','recentTitles'];
+  ASSERT public.ratchet('radar-check',ns,watch,old->>'token')->>'value'='allowed';
+  ASSERT pg_temp.retry(ns,old,phrase)='skipped';
+  ASSERT pg_temp.send_result(ns,old,article||jsonb_build_object('publishedAt',stamp))='skipped';
+  ASSERT pg_temp.send_result(ns,old,'{}')='checked';
+  UPDATE ratchet_private.radar_items SET created_at=now()-interval '1 week' WHERE id=watch::uuid;
+  profile := pg_temp.scout(ns,ticket,schedule||jsonb_build_object('revision',profile->'revision'));
+  ASSERT profile @> '{"scout":true,"instant":true}';
+  ASSERT (profile->>'nextRun')::bigint>=floor(extract(epoch FROM statement_timestamp())*1000);
+  job := pg_temp.job(ns,watch);
+  ASSERT job @> '{"instant":true,"scout":true,"web":true,"query":"rattle compiler updates"}';
+  ASSERT NOT job ?| ARRAY['source','chat','tenant','username'];
+  ASSERT job->'recentTitles'='[]'::jsonb;
+  ASSERT pg_temp.retry(ns,job,phrase)='skipped';
+  ASSERT public.ratchet('radar-check',ns,watch,job->>'token')->>'value'='allowed';
+  ASSERT public.ratchet('radar-check',ns,watch,job->>'token')->>'value'='skipped';
+  ASSERT pg_temp.retry(ns||'_other',job,phrase)='skipped';
+  ASSERT pg_temp.retry(ns,old,phrase)='skipped';
+  ASSERT pg_temp.send_result(ns,job,article||jsonb_build_object('publishedAt',stamp))='skipped';
+  FOREACH candidate IN ARRAY ARRAY['rattle','rattle compiler updates','compiler rattle','compiler compiler',
+      'rattle  compiler','rattle compiler news','private note','rattle compiler?'] LOOP
+    ASSERT pg_temp.retry(ns,job,candidate)='skipped',candidate;
+  END LOOP;
+  UPDATE ratchet_private.accounts SET radar_muted=ARRAY[public.digest(phrase,'sha256')] WHERE installation=ns;
+  ASSERT pg_temp.retry(ns,job,phrase)='skipped';
+  UPDATE ratchet_private.accounts SET radar_muted='{}' WHERE installation=ns;
+  ASSERT pg_temp.retry(ns,job,phrase)='allowed';
+  ASSERT pg_temp.retry(ns,job,phrase)='skipped';
+  ASSERT pg_temp.retry(ns,job,'compiler updates')='skipped';
+  ASSERT pg_temp.send_result(ns,job,'{}')='skipped';
+  ASSERT pg_temp.send_result(ns,job,'{"matchedQuery":"compiler updates"}')='skipped';
+  ASSERT pg_temp.send_result(ns,job,article)='skipped';
+  FOR invalid IN SELECT * FROM jsonb_array_elements(jsonb_build_array(null,'123',0,-1,stamp+86400000,
+      stamp-604800000,stamp+0.1,999999999999999999999)) LOOP
+    ASSERT pg_temp.send_result(ns,job,article||jsonb_build_object('publishedAt',invalid))='skipped';
+  END LOOP;
+  article := article||jsonb_build_object('publishedAt',stamp);
+  other := (article-ARRAY['reason','matchedQuery'])||
+    '{"title":"Compiler roadmap","url":"https://news.ycombinator.com/item?id=998"}';
+  ASSERT pg_temp.send_result(ns,job,article||jsonb_build_object('alternatives',
+    jsonb_build_array(other-'publishedAt')))='skipped';
+  article := article||jsonb_build_object('alternatives',jsonb_build_array(other));
+  ASSERT pg_temp.send_result(ns,job,article)='found';
+  ASSERT pg_temp.retry(ns,job,phrase)='skipped';
+  profile := pg_temp.scout(ns,ticket);
+  receipt := article||'{"query":"rattle compiler updates"}';
+  ASSERT profile->'items'->0 @> receipt AND profile @> '{"nextRun":0}';
+  UPDATE ratchet_private.radar_items SET instant_attempt_at=now()-interval '31 minutes' WHERE id=watch::uuid;
+  ASSERT pg_temp.job(ns,watch) IS NULL; -- Unread.
+  profile := pg_temp.scout(ns,ticket,jsonb_build_object('action','seen','item',watch,'revision',profile->'revision'));
+  job := pg_temp.job(ns,watch);
+  ASSERT job->'exclude' ?& ARRAY[article->>'url',other->>'url'];
+  ASSERT job->'recentTitles'=jsonb_build_array(article->'title',other->'title');
+  ASSERT public.ratchet('radar-check',ns,watch,job->>'token')->>'value'='allowed';
+  ASSERT pg_temp.retry(ns,job,phrase)='allowed';
+  ASSERT pg_temp.send_result(ns,job,'{"matchedQuery":"rattle compiler"}')='checked';
+  ASSERT pg_temp.job(ns,watch) IS NULL;
+  profile := pg_temp.scout(ns,ticket);
+  ASSERT (profile->>'nextRun')::bigint>=extract(epoch FROM now()+interval '29 minutes')*1000;
+  ASSERT profile->'items'->0 @> receipt; -- A miss preserves the previous delivery.
+  profile := pg_temp.scout(ns,ticket,(schedule-'instant')||jsonb_build_object('revision',profile->'revision'));
+  ASSERT profile @> '{"scout":true,"instant":false}' AND profile->'items'->0 @> receipt;
+  ASSERT pg_temp.job(ns,watch) IS NULL; -- The earlier daily check still counts.
+  ASSERT (public.ratchet('inbox',ns,ticket,read_box)->>'value')::jsonb->'messages'->0 @> receipt;
+  profile := pg_temp.scout(ns,ticket,schedule||jsonb_build_object('revision',profile->'revision'));
+  ASSERT pg_temp.job(ns,watch) IS NULL;
+
+  -- Neither a stale worker nor stopping and resuming can reset the backoff.
+  UPDATE ratchet_private.radar_items SET instant_attempt_at=now()-interval '31 minutes' WHERE id=watch::uuid;
+  FOR n IN 1..3 LOOP
+    job := pg_temp.job(ns,watch);
+    ASSERT public.ratchet('radar-check',ns,watch,job->>'token')->>'value'='allowed';
+    IF n=1 THEN
+      ASSERT pg_temp.retry(ns,job,phrase)='allowed';
+      profile := pg_temp.scout(ns,ticket,jsonb_build_object('action','web','enabled',false,
+        'item',watch,'revision',profile->'revision'));
+      ASSERT profile @> '{"items":[{"web":false,"scout":false}]}';
+      profile := pg_temp.scout(ns,ticket,jsonb_build_object('action','resumeScout','item',watch,'revision',profile->'revision'));
+    ELSE
+      UPDATE ratchet_private.radar_items SET web_until=now()-interval '1 second' WHERE id=watch::uuid;
+    END IF;
+    ASSERT pg_temp.retry(ns,job,phrase)='skipped';
+    ASSERT pg_temp.send_result(ns,job,article)='skipped';
+    ASSERT pg_temp.job(ns,watch) IS NULL;
+    UPDATE ratchet_private.radar_items SET instant_attempt_at=now()-
+      CASE n WHEN 1 THEN interval '4 minutes' WHEN 2 THEN interval '14 minutes' ELSE interval '29 minutes' END
+      WHERE id=watch::uuid;
+    ASSERT pg_temp.job(ns,watch) IS NULL;
+    UPDATE ratchet_private.radar_items SET instant_attempt_at=instant_attempt_at-interval '2 minutes' WHERE id=watch::uuid;
+  END LOOP;
+  job := pg_temp.job(ns,watch);
+  ASSERT public.ratchet('radar-check',ns,watch,job->>'token')->>'value'='allowed';
+  ASSERT pg_temp.send_result(ns,job,(article-ARRAY['matchedQuery','alternatives'])||
+    '{"url":"https://news.ycombinator.com/item?id=997","title":"  COMPILER ROADMAP "}')='checked';
+  ASSERT jsonb_array_length((public.ratchet('inbox',ns,ticket,read_box)->>'value')::jsonb->'messages')=1;
+
+  -- Short phrases may use a fixed news suffix, never extra search terms
+  -- from another chat, a dropped number, or alternative punctuation.
+  ASSERT ratchet_private.scout_variant('rattle','rattle news');
+  ASSERT ratchet_private.scout_variant('новый компилятор','новый компилятор новости');
+  ASSERT ratchet_private.scout_variant('новый компилятор кода','компилятор кода');
+  ASSERT NOT ratchet_private.scout_variant('rattle','rattle price');
+  ASSERT NOT ratchet_private.scout_variant('rattle 2 compiler','rattle compiler');
+  ASSERT NOT ratchet_private.scout_variant('rattle!','rattle! news');
+  ASSERT NOT ratchet_private.scout_variant(repeat('a',100),repeat('a',100)||' news');
+  ASSERT public.ratchet('radar-add',ns,ticket,(add_req||jsonb_build_object(
+    'query','Toyota Camry','revision',profile->'revision'))::text)->>'value'='added';
+  watch := pg_temp.scout(ns,ticket)#>>'{items,0,id}';
+  job := pg_temp.job(ns,watch);
+  ASSERT job->>'query'='toyota camry';
+  ASSERT public.ratchet('radar-check',ns,watch,job->>'token')->>'value'='allowed';
+  ASSERT pg_temp.send_result(ns,job,car)='found';
+  ASSERT NOT (pg_temp.scout(ns,ticket)->'items'->0) ?| ARRAY['matchedQuery','publishedAt'];
+  UPDATE ratchet_private.accounts SET role='viewer' WHERE installation=ns;
+  ASSERT NOT (SELECT radar_instant FROM ratchet_private.accounts WHERE installation=ns);
+END $$;
 ROLLBACK;

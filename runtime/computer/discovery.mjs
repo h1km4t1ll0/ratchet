@@ -3,7 +3,7 @@
 // below. Chromium itself cannot resolve names or follow links found on a page.
 import { createServer } from 'node:http'
 import { navigate } from './scout-transport.mjs'
-import { scout } from './scout.mjs'
+import { publishedAt, scout, subject, timely } from './scout.mjs'
 import { pathToFileURL } from 'node:url'
 
 const news = 'news.google.com'
@@ -12,7 +12,7 @@ const invalidText = /[\p{Cc}\p{Cf}\p{Cs}]/u
 
 export function topic(body) {
   const q = body?.query
-  if (typeof q !== 'string' || Object.keys(body).length !== (body.mode === 'scout' ? 2 : 1) || q.trim() !== q ||
+  if (typeof q !== 'string' || Object.keys(body).length !== (['scout', 'instant'].includes(body.mode) ? 2 : 1) || q.trim() !== q ||
       [...q].length < 2 || [...q].length > 100 || !/\p{L}/u.test(q) ||
       !/^[\p{L}\p{M}\p{N} +#'’,.₽-]+$/u.test(q) || invalidText.test(q)) return null
   return q
@@ -23,14 +23,14 @@ function label(value, limit) {
   return invalidText.test(text) ? '' : [...text].slice(0, limit).join('')
 }
 
-export function stories(rows, now) {
+export function stories(rows, now, instant = false) {
   const results = []
   for (const row of rows) {
     const title = label(row.title, 280)
-    const created = Math.floor(Date.parse(row.date) / 1000)
+    const created = instant ? publishedAt(row.date) : Math.floor(Date.parse(row.date) / 1000)
     // Keep stale headlines from crowding recent candidates out of the
     // bounded result set. Rattle checks this window again at delivery.
-    if (!title || !(created > 0 && created <= now) || now - created >= 7 * 86400) continue
+    if (!title || !timely(created, now, instant ? [title] : [])) continue
     const id = row.id
     if (typeof id !== 'string' || !/^[\w-]{1,950}$/.test(id) || invalidText.test(id)) continue
     const url = 'https://' + news + '/rss/articles/' + id
@@ -57,7 +57,7 @@ export function articles(site, rows) {
   return hits
 }
 
-async function headlines(browser, query, russian, signal) {
+async function headlines(browser, query, russian, signal, instant) {
   const market = russian ? { hl: 'ru', gl: 'RU', ceid: 'RU:ru' } : { hl: 'en-US', gl: 'US', ceid: 'US:en' }
   const url = 'https://' + news + '/rss/search?' + new URLSearchParams({ q: query, ...market })
   const rows = await navigate(browser, url, false, signal, () => {
@@ -70,9 +70,9 @@ async function headlines(browser, query, russian, signal) {
   })
   // Prioritize titles containing words from the query before the engine
   // ranks this small candidate set against the account's private feedback.
-  const terms = query.toLowerCase().split(' ').filter(term => term.length > 1)
+  const terms = subject(query, instant).toLowerCase().split(' ').filter(term => term.length > 1)
   const overlap = row => terms.filter(term => row.title.toLowerCase().includes(term)).length
-  return stories(rows, Date.now() / 1000)
+  return stories(rows, Date.now() / 1000, instant)
     .sort((a, b) => overlap(b) - overlap(a) || b.created_at_i - a.created_at_i)
 }
 
@@ -110,11 +110,11 @@ async function reference(browser, query, russian, signal) {
   return hits
 }
 
-async function discover(browser, query, signal) {
+async function discover(browser, query, signal, instant = false) {
   const russian = /\p{Script=Cyrillic}/u.test(query)
   const results = await Promise.allSettled([
-    headlines(browser, query, russian, signal),
-    reference(browser, query, russian, signal),
+    headlines(browser, query, russian, signal, instant),
+    ...(instant ? [] : [reference(browser, query, russian, signal)]),
   ])
   if (results.every(r => r.status === 'rejected')) throw Error('Sources unavailable')
   const seen = new Set()
@@ -149,13 +149,14 @@ export function service(search, explore) {
         req.headers.cookie || req.headers.authorization || req.headers['transfer-encoding'] ||
         !(Number(req.headers['content-length']) <= 1024)) return reply(400)
     if (active) return reply(503)
-    let query, automatic
+    let query, automatic, instant
     try {
       const pieces = []
       for await (const chunk of req) pieces.push(chunk)
       const request = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(pieces)))
       query = topic(request)
-      automatic = request?.mode === 'scout'
+      instant = request?.mode === 'instant'
+      automatic = instant || request?.mode === 'scout'
     } catch { return reply(400) }
     if (!query || (automatic && !explore)) return reply(400)
     if (active) return reply(503)
@@ -164,7 +165,7 @@ export function service(search, explore) {
       const stopped = new AbortController()
       res.once('close', () => stopped.abort())
       const timeout = AbortSignal.any([stopped.signal, AbortSignal.timeout(automatic ? 36000 : 13000)])
-      const result = automatic ? await explore(query, timeout) : { hits: await search(query, timeout) }
+      const result = automatic ? await explore(query, timeout, instant) : { hits: await search(query, timeout) }
       reply(200, JSON.stringify(result))
     } catch { reply(503) }
     finally { active = false }
@@ -186,8 +187,8 @@ async function start() {
     ],
   })
   browser.on('disconnected', () => process.exit(1))
-  const search = (query, signal) => discover(browser, query, signal)
-  const explore = (query, signal) => scout(browser, query, signal, () => search(query, signal))
+  const search = (query, signal, instant) => discover(browser, query, signal, instant)
+  const explore = (query, signal, instant) => scout(browser, query, signal, () => search(query, signal, instant), instant)
   service(search, explore).listen(8093, '0.0.0.0')
 }
 

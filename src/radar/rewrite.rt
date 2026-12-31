@@ -1,0 +1,45 @@
+// Derive a second search from the approved phrase alone. Keep numbers,
+// vehicle filters, negations and phrases with special syntax intact.
+use super::{interest, vehicle};
+
+fn protected(word: &str) -> bool {
+    interest::excluded(word) || word.is_empty() || !word.chars().all(|c|
+        c.is_ascii_alphabetic() || matches!(c, 'а'..='я' | 'ё')) ||
+        matches!(word, "under" | "below" | "above" | "over" | "max" | "min" | "before" |
+            "after" | "only" | "до" | "от" | "после" | "без" | "только" | "дешевле" | "дороже")
+}
+
+fn optional(word: &str) -> bool {
+    matches!(word, "latest" | "news" | "updates" | "explained" | "guide" | "guides" |
+        "diagrams" | "tutorials" | "explainers" | "reviews" | "articles" | "reports" |
+        "новости" | "свежие" | "последние" | "обзоры" | "обзор" | "статьи" | "обновления" | "схемы")
+}
+
+pub fn alternative(query: &str) -> Option<String> {
+    let words: Vec<&str> = query.split(' ').collect();
+    if vehicle::vehicle(query) || words.iter().any(|w| protected(w)) { return None; }
+    if words.len() <= 2 {
+        if words.iter().any(|w| matches!(*w, "news" | "новости")) { return None; }
+        let suffix = if query.chars().any(|c| !c.is_ascii()) { "новости" } else { "news" };
+        let phrase = format!("{query} {suffix}");
+        if phrase.chars().count() > 100 { return None; }
+        return Some(phrase);
+    }
+    let mut core = Vec::new();
+    for word in &words {
+        if !optional(word) { core.push(*word); }
+    }
+    if core.len() == words.len() { core.pop(); }
+    if core.iter().filter(|w| w.chars().count() >= 2).count() < 2 { return None; }
+    Some(core.join(" "))
+}
+
+// A shorter search can find pages with one specific term outside the
+// headline. Require evidence for that term before notifying the owner.
+pub fn relevant(query: &str, phrase: &str, title: &str, excerpt: &str) -> bool {
+    if phrase.len() > query.len() { return interest::related(query, title); }
+    if !interest::related(phrase, title) { return false; }
+    let content = format!("{title} {excerpt}");
+    query.split_whitespace().all(|word| optional(word) || phrase.split_whitespace().any(|w| w == word)
+        || interest::related(word, &content))
+}

@@ -140,6 +140,32 @@
 .radar-actions .secondary { font-size: 13px; padding: 7px 12px; background: #34373c }
 .radar-scout[data-enabled=false] .secondary { color: #ffba94; flex-direction: row-reverse }
 .radar-actions .secondary:hover { background: #41454a }
+.radar-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 7px;
+  margin-top: 16px;
+}
+.radar-modes label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 9px 12px;
+  margin: 0;
+  border: 1px solid var(--radar-edge);
+  border-radius: 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.radar-modes label:hover { background: #2b2e33 }
+.radar-modes label:has(:checked) { border-color: #b66c43; color: var(--radar-warm); background: #362a24 }
+.radar-modes label:has(:focus-visible) { outline: 2px solid var(--hot); outline-offset: 2px }
+.radar-modes input { width: 16px; height: 16px; padding: 0; margin: 0; flex: none; accent-color: var(--hot) }
+.radar-modes:has([value=instant]:checked) ~ .radar-time,
+.radar-modes:has([value=daily]:checked) ~ .radar-fast { display: none }
+.radar-fast { font-size: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--radar-edge) }
+.radar-pick time { display: block; color: var(--dim); font-size: 12px; margin-top: 4px }
 .radar-time {
   margin: 18px 0 14px;
   padding: 15px 18px;

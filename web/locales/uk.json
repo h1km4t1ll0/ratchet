@@ -972,7 +972,16 @@
   "Linked across two chats": "За двома чатами",
   "Remember my interests": "Запам’ятовувати мої інтереси",
   "Let Hex connect related interests across chats and learn from your ratings.": "Хекс зможе поєднувати теми з різних чатів і враховувати ваші оцінки.",
-  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. The daily web digest searches these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex отримає до 20 тем і кількість оцінок, зокрема пропуски, якщо ввімкнено їх облік. За один план Хекс може додати одну нову тему з двох чатів. Якщо ввімкнено щоденну добірку, Хекс шукатиме такі теми в інтернеті. Вимкнення пам’яті видалить виявлені теми та їхні оцінки.",
+  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. Web alerts search these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex отримає до 20 тем і кількість оцінок, зокрема пропуски, якщо ввімкнено їх облік. За один план Хекс може додати одну нову тему з двох чатів. Якщо ввімкнено сповіщення з інтернету, Хекс шукатиме й за цими темами. Вимкнення пам’яті видалить виявлені теми та їхні оцінки.",
   "Interests from your chats": "Інтереси з чатів",
-  "Choose a topic to see its sources or stop following it.": "Виберіть тему, щоб переглянути вихідні повідомлення або відписатися."
+  "Choose a topic to see its sources or stop following it.": "Виберіть тему, щоб переглянути вихідні повідомлення або відписатися.",
+  "Web alerts": "Сповіщення з інтернету",
+  "As soon as found": "Щойно знайде",
+  "Every 30 minutes": "Кожні 30 хвилин",
+  "Hex checks each topic now, then every 30 minutes. Matches go straight to “From Hex”. Read or rate a match to resume checks.": "Хекс перевірить кожну тему зараз, а потім кожні 30 хвилин. Знахідки відразу з’являться в чаті «Від Хекса». Прочитайте або оцініть результат, щоб відновити пошук за темою.",
+  "Articles must be from the last 7 days. Hex checks Drom listings live.": "Хекс відбирає статті за останні 7 днів, а оголошення перевіряє безпосередньо на Drom.",
+  "If nothing qualifies, Hex may retry once with a shorter query or add “news” in English or Russian.": "Якщо нічого не підійде, Хекс може повторити пошук один раз, скоротивши запит або додавши «news» або «новости».",
+  "Web alerts are on. Hex searches for the phrase below when you follow a topic.": "Сповіщення з інтернету ввімкнено. Коли ви підпишетеся на тему, Хекс шукатиме фразу нижче.",
+  "Search that matched": "Запит, який дав результат",
+  "Published": "Опубліковано"
 }

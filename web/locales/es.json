@@ -972,7 +972,16 @@
   "Linked across two chats": "Vinculado a dos chats",
   "Remember my interests": "Recordar mis intereses",
   "Let Hex connect related interests across chats and learn from your ratings.": "Hex puede relacionar temas de varios chats y aprender de tus valoraciones.",
-  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. The daily web digest searches these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex recibe hasta 20 temas y el número de valoraciones, incluidas las omisiones si las activas. En cada plan, Hex puede seguir un tema nuevo de dos chats. El resumen web diario busca estos temas si está activo. Al desactivar la memoria, se borran los temas detectados y sus valoraciones.",
+  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. Web alerts search these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex recibe hasta 20 temas y el número de valoraciones, incluidas las omisiones si las activas. En cada plan, Hex puede seguir un tema nuevo de dos chats. Si activas las alertas web, Hex también busca estos temas. Al desactivar la memoria, se borran los temas detectados y sus valoraciones.",
   "Interests from your chats": "Intereses de tus chats",
-  "Choose a topic to see its sources or stop following it.": "Elige un tema para ver sus fuentes o dejar de seguirlo."
+  "Choose a topic to see its sources or stop following it.": "Elige un tema para ver sus fuentes o dejar de seguirlo.",
+  "Web alerts": "Alertas web",
+  "As soon as found": "En cuanto haya resultados",
+  "Every 30 minutes": "Cada 30 minutos",
+  "Hex checks each topic now, then every 30 minutes. Matches go straight to “From Hex”. Read or rate a match to resume checks.": "Hex revisa cada tema ahora y después cada 30 minutos. Envía los resultados directamente a «De Hex». Lee o valora un resultado para reanudar la búsqueda.",
+  "Articles must be from the last 7 days. Hex checks Drom listings live.": "Solo se admiten artículos de los últimos 7 días. Hex comprueba los anuncios en Drom en tiempo real.",
+  "If nothing qualifies, Hex may retry once with a shorter query or add “news” in English or Russian.": "Si nada encaja, Hex puede volver a intentarlo una vez con una consulta más corta o añadiendo «news» o «новости».",
+  "Web alerts are on. Hex searches for the phrase below when you follow a topic.": "Las alertas web están activadas. Al seguir un tema, Hex buscará la frase que aparece debajo.",
+  "Search that matched": "Búsqueda que dio resultado",
+  "Published": "Publicado"
 }

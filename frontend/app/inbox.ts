@@ -131,10 +131,10 @@ export function personalInbox(app: Workspace) {
         void write({ action: 'expose', id })
     })
   }
-  async function refresh() {
+  async function refresh(includeAgenda = true) {
     if (!owner || !enabled() || document.hidden || reading || writing ||
         (app.page === 'inbox' && !root?.querySelector('.inbox-thread'))) return
-    void agenda.refresh()
+    if (includeAgenda) void agenda.refresh()
     const token = generation, request = ++step
     const expected = { tenant: owner.tenant, username: owner.username }
     reading = true
@@ -254,6 +254,10 @@ export function personalInbox(app: Workspace) {
     } else if (app.page === 'inbox') paint()
     else void refresh()
   })
-  window.setInterval(refresh, 30000)
+  let tick = 0
+  window.setInterval(() => {
+    if (++tick % 3 === 0) void refresh()
+    else if (owner?.radarInstant && visible() && !app.modal.open) void refresh(false)
+  }, 10000)
   return { start, refresh, badge, paint, leave, end }
 }

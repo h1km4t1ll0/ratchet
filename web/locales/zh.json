@@ -972,7 +972,16 @@
   "Linked across two chats": "关联了两段对话",
   "Remember my interests": "记住我的兴趣",
   "Let Hex connect related interests across chats and learn from your ratings.": "Hex 可以关联不同对话中的话题，并根据你的评价学习。",
-  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. The daily web digest searches these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex 会收到最多 20 个话题和每个话题的评价次数。启用跳过记录后，也会包含跳过次数。每次制定计划时，Hex 可以从两段对话中新增一个关注话题。如果启用每日网络摘要，Hex 会在网上搜索这些话题。关闭记忆会删除学到的话题及其评价。",
+  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. Web alerts search these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex 会收到最多 20 个话题和每个话题的评价次数。启用跳过记录后，也会包含跳过次数。每次制定计划时，Hex 可以从两段对话中新增一个关注话题。如果开启网络提醒，Hex 也会搜索这些话题。关闭记忆会删除学到的话题及其评价。",
   "Interests from your chats": "从对话中发现的兴趣",
-  "Choose a topic to see its sources or stop following it.": "选择话题即可查看来源或取消关注。"
+  "Choose a topic to see its sources or stop following it.": "选择话题即可查看来源或取消关注。",
+  "Web alerts": "网络提醒",
+  "As soon as found": "找到后立即发送",
+  "Every 30 minutes": "每 30 分钟",
+  "Hex checks each topic now, then every 30 minutes. Matches go straight to “From Hex”. Read or rate a match to resume checks.": "Hex 会立即检查每个话题，之后每 30 分钟检查一次。结果会直接发到「来自 Hex」。阅读或评价结果后，Hex 会继续搜索。",
+  "Articles must be from the last 7 days. Hex checks Drom listings live.": "文章须在最近 7 天内发布。Hex 会在 Drom 上实时核实车源。",
+  "If nothing qualifies, Hex may retry once with a shorter query or add “news” in English or Russian.": "如果没有合适的结果，Hex 可以缩短搜索词或加上“news”或“новости”，再试一次。",
+  "Web alerts are on. Hex searches for the phrase below when you follow a topic.": "网络提醒已开启。关注话题后，Hex 会搜索下方的词语。",
+  "Search that matched": "找到结果的搜索词",
+  "Published": "发布日期"
 }

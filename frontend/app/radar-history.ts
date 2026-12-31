@@ -2,7 +2,7 @@ import { icon } from '../art.js'
 import { h } from '../controls.js'
 import { tr } from '../i18n.js'
 import type { Radar, RadarHistory, RadarSuggestion, User } from '../types.js'
-import { button } from './scout.js'
+import { button, retryNote } from './scout.js'
 import type { Workspace } from './workspace.js'
 
 // Event IDs and cursors can exceed the exact integer range of Number.
@@ -56,7 +56,8 @@ export function reviewHistory(app: Workspace, owner: User, root: HTMLElement, ac
       </div>
       <p>${h(tr('Only follow your own interests. Older messages may be from someone else in this workspace.'))}</p>
       ${profile.scout ? `<p class="radar-sharing">${icon('globe', 16)}
-        ${h(tr('Daily web digest is on. When you follow a topic, the browser uses the search phrase shown below.'))}
+        ${profile.instant ? h(tr('Web alerts are on. Hex searches for the phrase below when you follow a topic.')) + ' ' + h(retryNote()) :
+          h(tr('Daily web digest is on. When you follow a topic, the browser uses the search phrase shown below.'))}
       </p>` : ''}
       ${Array.from(rows.values(), row => card(row, !!followed(profile, row), titles.get(row.chat))).join('')}
       ${loading ? `<p role="status">${h(tr('Loading…'))}</p>` :

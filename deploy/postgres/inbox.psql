@@ -14,6 +14,9 @@ CREATE TABLE IF NOT EXISTS ratchet_private.inbox_messages (
   UNIQUE(item,url)
 );
 REVOKE ALL ON ratchet_private.inbox_messages FROM PUBLIC;
+ALTER TABLE ratchet_private.inbox_messages
+  ADD COLUMN IF NOT EXISTS matched_query text,
+  ADD COLUMN IF NOT EXISTS published_at bigint;
 -- A later conversation can change the active search. Keep the phrase
 -- behind each explicit training example intact.
 ALTER TABLE ratchet_private.radar_votes ADD COLUMN IF NOT EXISTS search_phrase text;
@@ -24,10 +27,10 @@ CREATE OR REPLACE FUNCTION ratchet_private.inbox_deliver(watch ratchet_private.r
 RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
 BEGIN
   INSERT INTO inbox_messages(item,created_at,topic,query,source,chat,first_source,first_chat,
-      title,url,site,excerpt,reason,alternatives,bundle,seen)
+      title,url,site,excerpt,reason,alternatives,bundle,seen,matched_query,published_at)
     VALUES(watch.id,coalesce(watch.checked_at,watch.created_at),watch.topic,watch.query,watch.source,watch.chat,
       watch.first_source,watch.first_chat,watch.title,watch.url,watch.site,watch.excerpt,watch.reason,
-      watch.alternatives,watch.bundle,watch.seen)
+      watch.alternatives,watch.bundle,watch.seen,watch.matched_query,watch.published_at)
     ON CONFLICT(item,url) DO NOTHING;
   IF NOT FOUND THEN RETURN; END IF;
   -- Keep all currently displayed results (at most twenty watches) even
@@ -73,6 +76,21 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS 
 $$;
 REVOKE ALL ON FUNCTION ratchet_private.inbox_signals(text,text,text,timestamptz) FROM PUBLIC;
 
+-- Deliver the same bounded history to the ranker and recheck under the
+-- account lock in case another watch has just found a different URL.
+CREATE OR REPLACE FUNCTION ratchet_private.inbox_titles(ns text,team text,person text)
+RETURNS text[] LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $$
+  SELECT ARRAY(
+    SELECT t.title FROM radar_items i JOIN inbox_messages m ON m.item=i.id
+      CROSS JOIN LATERAL (
+        SELECT m.title,0 AS n UNION ALL
+        SELECT l->>'title',n FROM jsonb_array_elements(m.alternatives) WITH ORDINALITY AS links(l,n)
+      ) t
+      WHERE i.installation=ns AND i.tenant=team AND i.username=person
+      ORDER BY m.created_at DESC,m.id DESC,t.n LIMIT 32)
+$$;
+REVOKE ALL ON FUNCTION ratchet_private.inbox_titles(text,text,text) FROM PUBLIC;
+
 -- A fully elapsed impression may release a watch for its next scheduled
 -- check. Recheck under the same account lock as consent and feedback.
 CREATE OR REPLACE FUNCTION ratchet_private.inbox_release(ns text,at_time timestamptz)
@@ -89,7 +107,7 @@ BEGIN
     -- Single-topic searches require an empty result slot. Retain the
     -- suggestion in the private chat, including the option to rate it.
     UPDATE radar_items i SET token=gen_random_uuid(),seen=true,title=NULL,url=NULL,
-      reason=NULL,site='',excerpt='',bundle=false,alternatives='[]'
+      reason=NULL,site='',excerpt='',matched_query=NULL,published_at=NULL,bundle=false,alternatives='[]'
     FROM inbox_messages m
       WHERE i.installation=ns AND i.tenant=owner.tenant AND i.username=owner.username AND NOT i.seen
         AND i.id=m.item AND i.url=m.url AND inbox_ignored(m,at_time) AND NOT scouting(owner,i);
@@ -120,7 +138,7 @@ BEGIN
   UPDATE radar_items SET rated_urls=array_prepend(public.digest(target,'sha256'),rated_urls[1:255])
     WHERE id=watch.id;
   UPDATE radar_items SET checked_at=NULL,web_until=NULL,seen=true,title=NULL,url=NULL,reason=NULL,site='',excerpt='',
-      bundle=false,alternatives='[]',token=gen_random_uuid()
+      matched_query=NULL,published_at=NULL,bundle=false,alternatives='[]',token=gen_random_uuid()
     WHERE id=watch.id AND url=target;
   RETURN true;
 END $$;
@@ -137,6 +155,7 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $
       'ignored',owner.inbox_passive AND inbox_ignored(m,statement_timestamp()),
       'replies',coalesce((SELECT jsonb_agg(entry-ARRAY['nonce','vote','query'] ORDER BY n)
           FROM jsonb_array_elements(m.replies) WITH ORDINALITY AS replies(entry,n)),'[]'::jsonb))
+      || jsonb_strip_nulls(jsonb_build_object('matchedQuery',m.matched_query,'publishedAt',m.published_at))
       || CASE WHEN i.learned_first IS NOT NULL THEN '{"learned":true}'::jsonb ELSE '{}'::jsonb END
       || CASE WHEN m.first_chat IS NULL THEN '{}'::jsonb ELSE
         jsonb_build_object('firstChat',m.first_chat,'firstSource',m.first_source) END
@@ -249,6 +268,7 @@ BEGIN
       IF phrase IS NOT NULL THEN
         UPDATE radar_items SET query=phrase,topic=phrase,token=gen_random_uuid(),seen=true,
             title=NULL,url=NULL,site='',reason=NULL,excerpt='',bundle=false,alternatives='[]',
+            matched_query=NULL,published_at=NULL,instant_attempt_at=NULL,instant_attempts=0,
             checked_at=NULL,web_until=NULL,scout_attempt_at=NULL,scout_checked_at=NULL,scout_attempts=0
           WHERE id=watch.id;
       ELSE

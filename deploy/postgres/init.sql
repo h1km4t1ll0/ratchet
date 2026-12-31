@@ -313,7 +313,7 @@ BEGIN
   WHEN 'inbox' THEN result := ratchet_private.inbox(ns,k,v::jsonb);
   WHEN 'mail' THEN result := ratchet_private.mail(ns,k,v::jsonb);
   WHEN 'radar-history' THEN result := ratchet_private.radar_history(ns,k,v::jsonb);
-  WHEN 'radar-add','radar-hint','radar-due','radar-check','radar-finish' THEN result := ratchet_private.radar_worker(op,ns,k,v);
+  WHEN 'radar-add','radar-hint','radar-due','radar-check','radar-retry','radar-finish' THEN result := ratchet_private.radar_worker(op,ns,k,v);
   WHEN 'task-publish' THEN result := ratchet_private.task_publish(ns,k,v);
   WHEN 'task-finish' THEN result := ratchet_private.task_publish(ns,k,v,true);
   WHEN 'task-route' THEN

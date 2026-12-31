@@ -8,7 +8,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 
 const send = (base, body, headers = {}) => fetch(base + '/search', {
   method: 'POST', headers: { 'Content-Type': 'application/json', ...headers },
-  body: JSON.stringify(body), signal: AbortSignal.timeout(body?.mode === 'scout' ? 41000 : 21000),
+  body: JSON.stringify(body), signal: AbortSignal.timeout(body?.mode ? 41000 : 21000),
 })
 
 async function offline() {
@@ -20,6 +20,8 @@ async function offline() {
     assert.equal(topic({ query: value }), null)
 
   assert.equal(topic({ query: 'машину до 2,5 млн ₽', mode: 'scout' }), 'машину до 2,5 млн ₽')
+  assert.equal(topic({ query: 'solar eclipse', mode: 'instant' }), 'solar eclipse')
+  assert.equal(topic({ query: 'solar eclipse', mode: 'instant', chat: 'other' }), null)
   const item = { title: 'Topic', id: 'Story_9-4', date: new Date(50000).toUTCString(),
     link: 'https://news.google.com/rss/articles/Story_9-4', publisher: 'Original' }
   const fresh = stories([item, { ...item, link: item.link + '?oc=5' }], 51)
@@ -39,6 +41,14 @@ async function offline() {
     assert.deepEqual(articles('ru.wikipedia.org', [{ ...wiki, ...patch }]), [])
   assert.equal(articles('ru.wikipedia.org', [{ ...wiki, title: 'Кульминация (астрономия)' }]).length, 1)
   assert.deepEqual(stories([item], 50 + 7 * 86400), [])
+  const second = Date.parse('2027-01-19T13:00:00Z') / 1000
+  const dated = { ...item, date: new Date(second * 1000).toUTCString() }
+  assert.equal(stories([dated], second, true).length, 1)
+  assert.deepEqual(stories([dated], second - 1, true), [])
+  assert.deepEqual(stories([dated], second + 7 * 86400, true), [])
+  assert.deepEqual(stories([{ ...dated, title: 'Viewing advice for August 2026' }], second, true), [])
+  assert.deepEqual(stories([{ ...dated, date: 'January 18, 2027' }], second, true), [])
+  assert.equal(stories([{ ...dated, date: 'Sun, 17 Jan 2027 12:00:00 GMT' }], second, true).length, 1)
   const [article] = articles('en.wikipedia.org', [wiki])
   assert.equal(article.url, 'https://en.wikipedia.org/?curid=15')
   assert.equal([...article.excerpt].length, 320)
@@ -62,7 +72,8 @@ async function offline() {
     assert.equal((await fetch(base + '/health')).status, 200)
     assert.equal((await fetch(base + '/search?query=tulips')).status, 404)
     for (const body of [null, [], { ...arg, id: 'owner' }, { ...arg, url: 'https://localhost' },
-      { ...arg, mode: 'scout' }, { ...arg, mode: 'manual' }, { ...arg, mode: 'scout', url: 'https://localhost' },
+      { ...arg, mode: 'scout' }, { ...arg, mode: 'instant' }, { ...arg, mode: 'manual' },
+      { ...arg, mode: 'scout', url: 'https://localhost' },
       { query: 'tulips'.repeat(500) }]) assert.equal((await send(base, body)).status, 400)
     for (const header of [{ Cookie: 'sample=123' }, { Origin: 'https://localhost' }, { Authorization: 'test' }])
       assert.equal((await send(base, arg, header)).status, 400)
@@ -79,6 +90,21 @@ async function offline() {
     assert.deepEqual(await (await send(base, arg)).json(), { hits: [article] })
     assert.deepEqual(started, ['slow', 'unavailable', 'tulips'])
   } finally { complete?.(); server.close() }
+  const calls = []
+  const alerts = service(() => assert.fail('Unexpected reference request'), async (query, signal, instant) => {
+    signal.throwIfAborted()
+    calls.push({ query, instant })
+    return { route: 'web', hits: [] }
+  })
+  await new Promise(resolve => alerts.listen(0, '127.0.0.1', resolve))
+  try {
+    const base = 'http://127.0.0.1:' + alerts.address().port
+    for (const mode of ['instant', 'scout']) {
+      const response = await send(base, { mode, query: 'solar eclipse' })
+      assert.deepEqual(await response.json(), { route: 'web', hits: [] })
+    }
+    assert.deepEqual(calls, [{ query: 'solar eclipse', instant: true }, { query: 'solar eclipse', instant: false }])
+  } finally { alerts.close() }
   console.log('PASS  Radar browser limits, link validation, failure and single-flight handling')
 }
 
@@ -129,6 +155,17 @@ async function live() {
   assert.ok(['reference', 'web'].includes(results.route) && results.hits.length)
   for (const row of results.hits) assert.equal(new URL(row.url).hostname, row.site)
   console.log('PASS  Public search', results.route, results.hits.map(item => item.site).join(', '))
+  const alert = await send(base, { mode: 'instant', query: 'artificial intelligence news' })
+  assert.equal(alert.status, 200)
+  const batch = await alert.json()
+  assert.ok(['reference', 'web'].includes(batch.route))
+  assert.ok(batch.hits.some(hit => /artificial intelligence/i.test(hit.title)))
+  const now = Math.floor(Date.now() / 1000)
+  for (const row of batch.hits) {
+    assert.ok(Number.isSafeInteger(row.created_at_i) && row.created_at_i <= now && now - row.created_at_i < 7 * 86400)
+    if (batch.route === 'reference') assert.equal(row.site, 'news.google.com')
+  }
+  console.log('PASS  Instant alerts', batch.route, batch.hits.length, 'dated results')
 }
 
 function docker(bundle) {

@@ -69,6 +69,7 @@ ALTER TABLE ratchet_private.accounts
   ADD COLUMN IF NOT EXISTS inbox_revision uuid NOT NULL DEFAULT gen_random_uuid(),
   ADD COLUMN IF NOT EXISTS radar_revision uuid NOT NULL DEFAULT gen_random_uuid(),
   ADD COLUMN IF NOT EXISTS radar_scout boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS radar_instant boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS radar_hour smallint NOT NULL DEFAULT 19 CHECK (radar_hour BETWEEN 0 AND 23),
   ADD COLUMN IF NOT EXISTS radar_zone text NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS radar_muted bytea[] NOT NULL DEFAULT '{}';
@@ -115,6 +116,11 @@ ALTER TABLE ratchet_private.radar_items
   ADD COLUMN IF NOT EXISTS scout_checked_at timestamptz,
   ADD COLUMN IF NOT EXISTS scout_attempt_at timestamptz,
   ADD COLUMN IF NOT EXISTS scout_attempts smallint NOT NULL DEFAULT 0 CHECK (scout_attempts BETWEEN 0 AND 3),
+  ADD COLUMN IF NOT EXISTS instant_attempt_at timestamptz,
+  ADD COLUMN IF NOT EXISTS instant_attempts smallint NOT NULL DEFAULT 0 CHECK (instant_attempts BETWEEN 0 AND 3),
+  ADD COLUMN IF NOT EXISTS retry_query text,
+  ADD COLUMN IF NOT EXISTS matched_query text,
+  ADD COLUMN IF NOT EXISTS published_at bigint,
   ADD COLUMN IF NOT EXISTS bundle boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS alternatives jsonb NOT NULL DEFAULT '[]',
   ADD COLUMN IF NOT EXISTS recent_links text[] NOT NULL DEFAULT '{}';
@@ -165,6 +171,7 @@ BEGIN
   NEW.inbox_revision := gen_random_uuid();
   NEW.radar_enabled := false;
   NEW.radar_scout := false;
+  NEW.radar_instant := false;
   NEW.radar_hour := 19;
   NEW.radar_zone := '';
   NEW.radar_revision := gen_random_uuid();
@@ -354,7 +361,8 @@ BEGIN
         UPDATE radar_items SET first_source=source,first_chat=chat,first_created_at=created_at,
             chat=data->>'chat',topic=data->>'topic',query=phrase,source=data->>'source',created_at=clock_timestamp(),
             checked_at=NULL,fingerprint=NULL,token=gen_random_uuid(),
-            scout_checked_at=NULL,scout_attempt_at=NULL,scout_attempts=0
+            scout_checked_at=NULL,scout_attempt_at=NULL,scout_attempts=0,
+            instant_attempt_at=NULL,instant_attempts=0
           WHERE installation=ns AND tenant=holder.tenant AND username=holder.username
             AND id::text=refine_id AND first_chat IS NULL
             AND starts_with(phrase,query||' ') AND NOT fixed_query AND NOT web AND web_until IS NULL
@@ -385,15 +393,19 @@ BEGIN
       holder.radar_enabled := false;
       holder.radar_muted := '{}';
       holder.radar_scout := false;
+      holder.radar_instant := false;
       holder.radar_hour := 19;
       holder.radar_zone := '';
-    ELSIF holder.radar_enabled AND data-ARRAY['enabled','hour','zone']='{"op":"radar","action":"scout"}'::jsonb
+    ELSIF holder.radar_enabled AND data-ARRAY['enabled','hour','zone','instant']='{"op":"radar","action":"scout"}'::jsonb
+        AND (NOT data ? 'instant' OR (jsonb_typeof(data->'instant')='boolean'
+          AND (data->>'instant'='false' OR data->>'enabled'='true')))
         AND jsonb_typeof(data->'enabled')='boolean' AND jsonb_typeof(data->'hour')='number'
         AND data->>'hour' ~ '^([0-9]|1[0-9]|2[0-3])$' AND radar_label(data->'zone',80)
         AND data->>'zone' ~ '^(UTC|GMT|[A-Za-z]+(/[A-Za-z0-9_+-]+)+)$'
         AND data->>'zone' !~ '^(posix|right)/'
         AND EXISTS(SELECT FROM pg_timezone_names WHERE name=data->>'zone') THEN
       holder.radar_scout := (data->>'enabled')::boolean;
+      holder.radar_instant := coalesce((data->>'instant')::boolean,false);
       holder.radar_hour := (data->>'hour')::int;
       holder.radar_zone := data->>'zone';
       -- Invalidate every outstanding job, including local and fixed-web
@@ -443,7 +455,7 @@ BEGIN
     END IF;
     holder.radar_revision := gen_random_uuid();
     UPDATE accounts SET radar_enabled=holder.radar_enabled,radar_revision=holder.radar_revision,
-        radar_muted=holder.radar_muted,radar_scout=holder.radar_scout,
+        radar_muted=holder.radar_muted,radar_scout=holder.radar_scout,radar_instant=holder.radar_instant,
         inbox_passive=holder.inbox_passive,inbox_revision=holder.inbox_revision,
         radar_hour=holder.radar_hour,radar_zone=holder.radar_zone
       WHERE installation=ns AND tenant=holder.tenant AND username=holder.username;
@@ -460,6 +472,7 @@ BEGIN
       'checked',coalesce(floor(extract(epoch FROM checked_at)*1000)::bigint,0),
       'status',CASE WHEN fingerprint IS NOT NULL THEN 'noticed' WHEN url IS NULL THEN 'watching' ELSE 'found' END,
       'title',coalesce(title,''),'url',coalesce(url,''),'reason',coalesce(reason,''),'seen',seen)
+      || jsonb_strip_nulls(jsonb_build_object('matchedQuery',matched_query,'publishedAt',published_at))
       || CASE WHEN learned_first IS NOT NULL THEN '{"learned":true}'::jsonb ELSE '{}'::jsonb END
       || CASE WHEN first_chat IS NULL THEN '{}'::jsonb ELSE jsonb_build_object(
         'firstSource',first_source,'firstChat',first_chat,
@@ -472,7 +485,7 @@ BEGIN
         AND holder.radar_enabled
     ) watches;
   RETURN jsonb_build_object('enabled',holder.radar_enabled,'revision',holder.radar_revision,
-    'scout',holder.radar_scout,'hour',holder.radar_hour,'zone',holder.radar_zone,
+    'scout',holder.radar_scout,'instant',holder.radar_instant,'hour',holder.radar_hour,'zone',holder.radar_zone,
     'nextRun',coalesce(next_run,0),'items',coalesce(items,'[]'::jsonb))::text;
 END $$;
 REVOKE ALL ON FUNCTION ratchet_private.radar_access(text,text,jsonb,boolean) FROM PUBLIC;

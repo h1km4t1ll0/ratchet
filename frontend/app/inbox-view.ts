@@ -2,17 +2,17 @@ import { icon } from '../art.js'
 import { date, h } from '../controls.js'
 import { tr } from '../i18n.js'
 import type { Inbox, InboxMessage, RadarItem, RadarLink } from '../types.js'
-import { alternatives, listing, publication } from './scout.js'
+import { alternatives, listing, matched, publication, validMatch, validPublished } from './scout.js'
 
 const uuid = (s: string) => typeof s === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(s)
 const time = (n: number) => Number.isSafeInteger(n) && n >= 0 && n <= 8640000000000000
-const link = (row: RadarLink) => row && [row.title, row.url, row.site, row.excerpt].every(s => typeof s === 'string')
+const link = (row: RadarLink) => row && validPublished(row.publishedAt) && [row.title, row.url, row.site, row.excerpt].every(s => typeof s === 'string')
 const chat = (s: string) => typeof s === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(s)
 
 export function validInbox(data: Inbox) {
   return data && uuid(data.revision) && typeof data.passive === 'boolean' &&
     Array.isArray(data.messages) && data.messages.length <= 50 &&
-    data.messages.every(m => m && uuid(m.id) && uuid(m.item) && time(m.created) && link(m) && chat(m.chat) &&
+    data.messages.every(m => m && uuid(m.id) && uuid(m.item) && time(m.created) && link(m) && chat(m.chat) && validMatch(m.matchedQuery) &&
       (m.learned === undefined || m.learned === false || m.learned === true && !!m.firstSource && m.firstChat !== m.chat) &&
       [m.topic, m.source, m.query, m.reason].every(s => typeof s === 'string') &&
       (m.firstSource === undefined && m.firstChat === undefined ||
@@ -88,7 +88,7 @@ export function delivery(m: InboxMessage) {
     <details>
       <summary>${h(tr('Why this matched'))}${m.learned ? ' · ' + h(tr('Linked across two chats')) : ''}</summary>
       ${m.reason ? `<p dir="auto">${h(m.reason)}</p>` : ''}
-      <p>${icon('search', 15)} <bdi>${h(m.query)}</bdi></p>
+      <p>${icon('search', 15)} <bdi>${h(m.query)}</bdi></p>${matched(item)}
       ${m.context?.length ? `<p>${h(tr('Interests'))} · ${m.context.map(t => `<bdi>${h(t)}</bdi>`).join(' · ')}</p>` : ''}
       ${m.firstSource && m.firstChat ? evidence(m.firstSource, m.firstChat) : ''}
       ${evidence(m.source, m.chat)}

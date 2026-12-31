@@ -9,6 +9,56 @@ const label = (value, limit) => {
 }
 const terms = text => text.toLowerCase().match(/[\p{L}\d]+/gu) || []
 
+// A retry can add a search hint without making it part of the subject.
+export function subject(query, instant) {
+  return instant ? query.replace(/ (?:news|новости)$/iu, '') : query
+}
+
+const week = 7 * 86400
+const monthNames = new Map([
+  'january jan январь января янв', 'february feb февраль февраля фев', 'march mar март марта мар',
+  'april apr апрель апреля апр', 'may май мая', 'june jun июнь июня июн', 'july jul июль июля июл',
+  'august aug август августа авг', 'september sept sep сентябрь сентября сен сент',
+  'october oct октябрь октября окт', 'november nov ноябрь ноября ноя', 'december dec декабрь декабря дек',
+].flatMap((list, i) => list.split(' ').map(name => [name, i + 1])))
+
+// Require an actual publication time and offset. A date without a zone,
+// an update time or a successful visit does not establish recency.
+export function publishedAt(raw) {
+  if (typeof raw !== 'string' || raw.length > 80) return 0
+  const iso = /^(\d{4})-(\d\d)-(\d\d)[T ](?:[01]\d|2[0-3]):\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)$/i.exec(raw)
+  const rss = /^(?:[a-z]{3}, )?(\d{1,2}) ([a-z]{3}) (\d{4}) (?:[01]\d|2[0-3]):\d\d:\d\d (?:GMT|UTC|[+-]\d{4})$/i.exec(raw)
+  if (!iso && !rss) return 0
+  const [year, month, day] = iso ? iso.slice(1).map(Number) : [+rss[3], monthNames.get(rss[2].toLowerCase()), +rss[1]]
+  const date = Math.floor(Date.parse(raw) / 1000)
+  // Date.parse can roll 31 February into March.
+  if (!(date > 0) || !month || month > 12 || !day || new Date(Date.UTC(year, month - 1, day)).getUTCDate() !== day) return 0
+  return date
+}
+
+// A newly published page can advertise an expired event. Check explicit
+// date cues independently of its publication date, using UTC day boundaries.
+function elapsed(text, now) {
+  const past = (year, month, day) => Date.UTC(+year, +month - 1, +day + 1) <= now * 1000
+  for (const [, y, m, d] of text.matchAll(/\b(20\d\d)-(\d\d)-(\d\d)\b/g)) {
+    if (past(y, m, d)) return true
+  }
+  for (const [, d, m, y] of text.matchAll(/\b(\d{1,2})\.(\d{1,2})\.(20\d\d)\b/g)) {
+    if (past(y, m, d)) return true
+  }
+  const named = /(?:^|[^\p{L}\d])(?:(\d{1,2})(?:st|nd|rd|th)?\s+)?(\p{L}{3,10})\.?(?:\s+(\d{1,2})(?:st|nd|rd|th)?)?,?\s+(20\d\d)\b/gu
+  for (const [, before, name, after, y] of text.toLowerCase().matchAll(named)) {
+    const m = monthNames.get(name)
+    if (m && past(y, m, before || after || new Date(Date.UTC(+y, m, 0)).getUTCDate())) return true
+  }
+  return false
+}
+
+export function timely(created, now, texts = []) {
+  return Number.isSafeInteger(created) && created > 0 && created <= now && now - created < week &&
+    texts.every(text => typeof text === 'string' && !elapsed(text, now))
+}
+
 function matches(query, value) {
   const required = terms(query).filter(t => t.length > 1)
   const found = new Set(terms(value))
@@ -59,10 +109,10 @@ function extract() {
   const description = document.querySelector('meta[name=description],meta[property="og:description"]')?.content || ''
   const published = document.querySelector('meta[property="article:published_time"]')?.content ||
     document.querySelector('meta[itemprop=datePublished]')?.content ||
-    root.querySelector('time[itemprop=datePublished],time[pubdate]')?.getAttribute('datetime') ||
-    article?.querySelector('time[datetime]')?.getAttribute('datetime') || ''
+    root.querySelector('time[itemprop=datePublished],time[pubdate]')?.getAttribute('datetime') || ''
   return {
     headline: heading?.innerText || '', title: document.title, description, paragraphs, published,
+    otherTime: article?.querySelector('time[datetime]')?.getAttribute('datetime') || '',
     directory: !article && articles.length > 1,
     sponsored: !!heading?.closest('[data-sponsored=true],.sponsored,.advertorial'),
   }
@@ -76,7 +126,7 @@ function summary(query, row) {
   return candidates.find(text => matches(query, text)) || candidates[0]
 }
 
-export function preview(query, url, row, now) {
+export function preview(query, url, row, now, instant = false) {
   const page = publicPage(url)
   if (!page || !direct(page) || !row || row.directory || row.sponsored) return null
   const headings = [label(row.headline, 200), label(row.title, 220)]
@@ -84,15 +134,19 @@ export function preview(query, url, row, now) {
   const excerpt = summary(query, row)
   if (!title || !excerpt || headings.some(promotion) ||
       /captcha|access denied|robot check|just a moment|sign in|введите код|доступ ограничен|403 forbidden/i.test(headings.join(' '))) return null
-  const date = Math.floor(Date.parse(row.published) / 1000)
-  if (row.published && (!(date > 0) || date > now || now - date > 365 * 86400)) return null
+  const dateText = row.published || row.otherTime
+  const date = instant ? publishedAt(row.published) : Math.floor(Date.parse(dateText) / 1000)
+  if (instant) {
+    if (!timely(date, now, [...headings, excerpt, ...(row.paragraphs || [])])) return null
+  } else if (dateText && (!(date > 0) || date > now || now - date > 365 * 86400)) return null
   return { title, excerpt, site: page.hostname,
     url: page.href, created_at_i: date > 0 ? date : 0 }
 }
 
-export async function research(query, read, signal) {
+export async function research(phrase, read, signal, instant = false) {
   signal.throwIfAborted()
-  const url = 'https://www.bing.com/search?' + new URLSearchParams({ q: query })
+  const url = 'https://www.bing.com/search?' + new URLSearchParams({ q: phrase })
+  const query = subject(phrase, instant)
   const results = await read(url, () => [...document.querySelectorAll('#b_results li.b_algo h2 a[href]')]
     .slice(0, 12).map(a => ({ href: a.href, text: a.textContent.slice(0, 350) })), signal)
   const sites = new Map()
@@ -115,7 +169,7 @@ export async function research(query, read, signal) {
     const attempts = await Promise.allSettled(candidates.slice(i, i + 2).map(async ({ target }) => {
       const timeout = AbortSignal.any([signal, AbortSignal.timeout(6000)])
       const row = await read(target.href, extract, timeout)
-      return preview(query, target.href, row, Math.floor(Date.now() / 1000))
+      return preview(query, target.href, row, Math.floor(Date.now() / 1000), instant)
     }))
     signal.throwIfAborted()
     for (const result of attempts) {
@@ -133,18 +187,22 @@ export async function research(query, read, signal) {
   }).slice(0, 3)
 }
 
-export async function plan(query, read, signal, fallback) {
+export async function plan(query, read, signal, fallback, instant = false) {
   signal.throwIfAborted()
   const listings = await cars(query, read, signal)
   signal.throwIfAborted()
   if (listings !== null) return { route: 'cars', hits: listings }
-  const pages = await research(query, read, signal).catch(() => [])
+  const pages = await research(query, read, signal, instant).catch(() => [])
   signal.throwIfAborted()
   if (pages.length) return { route: 'web', hits: pages }
-  // No usable pages. Reuse the two reviewed sources as a fallback.
-  return { route: 'reference', hits: await fallback() }
+  // Instant alerts only accept dated news as a fallback.
+  const hits = await fallback()
+  signal.throwIfAborted()
+  const now = Math.floor(Date.now() / 1000)
+  return { route: 'reference', hits: instant ? hits.filter(row =>
+    row.site === 'news.google.com' && timely(row.created_at_i, now, [row.title])) : hits }
 }
 
-export async function scout(browser, query, signal, fallback) {
-  return plan(query, (url, read, timer) => visit(browser, url, read, timer), signal, fallback)
+export async function scout(browser, query, signal, fallback, instant = false) {
+  return plan(query, (url, read, timer) => visit(browser, url, read, timer), signal, fallback, instant)
 }

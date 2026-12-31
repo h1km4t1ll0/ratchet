@@ -6,6 +6,7 @@ export interface User {
   tenant: string
   authenticated: true
   radarEnabled?: boolean
+  radarInstant?: boolean
   inboxAvailable?: boolean
   agendaAvailable?: boolean
 }
@@ -32,6 +33,7 @@ export interface Agenda {
   entries: AgendaEntry[]
 }
 export interface InboxMessage extends RadarLink {
+  matchedQuery?: string
   learned?: boolean
   context?: string[]
   id: string
@@ -67,12 +69,15 @@ export interface MailResult {
   messages: Array<{id: string, title: string, sender: string, date: string}>
 }
 export interface RadarLink {
+  publishedAt?: number
   title: string
   url: string
   site: string
   excerpt: string
 }
 export interface RadarItem {
+  publishedAt?: number
+  matchedQuery?: string
   learned?: boolean
   id: string
   topic: string
@@ -111,6 +116,7 @@ export interface RadarHistory {
   cursor: string
 }
 export interface Radar {
+  instant?: boolean
   enabled: boolean
   webAvailable?: boolean
   historyAvailable?: boolean

@@ -78,6 +78,7 @@ export function personalAgenda(app: Workspace, badge: () => void, mail: (button:
       const profile = await app.api('radar', { action: 'read', expected: expected() })
       if (!active() || !data) return
       if (!validRadar(profile)) throw Error()
+      owner.radarInstant = profile.instant === true
       panel.innerHTML = view.interests(data, profile)
     } catch {
       if (active()) panel.innerHTML = `<span role="alert">${h(tr('Could not refresh Radar. Try again.'))}</span>

@@ -6,7 +6,8 @@ import type { Radar, RadarItem, RadarSuggestion, User } from '../types.js'
 import type { Workspace } from './workspace.js'
 import { followed, reviewHistory } from './radar-history.js'
 import {
-  alternatives, button, changeHour, consent, digest, listing, nextCheck, publication, schedule, validScout, type ScoutAction,
+  alternatives, button, changeHour, consent, digest, listing, matched, modeTitle, nextCheck,
+  publication, schedule, validScout, type ScoutAction,
 } from './scout.js'
 
 type Request =
@@ -77,14 +78,14 @@ function watch(item: RadarItem, profile: Radar, admin: boolean) {
   </div>`
   const resume = available && profile.scout && !item.scout && canSearch(item)
   const next = item.scout && nextCheck(item.nextRun, profile.zone)
-  const title = item.scout ? tr('Daily web digest') : item.web ? tr('Hacker News and web search') : tr('Search Hacker News for')
+  const title = item.scout ? modeTitle(profile) : item.web ? tr('Hacker News and web search') : tr('Search Hacker News for')
   return `<div class="radar-node radar-watch">
     <div class="radar-lookup">
       <b>${icon(item.web ? 'globe' : 'search', 16)}${h(title)}</b>
       <strong dir="auto">${h(item.query)}</strong>
       <small>${next || (item.checked ? h(tr('Last checked')) + ' · ' + h(date(item.checked)) : h(tr('Waiting for the first check')))}</small>
     </div>
-    ${resume ? button('resumeScout', tr('Resume daily searches'), 'play', 'secondary') : ''}
+    ${resume ? button('resumeScout', profile.instant ? tr('Resume') : tr('Resume daily searches'), 'play', 'secondary') : ''}
     ${item.web ? button('web', tr('Stop web searches'), 'pause') :
       !resume && available && canSearch(item) ? button('web', tr('Add web search'), 'globe', 'secondary') : ''}
     ${!available && profile.scout === undefined && item.web !== undefined ? `<small class="radar-unavailable">${h(tr('Web search is unavailable on this server.'))}
@@ -133,7 +134,7 @@ function map(item: RadarItem, profile: Radar, admin: boolean) {
     </div>` : ''}
     ${bundle ? `<details class="radar-trace">
       <summary>${icon('route', 17)}${h(tr('Why this matched'))}</summary>
-      ${reason}${evidence}
+      ${reason}${matched(item)}${evidence}
     </details>${watch(item, profile, admin)}` : ''}
     <div class="radar-controls">
       ${item.scout ? '' : mark}
@@ -222,7 +223,10 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
   }
   function update(profile: Radar, announce: boolean) {
     enabled = profile.enabled
-    if (owner) owner.radarEnabled = enabled
+    if (owner) {
+      owner.radarEnabled = enabled
+      owner.radarInstant = profile.instant === true
+    }
     const item = latest(profile.items)
     // A vote in another tab can replace the result without changing its topic.
     const id = item ? item.id + '/' + item.url : ''
@@ -236,7 +240,7 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
     // Keep the notification outside the thread and the workspace state.
     const more = alternatives(item).length
     const detail = item.bundle ? item.excerpt : item.title
-    const heading = item.bundle ? tr('Daily web digest') + ' · ' + publication(item) + (more ? ' +' + more : '') : tr('Hex found a match')
+    const heading = tr('Hex found a match') + (item.bundle ? ' · ' + publication(item) + (more ? ' +' + more : '') : '')
     required('main').insertAdjacentHTML('beforeend',
       `<div class="radar-notice" role="status"><button type="button" data-act="radar">
         ${icon('orbit', 20)}<span><b>${h(heading)}</b>
@@ -253,8 +257,8 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
     if (!validRadar(result) || (body.action !== 'read' && (body.revision === result.revision ||
       result.enabled !== (body.action !== 'reset')))) throw Error()
     if (body.action === 'follow' && !followed(result, body.row)) throw Error()
-    if (body.action === 'scout' && (result.scout !== body.enabled || result.hour !== body.hour || result.zone !== body.zone))
-      throw Error()
+    if (body.action === 'scout' && (result.scout !== body.enabled || result.hour !== body.hour ||
+      result.zone !== body.zone || (body.instant === undefined ? result.instant : result.instant !== body.instant))) throw Error()
     if (body.action === 'vote' || body.action === 'web' || body.action === 'resumeScout') {
       const item = result.items.find(row => row.id === body.item)
       if (!item || (body.action === 'resumeScout' && !item.scout) || (body.action === 'web' && item.web !== body.enabled) ||
@@ -344,6 +348,7 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
       ${enabled && !confirm ? `<div class="radar-foot">${button('reset', tr('Turn off and erase Radar'), 'trash')}</div>` : ''}`
       if (position) root.querySelector('.radar-topics')?.scrollTo(position[0], position[1])
       else root.querySelector('[data-radar=topic][aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      if (confirm === 'scout' && profile.instant !== undefined) focus = '[name=radar-mode]:checked'
       if (focus) root.querySelector<HTMLElement>(focus)?.focus()
       // Start on the disclosure, even if the previous view was scrolled.
       if (confirm) root.scrollTop = 0
@@ -444,7 +449,10 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
     void load({ action: 'read' })
   }
 
-  window.setInterval(poll, 30000)
+  let tick = 0
+  window.setInterval(() => {
+    if (++tick % 3 === 0 || owner?.radarInstant) void poll()
+  }, 10000)
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) return void poll()
     // Another tab can replace the authentication cookie. Require a fresh

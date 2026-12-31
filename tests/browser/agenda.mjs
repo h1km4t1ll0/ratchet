@@ -25,10 +25,11 @@ export async function checkAgenda(page) {
     checked: 0, web: false, title: '', url: '', reason: '', seen: false, rated: 1, lastVote: 1,
   }
   const profile = { enabled: true, revision: uuid(101), items: [learned], webAvailable: true,
-    scout: false, hour: 19, zone: 'UTC', nextRun: 0 }
+    scout: false, instant: false, hour: 19, zone: 'UTC', nextRun: 0 }
   const match = { ...learned, id: uuid(51), item: learned.id, opened: false, ignored: false, seen: true,
     site: 'news.ycombinator.com', title: 'Field guide', url: 'https://news.ycombinator.com/item?id=812',
-    reason: 'Two conversations about birds', excerpt: '', alternatives: [], bundle: false, vote: 1, replies: [] }
+    reason: 'Two conversations about birds', excerpt: '', alternatives: [], bundle: true, vote: 1, replies: [],
+    matchedQuery: 'birding news', publishedAt: Date.now() - 60000 }
   const reminder = { ...upcoming, id: uuid(8), kind: 'remind', title: 'Send the brief' }
   let data = { semantic: true, mail: false, zone: 'UTC', linked: 1, calendar: 1, revision: uuid(1), entries: [task, upcoming, reminder] }
   let provider = 'codex', fail = false, hold, release, radarHold, releaseRadar
@@ -46,7 +47,7 @@ export async function checkAgenda(page) {
       }
       if (req.action === 'scout') {
         digest.push(req)
-        Object.assign(profile, { scout: true, revision: uuid(102), nextRun: Date.now() + 3600000 })
+        Object.assign(profile, { scout: true, instant: req.instant, revision: uuid(102), nextRun: Date.now() + 1800000 })
       }
       return reply(profile)
     }
@@ -180,7 +181,7 @@ export async function checkAgenda(page) {
     await close()
 
     // Old servers never gain implicit memory consent. A planner and
-    // a daily web grant require separate, independently verified saves.
+    // a web alert grant require separate, independently verified saves.
     assert.equal(await button('interests').count(), 0)
     data = { ...data, memory: false, paired: true, revision: uuid(20) }
     provider = 'codex'
@@ -215,16 +216,29 @@ export async function checkAgenda(page) {
     assert.equal(await modal.locator('[data-probe]').count(), 0)
     await close()
     await panel.locator('[data-digest]').click()
-    await modal.locator('#radar-hour').waitFor()
+    const instant = modal.locator('[name=radar-mode][value=instant]')
+    await instant.waitFor()
+    assert.ok(await instant.isChecked())
+    assert.ok(await modal.locator('#radar-hour').isHidden())
+    for (const word of ['30 minutes', '7 days', 'Drom', 'shorter', 'news', 'From Hex'])
+      assert.ok((await modal.innerText()).includes(word), word)
+    await fits(modal)
+    await modal.locator('[data-radar=cancel]').click()
+    await close()
+    await panel.locator('[data-digest]').click()
+    await instant.waitFor()
     assert.equal(digest.length, 0)
     await modal.locator('[data-radar=confirm]').click()
     await modal.locator('[data-radar=stopScout]').waitFor()
     await close()
     assert.deepEqual(digest, [{ op: 'radar', expected, action: 'scout', revision: uuid(101),
-      enabled: true, hour: 19, zone: 'UTC' }])
+      enabled: true, instant: true, hour: 19, zone: 'UTC' }])
     await panel.locator('time').waitFor()
+    assert.ok((await panel.innerText()).includes('As soon as found'))
     await fits(box)
     await box.locator('article summary').click()
+    assert.ok((await box.locator('article details').innerText()).includes(match.matchedQuery))
+    assert.equal(await box.locator('.radar-pick time').getAttribute('datetime'), new Date(match.publishedAt).toISOString())
     assert.deepEqual(await box.locator('article a.deep-link').evaluateAll(nodes => nodes.map(n => n.hash)),
       ['#/chats/origin', '#/chats/other'])
     assert.equal(await box.locator('[data-probe]').count(), 0)

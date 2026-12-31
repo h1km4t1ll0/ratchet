@@ -972,7 +972,16 @@
   "Linked across two chats": "2件のチャットから検出",
   "Remember my interests": "興味のあることを記憶する",
   "Let Hex connect related interests across chats and learn from your ratings.": "Hex は複数のチャットに共通する話題を見つけ、評価をもとに学習します。",
-  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. The daily web digest searches these topics if enabled. Turning this off deletes learned topics and ratings.": "最大20件の話題と各評価の件数が Codex に送られます。設定に応じてスキップ数も含まれます。Hex はプランごとに2件のチャットから新しい話題を1件フォローできます。毎日のウェブダイジェストが有効な場合は、これらの話題も検索します。記憶をオフにすると、学習した話題とその評価が削除されます。",
+  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. Web alerts search these topics if enabled. Turning this off deletes learned topics and ratings.": "最大20件の話題と各評価の件数が Codex に送られます。設定に応じてスキップ数も含まれます。Hex はプランごとに2件のチャットから新しい話題を1件フォローできます。ウェブ通知が有効な場合は、これらの話題も検索します。記憶をオフにすると、学習した話題とその評価が削除されます。",
   "Interests from your chats": "チャットから見つけた興味",
-  "Choose a topic to see its sources or stop following it.": "話題を選択すると、情報源の確認やフォローの解除ができます。"
+  "Choose a topic to see its sources or stop following it.": "話題を選択すると、情報源の確認やフォローの解除ができます。",
+  "Web alerts": "ウェブ通知",
+  "As soon as found": "見つかり次第",
+  "Every 30 minutes": "30分ごと",
+  "Hex checks each topic now, then every 30 minutes. Matches go straight to “From Hex”. Read or rate a match to resume checks.": "Hex は各話題を今すぐ確認し、その後30分ごとに調べます。結果はすぐに「Hex から」に届きます。結果を読むか評価すると確認を再開します。",
+  "Articles must be from the last 7 days. Hex checks Drom listings live.": "対象は過去7日間の記事です。Drom の掲載情報はその都度サイトで確認します。",
+  "If nothing qualifies, Hex may retry once with a shorter query or add “news” in English or Russian.": "該当する結果がなければ、検索語を短くするか「news」または「новости」を加えて、もう1回だけ検索することがあります。",
+  "Web alerts are on. Hex searches for the phrase below when you follow a topic.": "ウェブ通知はオンです。話題をフォローすると、Hex は下の語句で検索します。",
+  "Search that matched": "結果が見つかった検索語",
+  "Published": "公開日"
 }

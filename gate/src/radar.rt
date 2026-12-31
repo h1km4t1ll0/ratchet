@@ -99,3 +99,25 @@ pub fn interest_value(learned: bool, deficit: u64) -> bool
 {
     !learned || deficit < 18
 }
+
+/// A news or web alert needs a measured publication date. Saturating
+/// subtraction alone would treat a future timestamp as brand new.
+#[total]
+pub fn alert_fresh(dated: bool, future: bool, age: u64) -> bool
+    ensures { result ≡ ((dated && not future) && ltb age 604800) }
+    ensures measured { result ≡ true → dated ≡ true }
+    ensures published { result ≡ true → future ≡ false }
+{
+    dated && !future && age < 604800
+}
+
+/// Only retry a dry search. A fresh, single-use grant must cover this
+/// specific rewrite before it can leave the engine.
+#[total]
+pub fn alert_retry(instant: bool, delivered: bool, scoped: bool, current: bool) -> bool
+    ensures { result ≡ (((instant && not delivered) && scoped) && current) }
+    ensures consent { result ≡ true → (instant && current) ≡ true }
+    ensures necessary { result ≡ true → delivered ≡ false }
+{
+    instant && !delivered && scoped && current
+}

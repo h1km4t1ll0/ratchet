@@ -374,12 +374,58 @@ export async function checkRadar(page) {
     assert.equal(await panel.locator('[data-new=true]').count(), 1)
     await panel.locator('[data-item="' + uuid(100) + '"]').click()
     assert.equal(await panel.locator('.radar-result, [data-radar=useful], [data-radar=less]').count(), 0)
-    for (const invalid of [{ zone: 'Not/A_Timezone' }, { hour: 24 }, { items: [{ ...daily, alternatives: [lead, other, web] }] }]) {
+    for (const invalid of [{ zone: 'Not/A_Timezone' }, { hour: 24 }, { items: [{ ...daily, alternatives: [lead, other, web] }] },
+      { instant: true, scout: false }, { instant: 'true' }, { items: [{ ...daily, matchedQuery: true }] },
+      { items: [{ ...daily, publishedAt: -1 }] }, { items: [{ ...daily, alternatives: [{ ...other, publishedAt: 'today' }] }] }]) {
       answer = { ...auto(32), ...invalid }
       await button('refresh').click()
       await panel.locator('[role=alert]').waitFor()
       assert.equal(await button('scout').count(), 0)
     }
+    // Older daily grants stay daily until the owner explicitly changes them.
+    await page.setViewportSize({ width: 320, height: 640 })
+    answer = { ...auto(35, [], true, 20), instant: false }
+    await button('refresh').click()
+    await button('scout').click()
+    const instant = panel.locator('[name=radar-mode][value=instant]')
+    assert.ok(await panel.locator('[name=radar-mode][value=daily]').isChecked())
+    await hour.press('End')
+    await instant.check()
+    assert.ok(await hour.isHidden())
+    await fits()
+    answer = { ...auto(36, [], true, 20), instant: false }
+    await button('confirm').click()
+    await panel.locator('[role=alert]').waitFor()
+    assert.deepEqual(calls.at(-1), { ...schedule, revision: uuid(35), instant: true })
+    await button('refresh').click()
+    await button('scout').click()
+    await instant.check()
+    const news = { ...daily, ...web, query: 'Toyota Camry update', matchedQuery: 'Toyota Camry',
+      publishedAt: now - 10000, alternatives: [{ ...web, url: web.url + 'news/', publishedAt: now - 20000 }] }
+    answer = { ...auto(37, [news], true, 20), instant: true }
+    await button('confirm').click()
+    await button('stopScout').waitFor()
+    assert.deepEqual(calls.at(-1), { ...schedule, revision: uuid(36), instant: true })
+    assert.ok((await panel.locator('.radar-scout').innerText()).includes('As soon as found'))
+    assert.deepEqual(await panel.locator('.radar-pick time').evaluateAll(nodes => nodes.map(n => n.dateTime)),
+      [news, ...news.alternatives].map(row => new Date(row.publishedAt).toISOString()))
+    await panel.locator('.radar-trace summary').click()
+    assert.equal(await panel.locator('.radar-trace bdi').textContent(), news.matchedQuery)
+    assert.equal(await panel.locator('.radar-lookup strong').textContent(), news.query)
+    await fits()
+    await button('scout').click()
+    assert.ok(await instant.isChecked())
+    await instant.press('ArrowRight')
+    assert.ok(await hour.isVisible())
+    assert.equal(await hour.inputValue(), '20')
+    answer = { ...auto(38, [news], true, 20), instant: false }
+    await button('confirm').click()
+    await button('stopScout').waitFor()
+    assert.deepEqual(calls.at(-1), { ...schedule, revision: uuid(37), instant: false })
+    answer = { ...auto(39, [], false, 20), instant: false }
+    await button('stopScout').click()
+    await button('stopScout').waitFor({ state: 'hidden' })
+    assert.deepEqual(calls.at(-1), { ...schedule, revision: uuid(38), instant: false, enabled: false })
     await close()
     await page.evaluate(() => localStorage.setItem('ratchet.language', 'ru'))
     await checkpoint(page)

@@ -972,7 +972,16 @@
   "Linked across two chats": "दो चैट से जुड़ा",
   "Remember my interests": "मेरी रुचियाँ याद रखें",
   "Let Hex connect related interests across chats and learn from your ratings.": "Hex अलग-अलग चैट के विषयों को जोड़कर आपकी रेटिंग से सीख सकता है।",
-  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. The daily web digest searches these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex को 20 तक विषय और हर विषय की रेटिंग की संख्या मिलती है। विकल्प चालू होने पर छोड़े गए सुझाव भी गिने जाते हैं। हर योजना में Hex दो चैट से एक नया विषय चुन सकता है। दैनिक वेब सारांश चालू होने पर इन विषयों की खोज होती है। इसे बंद करने पर सीखे गए विषय और उनकी रेटिंग मिट जाएँगी।",
+  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. Web alerts search these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex को 20 तक विषय और हर विषय की रेटिंग की संख्या मिलती है। विकल्प चालू होने पर छोड़े गए सुझाव भी गिने जाते हैं। हर योजना में Hex दो चैट से एक नया विषय चुन सकता है। वेब अलर्ट चालू होने पर Hex इन विषयों को भी खोजता है। इसे बंद करने पर सीखे गए विषय और उनकी रेटिंग मिट जाएँगी।",
   "Interests from your chats": "आपकी चैट से मिली रुचियाँ",
-  "Choose a topic to see its sources or stop following it.": "स्रोत देखने या फ़ॉलो करना बंद करने के लिए कोई विषय चुनें।"
+  "Choose a topic to see its sources or stop following it.": "स्रोत देखने या फ़ॉलो करना बंद करने के लिए कोई विषय चुनें।",
+  "Web alerts": "वेब अलर्ट",
+  "As soon as found": "नतीजा मिलते ही",
+  "Every 30 minutes": "हर 30 मिनट में",
+  "Hex checks each topic now, then every 30 minutes. Matches go straight to “From Hex”. Read or rate a match to resume checks.": "Hex हर विषय को अभी और फिर हर 30 मिनट में जाँचता है। नतीजे सीधे ‘Hex की ओर से’ में आते हैं। खोज फिर शुरू करने के लिए नतीजा पढ़ें या उसे रेटिंग दें।",
+  "Articles must be from the last 7 days. Hex checks Drom listings live.": "सिर्फ़ पिछले 7 दिनों के लेख दिखेंगे। Hex विज्ञापनों की जाँच सीधे Drom पर करता है।",
+  "If nothing qualifies, Hex may retry once with a shorter query or add “news” in English or Russian.": "अगर कुछ भी काम का नहीं मिलता, तो Hex एक बार खोज को छोटा करके या ‘news’ या ‘новости’ जोड़कर फिर कोशिश कर सकता है।",
+  "Web alerts are on. Hex searches for the phrase below when you follow a topic.": "वेब अलर्ट चालू हैं। किसी विषय को फ़ॉलो करने पर Hex नीचे दिए गए शब्द खोजेगा।",
+  "Search that matched": "जिस खोज से नतीजा मिला",
+  "Published": "प्रकाशित"
 }

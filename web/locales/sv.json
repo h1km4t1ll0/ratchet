@@ -972,7 +972,16 @@
   "Linked across two chats": "Kopplat från två chattar",
   "Remember my interests": "Kom ihåg mina intressen",
   "Let Hex connect related interests across chats and learn from your ratings.": "Hex kan koppla ihop ämnen i olika chattar och lära sig av dina omdömen.",
-  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. The daily web digest searches these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex får upp till 20 ämnen och antalet omdömen, inklusive överhoppade förslag om det är aktiverat. Hex kan följa ett nytt ämne från två chattar per plan. Den dagliga webbsammanfattningen söker efter dessa ämnen om den är på. Om du stänger av minnet raderas inlärda ämnen och deras omdömen.",
+  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. Web alerts search these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex får upp till 20 ämnen och antalet omdömen, inklusive överhoppade förslag om det är aktiverat. Hex kan följa ett nytt ämne från två chattar per plan. Om du slår på webbaviseringar söker Hex även efter dessa ämnen. Om du stänger av minnet raderas inlärda ämnen och deras omdömen.",
   "Interests from your chats": "Intressen från dina chattar",
-  "Choose a topic to see its sources or stop following it.": "Välj ett ämne för att se källorna eller sluta följa det."
+  "Choose a topic to see its sources or stop following it.": "Välj ett ämne för att se källorna eller sluta följa det.",
+  "Web alerts": "Webbaviseringar",
+  "As soon as found": "Så fort det finns en träff",
+  "Every 30 minutes": "Var 30:e minut",
+  "Hex checks each topic now, then every 30 minutes. Matches go straight to “From Hex”. Read or rate a match to resume checks.": "Hex kollar varje ämne nu och sedan var 30:e minut. Träffarna hamnar direkt i ”Från Hex”. Läs eller betygsätt en träff för att återuppta sökningen.",
+  "Articles must be from the last 7 days. Hex checks Drom listings live.": "Artiklarna måste vara från de senaste 7 dagarna. Hex kontrollerar annonserna direkt på Drom.",
+  "If nothing qualifies, Hex may retry once with a shorter query or add “news” in English or Russian.": "Om inget passar kan Hex försöka en gång till med en kortare sökfras eller lägga till ”news” eller ”новости”.",
+  "Web alerts are on. Hex searches for the phrase below when you follow a topic.": "Webbaviseringar är på. När du följer ett ämne söker Hex efter frasen nedan.",
+  "Search that matched": "Sökfras som gav träff",
+  "Published": "Publicerad"
 }

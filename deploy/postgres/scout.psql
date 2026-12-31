@@ -28,6 +28,12 @@ DECLARE
   retry timestamptz;
 BEGIN
   IF NOT a.radar_enabled OR NOT scouting(a,i) OR NOT i.seen OR a.radar_zone='' THEN RETURN NULL; END IF;
+  -- A successful check starts a new half-hour interval. Keep the two
+  -- clocks separate so switching modes cannot reset either budget.
+  IF a.radar_instant THEN
+    RETURN greatest(at_time,i.instant_attempt_at + CASE i.instant_attempts
+      WHEN 1 THEN interval '5 minutes' WHEN 2 THEN interval '15 minutes' ELSE interval '30 minutes' END);
+  END IF;
   today := (at_time AT TIME ZONE a.radar_zone)::date;
   tries := scout_attempts_today(a,i,at_time);
   slot := make_time(a.radar_hour,0,0);
@@ -90,8 +96,61 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION ratchet_private.radar_link(jsonb,boolean,boolean) FROM PUBLIC;
 
--- Private history stays at the engine. Only the exact query of a confirmed
--- watch can be sent to a browser, after a fresh check of the token.
+-- Permit one variation using the approved words in order. Only short
+-- phrases may gain a fixed news suffix. Rattle also checks topic constraints.
+CREATE OR REPLACE FUNCTION ratchet_private.scout_variant(original text,phrase text)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE STRICT SET search_path=pg_catalog AS $$
+DECLARE
+  words text[] := string_to_array(original,' ');
+  subset text[] := string_to_array(phrase,' ');
+  word text;
+  position int := 1;
+BEGIN
+  IF length(phrase)>100 OR original COLLATE "C" !~ '^[A-Za-zА-Яа-яЁё]+( [A-Za-zА-Яа-яЁё]+)*$' THEN
+    RETURN false;
+  END IF;
+  IF cardinality(words)<=2 THEN
+    RETURN phrase IN (original||' news',original||' новости');
+  END IF;
+  IF cardinality(subset)<2 OR cardinality(subset)>=cardinality(words) THEN RETURN false; END IF;
+  FOREACH word IN ARRAY words LOOP
+    IF word=subset[position] THEN position := position+1; END IF;
+  END LOOP;
+  RETURN position>cardinality(subset);
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.scout_variant(text,text) FROM PUBLIC;
+
+-- A derived query is valid only for this lease. Reset it on every
+-- invalidation, including session, account and feedback changes.
+CREATE OR REPLACE FUNCTION ratchet_private.scout_expire()
+RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+BEGIN
+  NEW.retry_query := NULL;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.scout_expire() FROM PUBLIC;
+CREATE OR REPLACE TRIGGER scout_expire BEFORE UPDATE OF web_until ON ratchet_private.radar_items
+  FOR EACH ROW WHEN (NEW.retry_query IS NOT NULL AND NEW.web_until IS NULL)
+  EXECUTE FUNCTION ratchet_private.scout_expire();
+
+-- Check publication time independently at delivery, including every
+-- alternative. The browser checks live vehicle availability separately.
+CREATE OR REPLACE FUNCTION ratchet_private.scout_fresh(link jsonb,at_time timestamptz)
+RETURNS boolean LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog AS $$
+DECLARE
+  published bigint;
+  current_ms bigint := floor(extract(epoch FROM at_time)*1000)::bigint;
+BEGIN
+  IF link->>'site'='auto.drom.ru' AND NOT link ? 'publishedAt' THEN RETURN true; END IF;
+  IF jsonb_typeof(link->'publishedAt') IS DISTINCT FROM 'number'
+      OR link->>'publishedAt' !~ '^[1-9][0-9]{0,15}$' THEN RETURN false; END IF;
+  published := (link->>'publishedAt')::bigint;
+  RETURN published>current_ms-604800000 AND published<=current_ms;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.scout_fresh(jsonb,timestamptz) FROM PUBLIC;
+
+-- Private history stays at the engine. Each browser visit needs a live
+-- lease. Only instant watches may authorize a second search.
 CREATE OR REPLACE FUNCTION ratchet_private.radar_worker(operation text, ns text, k text, v text)
 RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
 DECLARE
@@ -100,10 +159,12 @@ DECLARE
   data jsonb;
   due jsonb;
   scout boolean;
+  instant boolean;
   links jsonb;
   link jsonb;
   fresh jsonb := '[]';
   urls text[] := '{}';
+  titles text[] := '{}';
   requested_at timestamptz := clock_timestamp();
 BEGIN
   IF operation IN ('radar-add','radar-hint') THEN
@@ -143,11 +204,13 @@ BEGIN
             WHERE i.installation=ns AND i.tenant=r.tenant AND i.username=r.username
           ORDER BY 1),
         'created',floor(extract(epoch FROM r.created_at)*1000)::bigint)
+        || CASE WHEN r.scout AND r.radar_instant THEN jsonb_build_object(
+          'instant',true,'recentTitles',inbox_titles(ns,r.tenant,r.username)) ELSE '{}'::jsonb END
         || CASE WHEN r.learned_first IS NOT NULL THEN '{"learned":true}'::jsonb ELSE '{}'::jsonb END
         || CASE WHEN r.inbox_passive THEN '{"passive":true}'::jsonb ELSE '{}'::jsonb END ORDER BY r.queued,r.id)
       INTO due FROM (
         SELECT i.id,i.tenant,i.username,i.query,i.web,i.token,i.created_at,i.learned_first,scouting(a,i) AS scout,
-          a.inbox_passive,coalesce(i.checked_at,i.created_at) AS queued
+          a.radar_instant,a.inbox_passive,coalesce(i.checked_at,i.created_at) AS queued
         FROM radar_items i JOIN accounts a USING(installation,tenant,username)
         WHERE i.installation=ns AND radar_ready(a,i,requested_at)
         ORDER BY queued,i.id LIMIT 32
@@ -161,15 +224,20 @@ BEGIN
     -- A second engine that saw the same job cannot authorize a duplicate
     -- request. Count a failed attempt even if its browser never responds.
     UPDATE radar_items i SET web_until=clock_timestamp()+interval '2 minutes',
-      scout_attempt_at=CASE WHEN scouting(a,i) THEN requested_at ELSE i.scout_attempt_at END,
-      scout_attempts=CASE WHEN scouting(a,i) THEN scout_attempts_today(a,i,requested_at)+1 ELSE i.scout_attempts END
+      instant_attempt_at=CASE WHEN scouting(a,i) AND a.radar_instant THEN requested_at ELSE i.instant_attempt_at END,
+      instant_attempts=CASE WHEN scouting(a,i) AND a.radar_instant THEN
+        CASE WHEN i.instant_attempt_at<=requested_at-interval '30 minutes' THEN 1 ELSE i.instant_attempts+1 END
+        ELSE i.instant_attempts END,
+      scout_attempt_at=CASE WHEN scouting(a,i) AND NOT a.radar_instant THEN requested_at ELSE i.scout_attempt_at END,
+      scout_attempts=CASE WHEN scouting(a,i) AND NOT a.radar_instant
+        THEN scout_attempts_today(a,i,requested_at)+1 ELSE i.scout_attempts END
       FROM accounts a WHERE i.id=k::uuid AND i.installation=ns AND i.token::text=v
         AND a.installation=ns AND a.tenant=i.tenant AND a.username=i.username
         AND (i.web OR scouting(a,i)) AND radar_ready(a,i,requested_at);
     IF FOUND THEN RETURN 'allowed'; END IF;
     RETURN 'skipped';
   END IF;
-  IF operation<>'radar-finish' THEN RETURN 'skipped'; END IF;
+  IF operation NOT IN ('radar-finish','radar-retry') THEN RETURN 'skipped'; END IF;
   data := v::jsonb;
   IF jsonb_typeof(data) IS DISTINCT FROM 'object' OR NOT data ? 'token' THEN RETURN 'skipped'; END IF;
 
@@ -189,15 +257,40 @@ BEGIN
   IF NOT scout AND (item.url IS NOT NULL OR item.checked_at>requested_at-interval '15 minutes') THEN
     RETURN 'skipped';
   END IF;
+  instant := scout AND holder.radar_instant;
+  IF operation='radar-retry' THEN
+    IF NOT instant OR item.retry_query IS NOT NULL OR data-ARRAY['token','query']<>'{}'::jsonb
+        OR NOT radar_label(data->'query',100) OR NOT scout_variant(item.query,data->>'query')
+        OR public.digest(data->>'query','sha256')=ANY(holder.radar_muted)
+        OR EXISTS(SELECT FROM radar_items i WHERE i.installation=ns AND i.tenant=holder.tenant
+          AND i.username=holder.username AND i.query=data->>'query') THEN RETURN 'skipped'; END IF;
+    UPDATE radar_items SET retry_query=data->>'query' WHERE id=item.id;
+    RETURN 'allowed';
+  END IF;
+  IF item.retry_query IS NOT NULL THEN
+    IF NOT instant OR data->'matchedQuery' IS DISTINCT FROM to_jsonb(item.retry_query) THEN RETURN 'skipped'; END IF;
+    data := data-'matchedQuery';
+  ELSIF data ? 'matchedQuery' THEN RETURN 'skipped'; END IF;
   IF data-'token'<>'{}'::jsonb THEN
     IF NOT radar_label(data->'reason',280) OR (NOT scout AND data ? 'alternatives') THEN RETURN 'skipped'; END IF;
     links := coalesce(data->'alternatives','[]'::jsonb);
     IF jsonb_typeof(links)<>'array' THEN RETURN 'skipped'; END IF;
     IF jsonb_array_length(links)>2 THEN RETURN 'skipped'; END IF;
     links := jsonb_build_array(data-ARRAY['token','reason','alternatives'])||links;
+    IF instant THEN
+      titles := ARRAY(SELECT lower(trim(t)) FROM unnest(inbox_titles(ns,holder.tenant,holder.username)) t);
+    END IF;
     FOR link IN SELECT * FROM jsonb_array_elements(links) LOOP
-      IF NOT radar_link(link,item.web OR scout,scout) OR link->>'url'=ANY(urls) THEN RETURN 'skipped'; END IF;
+      IF jsonb_typeof(link)<>'object' THEN RETURN 'skipped'; END IF;
+      IF instant AND (NOT scout_fresh(link,requested_at)
+          OR (item.retry_query IS NOT NULL AND link->>'site'='auto.drom.ru')) THEN RETURN 'skipped'; END IF;
+      IF NOT radar_link(CASE WHEN instant THEN link-'publishedAt' ELSE link END,item.web OR scout,scout)
+          OR link->>'url'=ANY(urls) THEN RETURN 'skipped'; END IF;
       urls := array_append(urls,link->>'url');
+      IF instant AND link->>'site'<>'auto.drom.ru' THEN
+        IF lower(trim(link->>'title'))=ANY(titles) THEN CONTINUE; END IF;
+        titles := array_append(titles,lower(trim(link->>'title')));
+      END IF;
       IF NOT EXISTS(SELECT FROM inbox_messages m WHERE m.item=item.id AND m.url=link->>'url')
           AND NOT EXISTS(SELECT FROM radar_items WHERE installation=ns AND tenant=item.tenant
           AND username=item.username AND (url=link->>'url' OR link->>'url'=ANY(recent_links)
@@ -212,7 +305,9 @@ BEGIN
   -- Never attribute the primary's explanation to a different listing.
   IF fresh='[]'::jsonb OR fresh#>>'{0,url}'<>data->>'url' THEN
     UPDATE radar_items SET checked_at=requested_at,token=gen_random_uuid(),web_until=NULL,
-      scout_checked_at=CASE WHEN scout THEN item.scout_attempt_at ELSE scout_checked_at END WHERE id=item.id;
+      instant_attempt_at=CASE WHEN instant THEN requested_at ELSE instant_attempt_at END,
+      instant_attempts=CASE WHEN instant THEN 0 ELSE instant_attempts END,
+      scout_checked_at=CASE WHEN scout AND NOT instant THEN item.scout_attempt_at ELSE scout_checked_at END WHERE id=item.id;
     RETURN 'checked';
   END IF;
 
@@ -224,7 +319,10 @@ BEGIN
   END IF;
   UPDATE radar_items SET checked_at=requested_at,seen=false,token=gen_random_uuid(),web_until=NULL,
       title=data->>'title',url=data->>'url',reason=data->>'reason',site=data->>'site',excerpt=data->>'excerpt',
-      scout_checked_at=CASE WHEN scout THEN item.scout_attempt_at ELSE scout_checked_at END,
+      instant_attempt_at=CASE WHEN instant THEN requested_at ELSE instant_attempt_at END,
+      instant_attempts=CASE WHEN instant THEN 0 ELSE instant_attempts END,
+      scout_checked_at=CASE WHEN scout AND NOT instant THEN item.scout_attempt_at ELSE scout_checked_at END,
+      matched_query=item.retry_query,published_at=(data->>'publishedAt')::bigint,
       bundle=scout,alternatives=fresh-0,
       recent_links=CASE WHEN scout THEN (urls||recent_links)[1:24] ELSE recent_links END
     WHERE id=item.id RETURNING * INTO item;

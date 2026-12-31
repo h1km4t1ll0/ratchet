@@ -972,7 +972,16 @@
   "Linked across two chats": "Propojeno ze dvou chatů",
   "Remember my interests": "Pamatovat si mé zájmy",
   "Let Hex connect related interests across chats and learn from your ratings.": "Hex propojí témata z různých chatů a bude se učit z vašich hodnocení.",
-  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. The daily web digest searches these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex dostane až 20 témat a počty hodnocení včetně přeskočení, pokud je sledujete. Hex může v každém plánu začít sledovat jedno nové téma ze dvou chatů. Pokud zapnete denní přehled, vyhledá je na webu. Vypnutím paměti smažete odvozená témata a jejich hodnocení.",
+  "Codex receives up to 20 topics and rating counts, including skips if enabled. Hex can follow one new topic per plan from two chats. Web alerts search these topics if enabled. Turning this off deletes learned topics and ratings.": "Codex dostane až 20 témat a počty hodnocení včetně přeskočení, pokud je sledujete. Hex může v každém plánu začít sledovat jedno nové téma ze dvou chatů. Pokud zapnete upozornění z webu, Hex vyhledá i tato témata. Vypnutím paměti smažete odvozená témata a jejich hodnocení.",
   "Interests from your chats": "Zájmy z vašich chatů",
-  "Choose a topic to see its sources or stop following it.": "Vyberte téma a zobrazte jeho zdroje nebo zrušte sledování."
+  "Choose a topic to see its sources or stop following it.": "Vyberte téma a zobrazte jeho zdroje nebo zrušte sledování.",
+  "Web alerts": "Upozornění z webu",
+  "As soon as found": "Hned po nalezení",
+  "Every 30 minutes": "Každých 30 minut",
+  "Hex checks each topic now, then every 30 minutes. Matches go straight to “From Hex”. Read or rate a match to resume checks.": "Hex zkontroluje každé téma hned a pak každých 30 minut. Výsledky rovnou pošle do chatu „Od Hexe“. Další kontrolu spustí po přečtení nebo ohodnocení výsledku.",
+  "Articles must be from the last 7 days. Hex checks Drom listings live.": "Články musí být z posledních 7 dní. Hex ověří inzeráty přímo na webu Drom.",
+  "If nothing qualifies, Hex may retry once with a shorter query or add “news” in English or Russian.": "Když nic nevyhovuje, Hex může hledání jednou zopakovat s kratším dotazem nebo přidat slovo „news“ nebo „новости“.",
+  "Web alerts are on. Hex searches for the phrase below when you follow a topic.": "Upozornění z webu jsou zapnutá. Když začnete sledovat téma, Hex vyhledá níže uvedenou frázi.",
+  "Search that matched": "Úspěšný dotaz",
+  "Published": "Zveřejněno"
 }

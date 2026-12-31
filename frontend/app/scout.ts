@@ -3,12 +3,14 @@ import { h } from '../controls.js'
 import { locale, tr } from '../i18n.js'
 import type { Radar, RadarItem, RadarLink } from '../types.js'
 
-export type ScoutAction = { action: 'scout'; enabled: boolean; hour: number; zone: string; revision: string }
+export type ScoutAction = { action: 'scout'; enabled: boolean; instant?: boolean; hour: number; zone: string; revision: string }
 export const button = (action: string, text: string, glyph: string, style = 'quiet') =>
   `<button type="button" class="${style}" data-radar="${action}">${icon(glyph, 16)}${h(text)}</button>`
 
 const validHour = (hour: number) => Number.isInteger(hour) && hour >= 0 && hour <= 23
 const epoch = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= 8640000000000000
+export const validPublished = (t?: number) => t === undefined || epoch(t) && t > 0
+export const validMatch = (q?: string) => q === undefined || typeof q === 'string' && q.length <= 210 && !!q.trim()
 function validZone(zone: string) {
   if (!zone || zone.length > 80 || !/^(?:UTC|GMT|[A-Za-z]+(?:\/[A-Za-z0-9_+-]+)+)$/.test(zone)) return false
   try { new Intl.DateTimeFormat('en', { timeZone: zone }); return true } catch { return false }
@@ -17,18 +19,20 @@ function validZone(zone: string) {
 // An older server may only offer per-topic web search. Never infer consent
 // or a digest's provenance from a URL, a topic or the current permission.
 export function validScout(profile: Radar) {
-  const { scout, hour, zone, nextRun } = profile
+  const { scout, hour, zone, nextRun, instant } = profile
+  if (instant !== undefined && (typeof instant !== 'boolean' || scout === undefined || instant && !scout)) return false
   if (scout === undefined) {
     if (hour !== undefined || zone !== undefined || nextRun !== undefined) return false
   } else if (typeof scout !== 'boolean' || (scout && !profile.enabled) ||
       hour === undefined || !validHour(hour) || !epoch(nextRun) || typeof zone !== 'string' ||
       (zone || scout) && !validZone(zone)) return false
-  return profile.items.every(({ scout: active, web, bundle, alternatives, nextRun }) =>
+  return profile.items.every(({ scout: active, web, bundle, alternatives, nextRun, matchedQuery, publishedAt }) =>
+    validPublished(publishedAt) && validMatch(matchedQuery) &&
     (active === undefined || typeof active === 'boolean' && (!active || scout && web)) &&
     (bundle === undefined || typeof bundle === 'boolean' && (!bundle || scout !== undefined)) &&
     (nextRun === undefined || epoch(nextRun)) &&
     (alternatives === undefined || Array.isArray(alternatives) && alternatives.length <= 2 &&
-      alternatives.every(a => a && [a.title, a.url, a.excerpt, a.site].every(s => typeof s === 'string'))))
+      alternatives.every(a => a && validPublished(a.publishedAt) && [a.title, a.url, a.excerpt, a.site].every(s => typeof s === 'string'))))
 }
 
 const clock = (hour: number) => String(hour).padStart(2, '0') + ':00'
@@ -45,16 +49,26 @@ export function nextCheck(epoch: number | undefined, zone: string | undefined) {
   return `${h(tr('Next run'))} · <time datetime="${date.toISOString()}">${h(time)}</time>`
 }
 
+export function modeTitle({ scout, instant }: Radar) {
+  if (instant === undefined || scout && !instant) return tr('Daily web digest')
+  return instant ? tr('As soon as found') : tr('Web alerts')
+}
+
+export function modeDetail({ scout, instant, hour = 19, zone, nextRun }: Radar) {
+  if (!scout) return h(tr('Hex picks sites and brings back up to three matches per topic.'))
+  const next = nextCheck(nextRun, zone)
+  if (instant) return h(tr('Every 30 minutes')) + (next ? ' · ' + next + ' · ' + h(zone || '') : '')
+  return (next || h(tr('Every day')) + ' · ' + clock(hour)) + ' · ' + h(zone || '')
+}
+
 export function digest(profile: Radar, admin: boolean) {
-  const { scout, webAvailable, nextRun, hour, zone } = profile
+  const { scout, webAvailable, hour } = profile
   if (scout === undefined || hour === undefined) return ''
-  const when = scout ? (nextCheck(nextRun, zone) || h(tr('Every day')) + ' · ' + clock(hour)) + ' · ' + h(zone) :
-    h(tr('Hex picks sites and brings back up to three matches per topic.'))
   return `<section class="radar-scout" data-enabled="${scout}">
     <div class="radar-schedule">
       ${icon('globe', 21)}
-      <div><b>${h(tr('Daily web digest'))}</b>
-      <small>${webAvailable ? when : h(tr('Web search is unavailable on this server.')) +
+      <div><b>${h(modeTitle(profile))}</b>
+      <small>${webAvailable ? modeDetail(profile) : h(tr('Web search is unavailable on this server.')) +
         (admin ? ' <code>./ratchet discovery</code>' : '')}</small></div>
     </div>
     <div class="radar-actions">
@@ -63,11 +77,27 @@ export function digest(profile: Radar, admin: boolean) {
     </div></section>`
 }
 
-export function consent({ hour = 19, zone, scout }: Radar) {
+export const retryNote = () => tr('If nothing qualifies, Hex may retry once with a shorter query or add “news” in English or Russian.')
+
+function modes(instant: boolean) {
+  return `<div class="radar-modes" role="radiogroup" aria-labelledby="radar-mode-title">
+    <label><input type="radio" name="radar-mode" value="instant" aria-describedby="radar-speed" ${instant ? 'checked' : ''}>
+      ${h(tr('As soon as found'))}</label>
+    <label><input type="radio" name="radar-mode" value="daily" ${instant ? '' : 'checked'}>
+      ${h(tr('Daily web digest'))}</label>
+  </div>
+  <div class="radar-fast">
+    <p id="radar-speed">${h(tr('Hex checks each topic now, then every 30 minutes. Matches go straight to “From Hex”. Read or rate a match to resume checks.'))}</p>
+    <p>${h(tr('Articles must be from the last 7 days. Hex checks Drom listings live.'))} ${h(retryNote())}</p>
+  </div>`
+}
+
+export function consent({ hour = 19, zone, scout, instant }: Radar) {
   const local = localZone()
   return `<div class="radar-confirm">
-    <h3>${h(tr('Daily web digest'))}</h3>
+    <h3 id="radar-mode-title">${h(instant === undefined ? tr('Daily web digest') : tr('Web alerts'))}</h3>
     <p>${h(tr('Hex checks public sites in Docker for current and future interests. You can stop searches for any topic.'))}</p>
+    ${instant === undefined ? '' : modes(!scout || instant)}
     <div class="radar-time">
       <label for="radar-hour">${h(tr('Every day'))} <output for="radar-hour">${clock(hour)}</output></label>
       <input id="radar-hour" type="range" min="0" max="23" step="1" value="${hour}" aria-valuetext="${clock(hour)}">
@@ -90,10 +120,14 @@ export function changeHour(input: HTMLInputElement) {
 export function schedule(root: Element, profile: Radar, enabled: boolean): ScoutAction | undefined {
   const { revision, scout, webAvailable } = profile
   if (scout === undefined || (enabled ? !webAvailable : !scout)) return
-  const hour = enabled ? root.querySelector<HTMLInputElement>('#radar-hour')?.valueAsNumber : profile.hour
-  const zone = enabled && (!profile.zone || root.querySelector('#radar-local:checked')) ? localZone() : profile.zone
+  const mode = root.querySelector<HTMLInputElement>('[name=radar-mode]:checked')?.value
+  if (enabled && profile.instant !== undefined && mode !== 'daily' && mode !== 'instant') return
+  const instant = enabled && mode === 'instant'
+  // The hidden slider must not change a saved daily schedule.
+  const hour = enabled && !instant ? root.querySelector<HTMLInputElement>('#radar-hour')?.valueAsNumber : profile.hour
+  const zone = enabled && (!profile.zone || !instant && root.querySelector('#radar-local:checked')) ? localZone() : profile.zone
   if (hour !== undefined && validHour(hour) && zone && validZone(zone))
-    return { action: 'scout', revision, hour, zone, enabled }
+    return { action: 'scout', revision, hour, zone, enabled, ...(profile.instant === undefined ? {} : { instant }) }
   return undefined
 }
 
@@ -137,6 +171,17 @@ export function alternatives(item: RadarItem) {
   }) : []
 }
 
+export function matched(item: RadarItem) {
+  return item.matchedQuery && item.matchedQuery !== item.query ?
+    `<p>${h(tr('Search that matched'))} · <bdi>${h(item.matchedQuery)}</bdi></p>` : ''
+}
+
+function published(t?: number) {
+  if (!t) return ''
+  const date = new Date(t)
+  return `<time datetime="${date.toISOString()}">${h(tr('Published'))} · ${h(date.toLocaleDateString(locale, { dateStyle: 'medium' }))}</time>`
+}
+
 export function listing(item: RadarItem, extra: RadarLink[]) {
   const results = [item, ...extra]
   return results.map((result, i) => {
@@ -149,6 +194,7 @@ export function listing(item: RadarItem, extra: RadarLink[]) {
       <a class="radar-result" href="${h(result.url)}" rel="noopener noreferrer" target="_blank">
         <span dir="auto">${h(title)}</span>${price ? `<strong>${h(price[1])}</strong>` : ''}${icon('expand', 15)}
       </a>
+      ${published(result.publishedAt)}
       ${result.excerpt ? `<p class="radar-excerpt" dir="auto">${h(result.excerpt)}</p>` : ''}
     </div>`
   }).join('')

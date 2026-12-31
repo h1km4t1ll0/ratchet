@@ -1,7 +1,7 @@
 // Offline Scout policy tests. Every search, document and fallback is a fixture.
 import assert from 'node:assert/strict'
 import { publicIP, publicPage } from '../runtime/computer/scout-transport.mjs'
-import { destination, plan, preview, research } from '../runtime/computer/scout.mjs'
+import { destination, plan, preview, publishedAt, research } from '../runtime/computer/scout.mjs'
 
 const query = 'solar eclipse'
 const search = 'https://www.bing.com/search?q=solar+eclipse'
@@ -77,6 +77,59 @@ function relevance() {
     paragraphs: ['Subscribe to our newsletter for more articles.', paragraph] }).excerpt, paragraph)
   for (const path of ['/', '/en/', '/tag/solar-eclipse', '/search/solar-eclipse/', '/index.html'])
     assert.equal(preview(query, 'https://science.example.org' + path, article, now), null, path)
+}
+
+async function alerts() {
+  const second = Date.parse('2027-01-16T12:00:00Z') / 1000
+  const week = 7 * 86400
+  const fresh = { ...article, published: stamp(second - 60) }
+  const view = patch => preview(query, page, { ...fresh, ...patch }, second, true)
+  for (const published of ['', 'yesterday', '2027-01-14T01:00:00', '2027-01-13', '2027-01-00T00:00:00Z',
+    stamp(second + 1), stamp(second - week), stamp(second - week - 1)])
+    assert.equal(view({ published }), null, published)
+  assert.equal(view({ published: stamp(second) }).created_at_i, second)
+  assert.equal(view({ published: stamp(second - week + 1) }).created_at_i, second - week + 1)
+  assert.equal(view({ published: '2027-01-16T17:00:00+05:00' }).created_at_i, second)
+  assert.equal(view({ published: '2027-01-16T17:00:01+05:00' }), null)
+  assert.equal(view({ published: '', otherTime: stamp(second) }), null)
+  assert.equal(publishedAt('2027-02-31T12:00:00Z'), 0)
+  assert.equal(publishedAt('31 Feb 2027 12:00:00 GMT'), 0)
+  for (const cue of ['August 2026 solar eclipse path', 'Solar eclipse on 15 January 2027',
+    'Solar eclipse • Jan. 15, 2027', 'Solar eclipse 2027-01-15', 'Solar eclipse 15.01.2027',
+    'Solar eclipse • 12 августа 2026 года', 'Solar eclipse — август 2026', 'Solar eclipse 15 января 2027']) {
+    assert.equal(view({ headline: cue }), null, cue)
+    assert.equal(view({ title: cue }), null, cue)
+    assert.equal(view({ description: fresh.description + ' ' + cue }), null, cue)
+    assert.equal(view({ paragraphs: [cue + ' is the event to plan your trip around.'] }), null, cue)
+  }
+  for (const headline of ['Solar eclipse • Jan 16, 2027', 'Solar eclipse on 17 January 2027',
+    'Solar eclipse 16 января 2027', 'Solar eclipse 2027-02-12', 'Solar eclipse • May 2028'])
+    assert.equal(view({ headline }).title, headline)
+  // An evergreen page is still useful for a scheduled digest. An instant
+  // alert should instead consult the news feed for something timely.
+  const read = async url => url === search ? [{ href: page, text: query }] : article
+  const news = { title: 'Recent solar eclipse news', site: 'news.google.com',
+    created_at_i: Math.floor(Date.now() / 1000) - 60 }
+  const fallback = () => [news, { ...news, created_at_i: 0 }, { ...news, site: 'en.wikipedia.org' },
+    { ...news, created_at_i: news.created_at_i - week }, { ...news, title: 'Solar eclipse in May 2004' }]
+  assert.equal((await plan(query, read, signal, fallback)).route, 'web')
+  assert.deepEqual(await plan(query, read, signal, fallback, true), { route: 'reference', hits: [news] })
+  const dated = url => url === search ? read(url) : { ...article, published: stamp(news.created_at_i) }
+  const current = await plan(query, dated, signal, () => assert.fail('Unexpected fallback'), true)
+  assert.equal(current.route, 'web')
+  assert.equal(current.hits[0].created_at_i, news.created_at_i)
+  for (const [phrase, headline] of [['solar eclipse news', 'Solar eclipse guide'], ['затмение новости', 'Солнечное затмение']]) {
+    let sent
+    const visit = url => {
+      if (url === page) return { ...dated(url), headline }
+      sent = new URL(url).searchParams.get('q')
+      return [{ href: page, text: headline }]
+    }
+    const retry = await plan(phrase, visit, signal, () => [], true)
+    assert.equal(sent, phrase)
+    assert.equal(retry.hits[0]?.title, headline)
+    assert.deepEqual(await research(phrase, visit, signal), [])
+  }
 }
 
 async function sources() {
@@ -185,6 +238,7 @@ async function routes() {
 
 origins()
 relevance()
+await alerts()
 await sources()
 await selection()
 await routes()
