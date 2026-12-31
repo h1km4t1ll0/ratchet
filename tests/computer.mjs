@@ -18,7 +18,7 @@ async function profileBridge(root, other, operator, drive, peers) {
   let state = local, pings = 0, hold = null
   const resume = Promise.withResolvers()
   const short = 'd'.repeat(24)
-  let received, replied, rechecked
+  let received, replied, rechecked, takeoverReply, takeoverCheck
   const calls = []
   const probes = []
   const reader = createInterface({ input: child.stdout })
@@ -35,6 +35,7 @@ async function profileBridge(root, other, operator, drive, peers) {
       }
       // Start the short grant on publication, independent of the ping interval.
       if (state.grant === short && !state.until) state.until = Date.now() + 2300
+      if (takeoverReply && !takeoverCheck) takeoverCheck = Date.now()
       if (replied && !rechecked) rechecked = Date.now()
       child.stdin.write(JSON.stringify(state) + '\n')
       return
@@ -54,7 +55,10 @@ async function profileBridge(root, other, operator, drive, peers) {
     if (child.stdin.writableEnded) return
     // Take over and grant a different share while the first read is pending.
     // A plausible late result must not reach the model or the conversation.
-    if (calls.length === 1) state = release('b')
+    if (calls.length === 1) {
+      state = release('b')
+      takeoverReply = Date.now()
+    }
     const text = calls.length === 1 ? 'Snapshot s1 · private late content' : 'Snapshot s2 · approved sample'
     child.stdin.write(JSON.stringify({ text }) + '\n')
   })
@@ -77,6 +81,19 @@ async function profileBridge(root, other, operator, drive, peers) {
     }
     assert.ok(pings >= target, 'Expected a live bridge while rejecting a retired grant')
     assert.deepEqual(await peer('devices'), [])
+  }
+  async function rejectStale(send, task) {
+    // An accidentally accepted selector can otherwise hold the workspace
+    // for the entire relay timeout, even after the test client gives up.
+    let done = false
+    const turn = send('chat', task).then(() => null, error => error).finally(() => { done = true })
+    try {
+      const error = await Promise.race([turn, delay(5000, null, { ref: false })])
+      assert.ok(error instanceof Error, 'A stale device reached the relay')
+      assert.match(error.message, /disconnected/)
+    } finally {
+      if (!done) await root('stop')
+    }
   }
   try {
     await listed('')
@@ -116,12 +133,14 @@ async function profileBridge(root, other, operator, drive, peers) {
     assert.equal(calls.length, 1)
     assert.deepEqual(probes, [null])
     assert.equal(calls[0].grant, 'a'.repeat(24))
+    assert.ok(takeoverReply <= takeoverCheck && takeoverCheck < calls[0].expires,
+      'Takeover must reject a timely reply before the request times out')
     assert.doesNotMatch(JSON.stringify(await root('messages', task)), /private late content/)
     const second = await listed(state.grant)
     assert.notEqual(first.device, second.device)
     assert.equal((await peer('devices'))[0]?.device, second.device)
-    await assert.rejects(root('chat', task), /disconnected/)
-    await assert.rejects(peer('chat', task), /disconnected/)
+    await rejectStale(root, task)
+    await rejectStale(peer, task)
     const reply = await drive('chat', { ...task, device: second.device }, (m, i) => {
       if (!i) return inspect
       assert.match(m.at(-1).content, /approved sample/)
@@ -134,7 +153,7 @@ async function profileBridge(root, other, operator, drive, peers) {
     state = local
     await listed('')
     assert.deepEqual(await peer('devices'), [])
-    await assert.rejects(root('chat', { ...task, device: second.device }), /disconnected/)
+    await rejectStale(root, { ...task, device: second.device })
     assert.equal(calls.length, 2)
 
     // Keep returning the original grant, including its original deadline.

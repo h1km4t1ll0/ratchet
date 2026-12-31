@@ -5,6 +5,8 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io::Write;
 
+const PROFILE_STOPPED:&str="Profile request stopped or timed out. An action already started may finish. Check /status and inspect again. If local, review /share and reselect the device.";
+
 // Tenant names can contain hyphens, but never a dot. A device request
 // must not alias another tenant's relay queue or status file.
 fn path(kind:&str,part:&str)->String{scope::temp(&format!("computer.{kind}.{part}"))}
@@ -239,41 +241,49 @@ pub fn act(device:&str,command:&str,screen:&str)->Res<String>{
     let nonce=crate::fresh_id()?;
     let req=path(kind,"request");
     let result=path(kind,"result");
+    let profile=label.starts_with("Chromium profile · ");
+    let started=std::time::Instant::now();
     let id={
         let _guard=mailbox(kind)?;
+        relay::cancelled()?;
         let _=fs::remove_file(&result);
         let issued=now_ms();
         store::save(&req,&format!("{{\"id\":\"{issued}\",\"nonce\":{},\"device\":{},\"expires\":{},\"input\":{},\"snapshot\":{}}}",
             q(&nonce),q(device),issued+3000,q(command),q(snapshot)))?;
         issued
     };
-    let answer=wait(&result,id,&nonce,device,label.starts_with("Chromium profile · "));
+    let answer=wait(&result,id,&nonce,device,profile);
     reset_mailbox(kind)?;
-    answer
+    // Cleanup can wait for a bridge writer. Return page text only after
+    // the final potentially blocking step and both deadline checks.
+    let text=answer?;
+    target(device)?;
+    relay::cancelled()?;
+    let now=now_ms();
+    if profile && (now<id || now>=id+3000 || started.elapsed().as_millis()>=3000) {
+        return Err(PROFILE_STOPPED.to_string());
+    }
+    Ok(text)
 }
 
 #[unconfined]
 fn wait(file:&str,issued:u64,nonce:&str,device:&str,profile:bool)->Res<String>{
     let id=issued.to_string();
-    let stopped="Profile request stopped or timed out. An action already started may finish. Check /status and inspect again. If local, review /share and reselect the device.";
     for _ in 0..200 {
         relay::cancelled()?;
-        if profile && (now_ms()<issued || now_ms()>=issued+3000) {return Err(stopped.to_string());}
+        if profile && (now_ms()<issued || now_ms()>=issued+3000) {return Err(PROFILE_STOPPED.to_string());}
         let data=store::optional(file,65536)?;
         if !data.is_empty(){
             let item=json::parse(&data)?;
             if item.field("id")?==id && item.field("nonce")?==nonce && item.field("device")?==device {
                 let text=item.field("text")?;
                 if text=="@handoff" {
-                    if profile {return Err(stopped.to_string());}
+                    if profile {return Err(PROFILE_STOPPED.to_string());}
                     return Err("Hex stopped. Chromium is open for local control. Use /resume in the adapter terminal to enable new requests, or Ctrl+C to disconnect.".to_string());
                 }
                 if text=="@handoff-offline" {
                     return Err("Hex stopped. Local control requires a terminal. Disconnect the adapter and run it interactively.".to_string());
                 }
-                target(device)?;
-                if profile && (now_ms()<issued || now_ms()>=issued+3000) {return Err(stopped.to_string());}
-                relay::cancelled()?;
                 return Ok(text.to_string());
             }
         }
