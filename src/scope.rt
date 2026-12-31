@@ -4,10 +4,14 @@ use crate::{Res, http, store};
 thread_local! {
     static TENANT: RefCell<String> = RefCell::new(String::new());
     static ROLE: RefCell<String> = RefCell::new(String::new());
+    static COMPUTER: RefCell<String> = RefCell::new(String::new());
 }
 
 #[unconfined]
 pub fn enter(tenant: &str, role: &str) -> Res<()> {
+    // Drop even on a failed switch. CLI and scheduled work have no HTTP session.
+    COMPUTER.set(String::new());
+    crate::computer::clear_identity();
     store::name(tenant)?;
     TENANT.set(tenant.to_string());
     ROLE.set(role.to_string());
@@ -37,4 +41,17 @@ pub fn workspace() -> String {
     format!("tenants/{t}")
 }
 
-pub fn temp(name: &str) -> String { format!(".ratchet/{}-{name}", tenant()) }
+pub fn computer_channel() -> String { COMPUTER.with_borrow(|s| s.clone()) }
+
+#[unconfined]
+pub fn select_computer(channel: &str) { COMPUTER.set(channel.to_string()); }
+
+pub fn temp(name: &str) -> String {
+    // Pin both halves of a private Computer exchange to the same grant.
+    // Workspace locks, cancellation and all unrelated operations stay shared.
+    if matches!(name, "approval" | "decision" | "request" | "answer") {
+        let channel = computer_channel();
+        if !channel.is_empty() { return format!(".ratchet/{}-computer.{channel}.{name}", tenant()); }
+    }
+    format!(".ratchet/{}-{name}", tenant())
+}

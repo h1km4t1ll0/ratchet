@@ -65,11 +65,16 @@ pub fn route(raw: &str, ticket: &str, out: &mut http::Live) -> Res<(String, Stri
     let run = role == "operator" && matches!(op, "chat" | "stop");
     if !scope::admin() && !view && !run { return Err("Insufficient permissions".to_string()); }
     store::setup()?;
+    if scope::admin() {
+        crate::computer::authenticate(ticket, &identity, op)?;
+    }
     if op == "chat" {
         let candidate = crate::radar::prepare(&identity, &request, ticket);
         let response = if request.field("stream").unwrap_or("") == "reasoning" {
-            api::dispatch_to(&request, out)?
-        } else { api::dispatch(&request)? };
+            api::dispatch_to(&request, out)
+        } else { api::dispatch(&request) };
+        crate::computer::finish_turn();
+        let response = response?;
         crate::agenda::observe(&identity, &request, ticket);
         if let Some((implicit, record)) = candidate {
             // The chat is already complete. Never retry a turn to save an interest.
@@ -80,5 +85,7 @@ pub fn route(raw: &str, ticket: &str, out: &mut http::Live) -> Res<(String, Stri
         }
         return Ok((empty, response));
     }
-    Ok((empty, api::dispatch(&request)?))
+    let response = api::dispatch(&request)?;
+    crate::computer::verify_channel()?;
+    Ok((empty, response))
 }

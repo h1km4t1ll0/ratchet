@@ -2,10 +2,100 @@
 use crate::{Res, json, now_ms, store, scope, ioerr, relay};
 use crate::json::quote as q;
 use std::collections::BTreeSet;
+use std::cell::RefCell;
 use std::fs;
 use std::io::Write;
 
 const PROFILE_STOPPED:&str="Profile request stopped or timed out. An action already started may finish. Check /status and inspect again. If local, review /share and reselect the device.";
+
+// Only auth::route supplies this request's validated administrator and
+// ticket. Neither a request field nor a device selector is a principal.
+thread_local! {
+    static IDENTITY: RefCell<(String,String)> = RefCell::new((String::new(),String::new()));
+}
+
+#[unconfined]
+pub fn clear_identity(){ IDENTITY.set((String::new(),String::new())); }
+
+#[unconfined]
+pub fn authenticate(ticket:&str,identity:&json::Value,op:&str)->Res<()>{
+    if !matches!(op,"devices"|"chat"|"approval"|"approve"|"deny"|"request"|"answer"){return Ok(());}
+    IDENTITY.set((identity.field("username")?.to_string(),ticket.to_string()));
+    let queue=match op {
+        "approval"|"approve"|"deny"=>"approval",
+        "request"|"answer"=>"request",
+        _=>return Ok(()),
+    };
+    // Pollers have no device parameter. Select an existing private queue
+    // once, before dispatch, and never redirect a read, write or cleanup.
+    let Ok(Some(row))=status("browser") else {return Ok(());};
+    if row.get("owner").is_ok(){
+        let channel=channel_id(&row)?;
+        let file=scope::temp(&format!("computer.{channel}.{queue}"));
+        if fs::exists(file).map_err(ioerr)? && authorized(&row)? {
+            scope::select_computer(&channel);
+        }
+    }
+    Ok(())
+}
+
+fn channel_id(row:&json::Value)->Res<String>{
+    Ok(format!("{}.{}",row.field("device")?,row.field("challenge")?))
+}
+
+#[unconfined]
+pub fn finish_turn(){
+    // The relay normally replaces its answer on the next request.
+    // This private channel may never be used again.
+    if !scope::computer_channel().is_empty(){
+        if let Ok(Some(_guard))=store::try_lock_named(store::WORKSPACE_LOCK){
+            if let Ok(Some(_answer))=store::try_lock_named("answering"){
+                let _=fs::remove_file(scope::temp("answer"));
+            }
+        }
+    }
+}
+
+#[unconfined]
+pub fn verify_channel()->Res<()>{
+    let channel=scope::computer_channel();
+    if channel.is_empty(){return Ok(());}
+    if let Some(row)=status("browser")? {
+        if row.get("owner").is_ok() && channel_id(&row)?==channel && authorized(&row)? {return Ok(());}
+    }
+    Err(PROFILE_STOPPED.to_string())
+}
+
+// The existing database digest operation does not log or persist inputs.
+// The code is specific to this review and HTTP session. A second login,
+// even under the same username, cannot claim an earlier session's grant.
+#[unconfined]
+fn pairing_code(row:&json::Value,user:&str)->Res<String>{
+    let (name,ticket)=IDENTITY.with_borrow(|p|p.clone());
+    if !scope::admin() || ticket.is_empty() || name!=user {return Ok(String::new());}
+    let tenant=scope::tenant();
+    let challenge=row.field("challenge")?;
+    let digest=crate::db::task_digest(&format!("computer-pair-v1:{tenant}:{name}:{challenge}:{ticket}"))?;
+    // A role change, password reset, logout or account deletion revokes
+    // the original session. Never rely on the role at chat admission.
+    let me=json::parse(&crate::db::rpc("auth",&ticket,"{\"op\":\"me\"}")?)?;
+    if me.field("role").unwrap_or("")!="admin" || me.field("tenant")?!=tenant || me.field("username")?!=name {
+        return Err("AUTH".to_string());
+    }
+    Ok(digest.chars().take(16).collect())
+}
+
+#[unconfined]
+fn authorized(row:&json::Value)->Res<bool>{
+    let code=pairing_code(row,row.field("owner")?)?;
+    if code.is_empty() || code!=row.field("pin")? {return Ok(false);}
+    // Authentication can block. Read the current heartbeat again before
+    // returning an inspection, disclosing a queue or accepting an action.
+    let Some(live)=status("browser")? else {return Ok(false);};
+    Ok(live.get("owner").is_ok() && channel_id(row)?==channel_id(&live)? &&
+       live.field("owner")?==row.field("owner")? && live.field("pin")?==code &&
+       live.get("until")?.number()?==row.get("until")?.number()?)
+}
 
 // Tenant names can contain hyphens, but never a dot. A device request
 // must not alias another tenant's relay queue or status file.
@@ -28,12 +118,33 @@ fn reset_mailbox(kind:&str)->Res<()>{
     let _guard=mailbox(kind)?;
     let _=fs::remove_file(path(kind,"request"));
     let _=fs::remove_file(path(kind,"result"));
+    let _=fs::remove_file(path(kind,"ready"));
     Ok(())
 }
 
 #[unconfined]
 fn outstanding(req:&str,raw:&str)->Res<bool>{
     Ok(store::optional(req,16384)?==raw && relay::cancelled().is_ok())
+}
+
+// The foreground bridge has no session ticket. When a named request
+// reaches the head of the queue, ask the original HTTP thread to check
+// its session again. A timeout, cancellation or restart grants nothing.
+#[unconfined]
+fn ready(kind:&str,req:&str,raw:&str,nonce:&str,deadline:u64)->Res<bool>{
+    let file=path(kind,"ready");
+    {
+        let _guard=mailbox(kind)?;
+        if !outstanding(req,raw)? {return Ok(false);}
+        store::save(&file,nonce)?;
+    }
+    let expected=format!("ok-{nonce}");
+    for _ in 0..150 {
+        if now_ms()>=deadline || !outstanding(req,raw)? {return Ok(false);}
+        if store::optional(&file,64)?==expected {return Ok(true);}
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    Ok(false)
 }
 
 #[unconfined]
@@ -47,26 +158,52 @@ fn exchange(raw:&str)->Res<String>{
     Ok(reply)
 }
 
-// A profile is absent from device discovery while the terminal owns it.
+fn code(value:&str,size:usize)->bool{
+    value.len()==size && value.bytes().all(|c|c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+
+// Accept exactly the public heartbeat, a pending review or a named
+// grant. Invalid private metadata must never become a public release.
+fn binding(fields:&json::Value,local:bool,now:u64)->Res<String>{
+    let error="Invalid browser pairing.".to_string();
+    let json::Value::Object(entries)=fields else {return Err(error);};
+    if entries.len()==2 {return Ok(String::new());}
+    if entries.len()!=5 {return Err(error);}
+    let user=fields.field(if local {"pair"}else{"owner"})?;
+    let challenge=fields.field("challenge")?;
+    if !code(challenge,24) || !(2..=40).contains(&user.len()) ||
+        !user.bytes().all(|b|b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b,b'_'|b'-')) {return Err(error);}
+    if local {
+        let end=fields.get("reviewUntil")?.number()?;
+        if end<=now || end>now+60000 {return Ok(String::new());}
+        return Ok(format!(",\"pair\":{},\"challenge\":{},\"reviewUntil\":{end}",q(user),q(challenge)));
+    }
+    let pin=fields.field("pin")?;
+    if !code(pin,16){return Err(error);}
+    Ok(format!(",\"owner\":{},\"challenge\":{},\"pin\":{}",q(user),q(challenge),q(pin)))
+}
+
+// A profile is absent from actionable discovery while the terminal owns it.
 // Each release gets a different selector, so approval of a pre-takeover
 // task can never authorize the new grant, even in the same process.
 #[unconfined]
-fn profile_status(current:&(String,u64),seen:&mut BTreeSet<String>)->Res<(String,u64)>{
-    let reply=exchange("{\"ping\":true}")?;
+fn profile_status(current:&(String,u64,String),seen:&mut BTreeSet<String>)->Res<(String,u64,String)>{
+    let reply=exchange("{\"ping\":true,\"private\":1}")?;
     let fields=json::parse(&reply)?;
     let grant=fields.field("grant")?;
     let until=fields.get("until")?.number()?;
     let now=now_ms();
-    if grant.is_empty() && until==0 {return Ok((String::new(),0));}
-    if grant.len()!=24 || !grant.bytes().all(|c|c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) ||
-        until>now+300000 {return Err("Invalid browser profile grant.".to_string());}
+    let local=grant.is_empty() && until==0;
+    let private=binding(&fields,local,now)?;
+    if local {return Ok((String::new(),0,private));}
+    if !code(grant,24) || until>now+300000 {return Err("Invalid browser profile grant.".to_string());}
     // A deadline belongs to one release. Ignore a replay after takeover,
     // even if the timestamp is still fresh or a later ping extends it.
-    let unchanged=grant==current.0 && until==current.1;
+    let unchanged=grant==current.0 && until==current.1 && private==current.2;
     if (!unchanged && !seen.insert(grant.to_string())) || until<=now {
-        return Ok((String::new(),0));
+        return Ok((String::new(),0,String::new()));
     }
-    Ok((grant.to_string(),until))
+    Ok((grant.to_string(),until,private))
 }
 
 #[unconfined]
@@ -85,7 +222,7 @@ pub fn bridge(kind:&str,label:&str)->Res<()>{
 fn serve(kind:&str,label:&str)->Res<()>{
     let profile=kind=="browser" && label.starts_with("Chromium profile · ");
     let mut token=format!("{kind}-{}",now_ms());
-    let mut active=(String::new(),0);
+    let mut active=(String::new(),0,String::new());
     let mut seen=BTreeSet::new();
     let req=path(kind,"request");
     let status=path(kind,"status");
@@ -100,10 +237,10 @@ fn serve(kind:&str,label:&str)->Res<()>{
                 active=profile_status(&active,&mut seen)?;
                 token=format!("browser-{}",active.0);
             } else if exchange("{\"ping\":true}")?.trim()!="ok" {break;}
-            if profile && active.0.is_empty() {
+            if profile && active.0.is_empty() && active.2.is_empty() {
                 let _=fs::remove_file(&status);
             } else {
-                let limit=if profile {format!(",\"until\":{}",active.1)}else{String::new()};
+                let limit=if profile {format!(",\"until\":{}{}",active.1,active.2)}else{String::new()};
                 store::save(&status,&format!("{{\"device\":{},\"label\":{},\"time\":{now}{limit}}}",q(&token),q(label)))?;
             }
             ping=now+1200;
@@ -127,6 +264,7 @@ fn serve(kind:&str,label:&str)->Res<()>{
                     format!("{{\"id\":{},\"input\":{},\"snapshot\":{},\"expires\":{expiry},\"grant\":{}}}",
                         q(v.field("id")?),q(v.field("input")?),q(v.field("snapshot")?),q(&active.0))
                 }else{raw.clone()};
+                if profile && !active.2.is_empty() && !ready(kind,&req,&raw,nonce,expiry.min(until))? {continue;}
                 // A cancelled or superseded request cannot authorize the
                 // cached command. The reader never deletes a newer request.
                 {
@@ -162,34 +300,61 @@ fn serve(kind:&str,label:&str)->Res<()>{
 }
 
 #[unconfined]
+fn status(kind:&str)->Res<Option<json::Value>>{
+    if !scope::admin() {return Ok(None);}
+    let text=store::optional(&path(kind,"status"),2048)?;
+    // A killed bridge cannot clean up its heartbeat.
+    if text.is_empty() || store::try_lock_named(&format!("computer.{kind}.bridge"))?.is_some(){return Ok(None);}
+    let row=json::parse(&text)?;
+    let stamp=row.get("time")?.number()?;
+    let now=now_ms();
+    if now<stamp || now-stamp>=4500 {return Ok(None);}
+    if row.field("label")?.starts_with("Chromium profile · ") {
+        let field=if row.get("pair").is_ok() {"reviewUntil"}else{"until"};
+        let until=row.get(field)?.number()?;
+        if until<=now || until>now+300000 {return Ok(None);}
+    }
+    Ok(Some(row))
+}
+
+#[unconfined]
 pub fn devices()->Res<String>{
     let mut out=Vec::new();
-    if scope::admin(){
-        for kind in ["mac","browser"] {
-            let text=store::optional(&path(kind,"status"),2048)?;
-            // A killed bridge cannot clean up its heartbeat. Do not list
-            // or accept its device while the old timestamp is still fresh.
-            if text.is_empty() || store::try_lock_named(&format!("computer.{kind}.bridge"))?.is_some(){continue;}
-            let row=json::parse(&text)?;
-            let stamp=row.get("time")?.number()?;
-            let now=now_ms();
-            if now<stamp || now-stamp>=4500 {continue;}
-            if row.field("label")?.starts_with("Chromium profile · ") {
-                let Ok(until)=row.get("until").and_then(|v|v.number()) else {continue;};
-                if until<=now || until>now+300000 {continue;}
-            }
-            out.push(text);
+    for kind in ["mac","browser"] {
+        let Some(row)=status(kind)? else {continue;};
+        if let Ok(user)=row.field("pair"){
+            let pin=pairing_code(&row,user)?;
+            if pin.is_empty(){continue;}
+            let Some(live)=status(kind)? else {continue;};
+            if live.field("pair").ok()!=Some(user) || live.field("challenge")?!=row.field("challenge")? {continue;}
+            // Until=0 keeps older device pickers from selecting a code
+            // as a browser. The server independently rejects this target.
+            out.push(format!("{{\"device\":\"pairing\",\"label\":\"Chromium pairing · {pin}\",\"until\":0}}"));
+            continue;
         }
+        if row.get("owner").is_ok() && !authorized(&row)? {continue;}
+        // Never serialize the private heartbeat or its authentication fields.
+        let limit=if let Ok(until)=row.get("until"){format!(",\"until\":{}",until.number()?)}else{String::new()};
+        out.push(format!("{{\"device\":{},\"label\":{},\"time\":{}{limit}}}",
+            q(row.field("device")?),q(row.field("label")?),row.get("time")?.number()?));
     }
     Ok(format!("[{}]",out.join(",")))
 }
 
 #[unconfined]
 pub fn target(device:&str)->Res<String>{
-    if let json::Value::Array(items)=json::parse(&devices()?)? {
-        for item in items {if item.field("device")?==device{return Ok(item.field("label")?.to_string());}}
-    }
-    Err("Computer disconnected. Reconnect and select it again.".to_string())
+    let offline="Computer disconnected. Reconnect and select it again.".to_string();
+    let kind=device.split('-').next().unwrap_or("");
+    if !matches!(kind,"browser"|"mac"){return Err(offline);}
+    let Some(row)=status(kind)? else {return Err(offline);};
+    if row.get("pair").is_ok() || row.field("device")?!=device {return Err(offline);}
+    let previous=scope::computer_channel();
+    if row.get("owner").is_ok(){
+        let channel=channel_id(&row)?;
+        if (!previous.is_empty() && channel!=previous) || !authorized(&row)? {return Err(offline);}
+        scope::select_computer(&channel);
+    }else if !previous.is_empty(){return Err(offline);}
+    Ok(row.field("label")?.to_string())
 }
 
 #[unconfined]
@@ -269,9 +434,21 @@ pub fn act(device:&str,command:&str,screen:&str)->Res<String>{
 #[unconfined]
 fn wait(file:&str,issued:u64,nonce:&str,device:&str,profile:bool)->Res<String>{
     let id=issued.to_string();
+    let mut private=!scope::computer_channel().is_empty();
+    let ready=path("browser","ready");
     for _ in 0..200 {
         relay::cancelled()?;
         if profile && (now_ms()<issued || now_ms()>=issued+3000) {return Err(PROFILE_STOPPED.to_string());}
+        if private && store::optional(&ready,64)?==nonce {
+            verify_channel()?;
+            relay::cancelled()?;
+            let _guard=mailbox("browser")?;
+            if now_ms()>=issued+3000 || store::optional(&ready,64)?!=nonce {
+                return Err(PROFILE_STOPPED.to_string());
+            }
+            store::save(&ready,&format!("ok-{nonce}"))?;
+            private=false;
+        }
         let data=store::optional(file,65536)?;
         if !data.is_empty(){
             let item=json::parse(&data)?;

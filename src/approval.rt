@@ -32,8 +32,10 @@ pub fn review(action: &json::Value, export: Option<&crate::export::Plan>) -> Res
 
 #[unconfined]
 fn wait(id: &str, path: &str) -> Res<()> {
-    for _ in 0..1200 {
+    let private = !scope::computer_channel().is_empty();
+    for attempt in 0..1200 {
         relay::cancelled()?;
+        if private && attempt % 10 == 0 { crate::computer::verify_channel()?; }
         if fs::exists(path).map_err(ioerr)? {
             if store::load(path, 64)? == id { return Ok(()); }
             return Err("Action rejected".to_string());
