@@ -43,6 +43,11 @@ configMapGenerator:
       - web/app/agenda.js
       - web/app/brain.js
       - web/app/desk.js
+      - web/app/desk-budget.js
+      - web/app/desk-history.js
+      - web/app/desk-phases.js
+      - web/app/desk-receipts.js
+      - web/app/desk-status.js
       - web/app/agenda-view.js
       - web/app/connections.js
       - web/app/sync-status.js
