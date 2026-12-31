@@ -72,7 +72,8 @@ class AgentFile:
             raise Problem("Invalid sync agent label.")
         with _protect():
             self._home = Path.home()
-        if self._home.anchor != "/" or len(self._home.parts) < 2 or ".." in self._home.parts:
+        if (self._home.anchor != "/" or len(self._home.parts) < 2 or ".." in self._home.parts
+                or not str(self._home).isprintable()):
             raise Problem("Use an absolute home directory without symbolic links.")
         self._name = label + ".plist"
         self.path = self._home / "Library" / "LaunchAgents" / self._name

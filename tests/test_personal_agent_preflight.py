@@ -148,6 +148,8 @@ class AgentPreflight(TestCase):
         self.assertEqual(result, int(bool(failure)), text)
         for hidden in (SUBJECT, TOKEN, SESSION, SOURCE, GRANT, SECRET, "Sync failed.", "Traceback"):
             self.assertNotIn(hidden, text)
+        if failure in ("revoked", "expired", "account", "renewed"):
+            self.assertIn('sync status "$store"', text)
         self.assertEqual(self.events[:4], ["approved", "login", "me", "sync-status"])
         self.assertEqual([event for event in self.events if event.startswith("/")], expected_reads)
         self.assertEqual(self.events[-1], "logout" if failure else "bootstrap")

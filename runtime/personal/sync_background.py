@@ -8,7 +8,7 @@ import time
 
 from . import sync_agent_consent as consent, sync_agent_identity as identity
 from . import sync_agent_job as job, sync_launchctl as supervisor
-from .client import Problem
+from .client import Problem, Revoked
 from .sync_agent_files import AgentFile
 from .sync_poll import grant, worker
 
@@ -133,7 +133,14 @@ def _plan(store, domain, install):
                 or _available(store) != path):
             raise Problem(_CHANGED)
         print("Verifying access to the approved source...", flush=True)
-        consent.verify(store, record)
+        try:
+            consent.verify(store, record)
+        except Revoked:
+            raise Problem('Access expired or changed. Check ./ratchet personal sync status "$store" '
+                          'and restore access before installing a login job.') from None
+        except Problem:
+            raise Problem('Could not verify access. Check the local server and retry '
+                          './ratchet personal sync once "$store" before installing.') from None
         with store.lock("control.lock"):
             consent.ready(store, record)
             if (identity.identity(store, record, registration["instance"]) != registration
@@ -148,7 +155,7 @@ def _plan(store, domain, install):
 
 def _stop(store):
     before = _inspect(store)
-    registration, _, path, data, live = before
+    registration, _, path, data, _ = before
     if not registration:
         print("No managed login job is installed.")
         return 0

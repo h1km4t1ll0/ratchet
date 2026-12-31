@@ -90,7 +90,8 @@ class AgentFiles(TestCase):
         for operation in (agent.read, agent.recheck):
             with self.assertRaises(Problem):
                 operation()
-        for invalid in (Path("relative"), self.home / ".." / self.home.name, Path("/")):
+        for invalid in (Path("relative"), self.home / ".." / self.home.name, Path("/"),
+                        self.home / "control\ncharacter", self.home / "direction\u202eoverride"):
             self.mock_home.return_value = invalid
             with self.assertRaises(Problem), AgentFile(LABEL):
                 self.fail()
