@@ -180,7 +180,9 @@ Ratchet stores titles, timestamps, service labels, hashed identifiers and sync s
 
 Open **From Hex → Account sync** and choose **Refresh**. Match the eight-character identifier to the `hint` from `./ratchet personal sync status "$store"`. **Sync allowed** records your consent. Check the foreground process or its supervisor to confirm that a worker is running.
 
-If you forgot the setup directory, choose **Check status** on the source card. Copy the command to the computer that runs sync. For example, `./ratchet personal sync locate a1b2c3d4` looks for a matching grant in private `~/.ratchet-sync-*` directories without contacting a provider. Review the suggested directory before running the printed status command. Short identifiers can collide. If there are multiple matches, or your store lives elsewhere, use its original path.
+To find the commands for a source, choose **Check status** on its card. Copy the command to a private terminal on the computer that runs sync. For example, `./ratchet personal sync locate a1b2c3d4` searches private `~/.ratchet-sync-*` directories for that eight-character identifier. The search runs offline, grants no access and installs nothing.
+
+If one private directory matches, `locate` prints the `sync status` command for it. On macOS it also prints two labeled [startup commands](#restart-automatically-on-macos) for the same directory. `background preview` requires a successful scan and shows the proposed job. `background status` checks the current login job. Review the directory before running a suggested command. Short identifiers can collide. If there are multiple matches or none, use the original setup path.
 
 The card shows the last reported outcome and the next expected check. The terminal flags a late report as soon as the expected time passes. Hex gives the worker five more minutes before showing **Sync report overdue**. Choose **Refresh** to get the latest report.
 
