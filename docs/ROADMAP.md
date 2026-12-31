@@ -30,7 +30,7 @@ These steps describe the acceptance scenario. The table distinguishes the capabi
 
 - Run `node tests/checks.mjs` and `node tests/browser.mjs` in a clean checkout with the [development dependencies](../README.md#quick-start). Check narrow screens, keyboard navigation and stale responses after switching accounts.
 - Check the [Rattle gate](../gate/src/lib.rt) with `./ratchet prove`. The full engine and runner checks are separate. Report the exact commit, compiler revision and verdict for the executable under test.
-- On a disposable installation with that engine, run `sh tests/mission-soak.sh` separately with `--interests`, `--recommend`, `--initiative`, `--alerts`, `--agenda` and `--radar`. Record which scenarios passed and which need external services.
+- Run `sh tests/mission-soak.sh --personal` with that engine and Docker. It creates a separate disposable installation for each journey and stops on the first failure. Reproduce one scenario with `--interests`, `--recommend`, `--initiative`, `--alerts`, `--agenda` or `--radar`. These tests use scripted providers.
 - Review each integration with synthetic data before opting into a real account. Keep credentials, private messages and traces out of public evidence.
 - Run `./ratchet benchmark plan` offline to inspect the proposed comparison. A published result needs two actual matched runs.
 

@@ -3,10 +3,19 @@
 set -eu
 usage() {
     echo "Usage: sh tests/mission-soak.sh PHASES (3-12) GAP_MINUTES (1-1440)" >&2
-    echo "       sh tests/mission-soak.sh --outage | --pair | --single | --radar | --agenda | --interests | --alerts | --recommend | --initiative" >&2
+    echo "       sh tests/mission-soak.sh --outage | --pair | --single | --personal" >&2
+    echo "       sh tests/mission-soak.sh --radar | --agenda | --interests | --alerts | --recommend | --initiative" >&2
     exit 2
 }
-if [ "$#" -eq 1 ] && [ "$1" = --outage ]; then
+if [ "$#" -eq 1 ] && [ "$1" = --personal ]; then
+    # Give every journey its own installation. Reusing the previous process
+    # could hide a leaked preference, a stale identity or a missing grant.
+    for journey in interests recommend initiative alerts agenda radar; do
+        printf 'Testing personal journey: %s\n' "$journey"
+        sh "$0" "--$journey"
+    done
+    exit 0
+elif [ "$#" -eq 1 ] && [ "$1" = --outage ]; then
     set -- mission_outage.py 3 1
 elif [ "$#" -eq 1 ] && [ "$1" = --pair ]; then
     set -- mission_pair.py 4 1
