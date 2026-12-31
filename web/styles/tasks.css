@@ -1,0 +1,98 @@
+/* A compact, in-flow shortcut above the draft leaves every line of the
+   transcript reachable, including with a mobile keyboard or a side panel. */
+.task-watch {
+  --signal: #ffad7e;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin: -5px 0 7px;
+  padding-inline: 2px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.task-watch-paused { --signal: #f7c36e }
+.task-watch button {
+  min-height: 44px;
+  padding: 5px 9px;
+  gap: 9px;
+  border-radius: 10px;
+}
+.task-watch [data-watch=card] {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+}
+.task-watch [data-watch=card] > svg { color: var(--signal) }
+.task-watch [data-watch=card] > span:first-of-type {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+}
+.task-watch :is(strong, bdi) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: start;
+}
+.task-watch strong { color: var(--ink); font-weight: 580 }
+.task-watch .watch-count {
+  flex: none;
+  color: var(--signal);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.task-watch [data-watch=report] {
+  color: #d7d9de;
+  box-shadow: inset 1px 0 #ffffff17;
+  gap: 6px;
+  min-width: 44px;
+  max-width: 36%;
+}
+.task-watch [data-watch=report] span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.task-watch [hidden] { display: none }
+.task-card .task-phase-jump {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: inline;
+  color: #e2e5eb;
+  text-decoration: underline;
+  text-decoration-color: #72757c;
+  text-underline-offset: 3px;
+  padding: 4px 0;
+  text-align: start;
+  border-radius: 4px;
+}
+.task-card .task-phase-jump:hover { color: #ffad7e; text-decoration-color: currentColor }
+.task-card :is(.task-working, .task-partner) { color: #ffad7e }
+.task-card :is(.task-waiting, .task-unconfirmed, .task-staged) { color: #f7c36e }
+.task-card .task-guidance {
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid #f7c36e;
+  color: #e1e2e6;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.task-card .task-review:focus-visible { outline: 2px solid var(--hot); outline-offset: 3px }
+.task-card :is(.task-status, .task-outline summary, .danger) { overflow-wrap: anywhere }
+@media (max-width: 600px) {
+  .task-watch { padding: 0; gap: 0; margin-top: -3px }
+  .task-watch button { padding-inline: 5px; gap: 6px }
+  .task-watch [data-watch=report] span { display: none }
+  .task-watch [data-watch=card] > svg { display: none }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .task-watch [data-watch=report]:hover svg { transform: translateY(-2px) }
+  .task-watch svg { transition: transform 150ms ease }
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-watch button, .task-card .task-phase-jump { transition: none }
+}

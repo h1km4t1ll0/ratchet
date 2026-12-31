@@ -12,13 +12,23 @@ If the start reply is slow or lost, Ratchet checks for a new task in the same ch
 
 The shortcut is available for plain messages with no active schedule or device. Hex skips slash commands and possible local tool inputs, including drafts with a colon after the first character. You can always type a goal directly in the form.
 
-Open **Task details** in the chat header to see the plan, remaining phases, model attempts and reported tokens. Two phases marked **Working** are running in parallel. Select a saved phase to jump to its report in this chat. A report that is still waiting for publication has no link yet. For a Hex development mission, select a file under **Draft** to inspect the proposed edit.
+## Track a task in chat
+
+In the original chat, workspace administrators see a progress row just above the message input while a task is running or stopping. The row stays visible if the task stops, fails or is interrupted.
+
+**Back to task** jumps to the task card. **Open latest report** appears only when Hex can match a published phase to a reply loaded in this chat. Press Tab to reach a button and Enter to jump within the same chat. Neither button sends your draft or resumes work.
+
+If work is blocked, check the card for an error, a review decision or a warning about remaining attempts. If the card offers **Resume**, read the last reply before continuing.
+
+Open **Task details** in the chat header to see the plan, remaining phases, model attempts and reported tokens. Two phases marked **Working** are running in parallel. Select a linked phase to read its report. A saved report has no link until Hex publishes it in chat. For a Hex development mission, select a file under **Draft** to inspect the proposed edit.
 
 On wide screens the panel stays beside the conversation. On smaller screens it closes when you follow a link. Select **Background task** to return to the full task card. Opening the panel keeps your draft and uses the existing status updates without calling the model.
 
 If you switch chats, the header shows how many phases have finished. A check mark means the final answer is ready. A pause icon means the task stopped, failed or was interrupted. Select the count to open the chat and review the result. This shortcut stays in the current tab until you view the result, reload the page or replace the task. Opening it never resumes a task.
 
-If a status update fails, the chat keeps the last confirmed progress and shows **Task updates unavailable. Retrying…**. In another chat the shortcut shows **Retrying…**. You can still request **Stop**. The browser retries status checks while the tab is visible and clears the warning when it receives a valid update. It never repeats a command on your behalf.
+If a phase shows **Pending**, check the task card for the reason or the next scheduled time.
+
+**Not confirmed** means a status update failed. The chat keeps the last confirmed progress and shows **Task updates unavailable. Retrying…**. In another chat the shortcut shows **Retrying…**. You can still request **Stop**. The browser retries status checks while the tab is visible and clears the warning when it receives a valid update. It never repeats a command on your behalf.
 
 If a phase finishes while you open the chat, Hex checks that the saved reply accompanies the phase count. It can fetch the messages again without calling the model. If progress keeps changing during recovery, Hex keeps your original chat open. Select the updated count to try again. The chat view includes the latest 256 records, so older reports can fall outside this window.
 
@@ -30,7 +40,7 @@ As a workspace administrator, open **Missions** to see the current task's latest
 
 **Open chat** focuses the task card for that run. Use **Last report** or, for a completed task, **View result** to find the matching reply in chat. **Review details** opens the current model review when available.
 
-Use the chat controls to start or stop a task. If the task is paused or blocked, check the reason and the last reply before using **Resume** when available.
+Use the [chat controls](#track-a-task-in-chat) to start, stop or resume a task.
 
 Under **Mission reports**, choose a chat and select **Load reports**. Hex checks only that chat's last 256 records and lists the latest report it can match to each run. Use **Search missions** to filter locally by goal or run ID. **Final reports only** shows runs with a final reply in those records. **Open report** checks the run, phase and attempt again before jumping to the reply in chat.
 
@@ -78,7 +88,7 @@ If some calls report usage, a dash marks a phase with no measurements. A zero me
 
 ## Follow the plan
 
-For tasks with at least three phases, Hex asks the model to include a plan in its first report. The card shows the current phase title while working and the next title when paused. Expand the title to see the full list. After completion, open **Phases** to review it. A check mark means Hex saved a report for that phase. Review the report to judge the result.
+For tasks with at least three phases, Hex asks the model to include a plan in its first report. The card shows the current phase title while working and the next title when paused. Expand the title to see the full list. After completion, open **Phases** to review it. A check mark means Hex published a report for that phase. Review the report to judge the result.
 
 You supply the goal. Hex can plan separate investigations and decide which findings to combine. For example, a release review might start with this plan.
 
@@ -90,7 +100,9 @@ You supply the goal. Hex can plan separate investigations and decide which findi
 5. Verify the findings and summarize open questions
 ```
 
-Here the documentation check gets the release criteria without seeing the implementation report. Phase four gets excerpts from phases two and three. The final review always gets an excerpt from every earlier report. Expand **Phases** to see those inputs. Select a report number to open the saved reply. A plain number means the reply is outside the loaded chat or has yet to arrive.
+Here the documentation check gets the release criteria without seeing the implementation report. Phase four gets excerpts from phases two and three. The final review always gets an excerpt from every earlier report.
+
+Expand **Phases** to see these dependencies. Select the linked title of phase four to read its own report, or select **2** or **3** beneath it to read the reports it used. A title or number stays plain until Hex can match it to a published reply in the loaded chat.
 
 Hex saves the plan and findings in the tenant database. After a restart, the next phase can still use the required findings even if the original replies no longer fit in chat history. Planning uses the first model call that produces a report. A plan cannot change the phase count, enable tools or grant permission.
 

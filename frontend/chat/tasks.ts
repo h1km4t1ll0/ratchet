@@ -3,7 +3,7 @@ import type { Workspace, Commands } from '../app/workspace.js'
 import { Refusal } from '../app/client.js'
 import { tr } from '../i18n.js'
 import {
-  copyUsage, phaseTitles, refreshTaskUsage, reportButton, reportLinks, sameUsage, shortGoal, taskDependencies, taskUsage, validTaskStatus,
+  copyUsage, refreshTaskUsage, reportLinks, sameUsage, shortGoal, taskUsage, validTaskStatus,
 } from './mission.js'
 import { button, field, h, submit } from '../controls.js'
 import { errorMessage, find, required } from '../dom.js'
@@ -11,21 +11,17 @@ import { icon } from '../art.js'
 import { taskLimits, taskOptions, taskTiming } from './task-setup.js'
 import { formState } from '../hex/forms.js'
 import {
-  autoResumeStatus, copyReview, remainingAttempts, replacementWarning, reviewBehind, reviewPanel, sameReview,
-  copyWait, legacyFeedback, observationTime, sameWait, taskLabel, taskStartProgress,
+  autoResumeStatus, copyReview, exhausted, paused, resumable, taskCardGuidance, replacementWarning, reviewBehind, reviewPanel, sameReview,
+  copyWait, observationTime, sameWait, taskLabel, taskStartProgress,
 } from './task-review.js'
 
-export const taskActive = (task: State['task']) => task?.status === 'running' || task?.status === 'stopping'
-const paused = (task: BackgroundTask) => task.completed < task.phases &&
-  ['stopped', 'interrupted', 'failed'].includes(task.status)
-export const savedPhase = ({ parallelism, completed, phases, staged = 0 }: BackgroundTask) =>
-  parallelism === 2 && Number.isInteger(staged) && staged > completed && staged < phases ? staged : 0
-export const workingPartner = ({ parallelism, completed, phases, partner = 0, status }: BackgroundTask) =>
-  parallelism === 2 && status === 'running' && Number.isInteger(partner) && partner > completed + 1 && partner < phases ? partner : 0
-const exhausted = (task: BackgroundTask) => paused(task) && task.callLimit != null && task.callsUsed != null &&
-  task.callLimit - task.callsUsed < remainingAttempts(task, savedPhase(task))
-const resumable = (task: BackgroundTask) => !task.workerCalls && paused(task) && task.reviewState !== 'rejected' &&
-  !legacyFeedback(task.reviewNote) && !exhausted(task)
+import { taskActive, savedPhase, workingPartner } from './task-state.js'
+import { pendingReports, reportIndex } from './task-reports.js'
+import { taskOutline, refreshTaskOutline } from './task-outline.js'
+import { holdTaskFocus, watchTask } from './task-watch.js'
+
+export { taskActive, savedPhase, workingPartner }
+export { taskReports, taskResultLoaded, taskMessagesBehind } from './task-reports.js'
 
 // Counters never decrease within one run. A navigation read or a delayed
 // Stop response may predate a poll even when both share a timestamp.
@@ -67,49 +63,6 @@ export function taskLink(task: BackgroundTask) {
     <span class="task-offline" role="status">${retryLabel(task)}</span></button>`
 }
 
-// During a status refresh the old thread may still contain an interrupted
-// attempt. Keep the previous report limit until the new messages arrive.
-const pendingReports = new WeakMap<BackgroundTask, number>()
-
-// A retry after interruption writes a new header for the same phase.
-// Only its own reply can represent the checkpoint, even if an earlier
-// attempt also wrote an answer. Tool traces can precede that reply.
-function reportIndex(task: BackgroundTask, messages: Message[], phase: number) {
-  const limit = pendingReports.get(task) ?? task.completed
-  if (!Number.isInteger(phase) || phase < 1 || phase > limit || phase > task.phases || phase > 12) return -1
-  const last = messages.findLastIndex(m => m.role === 'user' && m.taskRun === task.runId && m.phase === phase)
-  if (last < 0 || messages[last].phases !== task.phases || messages[last].local) return -1
-  for (let n = last + 1; n < messages.length; n++) {
-    const row = messages[n]
-    if (row.job || row.decision) break
-    if (row.role === 'assistant') return n
-    if (!['action', 'observation', 'count_receipt', 'export_receipt'].includes(row.role)) break
-  }
-  return -1
-}
-
-export function taskReports(task: BackgroundTask, messages: Message[]) {
-  const reports = new Map<number, number>()
-  for (let phase = 1; phase <= Math.min(task.completed, 12); phase++) {
-    const index = reportIndex(task, messages, phase)
-    if (index >= 0) reports.set(index, phase)
-  }
-  return reports
-}
-
-export function taskResultLoaded(task: BackgroundTask, messages: Message[]) {
-  // An interruption can advance the checkpoint before its saved reply arrives.
-  if (taskActive(task) || pendingReports.has(task)) return false
-  return task.status !== 'completed' || reportIndex(task, messages, task.completed) >= 0
-}
-
-export function taskMessagesBehind(task: BackgroundTask, messages: Message[]) {
-  if (!task.completed || reportIndex(task, messages, task.completed) >= 0) return false
-  // The messages API returns only the latest 256 records. An older run
-  // that has scrolled out of that window will not reappear on a retry.
-  return messages.length < 256 || messages.some(m => m.taskRun === task.runId && m.phase && m.phase <= task.completed)
-}
-
 function refreshTaskLink(task: BackgroundTask) {
   const link = find('#top .task-link')
   if (!link || link.dataset.id !== task.id) return
@@ -125,40 +78,21 @@ function markOffline(task: State['task'], failed: boolean) {
   if (failed) offline.add(task)
   else offline.delete(task)
   const card = find('#feed .task-card')
-  if (card?.dataset.run === task.runId) required('.task-offline', card).textContent = updateWarning(task)
-  else refreshTaskLink(task)
-}
-
-// Phase titles are model output. Only the worker's count marks progress.
-function taskOutline(task: BackgroundTask, reports: ReadonlyMap<number, number>) {
-  const { completed, phases, status } = task
-  const outline = phaseTitles(task)
-  if (!outline) return ''
-  const dependencies = taskDependencies(task.dependencies, phases)
-  const available = new Set(reports.values())
-  const partner = workingPartner(task), staged = savedPhase(task)
-  const focus = status === 'completed' ? '' : `<bdi> · ${h(outline[completed])}</bdi>`
-  const steps = outline.map((title, index) => {
-    const mark = index < completed ? ' class="task-done"'
-      : index === completed && status === 'running' && staged !== index + 1 ? ' aria-current="step"' : ''
-    const state = partner === index + 1 ? `<strong class="task-partner"> · ${tr('Working')}</strong>`
-      : staged === index + 1 ? `<strong class="task-staged"> · ${tr('Report saved, waiting to publish')}</strong>` : ''
-    const sources = dependencies?.[index].map(phase => available.has(phase)
-      ? reportButton(phase, phases, outline[phase - 1])
-      : `<span title="${h(outline[phase - 1])}">${phase}</span>`)
-    const inputs = sources?.length
-      ? `<div class="task-dependencies" role="group" aria-label="${tr('Input')} · ${tr('Reports')}">← ${tr('Reports')} ${sources.join(' ')}</div>` : ''
-    return `<li${mark}><span>${h(title)}</span>${state}${inputs}</li>`
-  })
-  return `<details class="task-outline"><summary>${tr('Phases')}${focus}</summary><ol>${steps.join('')}</ol></details>`
+  if (card?.dataset.run === task.runId) {
+    const restore = holdTaskFocus()
+    required('.task-offline', card).textContent = updateWarning(task)
+    refreshTaskOutline(card, task, failed)
+    restore?.()
+  } else refreshTaskLink(task)
 }
 
 export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, number>, goal?: string) {
   const { status, prompt, completed, phases, runId } = task
   const staged = savedPhase(task)
-  const warning = exhausted(task) ? tr('Too few attempts left to finish. Start a new task.') : ''
+  const hint = taskCardGuidance(task, staged)
+  const warning = exhausted(task, staged) ? tr('Too few attempts left to finish. Start a new task.') : ''
   const control = status === 'running' ? button('taskStop', 'stop', tr('Stop'), runId)
-    : resumable(task) ? button('taskResume', 'play', tr('Resume'), runId) : ''
+    : resumable(task, staged) ? button('taskResume', 'play', tr('Resume'), runId) : ''
   return `<section class="task-card" data-run="${h(runId)}" data-status="${h(status)}" tabindex="-1" aria-label="${h(tr('Background task'))}">
     <div class="task-heading">
       <span class="hex" aria-hidden="true" data-pose="${taskActive(task) ? 'dive' : status === 'completed' ? 'found' : 'ready'}"></span>
@@ -175,10 +109,11 @@ export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, numb
         ${staged ? `<span>${staged} · ${tr('Report saved, waiting to publish')}</span>` : ''}</div>
       <div class="task-offline">${updateWarning(task)}</div></div>
     <progress max="${phases}" value="${completed}" aria-label="${h(tr('Phases completed'))}"></progress>
+    ${hint ? `<p class="task-guidance">${h(hint)}</p>` : ''}
     ${reportLinks(task, reports)}
     ${taskUsage(task)}
     ${reviewPanel(task)}
-    ${taskOutline(task, reports)}
+    ${taskOutline(task, reports, offline.has(task))}
     ${task.error && tr(task.error) !== warning ? `<p class="danger">${h(tr(task.error))}</p>` : ''}
     ${warning ? `<p class="danger task-budget-warning">${h(warning)}</p>` : ''}
   </section>`
@@ -200,6 +135,15 @@ function samePhase(a: State['task'], b: State['task']) {
     a?.partner === b?.partner && a?.staged === b?.staged && a?.autoResume === b?.autoResume
 }
 
+// A stale status can arrive after a newer checkpoint even if its usage
+// counters can be merged. Reject it before changing controls or busy state.
+function staleCheckpoint(task: State['task'], previous: State['task']) {
+  return !!task && !!previous && task.runId === previous.runId &&
+    (task.id !== previous.id || task.phases !== previous.phases || task.prompt !== previous.prompt ||
+      task.completed < previous.completed || task.updated < previous.updated ||
+      (!!previous.reviewState && !task.reviewState) || reviewBehind(task, previous))
+}
+
 // Returning to a chat gives us a new state object, even if the worker has
 // not moved. Suppress duplicate clicks on the same recorded checkpoint.
 function sameCheckpoint(a: State['task'], b: State['task']) {
@@ -211,6 +155,7 @@ function sameCheckpoint(a: State['task'], b: State['task']) {
 export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (text: string) => boolean) {
   const { api, modal, notice, dialog } = app
   const { wait } = formState(app)
+  watchTask(app)
   const starts = taskStartProgress(modal)
   const pollInterval = 1200
   let polling: { state: State; task: State['task'] } | undefined
@@ -249,8 +194,10 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
       const rows = await api('messages', { id: task.id })
       if (!current()) return
       pendingReports.delete(task)
+      const restore = holdTaskFocus()
       view.updateMessages(rows)
       view.thread()
+      restore?.()
     } catch (e) {
       if (!current()) return
       missed = true
@@ -261,6 +208,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
   function show(task: BackgroundTask | null, start = false) {
     const state = app.state
     const previous = state.task
+    const restore = start ? undefined : holdTaskFocus()
     markOffline(previous, false)
     keepTaskUsage(task, previous)
     const usageChanged = !sameUsage(task, previous)
@@ -270,17 +218,21 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
     // Keep the checkpoint object alive for an in-flight message read or Stop.
     if ((usageChanged || reviewChanged || waitingChanged) && !missed && task && previous && samePhase(task, previous) &&
         (!reviewChanged || (taskActive(task) && previous.reviewState && task.reviewState)) && task.error === previous.error &&
-        exhausted(task) === exhausted(previous) && (!usageChanged || (previous.callLimit != null && previous.callsUsed != null))) {
+        exhausted(task, savedPhase(task)) === exhausted(previous, savedPhase(previous)) &&
+        resumable(task, savedPhase(task)) === resumable(previous, savedPhase(previous)) && (!usageChanged || (previous.callLimit != null && previous.callsUsed != null))) {
       copyUsage(previous, task)
       const card = here(task.id) ? find('#feed .task-card') : null
       const current = card?.dataset.run === task.runId ? card : undefined
       if (waitingChanged) {
         copyWait(previous, task)
-        if (current) required('.task-status b', current).innerHTML = taskLabel(task, workingPartner(task))
-        else refreshTaskLink(task)
+        if (current) {
+          required('.task-status b', current).innerHTML = taskLabel(task, workingPartner(task))
+          refreshTaskOutline(current, task)
+        } else refreshTaskLink(task)
       }
       if (reviewChanged) copyReview(previous, task, current)
       if (usageChanged && current) refreshTaskUsage(current, task)
+      restore?.()
       return
     }
     const changed = usageChanged || waitingChanged || !sameCheckpoint(previous, task) || previous?.error !== task?.error
@@ -297,6 +249,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
     else if (task && !here(task.id)) refreshTaskLink(task)
     if (changed && app.page === 'chat' && (navigation || task?.id === app.chatId))
       view.thread(start && task?.id === app.chatId)
+    restore?.()
     missed = false
     if (task && here(task.id) && !app.pending) void reports(state, task)
   }
@@ -317,7 +270,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
     try {
       const task = await api('taskStatus')
       if (!current()) return
-      if (!validTaskStatus(task)) throw Error(tr('Ratchet server unavailable'))
+      if (!validTaskStatus(task) || staleCheckpoint(task, previous)) throw Error(tr('Ratchet server unavailable'))
       refresh = false
       show(task)
       starts.update(state.task)
@@ -427,7 +380,7 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
           }
           const confirms = starts.watch(form, previous, args)
           const task = await api('taskStart', args)
-          if (!task || !confirms(task)) throw Error(tr('Could not confirm the task result'))
+          if (!task || !validTaskStatus(task) || !confirms(task)) throw Error(tr('Could not confirm the task result'))
           if (!request.current()) return request.reconcile()
           if (current()) {
             modal.close()
@@ -452,13 +405,15 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
   async function change(op: 'taskResume' | 'taskStop', runId: string, button?: HTMLButtonElement) {
     const task = app.state.task
     if (!task || busy() || app.pending || !here(task.id) || task.runId !== runId || !button?.isConnected || button.disabled ||
-        (op === 'taskStop' ? task.status !== 'running' : !resumable(task))) return
+        button.closest<HTMLElement>('#feed .task-card')?.dataset.run !== runId || button.closest('[inert]') ||
+        (op === 'taskStop' ? task.status !== 'running' : !resumable(task, savedPhase(task)))) return
     if (op === 'taskResume' && app.state.busy) return notice(tr('Finish the current task first'))
     const request = begin(op)
     button.disabled = true
     try {
       const next = await api(op, { runId, completed: task.completed, reviewKey: op === 'taskResume' ? task.reviewKey : undefined })
-      if (request.current() && next?.id === task.id && next.runId === runId) show(next)
+      if (request.current() && next?.id === task.id && next.runId === runId && validTaskStatus(next) &&
+          !staleCheckpoint(next, task)) show(next)
       else request.reconcile()
     } catch (e) {
       request.reconcile()

@@ -1,8 +1,10 @@
 import type { BackgroundTask, State } from '../types.js'
+import { validDeskBudget } from '../app/desk-budget.js'
 import { icon } from '../art.js'
 import { button, h } from '../controls.js'
 import { required } from '../dom.js'
 import { locale, tr } from '../i18n.js'
+import { validTaskStatus } from './mission.js'
 
 export const autoResumeTitle = () => tr('Auto-resume after an engine restart')
 export const autoResumeHint = () => tr('Only from a saved checkpoint. Hex won’t automatically retry model calls that were in progress.')
@@ -119,9 +121,47 @@ export function remainingAttempts(task: BackgroundTask, staged: number) {
   }
 }
 
-export const legacyFeedback = (note?: string) => typeof note === 'string' && /[\u2028\u2029]/.test(note)
+export const legacyFeedback = (note?: string) => typeof note === 'string' && /[\r\n\u2028\u2029]/.test(note)
 
-export function reviewPanel({ reviewState, repairs, reviewNote, reviewPath, reviewPage, status }: BackgroundTask) {
+export const paused = (task: BackgroundTask) => task.completed < task.phases &&
+  ['stopped', 'interrupted', 'failed'].includes(task.status)
+
+export const exhausted = (task: BackgroundTask, staged: number) => paused(task) && validDeskBudget(task) &&
+  task.callLimit - task.callsUsed < remainingAttempts(task, staged)
+
+// Older checkpoints can predate accounting. A partial receipt is not a
+// legacy checkpoint and cannot establish how many attempts remain.
+function resumeBlock(task: BackgroundTask, staged: number) {
+  if (!validTaskStatus(task) || task.error === 'Task chat no longer exists.' || task.workerCalls) return 'unavailable'
+  const { reviewState, reviewKey } = task
+  if (reviewState === undefined) {
+    if (reviewKey !== undefined || task.reviewNote !== undefined || task.repairs !== undefined) return 'unavailable'
+  } else if (typeof reviewKey !== 'string' || !reviewKey.trim() ||
+      !['requested', 'checking', 'repairing', 'approved', 'rejected'].includes(reviewState) ||
+      (reviewState !== 'requested' && task.completed + 1 !== task.phases)) return 'unavailable'
+  if (task.reviewState === 'rejected' || legacyFeedback(task.reviewNote)) return 'review'
+  if ((task.callLimit !== undefined || task.callsUsed !== undefined || task.meteredCalls !== undefined ||
+      task.reportedTokens !== undefined || task.phaseUsage !== undefined) && !validDeskBudget(task)) return 'invalid'
+  if (exhausted(task, staged)) return 'exhausted'
+  return ''
+}
+
+export const resumable = (task: BackgroundTask, staged: number) => paused(task) && !resumeBlock(task, staged)
+
+export function taskCardGuidance(task: BackgroundTask, staged: number) {
+  if (!paused(task)) return ''
+  const block = resumeBlock(task, staged)
+  // The review panel and the budget warning already explain these cases.
+  if (block === 'review' || block === 'exhausted' || (!block && task.reviewState === 'approved')) return ''
+  const hint = block === 'unavailable' ? tr('Task cannot be resumed.')
+    : block === 'invalid' ? tr('Check the model attempt limit.')
+    : task.status === 'interrupted' ? tr('The worker stopped. Check the last chat reply before resuming.')
+    : tr('Resume') + ' · ' + tr('Phase') + ' ' + (task.completed + 1)
+  return hint === tr(task.error) ? '' : hint
+}
+
+export function reviewPanel(task: BackgroundTask) {
+  const { reviewState, repairs, reviewNote, reviewPath, reviewPage } = task
   if (!reviewState) return ''
   const source = typeof reviewPath === 'string' && reviewPath.length > 0 && reviewPath.length <= 512 &&
     typeof reviewPage === 'string' && /^[1-8]$/.test(reviewPage)
@@ -136,12 +176,12 @@ export function reviewPanel({ reviewState, repairs, reviewNote, reviewPath, revi
   }[reviewState]
   if (typeof label !== 'string') return ''
   const note = typeof reviewNote === 'string' ? reviewNote.trim() : ''
-  const pending = ['interrupted', 'stopped', 'failed'].includes(status)
+  const pending = paused(task)
   const action = legacyFeedback(reviewNote) ? tr('This review used a multiline reason. Start a new task.')
-    : reviewState === 'approved' ? tr('Resume posts the saved answer without calling the model.') : ''
+    : reviewState === 'approved' && resumable(task, 0) ? tr('Resume posts the saved answer without calling the model.') : ''
   return `<div class="task-review" data-review-state="${h(reviewState)}" aria-live="polite">
     <strong>${label}</strong>${source}${note ? `<bdi>${h(note)}</bdi>` : ''}
-    ${pending && action ? `<bdi>${h(action)}</bdi>` : ''}</div>`
+    ${pending && action && action !== tr(task.error) ? `<bdi>${h(action)}</bdi>` : ''}</div>`
 }
 
 export function replacementWarning(task: BackgroundTask, staged: number) {
@@ -177,6 +217,12 @@ export function reviewBehind(task: BackgroundTask, latest: BackgroundTask) {
 export function copyReview(task: BackgroundTask, source: BackgroundTask, card?: HTMLElement) {
   const { reviewState, repairs, reviewKey, reviewNote, inspect, reviewPath, reviewPage } = source
   Object.assign(task, { reviewState, repairs, reviewKey, reviewNote, inspect, reviewPath, reviewPage })
-  const panel = card?.querySelector('.task-review')
-  if (panel) panel.outerHTML = reviewPanel(task)
+  const panel = card?.querySelector<HTMLElement>('.task-review')
+  if (!panel) return
+  const template = document.createElement('template')
+  template.innerHTML = reviewPanel(task)
+  const next = template.content.firstElementChild
+  if (!next || !reviewState) return panel.remove()
+  panel.dataset.reviewState = reviewState
+  panel.replaceChildren(...next.childNodes)
 }

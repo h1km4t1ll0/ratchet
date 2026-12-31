@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { base, checkpoint, state } from './fixture.mjs'
+import { checkTaskWatch } from './task-watch.mjs'
 
 export async function checkTaskPanel(page) {
+  await checkTaskWatch(page)
   const size = page.viewportSize()
   const id = 'panel-sample', runId = 'c'.repeat(32), prompt = 'Compare queue depth before and after the change'
   const outline = ['Read the original sample', 'Measure <b data-fake>queue</b>', 'Read retry policy', 'Write the recommendation']

@@ -21,10 +21,11 @@ export function reportButton(phase: number, phases: number, title?: string) {
 export function reportLinks(task: BackgroundTask, reports: ReadonlyMap<number, number>) {
   if (!reports.size) return ''
   const phases = [...reports.values()]
+  const titles = phaseTitles(task)
   const result = task.status === 'completed' ? task.phases : 0
   const links = phases.map(phase => phase === result
     ? button('taskReport', 'arrow', tr('View result'), phase, 'task-result')
-    : reportButton(phase, task.phases))
+    : reportButton(phase, task.phases, titles?.[phase - 1]))
   const label = phases.length === 1 && phases[0] === result ? '' : tr('Reports')
   return `<div class="task-reports">${label}${links.join('')}</div>`
 }
@@ -190,14 +191,22 @@ export function sameUsage(a: State['task'], b: State['task']) {
 }
 
 export function usageTotals(task: BackgroundTask, compact = false) {
-  const { callLimit, callsUsed, meteredCalls, reportedTokens, workerCalls } = task
-  if (callLimit == null || callsUsed == null) return ''
+  const { phases, completed, callLimit, callsUsed, meteredCalls, reportedTokens, workerCalls } = task
+  // Older tasks can begin accounting after some phases have been published.
+  if (!Number.isInteger(phases) || phases < 2 || phases > 12 ||
+      !Number.isInteger(completed) || completed < 0 || completed > phases ||
+      callLimit == null || !Number.isSafeInteger(callLimit) || callLimit <= 0 ||
+      callLimit < phases - completed || callLimit > 40 * phases ||
+      callsUsed == null || !Number.isSafeInteger(callsUsed) || callsUsed < 0 || callsUsed > callLimit) return ''
   const metric = (label: string, value: string) => compact
     ? `<span>${label}<b>${h(value)}</b></span>` : `<span>${label} · ${h(value)}</span>`
   const attempts = metric(tr('Model attempts'), callsUsed + ' / ' + callLimit)
-  const coverage = meteredCalls && meteredCalls < callsUsed ? ` (${meteredCalls} / ${callsUsed})` : ''
-  const usage = meteredCalls && reportedTokens != null
-    ? metric(compact ? tr('Reported tokens') : tr('Tokens by provider data'), reportedTokens.toLocaleString(locale) + coverage) : ''
+  // A corrupt measurement cannot erase a verified attempt count. Zero tokens can be a real reading.
+  let usage = ''
+  if (meteredCalls && reportedTokens != null && validUsageRow({ callsUsed, meteredCalls, reportedTokens }, callLimit)) {
+    const coverage = meteredCalls < callsUsed ? ` (${meteredCalls} / ${callsUsed})` : ''
+    usage = metric(compact ? tr('Reported tokens') : tr('Tokens by provider data'), reportedTokens.toLocaleString(locale) + coverage)
+  }
   if (!workerCalls || !missionGoal(task)) return attempts + usage
   const rows = roles().map((name, i) =>
     `<li><span>${h(name)}</span><strong>${workerCalls[i]} / ${limits[i]}</strong></li>`)
@@ -237,15 +246,28 @@ export function taskUsage(task: BackgroundTask) {
 
 // Keep the native summary and its keyboard focus while a receipt arrives.
 export function refreshTaskUsage(card: HTMLElement, task: BackgroundTask) {
-  const totals = required('.task-usage', card)
+  const totals = card.querySelector('.task-usage')
   const details = card.querySelector('.phase-usage')
   const focused = card.querySelector('summary:focus, [data-act=taskReport]:focus')
   const top = focused?.getBoundingClientRect().top
-  totals.innerHTML = usageTotals(task)
-  const table = phaseTable(task)
-  if (!table) details?.remove()
-  else if (details) required('div', details).innerHTML = table
-  else totals.insertAdjacentHTML('afterend', phaseDetails(table))
+  if (!totals) {
+    details?.remove()
+    const html = taskUsage(task)
+    if (html) {
+      const anchor = card.querySelector('.task-reports') ?? card.querySelector('.task-guidance') ?? card.querySelector('progress')
+      if (anchor) anchor.insertAdjacentHTML('afterend', html)
+      else card.insertAdjacentHTML('beforeend', html)
+    }
+  } else {
+    const usage = usageTotals(task)
+    if (usage) totals.innerHTML = usage
+    else totals.remove()
+    const table = usage && phaseTable(task)
+    if (!table) details?.remove()
+    else if (details) required('div', details).innerHTML = table
+    else totals.insertAdjacentHTML('afterend', phaseDetails(table))
+  }
+  if (focused && !focused.isConnected) card.focus({ preventScroll: true })
   const feed = card.closest('#feed')
   if (feed && focused?.isConnected && top != null) feed.scrollTop += focused.getBoundingClientRect().top - top
 }
@@ -254,12 +276,12 @@ export function refreshTaskUsage(card: HTMLElement, task: BackgroundTask) {
 // prompt text and a model's JSON alone cannot identify a development run.
 export function missionGoal(task: State['task']): string | undefined {
   const calls = task?.workerCalls
-  if (!task || task.id !== 'mission' || !/^[a-f0-9]{32}$/.test(task.runId) || task.phases !== 4 ||
+  if (!task || task.id !== 'mission' || typeof task.runId !== 'string' || !/^[a-f0-9]{32}$/.test(task.runId) || task.phases !== 4 ||
       task.parallelism !== 2 || task.callLimit !== 16 || !task.reviewState || task.autoResume ||
       !Number.isInteger(task.completed) || task.completed < 0 || task.completed > 4 ||
-      !Array.isArray(calls) || calls.length !== limits.length || !calls.every((count, i) =>
-        Number.isInteger(count) && count >= (i < task.completed || task.completed === 4 ? 1 : 0) && count <= limits[i]) ||
-      calls.reduce((sum, n) => sum + n, 0) !== task.callsUsed) return
+      !Array.isArray(calls) || calls.length !== limits.length || !limits.every((limit, i) =>
+        Number.isInteger(calls[i]) && calls[i] >= (i < task.completed || task.completed === 4 ? 1 : 0) && calls[i] <= limit) ||
+      limits.reduce((sum, _, i) => sum + calls[i], 0) !== task.callsUsed) return
   if ((task.completed === 0 && (calls[1] || calls[2])) ||
       (task.completed < 3 && (calls[3] || calls[4]))) return
   const start = 'Prepare a small Rattle source edit for human review in the Ratchet repository.\nTask: '

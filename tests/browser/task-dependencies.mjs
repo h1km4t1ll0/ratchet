@@ -2,6 +2,45 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { base, state, checkpoint } from './fixture.mjs'
 
+async function checkReportReceipts(page) {
+  const failures = await page.evaluate(async () => {
+    const { taskReports, taskResultLoaded, taskMessagesBehind } = await import('/chat/tasks.js')
+    const runId = 'c'.repeat(32)
+    const task = { runId, prompt: 'Check the release', phases: 2, completed: 2, status: 'completed' }
+    const header = { role: 'user', taskRun: runId, phase: 2, phases: 2, content: 'Phase 2 of 2' }
+    const plain = { role: 'assistant', content: 'Result' }
+    const reply = { ...plain, taskReport: runId, base: 1, attempt: 'first' }
+    const retry = { ...header, taskAttempt: 'retry' }
+    const final = { ...reply, attempt: 'retry' }
+    const trace = { role: 'observation', content: 'Evidence' }
+    const failures = []
+    function check(name, rows, index) {
+      const links = taskReports(task, rows)
+      const found = index !== undefined
+      if (links.size !== Number(found) || (found && links.get(index) !== 2) ||
+          taskResultLoaded(task, rows) !== found || taskMessagesBehind(task, rows) === found) failures.push(name)
+    }
+    check('legacy', [{ ...header, content: 'Review' }, plain], 1)
+    check('parallel', [header, trace, reply], 2)
+    check('latest attempt', [header, reply, retry, trace, final], 4)
+    check('unanswered retry', [header, reply, retry])
+    check('stale attempt', [retry, reply])
+    check('missing receipt', [retry, plain])
+    check('partial receipt', [header, { ...plain, taskReport: runId }])
+    check('changed phase label', [{ ...header, content: 'Phase 1 of 2' }, reply])
+    check('foreign run', [header, { ...reply, taskReport: 'other' }])
+    check('wrong phase', [header, { ...reply, base: 0 }])
+    check('invalid attempt', [header, { ...reply, attempt: '../first' }])
+    check('scheduled reply', [header, { ...reply, job: 'daily' }])
+    check('local reply', [header, { ...reply, local: true }])
+    check('foreign trace', [header, { ...trace, taskRun: 'other' }, reply])
+    check('duplicate reply', [header, reply, plain])
+    check('replayed receipt', [header, reply, { role: 'user', content: 'Later' }, reply])
+    return failures
+  })
+  assert.deepEqual(failures, [], 'Report links and final result availability must agree')
+}
+
 async function checkMissionChat(page) {
   const id = 'mission', runId = 'c'.repeat(32)
   const headline = 'Fix the <img data-untrusted> counter'
@@ -69,10 +108,11 @@ async function checkMissionChat(page) {
     await page.reload()
     await report.waitFor()
   }
-  const checkDraftLink = async expected => {
+  const checkDraftLink = async (expected, finalLinked = true) => {
     const panel = page.locator('#taskPanel[open]')
     await page.locator('#top [data-act=taskPanel]').click()
-    await panel.locator('[data-jump="4"]').waitFor()
+    await panel.locator('[data-jump="3"]').waitFor()
+    assert.equal(await panel.locator('[data-jump="4"]').count(), Number(finalLinked))
     assert.equal(await panel.locator('[data-untrusted]').count(), 0)
     const links = panel.locator('[data-edit]')
     assert.equal(await links.count(), expected ? 1 : 0)
@@ -145,9 +185,21 @@ async function checkMissionChat(page) {
     model.task = task
     rows[0].content = 'Different goal'
     await reload()
+    assert.equal(await card.locator('[data-act=taskReport][data-id="1"]').count(), 0)
     assert.equal(await original.count(), 0)
     assert.equal(await patch.count(), 0)
     rows[0].content = prompt
+    // A real proposal with the wrong attempt stays readable but cannot become a linked draft.
+    rows.at(-2).taskAttempt = 'other-attempt'
+    await checkpoint(page)
+    await page.reload()
+    await card.locator('.task-reports [data-id="3"]').waitFor()
+    assert.equal(await report.count(), 0)
+    assert.equal(await card.locator('[data-act=taskReport][data-id="4"]').count(), 0)
+    assert.equal(await page.locator('#feed .mission-patch').count(), 0)
+    assert.ok((await page.locator('#feed').innerText()).includes('"edits"'))
+    await checkDraftLink(false, false)
+    delete rows.at(-2).taskAttempt
     rows.at(-1).content = '{"title":"Spoof",' + answer.slice(1)
     await reload()
     assert.equal(await patch.count(), 0)
@@ -291,5 +343,6 @@ export async function checkTaskDependencies(page) {
     await page.unroute(base + '/api', handler)
     await page.setViewportSize(size)
   }
+  await checkReportReceipts(page)
   await checkMissionChat(page)
 }
