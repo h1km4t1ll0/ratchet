@@ -15,7 +15,7 @@ from .sync_api import config, digest
 _INVALID = "Sync registration changed. Review the directory, installation and current grant."
 _NUMBERS = {
     "uid", "workspaceDevice", "workspaceInode", "storeDevice", "storeInode",
-    "pythonDevice", "pythonInode", "pythonSize", "pythonMtime", "pythonCtime",
+    "pythonDevice", "pythonInode", "pythonSize", "pythonMtime",
 }
 _PATHS = {"directory", "workspace", "python"}
 _FIELDS = _NUMBERS | _PATHS | {"grant", "instance", "label"}
@@ -68,6 +68,10 @@ def _trusted_python(info, uid):
 
 def identity(store, record, instance):
     """Build the private registration. Never open provider or Ratchet credentials."""
+    return _fingerprint(store, record, instance, suspended=False)
+
+
+def _fingerprint(store, record, instance, *, suspended):
     from .sync_poll import grant
 
     if type(record) is not dict or record.get("running") is not True or not _instance(instance):
@@ -87,17 +91,20 @@ def identity(store, record, instance):
                 or not _trusted_python(python, uid)):
             raise Problem(_INVALID)
         current = grant(store)
-        if current != record or config(store.read("config.json")) != config(record["config"]):
+        expected = dict(record, running=False) if suspended else record
+        if current != expected or config(store.read("config.json")) != config(record["config"]):
             raise Problem(_INVALID)
         check_grant(store, current)
+        # Finder metadata updates can change ctime without changing code.
+        # Pin the executable inode, size and content modification time.
         fields = dict(label=_label(workspace, directory), instance=instance, uid=uid,
                       workspace=workspace, workspaceDevice=checkout.st_dev, workspaceInode=checkout.st_ino,
                       directory=directory, storeDevice=folder.st_dev, storeInode=folder.st_ino,
                       python=executable, pythonDevice=python.st_dev, pythonInode=python.st_ino,
-                      pythonSize=python.st_size, pythonMtime=python.st_mtime_ns, pythonCtime=python.st_ctime_ns)
+                      pythonSize=python.st_size, pythonMtime=python.st_mtime_ns)
         # Bind the complete canonical grant, including browser binding if present.
         # Neither the consent token nor the account and collection IDs are copied.
-        snapshot = json.dumps([fields, current], sort_keys=True, separators=(",", ":"))
+        snapshot = json.dumps([fields, record], sort_keys=True, separators=(",", ":"))
         fields["grant"] = digest("ratchet-sync-agent-v1", snapshot)
         if not validate(fields):
             raise Problem(_INVALID)
@@ -117,5 +124,20 @@ def active(store, registration, record):
         saved = store.read("agent.json", optional=True)
         return (validate(saved) and saved == registration and grant(store) == record
                 and str(store.location()) == registration["directory"])
+    except Problem:
+        return False
+
+
+def suspended(store, registration, record):
+    """Recognize only this worker's final report after its durable suspension."""
+    from .sync_poll import grant, state
+    if not validate(registration) or not record:
+        return False
+    try:
+        return (_fingerprint(store, record, registration["instance"], suspended=True) == registration
+                and state(store, record)["result"] == "suspended"
+                and store.read("agent.json", optional=True) == registration
+                and store.read("agent-pending.json", optional=True) is None
+                and grant(store) == dict(record, running=False))
     except Problem:
         return False
