@@ -43,9 +43,9 @@ execFileSync('sh', ['tests/engine-env.sh'], { stdio: 'inherit' })
 execFileSync(process.execPath, ['tests/discovery.mjs'], { stdio: 'inherit' })
 execFileSync(process.execPath, ['tests/discovery-drom.mjs'], { stdio: 'inherit' })
 execFileSync(process.execPath, ['tests/discovery-scout.mjs'], { stdio: 'inherit' })
-execFileSync('python3', ['-I', '-B', 'tests/test_browser_control.py'], { stdio: 'inherit' })
 execFileSync(process.execPath, ['tests/computer-network.mjs'], { stdio: 'inherit' })
-for (const name of ['checkpoint', 'origin']) {
+execFileSync(process.execPath, ['tests/computer-checkpoint.mjs'], { stdio: 'inherit' })
+for (const name of ['control', 'origin', 'checkpoint', 'cli']) {
   execFileSync('python3', ['-I', '-B', 'tests/test_browser_' + name + '.py'], { stdio: 'inherit' })
 }
 execFileSync('python3', ['-I', '-B', 'tests/test_benchmark.py'], { stdio: 'inherit' })

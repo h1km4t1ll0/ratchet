@@ -8,10 +8,11 @@ export async function checkBrowserAgent(browser) {
   const context = await browser.newContext({ acceptDownloads: false, serviceWorkers: 'block' })
   try {
     const fixture = 'https://fixture.invalid/'
-    await context.route('**/*', route => route.request().url() === fixture
+    const serve = route => route.request().url() === fixture
       ? route.fulfill({ contentType: 'text/html', body:
         '<title>Offline fixture</title><button>Continue</button><div style="height:3000px"></div>' })
-      : route.abort())
+      : route.abort()
+    await context.route('**/*', serve)
     const page = await context.newPage()
     page.setDefaultTimeout(2000)
     const execute = browserAgent(page, url => url === fixture)
@@ -111,16 +112,31 @@ export async function checkBrowserAgent(browser) {
     assert.match(await send('open ' + fixture), /Offline fixture/)
     assert.doesNotMatch(await send('inspect'), /@e1 /)
     assert.match(await execute({ checkpoint: 'capture' }), /unavailable/i)
-    const local = browserProtocol(page, value => value === fixture, new URL(fixture).origin)
-    await page.evaluate(() => window.scrollTo(0, 360))
+    const paired = target => browserProtocol(target, value => value === fixture, new URL(fixture).origin)
+    const local = paired(page)
+    await page.evaluate(() => {
+      document.cookie = 'sample=first'
+      localStorage.setItem('test', 'first')
+      window.scrollTo(0, 360)
+    })
+    assert.deepEqual(await page.evaluate(() => [document.cookie, localStorage.getItem('test')]), ['sample=first', 'first'])
     const saved = await local({ checkpoint: 'capture' })
     assert.deepEqual(saved, { url: fixture, top: 360 })
-    await page.goto('about:blank')
-    const restored = await local({ checkpoint: 'restore', ...saved })
-    assert.match(restored.text, /^Snapshot s1 · scroll 360\//)
-    assert.match(restored.text, /Offline fixture/)
-    assert.equal(await page.evaluate(() => window.scrollY), 360)
-    console.log('PASS  Local checkpoint reopens only the exact offline fixture at the saved scroll position')
+    const fresh = await browser.newContext({ acceptDownloads: false, serviceWorkers: 'block' })
+    try {
+      await fresh.route('**/*', serve)
+      const next = await fresh.newPage()
+      const restore = paired(next)
+      const restored = await restore({ checkpoint: 'restore', ...saved })
+      assert.match(restored.text, /^Snapshot s1 · scroll 360\//)
+      assert.match(restored.text, /Offline fixture/)
+      assert.deepEqual(await next.evaluate(() => [window.scrollY, document.cookie, localStorage.length]), [360, '', 0])
+      assert.match((await restore({ checkpoint: 'restore', ...saved, top: 100000 })).text, /unavailable/i)
+      assert.match((await restore({ input: 'scroll down', snapshot: 's1' })).text, /stale/i)
+    } finally {
+      await fresh.close()
+    }
+    console.log('PASS  Fresh Chromium context restores a checkpoint without cookies or site storage')
     console.log('PASS  Stable browser refs, semantic actions, redaction, stale targets and offline isolation')
   } finally {
     await context.close()
