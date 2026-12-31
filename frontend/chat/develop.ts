@@ -177,7 +177,17 @@ export function development(app: Workspace, readOnly: () => boolean, leaveTask: 
       root.innerHTML = `<div role="status">${content}</div>`
       if (retry) {
         root.insertAdjacentHTML('beforeend', `<button type="button" class="secondary">${icon('refresh')}${tr('Check status')}</button>`)
-        required('button', root).onclick = () => load(previousRun)
+        const check = required<HTMLButtonElement>('button', root)
+        check.onclick = async () => {
+          if (check.hasAttribute('aria-busy') || !active() || !root.contains(check)) return
+          check.setAttribute('aria-disabled', 'true')
+          check.setAttribute('aria-busy', 'true')
+          try { await load(previousRun) }
+          finally {
+            check.removeAttribute('aria-busy')
+            check.removeAttribute('aria-disabled')
+          }
+        }
       }
     }
 
@@ -208,6 +218,19 @@ export function development(app: Workspace, readOnly: () => boolean, leaveTask: 
       if (!validInfo(info)) return changed()
       const m = info.current
       if (recover && (retry ? !follows(m, recover) : !m || !matches(m, recover))) return message(h(unknown), true)
+      // A replacement bridge can see the tenant lock before it can verify
+      // the result. Keep the link or bookmark until we can check its owner.
+      if (!m && info.busy) {
+        if (sending) return message(h(unconfirmed), true)
+        if (!expected) return message(h(tr('Another mission is running.')), true)
+        // Keep the focused control in place on an unchanged response.
+        if (root.querySelector('[data-waiting]')) return
+        return message(`<div class="develop-head" data-waiting>
+          <span class="hex" aria-hidden="true"></span>
+          <div><h3>${h(tr('Waiting for an update'))}</h3>
+            <span>${h(tr('The workspace is busy. Check again in a moment. This won’t start a new mission.'))}</span>
+          </div></div>`, true)
+      }
       if (expected) {
         if (!m) return changed()
         const run = m.restoredFrom ?? m.run
@@ -421,17 +444,19 @@ export function development(app: Workspace, readOnly: () => boolean, leaveTask: 
         stop.disabled = true
         const checkLabel = stop.innerHTML
         stop.textContent = tr('Checking availability…')
+        const keepPaused = () => {
+          if (!watching()) return
+          stop.innerHTML = checkLabel
+          stop.disabled = false
+        }
         let info: DevelopmentInfo
         try {
           info = await api('developInfo', { id })
         } catch {
-          if (watching()) {
-            stop.innerHTML = checkLabel
-            stop.disabled = false
-          }
-          return
+          return keepPaused()
         }
         if (!watching()) return
+        if (validInfo(info) && info.busy && info.current === null) return keepPaused()
         const next = reconnect(info, previous())
         if (!next) return changed()
         show(next)

@@ -725,6 +725,7 @@
   "Disconnect": "Verbinding verbreken",
   "Show the phase, checks and usage from the local Hex viewer in this tab? Files and reports stay in the viewer.": "Fase, controles en verbruik uit de lokale Hex-weergave in dit tabblad tonen? Bestanden en rapporten blijven in de lokale weergave.",
   "Waiting for an update": "Wachten op een update",
+  "The workspace is busy. Check again in a moment. This won’t start a new mission.": "De werkruimte is bezet. Controleer de status zo nog eens. Er wordt geen nieuwe missie gestart.",
   "Viewer disconnected": "Verbinding met de weergave verbroken",
   "Rattle checks passed": "Rattle-controles geslaagd",
   "Checks pending": "Controles in afwachting",

@@ -725,6 +725,7 @@
   "Disconnect": "切断",
   "Show the phase, checks and usage from the local Hex viewer in this tab? Files and reports stay in the viewer.": "Hex のローカルビューアからフェーズ、チェック状況、使用量をこのタブに表示しますか？ファイルとレポートはビューアにのみ表示されます。",
   "Waiting for an update": "更新待ち",
+  "The workspace is busy. Check again in a moment. This won’t start a new mission.": "ワークスペースは使用中です。しばらくしてからもう一度状態を確認してください。新しいミッションは開始されません。",
   "Viewer disconnected": "ビューアとの接続が切れました",
   "Rattle checks passed": "Rattle のチェックに合格",
   "Checks pending": "チェック待ち",

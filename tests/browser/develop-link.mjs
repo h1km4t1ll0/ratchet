@@ -53,15 +53,33 @@ export async function checkMissionLink(page, fixture, restored, { key, note, sav
   const first = await follow()
   assert.equal(reads.length, before)
   assert.equal(await read(), null)
-  await first.click()
+  // A busy bridge cannot authenticate the link yet. Keep the digest
+  // until a user-requested lookup confirms the original mission.
+  const waitForResult = async (prompt, expectedBookmark, count) => {
+    Object.assign(info, { busy: true, current: null })
+    await prompt.click()
+    await dialog.getByRole('heading', { name: 'Waiting for an update', exact: true }).waitFor()
+    assert.ok(await dialog.getByText(/This won’t start a new mission/).isVisible())
+    const check = dialog.getByRole('button', { name: 'Check status', exact: true })
+    assert.ok(await check.isVisible() && await check.isEnabled())
+    assert.equal(page.url(), url)
+    assert.equal(await read(), expectedBookmark)
+    assert.equal(await dialog.locator('.develop-pr,.develop-diff,.develop-actions,textarea').count(), 0)
+    assert.deepEqual(reads.slice(before), Array(count).fill({ op: 'developInfo', id }))
+    assert.equal(changes.length, actions)
+    return check
+  }
+  const check = await waitForResult(first, null, 1)
+  Object.assign(info, { busy: false, current: restored })
+  await check.click()
   await dialog.getByText(note, { exact: true }).waitFor()
   await page.waitForURL(base + '/#/chats/' + id)
   assert.equal(await read(), saved)
   assert.equal(await dialog.locator('.develop-pr [role=region]').textContent(), restored.pr)
   await close()
   // The host may have put another mission in the same chat.
-  info.current = ready('6'.repeat(32))
-  const stale = await follow()
+  const stale = await waitForResult(await follow(), saved, 3)
+  Object.assign(info, { busy: false, current: ready('6'.repeat(32)) })
   await stale.click()
   await dialog.getByText(/Mission details changed/).waitFor()
   assert.equal(await dialog.locator('.develop-pr,.develop-diff,textarea').count(), 0)
@@ -74,7 +92,8 @@ export async function checkMissionLink(page, fixture, restored, { key, note, sav
   assert.equal(await dialog.count(), 0)
   await fixture.shortcut.click()
   await dialog.getByText(note, { exact: true }).waitFor()
-  assert.deepEqual(reads.slice(before), Array(3).fill({ op: 'developInfo', id }))
+  assert.deepEqual(reads.slice(before), Array(5).fill({ op: 'developInfo', id }))
+  assert.equal(changes.length, actions)
   console.log('PASS  mission links require consent, survive reconnection and reject stale or late results')
 }
 

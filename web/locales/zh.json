@@ -725,6 +725,7 @@
   "Disconnect": "断开连接",
   "Show the phase, checks and usage from the local Hex viewer in this tab? Files and reports stay in the viewer.": "在此标签页显示 Hex 本地查看器中的阶段、检查情况和用量吗？文件和报告将保留在查看器中。",
   "Waiting for an update": "等待更新",
+  "The workspace is busy. Check again in a moment. This won’t start a new mission.": "工作区正忙，请稍后再次查看状态。查看状态不会启动新任务。",
   "Viewer disconnected": "查看器已断开连接",
   "Rattle checks passed": "Rattle 检查已通过",
   "Checks pending": "等待检查",

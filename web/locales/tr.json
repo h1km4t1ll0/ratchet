@@ -725,6 +725,7 @@
   "Disconnect": "Bağlantıyı kes",
   "Show the phase, checks and usage from the local Hex viewer in this tab? Files and reports stay in the viewer.": "Yerel Hex görüntüleyicisindeki aşama, kontroller ve kullanım bu sekmede gösterilsin mi? Dosyalar ve raporlar görüntüleyicide kalır.",
   "Waiting for an update": "Güncelleme bekleniyor",
+  "The workspace is busy. Check again in a moment. This won’t start a new mission.": "Çalışma alanı meşgul. Biraz sonra durumu tekrar kontrol edin. Bu işlem yeni bir görev başlatmaz.",
   "Viewer disconnected": "Görüntüleyici bağlantısı kesildi",
   "Rattle checks passed": "Rattle kontrolleri geçti",
   "Checks pending": "Kontroller bekleniyor",

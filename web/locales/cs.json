@@ -725,6 +725,7 @@
   "Disconnect": "Odpojit",
   "Show the phase, checks and usage from the local Hex viewer in this tab? Files and reports stay in the viewer.": "Zobrazit na této kartě fázi, kontroly a využití z místního přehledu Hexu? Soubory a zprávy zůstanou v přehledu.",
   "Waiting for an update": "Čeká se na aktualizaci",
+  "The workspace is busy. Check again in a moment. This won’t start a new mission.": "Pracovní prostor je zaneprázdněný. Zkuste stav zkontrolovat za chvíli. Nová mise se tím nespustí.",
   "Viewer disconnected": "Přehled odpojen",
   "Rattle checks passed": "Kontroly Rattle proběhly úspěšně",
   "Checks pending": "Čeká se na kontroly",

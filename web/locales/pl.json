@@ -725,6 +725,7 @@
   "Disconnect": "Rozłącz",
   "Show the phase, checks and usage from the local Hex viewer in this tab? Files and reports stay in the viewer.": "Pokazać w tej karcie etap, wyniki kontroli i zużycie z lokalnego widoku Hexa? Pliki i raporty pozostaną w widoku lokalnym.",
   "Waiting for an update": "Oczekiwanie na aktualizację",
+  "The workspace is busy. Check again in a moment. This won’t start a new mission.": "Obszar roboczy jest zajęty. Sprawdź stan ponownie za chwilę. Nie uruchomi to nowej misji.",
   "Viewer disconnected": "Rozłączono widok lokalny",
   "Rattle checks passed": "Kontrole Rattle zakończone pomyślnie",
   "Checks pending": "Oczekiwanie na kontrole",

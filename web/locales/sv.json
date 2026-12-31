@@ -725,6 +725,7 @@
   "Disconnect": "Koppla från",
   "Show the phase, checks and usage from the local Hex viewer in this tab? Files and reports stay in the viewer.": "Visa fas, kontroller och förbrukning från den lokala Hex-vyn på den här fliken? Filer och rapporter finns kvar i den lokala vyn.",
   "Waiting for an update": "Väntar på en uppdatering",
+  "The workspace is busy. Check again in a moment. This won’t start a new mission.": "Arbetsytan är upptagen. Kontrollera statusen igen om en stund. Ingen ny uppgift startas.",
   "Viewer disconnected": "Anslutningen till vyn bröts",
   "Rattle checks passed": "Rattle-kontrollerna godkända",
   "Checks pending": "Kontroller väntar",

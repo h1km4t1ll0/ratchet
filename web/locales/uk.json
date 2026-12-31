@@ -725,6 +725,7 @@
   "Disconnect": "Від’єднати",
   "Show the phase, checks and usage from the local Hex viewer in this tab? Files and reports stay in the viewer.": "Показати на цій вкладці етап, перевірки й витрати ресурсів із локальної панелі Хекса? Файли та звіти залишаться на панелі.",
   "Waiting for an update": "Очікуємо на оновлення",
+  "The workspace is busy. Check again in a moment. This won’t start a new mission.": "Робочий простір зайнятий. Перевірте стан трохи згодом. Нова місія не запуститься.",
   "Viewer disconnected": "Зв’язок із панеллю втрачено",
   "Rattle checks passed": "Перевірки Rattle пройдено",
   "Checks pending": "Очікуємо на перевірки",

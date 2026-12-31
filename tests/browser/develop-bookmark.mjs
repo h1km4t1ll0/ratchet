@@ -224,6 +224,38 @@ export async function checkBookmark(page, fixture) {
   assert.ok(await patchButton(panel).isHidden())
   await close()
 
+  // The tenant lock outlives the old connection. A bookmark must survive
+  // a busy result, dismissal and reload without starting a replacement.
+  const beforeBusy = reads.length
+  Object.assign(info, { busy: true, current: null })
+  for (const dismiss of [true, false]) {
+    await reloadQuietly()
+    assert.ok(await shortcut.isVisible())
+    await click()
+    await dialog.getByText('Waiting for an update', { exact: true }).waitFor()
+    assert.equal(await read(), saved)
+    assert.equal(await panel.locator('.develop-pr,.develop-diff,.develop-actions,textarea').count(), 0)
+    const check = panel.getByRole('button', { name: 'Check status', exact: true })
+    assert.ok(await check.isVisible() && await check.isEnabled())
+    if (dismiss) {
+      await check.press('Enter')
+      await page.waitForFunction(() => document.activeElement?.matches('#develop > button:not([aria-busy])'))
+      assert.equal(reads.length, beforeBusy + 2)
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+      assert.equal(await read(), saved)
+    } else {
+      Object.assign(info, { busy: false, current: restored })
+      await check.click()
+      await dialog.getByText(note, { exact: true }).waitFor()
+      assert.equal(await panel.locator('.develop-diff pre').textContent(), restored.diff)
+      assert.equal(await read(), saved)
+      await close()
+    }
+  }
+  assert.deepEqual(reads.slice(beforeBusy), Array(4).fill({ op: 'developInfo', id }))
+  assert.equal(changes.length, writes)
+
   // The host changes the control ID on each connection. Only a revalidated
   // result whose original ID matches the bookmark may inherit the shortcut.
   info.current = restored

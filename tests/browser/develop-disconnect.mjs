@@ -24,6 +24,8 @@ export async function checkDisconnect(page, { id, info, changes, draft, open, cl
     const req = route.request().postDataJSON()
     if (!req.op.startsWith('develop')) return route.fallback()
     calls.push(req)
+    if (req.op === 'developInfo' && answer === 'busy')
+      return route.fulfill({ json: { data: { ...info, busy: true, current: null } } })
     if (req.op === 'developInfo' && answer)
       return route.fulfill({ json: { data: { ...info, base: answer.base, current: answer } } })
     if (req.op === 'developStatus' && refusal)
@@ -172,6 +174,37 @@ export async function checkDisconnect(page, { id, info, changes, draft, open, cl
     assert.deepEqual(calls, [lookup, cancel])
     stopped = undefined
     console.log('PASS  only confirmed verification interruptions can retry a saved change on the new connection')
+
+    // A replacement bridge can be busy without knowing which mission is
+    // running. Do not lose the old scope or send Stop a second time.
+    for (const candidate of [restored, { ...restored, restoredFrom: '5'.repeat(32) }]) {
+      await watch()
+      await stop.click()
+      await expectPaused(unconfirmed, [lookup, cancel])
+      const progress = dialog.locator('#develop > [role=status]')
+      const counters = await progress.innerText()
+      await dialog.locator('.develop-scope summary').click()
+      answer = 'busy'
+      await check.click()
+      await check.and(page.locator(':enabled')).waitFor()
+      await expectPaused(unconfirmed, [lookup, cancel, lookup])
+      assert.equal(await progress.innerText(), counters)
+      assert.equal(await dialog.locator('.develop-scope[open] .develop-goal').textContent(), goal)
+      assert.equal(await dialog.locator('.develop-pr,.develop-diff,.develop-recheck').count(), 0)
+      assert.equal(await stop.count(), 0)
+      answer = candidate
+      await check.click()
+      if (candidate === restored) {
+        await dialog.getByText(/Recovered from a previous connection/).waitFor()
+        await assertChecks(dialog, 'ready')
+        assert.equal(await dialog.locator('.develop-pr [role=region]').textContent(), restored.pr)
+      } else {
+        await dialog.getByText(/Mission details changed/).waitFor()
+        assert.equal(await dialog.locator('.develop-pr,.develop-diff,.develop-actions').count(), 0)
+      }
+      assert.deepEqual(calls, [lookup, cancel, lookup, lookup])
+      await close()
+    }
 
     // A transient outage may end while the original worker is still running.
     // Keep the old Stop unavailable until the explicit lookup confirms that ID.
