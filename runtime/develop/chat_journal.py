@@ -97,8 +97,9 @@ class Ticket:
         with directory(self.parent) as folder:
             fcntl.flock(folder, fcntl.LOCK_EX)
             current = json.loads(_read(folder))
-            if isinstance(current, dict) and all(current.get(k) == v for k, v in self.record.items()):
-                save_private(self.parent / _NAME, _encode(dict(self.record, cancelled=True)))
+            if not isinstance(current, dict) or any(current.get(k) != v for k, v in self.record.items()):
+                raise ValueError("This mission is no longer current.")
+            save_private(self.parent / _NAME, _encode(dict(self.record, cancelled=True)))
 
     def confirm(self, state, saved, code):
         """Seal only a checked terminal result observed by the parent process."""

@@ -80,6 +80,26 @@ class Heartbeat(unittest.TestCase):
         self.pulse()
         self.assertIsNone(self.session.pair_again(close=False))
 
+    def test_stop_after_idle_confirmation_consumes_the_retry_without_relaunch(self):
+        self.fx.fail_original()
+        self.pulse()
+        stopped = self.fx.status(stop=True)
+        self.assertEqual(stopped["reason"], "cancelled")
+        self.assertNotIn("canRecheck", stopped)
+        self.fx.proc.terminate.assert_not_called()
+        self.fx.ask(self.fx.request(), fail=True)
+        self.assertIsNone(self.session.pair_again(close=False))
+        self.fx.launch.assert_called_once()
+
+    def test_stop_after_a_successful_pulse_cannot_release_the_cached_diff(self):
+        self.finish_retry()
+        self.pulse()
+        stopped = self.fx.status(stop=True)
+        self.assertEqual(stopped["reason"], "cancelled")
+        self.assertFalse({"diff", "pr", "canRecheck"} & stopped.keys())
+        self.fx.proc.terminate.assert_not_called()
+        self.assertIsNone(self.session.pair_again(close=False))
+
     def test_changed_draft_cannot_be_sealed(self):
         self.finish_retry()
         save_private(self.fx.run / "PR.md", b"private")

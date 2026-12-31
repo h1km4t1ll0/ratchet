@@ -70,6 +70,11 @@ else:
                     input='Replace one with two', confirmed=True)
 print(json.dumps([host.job.run.name, state['run']]), flush=True)
 action = input()
+if action == 'stop-after-exit':
+    host.job.child.wait(timeout=10)
+    state = request('developStop', run=state['run'])
+    print(json.dumps(state), flush=True)
+    input()
 if action == 'lose-witness':
     host.job.child.kill()
     host.job.child.wait()
@@ -186,6 +191,19 @@ class Crash(unittest.TestCase):
         self.assertTrue(state["verificationInterrupted"])
         self.assertTrue(state["canRecheck"])
         self.assertNotIn("pr", state)
+
+    def test_stop_after_supervisor_failure_cannot_restore_a_retry(self):
+        proc = self.launch()
+        (self.run / "finish").write_text("fail")
+        proc.stdin.write("stop-after-exit\n")
+        proc.stdin.flush()
+        self.assertTrue(select.select([proc.stdout], [], [], 12)[0])
+        state = json.loads(proc.stdout.readline())
+        proc.kill()
+        proc.wait(timeout=5)
+        self.assertEqual(state["reason"], "cancelled")
+        self.assertFalse({"diff", "pr", "canRecheck"} & state.keys())
+        self.assertIsNone(self.info()["current"])
 
     def test_loss_of_both_observers_cannot_release_an_unwitnessed_commit(self):
         proc = self.launch()

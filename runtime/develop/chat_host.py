@@ -170,12 +170,16 @@ class Job:
         return self.child.poll() if self.child is not None else self.ticket.record["exit"]
 
     def stop(self):
-        if not self.stopping and self.poll() is None:
+        # A supervisor or heartbeat may have sealed the result while Stop
+        # was in transit. Cancel this launch even if no process needs TERM.
+        if self.child is not None and not self.stopping and not self.consumed:
             try:
                 self.ticket.cancel()
             finally:
+                self.result = None
                 self.stopping = True
-                self.child.terminate()
+                if self.poll() is None:
+                    self.child.terminate()
 
     def disconnect(self):
         # A user cancellation is final. A bridge shutdown can only hand off
