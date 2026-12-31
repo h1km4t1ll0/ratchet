@@ -1,6 +1,6 @@
 """Recognize direct messages from one Telegram user and their dedicated bot."""
 
-import re
+from .reply_text import clean_input
 
 
 def _positive(value):
@@ -41,9 +41,8 @@ def reply_target(update, user, bot_id):
     if (not _private(message, user) or not _sender(message.get("from"), user)
             or not message.keys() <= _REPLY_FIELDS):
         return None
-    text = message.get("text")
     entities = message.get("entities", [])
-    if (not isinstance(text, str) or not text.strip() or re.search(r"(?:^|\s)/", text)
+    if (clean_input(message.get("text")) is None
             or not isinstance(entities, list)
             or any(not isinstance(entity, dict) or not isinstance(entity.get("type"), str)
                    or entity["type"] == "bot_command" for entity in entities)):
@@ -52,6 +51,19 @@ def reply_target(update, user, bot_id):
     if (not _private(target, user) or not _sender(target.get("from"), bot_id, True)
             or not target.keys() <= _DELIVERY_FIELDS or message["message_id"] == target["message_id"]):
         return None
-    if "text" in target and (not isinstance(target["text"], str) or not target["text"].strip()):
+    if not isinstance(target.get("text"), str) or not target["text"].strip():
         return None
     return target
+
+
+def consistent_batch(updates, user):
+    """Distinguish exact redelivery from two conflicting accounts of one event."""
+    events, messages = {}, {}
+    for update in updates:
+        if events.setdefault(update["update_id"], update) != update:
+            return False
+        message = update.get("message")
+        if _private(message, user) and _sender(message.get("from"), user):
+            if messages.setdefault(message["message_id"], message) != message:
+                return False
+    return True

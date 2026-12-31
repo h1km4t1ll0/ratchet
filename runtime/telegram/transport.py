@@ -6,6 +6,8 @@ import re
 import ssl
 from uuid import UUID
 
+from .reply_text import clean_input, rating_matches
+
 
 class Disconnected(Exception):
     """Stop this session, without exposing response bodies or credentials."""
@@ -73,7 +75,7 @@ class Telegram:
             return False  # A callback may expire before its notification.
         if status != 200 or response.get("ok") is not True:
             raise Disconnected("Telegram rejected the request. Check the token, chat and polling access.")
-        if "result" not in response:
+        if set(response) != {"ok", "result"}:
             raise Unavailable()
         return response["result"]
 
@@ -182,7 +184,7 @@ class Ratchet:
         return _messages(self._snapshot())
 
     def reply(self, identifier, text, nonce, check) -> str | None:
-        if not _uuid(identifier) or not _uuid(nonce) or not _inbox_text(text, 500) or text != text.strip():
+        if not _uuid(identifier) or not _uuid(nonce) or not text or clean_input(text) != text:
             raise ValueError("Invalid inbox reply")
         revision, before = _thread(self._snapshot(), identifier)
         if before is None or len(before["replies"]) == 10:
@@ -197,7 +199,8 @@ class Ratchet:
         if updated == revision or not saved or not saved["seen"] or _delivery(saved) != _delivery(before):
             raise Unavailable()
         turns = saved["replies"]
-        if not turns or turns[:-1] != before["replies"] or turns[-1]["input"] != text:
+        if (not turns or turns[:-1] != before["replies"] or turns[-1]["input"] != text
+                or not rating_matches(turns[-1]["answer"], before["vote"], saved["vote"])):
             raise Unavailable()
 
         current, row = _thread(self._snapshot(), identifier)

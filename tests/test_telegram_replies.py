@@ -5,18 +5,35 @@ from unittest.mock import Mock
 from uuid import UUID
 
 from runtime.telegram.bridge import Bridge
+from runtime.telegram.transport import Disconnected
 from test_telegram import BOT, CHAT, NOW, SENDER, USER, Bot, callback, card, command
 
 
 def reply(question="why", seq=2, message_id=103, **target):
-    original = {"date": NOW, "from": SENDER, "chat": CHAT, "message_id": 102, **target}
+    original = {"date": NOW, "from": SENDER, "chat": CHAT, "message_id": 102,
+                "text": "New from Hex\nWildlife photography", **target}
     return command(question, seq, message_id=message_id, reply_to_message=original)
+
+
+class ReplyBot(Bot):
+    """Include the text Telegram returns and give each outgoing message a unique ID."""
+
+    def call(self, method, **body):
+        result = super().call(method, **body)
+        if method == "sendMessage":
+            result["text"] = body["text"]
+            result["has_protected_content"] = True
+            if "reply_markup" in body:
+                result["reply_markup"] = body["reply_markup"]
+            if "reply_parameters" in body:
+                result["message_id"] = body["reply_parameters"]["message_id"] + 1
+        return result
 
 
 class ReplyFixture(TestCase):
     def setUp(self):
         self.clock = NOW
-        self.bot = Bot()
+        self.bot = ReplyBot()
         self.account = Mock()
         self.cards = []
         self.account.read.side_effect = lambda: self.cards
@@ -80,3 +97,55 @@ class PrivateReplies(ReplyFixture):
         self.account.reply.assert_not_called()
         self.assertEqual(len(self.bot.sent), 2)
         self.assertNotIn("reply", self.bot.sent[0]["text"].lower())
+
+    def test_only_complete_original_delivery_can_accept_text(self):
+        self.deliver()
+        self.cards.append(card(2, replies=[]))
+        self.poll()
+        incomplete = reply(message_id=104)
+        del incomplete["message"]["reply_to_message"]["text"]
+        self.poll(incomplete, reply(seq=3, message_id=105, reply_markup={"inline_keyboard": []}),
+                  reply(seq=4, message_id=103))
+        self.account.reply.assert_not_called()
+
+    def test_mixed_link_update_cannot_pair(self):
+        mixed = dict(command("/link " + self.session.code), edited_message={})
+        self.poll(mixed)
+        self.assertFalse(self.session.linked)
+        self.assertEqual(self.bot.sent, [])
+
+    def test_disagreeing_status_receipt_cannot_become_a_target(self):
+        self.deliver()
+        original = self.bot.call
+
+        def collide(method, **body):
+            ack = original(method, **body)
+            if method == "sendMessage":
+                ack["message_id"] = 102
+            return ack
+
+        self.bot.call = collide
+        with self.assertRaises(Disconnected):
+            self.poll(reply())
+        self.account.reply.assert_called_once()
+
+    def test_removed_or_full_result_reports_no_write_and_closes_replies(self):
+        self.deliver()
+        self.account.reply.side_effect = None
+        self.account.reply.return_value = None
+        self.poll(reply(), reply(seq=3, message_id=105))
+        self.account.reply.assert_called_once()
+        self.assertIn("not sent", self.bot.sent[-1]["text"])
+        self.assertNotIn("saved", self.bot.sent[-1]["text"])
+
+    def test_replaced_card_never_passes_the_write_guard(self):
+        self.deliver()
+        self.cards[0]["url"] = "https://example.org/stories/other"
+
+        def attempt(identifier, text, nonce, check):
+            check(self.cards[0])
+            self.fail("A replacement card passed the delivery guard")
+
+        self.account.reply.side_effect = attempt
+        self.poll(reply())
+        self.assertIn("Could not confirm", self.bot.sent[-1]["text"])

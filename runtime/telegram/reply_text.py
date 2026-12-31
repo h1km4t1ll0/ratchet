@@ -23,14 +23,26 @@ def public_site(site: object) -> bool:
 # Match src/radar/inbox.rt's local answers. Never forward the answer itself,
 # even when it contains an apparent public title, link or quoted reply.
 _RATINGS = {
-    "I’ll rank similar matches higher.": "Rating saved. Similar matches will rank higher.",
-    "Учту оценку. Похожие варианты получат больший вес.": "Rating saved. Similar matches will rank higher.",
-    "I’ll rank similar matches lower.": "Rating saved. Similar matches will rank lower.",
-    "Буду реже предлагать похожие варианты.": "Rating saved. Similar matches will rank lower.",
-    "Rating saved. You’ve turned off ranking by ratings.": "Rating saved. Ranking by ratings is off.",
-    "Оценка сохранена. Оценки не влияют на порядок рекомендаций.": "Rating saved. Ranking by ratings is off.",
+    "I’ll rank similar matches higher.": 1,
+    "Учту оценку. Похожие варианты получат больший вес.": 1,
+    "I’ll rank similar matches lower.": -1,
+    "Буду реже предлагать похожие варианты.": -1,
+    "Rating saved. You’ve turned off ranking by ratings.": 0,
+    "Оценка сохранена. Оценки не влияют на порядок рекомендаций.": 0,
+}
+_RATING_STATUS = {
+    1: "Rating saved. Similar matches will rank higher.",
+    -1: "Rating saved. Similar matches will rank lower.",
+    0: "Rating saved. Ranking by ratings is off.",
 }
 _SAVED = "Reply saved. Check From Hex for details."
+
+
+def rating_matches(answer: str, before: int, after: int) -> bool:
+    """Only rating replies may change a vote. With ranking off either sign is possible."""
+    if answer not in _RATINGS:
+        return before == after
+    return before == 0 and after in (-1, 1) and _RATINGS[answer] in (0, after)
 
 
 def _budget_changed(answer: str) -> bool:
@@ -48,7 +60,7 @@ def short_answer(answer: object, site: object) -> str:
     if not isinstance(answer, str) or not 1 <= len(answer) <= 2000:
         return _SAVED
     if answer in _RATINGS:
-        return _RATINGS[answer]
+        return _RATING_STATUS[_RATINGS[answer]]
     if site == "auto.drom.ru" and _budget_changed(answer):
         return "Budget updated for the next Drom search."
     if public_site(site):

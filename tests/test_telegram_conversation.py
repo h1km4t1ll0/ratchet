@@ -6,9 +6,10 @@ from unittest.mock import Mock, patch
 from uuid import UUID, uuid4
 
 from runtime.telegram.bridge import Bridge
-from runtime.telegram.transport import Ratchet
-from test_telegram import BOT, NOW, USER, Bot, card, command
-from test_telegram_api import COOKIE, IDENTITY, OWNER, logged_in, success
+from runtime.telegram.transport import Ratchet, Telegram
+from test_telegram import BOT, NOW, USER, card, command
+from test_telegram_api import COOKIE, IDENTITY, OWNER, TOKEN, logged_in, response, success
+from test_telegram_replies import ReplyBot
 
 
 class PrivateConversation(TestCase):
@@ -49,21 +50,21 @@ class PrivateConversation(TestCase):
             return success(inbox)
 
         local.getresponse.side_effect = respond
-        bot = Bot()
-        send = bot.call
+        bot = ReplyBot()
         receipts = []
+        tls = https.return_value
 
-        def telegram(method, **body):
-            result = send(method, **body)
-            if method == "sendMessage":
-                result.update(message_id=(101, 102, 104)[len(receipts)], text=body["text"], has_protected_content=True)
-                if "reply_markup" in body:
-                    result["reply_markup"] = body["reply_markup"]
+        def telegram():
+            method, path, body, headers = tls.request.call_args.args
+            self.assertEqual((method, headers), ("POST", {"Content-Type": "application/json"}))
+            route = path.removeprefix("/bot" + TOKEN + "/")
+            result = bot.call(route, **json.loads(body))
+            if route == "sendMessage":
                 receipts.append(result)
-            return result
+            return response({"ok": True, "result": result})
 
-        bot.call = Mock(side_effect=telegram)
-        bridge = Bridge(account, bot, BOT, USER, clock=lambda: NOW, report=Mock(), allow_replies=True)
+        tls.getresponse.side_effect = telegram
+        bridge = Bridge(account, Telegram(TOKEN), BOT, USER, clock=lambda: NOW, report=Mock(), allow_replies=True)
         bot.updates = [command("/link " + bridge.code)]
         bridge.tick()
         inbox.update(revision=str(uuid4()), messages=[listing])
@@ -86,8 +87,9 @@ class PrivateConversation(TestCase):
         self.assertEqual(len(bot.sent), 3)
         self.assertFalse(bot.answers)
         http.assert_called_with("127.0.0.1", 7341, timeout=8)
-        https.assert_not_called()
+        self.assertEqual(https.call_args.args, ("api.telegram.org",))
+        self.assertNotIn(TOKEN, str(local.request.call_args_list))
         for private in (listing["query"], listing["source"], listing["firstSource"], listing["item"], listing["id"],
                         "private interests", question, "2000000", answer, writes[0], revision, COOKIE,
                         OWNER["username"], OWNER["tenant"], "fixture-password"):
-            self.assertNotIn(private, str(bot.call.call_args_list))
+            self.assertNotIn(private, str(tls.request.call_args_list))

@@ -4,7 +4,7 @@ import json
 from unittest import TestCase
 from unittest.mock import Mock, call, patch
 
-from runtime.telegram.transport import Disconnected, Ratchet, Unavailable
+from runtime.telegram.transport import Disconnected, Ratchet, Telegram, Unavailable
 
 
 OWNER = dict(tenant="studio", username="tester")
@@ -166,3 +166,19 @@ class ReplyApiTests(TestCase):
             with self.assertRaises(ValueError):
                 self.reply(*args)
         self.local.request.assert_not_called()
+
+    def test_contradictory_rating_is_never_confirmed_even_if_read_back(self):
+        for change in (dict(vote=0), dict(vote=1), dict(replies=CARD["replies"] + [dict(NEW, answer="Saved.")])):
+            self.queue(ME, box(CARD), receipt(**change), ME, receipt(**change))
+            with self.assertRaises(Unavailable):
+                self.reply()
+            self.assertEqual(len([b for b in self.bodies() if b.get("action") == "reply"]), 1)
+
+    @patch("runtime.telegram.transport.http.client.HTTPSConnection")
+    def test_contradictory_telegram_update_envelope(self, connection):
+        client = Telegram("123456789:" + "test" * 8)
+        bad = response(None)
+        bad.read.return_value = b'{"ok":true,"result":[],"error_code":401}'
+        connection.return_value.getresponse.return_value = bad
+        with self.assertRaises(Unavailable):
+            client.call("getUpdates")

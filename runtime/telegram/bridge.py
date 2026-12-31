@@ -7,8 +7,8 @@ import time
 import unicodedata
 from uuid import uuid4
 
-from .identity import _positive, _private, _sender, reply_target
-from .reply_text import clean_input, public_site, short_answer
+from .identity import _positive, _private, _sender, consistent_batch, reply_target
+from .reply_text import public_site, short_answer
 from .transport import Backoff, Disconnected, Unavailable
 
 
@@ -16,8 +16,17 @@ from .transport import Backoff, Disconnected, Unavailable
 class Receipt:
     card: str
     date: int
-    buttons: tuple[str, ...]
+    buttons: tuple[str, str]
     target: dict | None
+    rated: bool = False
+
+
+def _keyboard(row, buttons):
+    useful, skip = buttons
+    return {"inline_keyboard": [
+        [{"text": "Read on " + row["site"], "url": row["url"]}],
+        [{"text": "Useful", "callback_data": useful}, {"text": "Not for me", "callback_data": skip}],
+    ]}
 
 
 def _safe_link(site, url):
@@ -62,7 +71,7 @@ class Bridge:
         self.receipts = {}
         self.uncertain = {}
         self.allow_replies = allow_replies is True
-        self.reply_ids = set()
+        self.message_ids = set()
 
     def _check_session(self):
         if self.clock() - self.started >= 12 * 3600:
@@ -70,15 +79,27 @@ class Bridge:
 
     def _send(self, text, **fields):
         self._check_session()
-        return self.telegram.call("sendMessage", chat_id=self.user, text=text, protect_content=True,
-                                  link_preview_options={"is_disabled": True}, **fields)
+        ack = self.telegram.call("sendMessage", chat_id=self.user, text=text, protect_content=True,
+                                 link_preview_options={"is_disabled": True}, **fields)
+        if not _private(ack, self.user) or not _sender(ack.get("from"), self.bot_id, True):
+            raise Disconnected("Unexpected Telegram receipt.")
+        if self.allow_replies:
+            if (ack["message_id"] in self.message_ids or ack.get("text") != text
+                    or not self.since // 1000 <= ack["date"] <= self.clock() + 15
+                    or "reply_markup" in ack and ack["reply_markup"] != fields.get("reply_markup")):
+                raise Disconnected("Unexpected Telegram delivery details.")
+            self.message_ids.add(ack["message_id"])
+        return ack
 
     def _command(self, update):
         message = update.get("message")
         if (not _private(message, self.user) or not _sender(message.get("from"), self.user)
                 or not self.started <= message["date"] <= self.clock() + 15):
             return ""
-        return message.get("text")
+        text = message.get("text")
+        if text != "/stop" and (update.keys() != {"update_id", "message"} or "reply_to_message" in message):
+            return ""
+        return text
 
     def _link(self):
         # Snapshot before sending. A fresh process never replays old cards
@@ -94,11 +115,11 @@ class Bridge:
             notice += ("\nReply to a result within one hour. Try “why”, “less like this” or a car budget. "
                        "Hex saves your text and can update ratings or searches. Full answers stay in From Hex.")
         try:
-            ack = self._send(notice)
+            self._send(notice)
         except (Unavailable, Backoff):
             raise Disconnected("Pairing could not be confirmed. Start a fresh session.") from None
-        if not _private(ack, self.user) or not _sender(ack.get("from"), self.bot_id, True):
-            raise Disconnected("Unexpected pairing receipt.")
+        if self.clock() - self.started >= 300:
+            raise Disconnected("Pairing expired.")
         self.linked = True
         self.report("Linked. Waiting for new Hex results.")
 
@@ -119,7 +140,7 @@ class Bridge:
         key = message["message_id"]
         receipt = self.receipts.get(key)
         token = query.get("data")
-        if (not receipt or message["date"] != receipt.date or not 0 <= self.clock() - receipt.date <= 3600
+        if (not receipt or receipt.rated or message["date"] != receipt.date or not 0 <= self.clock() - receipt.date <= 3600
                 or token not in receipt.buttons):
             return self._answer(query["id"], "That button is no longer active.")
         value = 1 if token == receipt.buttons[0] else -1
@@ -143,7 +164,7 @@ class Bridge:
             status = 0
         if status == 0:
             return self._answer(query["id"], "Could not confirm. Check From Hex before trying again.")
-        receipt.buttons = ()
+        receipt.rated = True
         text = "Rating saved." if status == value else "Already rated or removed in Hex."
         self._answer(query["id"], text)
 
@@ -154,14 +175,14 @@ class Bridge:
         receipt = self.receipts.get(target["message_id"])
         message = update["message"]
         key = message["message_id"]
-        if (not receipt or not receipt.target or key in self.reply_ids
+        if (not receipt or not receipt.target or key in self.message_ids
                 or target["date"] != receipt.date or message["date"] < receipt.date):
             return
         snapshot = receipt.target
-        title = "New from Hex\n" + snapshot["title"]
-        text = clean_input(message["text"])
-        if not text or target.get("text", title) != title:
+        if (target["text"] != "New from Hex\n" + snapshot["title"]
+                or "reply_markup" in target and target["reply_markup"] != _keyboard(snapshot, receipt.buttons)):
             return
+        text = message["text"].strip()
 
         def active():
             self._check_session()
@@ -177,7 +198,7 @@ class Bridge:
             return
         # The same Telegram message can arrive under another update ID.
         # Consume it before the first request, including on ambiguous failure.
-        self.reply_ids.add(key)
+        self.message_ids.add(key)
         try:
             answer = self.account.reply(receipt.card, text, str(uuid4()), check)
         except Unavailable:
@@ -196,12 +217,9 @@ class Bridge:
         if not active():
             return
         try:
-            ack = self._send(status, reply_parameters={"message_id": key})
+            self._send(status, reply_parameters={"message_id": key})
         except Unavailable:
             self.report("Telegram did not confirm the reply notification. Check From Hex.")
-            return
-        if not _private(ack, self.user) or not _sender(ack.get("from"), self.bot_id, True):
-            raise Disconnected("Unexpected reply receipt.")
 
     def _deliver(self):
         rows = self.account.read()
@@ -209,33 +227,26 @@ class Bridge:
         self.uncertain = {key: when for key, when in self.uncertain.items() if key in live}
         self.receipts = {key: receipt for key, receipt in self.receipts.items()
                          if receipt.card in live and self.clock() - receipt.date <= 3600
-                         and (receipt.buttons or receipt.target)}
+                         and (not receipt.rated or receipt.target)}
         for row in sorted(rows, key=lambda entry: entry["created"]):
             key = row["id"]
             if (key in self.sent or key in self.uncertain or row["vote"] or row["seen"]
                     or row["created"] < self.since or not _publishable(row)):
                 continue
-            useful, skip = secrets.token_urlsafe(18), secrets.token_urlsafe(18)
-            buttons = [[{"text": "Read on " + row["site"], "url": row["url"]}],
-                       [{"text": "Useful", "callback_data": useful}, {"text": "Not for me", "callback_data": skip}]]
-            title = "New from Hex\n" + row["title"]
+            buttons = secrets.token_urlsafe(18), secrets.token_urlsafe(18)
             try:
-                reply = self._send(title, reply_markup={"inline_keyboard": buttons})
+                reply = self._send("New from Hex\n" + row["title"], reply_markup=_keyboard(row, buttons))
             except Unavailable:
                 self.uncertain[key] = int(self.clock())
                 self.report("Delivery unconfirmed. Check Telegram. Send /retry there to retry uncertain deliveries.")
                 return
-            if (not _private(reply, self.user) or not _sender(reply.get("from"), self.bot_id, True)
-                    or reply["message_id"] in self.receipts):
+            if reply["message_id"] in self.receipts:
                 raise Disconnected("Unexpected message receipt.")
             target = None
             if self.allow_replies:
-                if (reply.get("text", title) != title
-                        or not self.since // 1000 <= reply["date"] <= self.clock() + 15):
-                    raise Disconnected("Unexpected delivery details.")
                 target = {k: row.get(k) for k in ("id", "item", "created", "title", "site", "url")}
             self.sent.add(key)
-            self.receipts[reply["message_id"]] = Receipt(key, reply["date"], (useful, skip), target)
+            self.receipts[reply["message_id"]] = Receipt(key, reply["date"], buttons, target)
             return  # Poll for withdrawal again before the next delivery.
 
     def tick(self):
@@ -263,11 +274,13 @@ class Bridge:
             was_linked = self.linked
             self.linked, self.stopped = False, True
             self.receipts.clear()
-            self.reply_ids.clear()
+            self.message_ids.clear()
             self.code = ""
             if was_linked:
                 self._send("Hex disconnected. Existing messages remain in Telegram.")
             return
+        if self.allow_replies and not consistent_batch(updates, self.user):
+            raise Disconnected("Conflicting Telegram updates. Start a fresh session.")
         for item in fresh:
             # Leave subsequent updates pending if a request is interrupted.
             self.offset = item["update_id"] + 1
