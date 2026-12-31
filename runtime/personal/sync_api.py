@@ -24,6 +24,16 @@ def uuid(value):
         return False
 
 
+def _valid_delay(status, seconds):
+    if type(seconds) is not int:
+        return False
+    if status == "blocked":
+        return seconds == 0
+    if status == "retry":
+        return 300 <= seconds <= 86700
+    return status == "ok" and 300 <= seconds <= 86400
+
+
 def config(raw):
     required = {"port", "tenant", "username", "service", "identifier"}
     if (not isinstance(raw, dict) or not required <= raw.keys() <= required | {"interval", "days"}
@@ -33,7 +43,7 @@ def config(raw):
     Agenda(raw["port"], raw["tenant"], raw["username"])
     _text(raw["identifier"], 512)
     interval = raw.get("interval", 900)
-    if type(interval) is not int or not 300 <= interval <= 86400:
+    if not _valid_delay("ok", interval):
         raise Problem("Set interval to 300–86400 seconds.")
     if raw["service"] == "calendar":
         raw = {"days": 14, **raw}
@@ -63,21 +73,87 @@ def events(source, service, rows):
     return sorted(items, key=lambda item: item["id"])
 
 
+def health(value):
+    """Validate server timestamps and the public status before surfacing them."""
+    if value is None:
+        return None
+    if (not isinstance(value, dict) or set(value) != {"status", "seen", "next"}
+            or any(type(value[k]) is not int or not 0 <= value[k] < 10**14 for k in ("seen", "next"))):
+        raise Problem("Invalid sync health.")
+    delay_ms = value["next"] if value["status"] == "blocked" else value["next"] - value["seen"]
+    if delay_ms % 1000 or not _valid_delay(value["status"], delay_ms // 1000):
+        raise Problem("Invalid sync health.")
+    return value
+
+
+_REQUEST = {
+    "status": set(),
+    "enable": {"version"},
+    "apply": {"version", "consent", "events"},
+    "stop": {"consent"},
+    "remove": {"consent"},
+    "health": {"version", "consent", "healthRevision", "status", "delay"},
+}
+_RECEIPT = {"source", "service", "version", "enabled", "count", "consent", "checked"}
+
+
+def _request(action, fields):
+    keys = set(fields)
+    if action == "apply" and "interval" in keys:
+        if not _valid_delay("ok", fields["interval"]):
+            raise Problem("Invalid sync interval.")
+        keys.remove("interval")
+    if (not isinstance(action, str) or keys != _REQUEST.get(action)
+            or any(not uuid(fields[k]) for k in keys & {"version", "consent", "healthRevision"})):
+        raise Problem("Invalid sync request.")
+    if action == "health" and (fields["status"] not in ("retry", "blocked")
+                               or not _valid_delay(fields["status"], fields["delay"])):
+        raise Problem("Invalid sync report.")
+
+
 def _receipt(result, service, source):
     if (not isinstance(result, dict) or result.get("service") != service or result.get("source") != source
             or not uuid(result.get("version")) or type(result.get("enabled")) is not bool
             or type(result.get("count")) is not int or not 0 <= result["count"] <= 100
-            or "consent" not in result or "checked" not in result
+            or set(result) not in (_RECEIPT, _RECEIPT | {"health", "healthRevision"})
             or result["checked"] is not None and (type(result["checked"]) is not int or result["checked"] < 0)
             or result["consent"] is not None and not uuid(result["consent"])
             or result["consent"] is None and (result["enabled"] or result["count"] or result["checked"] is not None)):
         raise Problem("Invalid sync receipt.")
+    # Missing sources and older servers omit both fields. Never infer support
+    # from a grant alone, or treat a granted source as a running worker.
+    if "healthRevision" in result:
+        if result["consent"] is None or not uuid(result["healthRevision"]):
+            raise Problem("Invalid sync revision.")
+        report = health(result["health"])
+        if report and (result["enabled"] == (report["status"] == "blocked")
+                       or report["status"] == "ok" and report["seen"] != result["checked"]):
+            raise Problem("Inconsistent sync health.")
     return result
+
+
+def _verify_health(action, fields, result):
+    report = result.get("health")
+    if action == "health":
+        status, delay = fields["status"], fields["delay"]
+        version_changed = result["version"] != fields["version"]
+        if result.get("healthRevision") == fields["healthRevision"] or version_changed != (status == "blocked"):
+            raise Problem("Could not verify the sync report revision.")
+    elif action == "apply" and "interval" in fields:
+        status, delay = "ok", fields["interval"]
+    else:
+        if action != "status" and report is not None:
+            raise Problem("Unexpected sync health.")
+        return
+    if (report is None or report["status"] != status
+            or status != "blocked" and report["next"] - report["seen"] != delay * 1000):
+        raise Problem("Could not verify the sync report.")
 
 
 class SyncAgenda(Agenda):
     def sync(self, action, source, service, **fields):
-        if not re.fullmatch("[a-f0-9]{64}", source) or service not in SERVICES:
+        _request(action, fields)
+        if not isinstance(source, str) or not re.fullmatch("[a-f0-9]{64}", source) or service not in SERVICES:
             raise Problem("Invalid source.")
         reply = self._post("agenda", action="sync-" + action, expected=self._owner,
                            source=source, service=service, **fields)
@@ -85,8 +161,9 @@ class SyncAgenda(Agenda):
         if action in ("enable", "apply"):
             if not result["enabled"] or result["version"] == fields["version"]:
                 raise Problem("Could not verify the new sync version.")
-        if action in ("apply", "stop") and result["consent"] != fields["consent"]:
+        if action in ("apply", "stop", "health") and result["consent"] != fields["consent"]:
             raise Revoked("Consent changed.")
+        _verify_health(action, fields, result)
         if action == "apply" and (result["count"] != len(fields["events"]) or result["checked"] is None):
             raise Problem("Could not verify the stored item count.")
         if action == "stop" and result["enabled"] or action == "remove" and result["consent"] is not None:
