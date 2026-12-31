@@ -13,15 +13,12 @@ from .sync_api import config
 from .sync_store import Store
 
 
-def launch_agent(directory, record):
-    """Print a user agent definition for inspection. Never install a job or acquire consent."""
-    if not record or not record["running"]:
-        raise Problem("Enable sync first.")
+def launch_definition(workspace, python, directory):
+    """Common per-login schedule for the manual export and managed worker."""
     from .sync_api import digest
-    workspace = Path(__file__).resolve().parents[2]
-    job = {
+    return {
         "Label": "local.ratchet.sync." + digest(str(workspace), str(Path(directory)))[:16],
-        "ProgramArguments": [sys.executable, "-I", "-B", "-c",
+        "ProgramArguments": [python, "-I", "-B", "-c",
                              'import runpy,sys;sys.path.insert(0,sys.argv.pop(1));'
                              'runpy.run_module("runtime.personal",run_name="__main__")',
                              str(workspace), "sync", "run", directory],
@@ -31,6 +28,13 @@ def launch_agent(directory, record):
         "ThrottleInterval": 60,
         "ProcessType": "Background",
     }
+
+
+def launch_agent(directory, record):
+    """Print a user agent definition for inspection. Never install a job or acquire consent."""
+    if not record or not record["running"]:
+        raise Problem("Enable sync first.")
+    job = launch_definition(Path(__file__).resolve().parents[2], sys.executable, directory)
     print(plistlib.dumps(job).decode("utf-8"), end="")
     return 0
 
