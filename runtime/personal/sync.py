@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 import sys
 import time
 
@@ -175,9 +176,20 @@ def revoke(store, action):
     return 0
 
 
-def main(argv):
-    parser = _Parser(prog="./ratchet personal sync", allow_abbrev=False,
-                     description="Manage one private, read-only account source.")
+def _arguments(argv):
+    program = "./ratchet personal sync"
+    if argv and argv[0] == "background":
+        parser = _Parser(prog=program + " background", allow_abbrev=False,
+                         description="Manage a macOS login job for an approved source. "
+                                     "Stopping or removing the job preserves sync consent.")
+        parser.set_defaults(action="background")
+        parser.add_argument("operation", choices=("preview", "install", "status", "stop", "remove"))
+        parser.add_argument("directory", metavar="DIRECTORY", help="absolute private source directory")
+        return parser.parse_args(argv[1:])
+
+    parser = _Parser(prog=program, allow_abbrev=False,
+                     description="Manage one private, read-only account source.",
+                     epilog="For macOS login jobs, see ./ratchet personal sync background --help.")
     parser.add_argument("action", choices=("connect", "reconnect", "setup", "enable", "once", "run", "status",
                                            "stop", "remove", "forget", "launchd", "locate"))
     parser.add_argument("directory", nargs="?", metavar="SOURCE_OR_DIRECTORY",
@@ -185,12 +197,22 @@ def main(argv):
                              "reconnect refreshes a stopped browser connection without enabling sync. "
                              "locate HINT finds the local status command offline. "
                              "Use setup alone or give the absolute private directory for other actions.")
+    # Only the managed job uses this exact invocation. Keep it out of public help.
+    if argv and argv[0] == "supervised":
+        if len(argv) != 3 or not argv[1].startswith("/") or not re.fullmatch("[0-9a-f]{32}", argv[2]):
+            parser.error("Invalid login job invocation.")
+        return argparse.Namespace(action="supervised", directory=argv[1], instance=argv[2])
     args = parser.parse_args(argv)
     if args.action == "connect":
         if args.directory not in (None, "calendar", "drive", "github"):
             parser.error("Choose calendar, drive or github.")
     elif args.action != "locate" and (args.action == "setup") != (args.directory is None):
         parser.error("Use setup alone. All other actions require a private directory.")
+    return args
+
+
+def main(argv):
+    args = _arguments(argv)
     try:
         if args.action == "locate":
             from .sync_locate import locate
@@ -202,6 +224,11 @@ def main(argv):
             from .sync_setup import setup
             return setup()
         with Store(args.directory) as store:
+            if args.action in ("background", "supervised"):
+                from . import sync_background
+                if args.action == "supervised":
+                    return sync_background.supervised(store, args.instance)
+                return sync_background.manage(store, args.operation)
             if args.action == "reconnect":
                 from .sync_reconnect import reconnect
                 return reconnect(store)
@@ -219,6 +246,9 @@ def main(argv):
                 return status(store)
             return revoke(store, args.action)
     except Problem as error:
+        if args.action == "supervised":
+            # Never restart a login job whose private directory disappeared.
+            return 0
         print(str(error), file=sys.stderr)
     except (KeyboardInterrupt, EOFError):
         print("Interrupted. Check status before continuing.", file=sys.stderr)
