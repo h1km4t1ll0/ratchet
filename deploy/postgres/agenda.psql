@@ -59,6 +59,28 @@ CREATE INDEX IF NOT EXISTS agenda_ref3 ON ratchet_private.agenda_entries(ref3) W
 CREATE INDEX IF NOT EXISTS agenda_ref4 ON ratchet_private.agenda_entries(ref4) WHERE ref4 IS NOT NULL;
 REVOKE ALL ON ratchet_private.agenda_state,ratchet_private.agenda_entries,ratchet_private.agenda_context FROM PUBLIC;
 
+-- A grant belongs to one account and one provider collection. The sidecar
+-- sends opaque digests, never its credentials, external account or URLs.
+CREATE TABLE IF NOT EXISTS ratchet_private.agenda_sources (
+  owner uuid NOT NULL REFERENCES ratchet_private.agenda_state ON DELETE CASCADE,
+  source text NOT NULL CHECK(source ~ '^[0-9a-f]{64}$'),
+  service text NOT NULL CHECK(service IN ('calendar','drive','github')),
+  consent uuid NOT NULL DEFAULT gen_random_uuid(),
+  version uuid NOT NULL DEFAULT gen_random_uuid(),
+  enabled boolean NOT NULL DEFAULT true, checked timestamptz,
+  PRIMARY KEY(owner,source)
+);
+REVOKE ALL ON ratchet_private.agenda_sources FROM PUBLIC;
+ALTER TABLE ratchet_private.agenda_entries ADD COLUMN IF NOT EXISTS sync_source text;
+DO $$
+BEGIN
+  IF NOT EXISTS(SELECT FROM pg_constraint WHERE conrelid='ratchet_private.agenda_entries'::regclass
+      AND conname='agenda_sync_owner') THEN
+    ALTER TABLE ratchet_private.agenda_entries ADD CONSTRAINT agenda_sync_owner
+      FOREIGN KEY(owner,sync_source) REFERENCES ratchet_private.agenda_sources(owner,source) ON DELETE CASCADE;
+  END IF;
+END $$;
+
 CREATE OR REPLACE FUNCTION ratchet_private.agenda_consent()
 RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
 BEGIN
@@ -149,7 +171,7 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $
         AND tenant=a.tenant AND username=a.username),
       'linked',(SELECT count(*) FROM mail_links WHERE installation=a.installation
         AND tenant=a.tenant AND username=a.username),
-      'calendar',count(*) FILTER(WHERE kind='calendar'),
+      'calendar',count(*) FILTER(WHERE kind='calendar' AND sync_source IS NULL),
       'entries',coalesce(jsonb_agg(jsonb_build_object('id',id,'kind',kind,'title',title,'detail',detail,
         'sources',sources,'created',agenda_ms(created_at),'due',agenda_ms(due),
         'status',CASE WHEN state='done' THEN 'done'
@@ -192,12 +214,12 @@ BEGIN
     IF (event->>'end')::bigint < (event->>'start')::bigint THEN RETURN false; END IF;
     ids := array_append(ids,event->>'id');
   END LOOP;
-  DELETE FROM agenda_entries WHERE owner=account_id AND kind='calendar' AND NOT origin=ANY(ids);
+  DELETE FROM agenda_entries WHERE owner=account_id AND kind='calendar' AND sync_source IS NULL AND NOT origin=ANY(ids);
   FOR event IN SELECT * FROM jsonb_array_elements(events) LOOP
     starts := to_timestamp((event->>'start')::bigint/1000.0);
     ends := to_timestamp((event->>'end')::bigint/1000.0);
     IF ends<statement_timestamp() THEN
-      DELETE FROM agenda_entries WHERE owner=account_id AND kind='calendar' AND origin=event->>'id';
+      DELETE FROM agenda_entries WHERE owner=account_id AND kind='calendar' AND sync_source IS NULL AND origin=event->>'id';
       CONTINUE;
     END IF;
     INSERT INTO agenda_entries(owner,kind,origin,title,detail,due,ends_at)
@@ -207,6 +229,92 @@ BEGIN
   RETURN true;
 END $$;
 REVOKE ALL ON FUNCTION ratchet_private.agenda_calendar(uuid,jsonb) FROM PUBLIC;
+
+-- A full scan is authoritative only within its own source. Validate the
+-- entire batch before deleting anything. Never resurrect dismissed items.
+CREATE OR REPLACE FUNCTION ratchet_private.agenda_reconcile(link ratchet_private.agenda_sources,events jsonb)
+RETURNS boolean LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE
+  item jsonb; origins text[] := '{}'; item_origin text;
+  has_end boolean := link.service='calendar';
+  changed boolean;
+  label text := CASE link.service WHEN 'calendar' THEN 'Google Calendar' WHEN 'drive' THEN 'Google Drive' ELSE 'GitHub' END;
+BEGIN
+  IF jsonb_typeof(events) IS DISTINCT FROM 'array' THEN RETURN false; END IF;
+  IF jsonb_array_length(events)>100 THEN RETURN false; END IF;
+  FOR item IN SELECT * FROM jsonb_array_elements(events) LOOP
+    IF jsonb_typeof(item)<>'object' THEN RETURN false; END IF;
+    item_origin := link.source||':'||(item->>'id');
+    IF item-ARRAY['id','title','start','end']<>'{}'::jsonb OR NOT radar_label(item->'title',180)
+        OR NOT radar_label(item->'id',32) OR item->>'id' !~ '^[a-f0-9]{32}$' OR item_origin=ANY(origins)
+        OR jsonb_typeof(item->'start') IS DISTINCT FROM 'number' OR item->>'start' !~ '^[0-9]{1,14}$'
+        OR (item ? 'end')<>has_end OR (has_end AND
+          (jsonb_typeof(item->'end') IS DISTINCT FROM 'number' OR item->>'end' !~ '^[0-9]{1,14}$')) THEN
+      RETURN false;
+    END IF;
+    IF has_end AND (item->>'end')::bigint <= (item->>'start')::bigint THEN RETURN false; END IF;
+    origins := array_append(origins,item_origin);
+  END LOOP;
+  DELETE FROM agenda_entries WHERE owner=link.owner AND sync_source=link.source AND NOT origin=ANY(origins);
+  changed := FOUND;
+  FOR item IN SELECT * FROM jsonb_array_elements(events) LOOP
+    INSERT INTO agenda_entries AS e(owner,kind,sync_source,origin,title,detail,due,ends_at)
+      VALUES(link.owner,'calendar',link.source,link.source||':'||(item->>'id'),item->>'title',label,
+        to_timestamp((item->>'start')::bigint/1000.0),to_timestamp((item->>'end')::bigint/1000.0))
+      ON CONFLICT(owner,kind,origin) DO UPDATE SET title=excluded.title,due=excluded.due,ends_at=excluded.ends_at
+        WHERE e.sync_source=link.source AND (e.title,e.due,e.ends_at) IS DISTINCT FROM
+          (excluded.title,excluded.due,excluded.ends_at);
+    changed := changed OR FOUND;
+  END LOOP;
+  IF changed THEN UPDATE agenda_state SET revision=gen_random_uuid() WHERE id=link.owner; END IF;
+  RETURN true;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.agenda_reconcile(ratchet_private.agenda_sources,jsonb) FROM PUBLIC;
+
+-- agenda() already locked the authenticated account and its agenda. A
+-- fresh consent invalidates old workers even if they poll status again.
+CREATE OR REPLACE FUNCTION ratchet_private.agenda_sync(a ratchet_private.agenda_state,data jsonb)
+RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
+DECLARE
+  link agenda_sources%ROWTYPE;
+  key_id text := data->>'source'; provider_name text := data->>'service';
+  invalid constant text := '{"error":"Invalid sync request."}';
+  stale constant text := '{"error":"Sync changed. Check the current consent."}';
+BEGIN
+  IF NOT radar_label(data->'source',64) OR key_id !~ '^[0-9a-f]{64}$'
+      OR NOT radar_label(data->'service',8) OR provider_name NOT IN ('calendar','drive','github') THEN
+    RETURN invalid;
+  END IF;
+  SELECT * INTO link FROM agenda_sources WHERE owner=a.id AND source=key_id;
+  IF FOUND AND link.service<>provider_name THEN RETURN invalid; END IF;
+  data := data-ARRAY['source','service'];
+  IF data-'version'='{"action":"sync-enable"}'::jsonb THEN
+    IF data->'version' IS DISTINCT FROM to_jsonb(coalesce(link.version,a.revision)) THEN RETURN stale; END IF;
+    IF link.owner IS NULL AND (SELECT count(*) FROM agenda_sources WHERE owner=a.id)>=6 THEN RETURN invalid; END IF;
+    INSERT INTO agenda_sources(owner,source,service) VALUES(a.id,key_id,provider_name)
+      ON CONFLICT(owner,source) DO UPDATE SET consent=gen_random_uuid(),enabled=true,version=gen_random_uuid();
+    UPDATE agenda_state SET revision=gen_random_uuid() WHERE id=a.id RETURNING * INTO a;
+  ELSIF data<>'{"action":"sync-status"}'::jsonb THEN
+    IF link.owner IS NULL OR data->'consent' IS DISTINCT FROM to_jsonb(link.consent) THEN RETURN stale; END IF;
+    data := data-'consent';
+    IF data='{"action":"sync-stop"}'::jsonb THEN
+      UPDATE agenda_sources SET enabled=false,version=gen_random_uuid() WHERE owner=a.id AND source=key_id;
+    ELSIF data='{"action":"sync-remove"}'::jsonb THEN
+      DELETE FROM agenda_sources WHERE owner=a.id AND source=key_id;
+      UPDATE agenda_state SET revision=gen_random_uuid() WHERE id=a.id RETURNING * INTO a;
+    ELSIF data-ARRAY['version','events']='{"action":"sync-apply"}'::jsonb THEN
+      IF NOT link.enabled OR data->'version' IS DISTINCT FROM to_jsonb(link.version) THEN RETURN stale; END IF;
+      IF NOT agenda_reconcile(link,data->'events') THEN RETURN invalid; END IF;
+      UPDATE agenda_sources SET version=gen_random_uuid(),checked=clock_timestamp() WHERE owner=a.id AND source=key_id;
+    ELSE RETURN invalid;
+    END IF;
+  END IF;
+  SELECT * INTO link FROM agenda_sources WHERE owner=a.id AND source=key_id;
+  RETURN jsonb_build_object('source',key_id,'service',provider_name,'consent',link.consent,
+    'version',coalesce(link.version,a.revision),'enabled',coalesce(link.enabled,false),'checked',agenda_ms(link.checked),
+    'count',(SELECT count(*) FROM agenda_entries WHERE owner=a.id AND sync_source=key_id))::text;
+END $$;
+REVOKE ALL ON FUNCTION ratchet_private.agenda_sync(ratchet_private.agenda_state,jsonb) FROM PUBLIC;
 
 CREATE OR REPLACE FUNCTION ratchet_private.agenda(ns text,ticket text,data jsonb)
 RETURNS text LANGUAGE plpgsql SET search_path=pg_catalog,ratchet_private AS $$
@@ -225,6 +333,7 @@ BEGIN
     FOR UPDATE;
   data := data-'expected';
   IF data='{"action":"read"}'::jsonb THEN RETURN agenda_profile(a); END IF;
+  IF action LIKE 'sync-%' THEN RETURN agenda_sync(a,data); END IF;
   IF data->'revision' IS DISTINCT FROM to_jsonb(a.revision) THEN RETURN stale; END IF;
   data := data-'revision';
   IF data-ARRAY['semantic','memory','mail','zone']='{"action":"settings"}'::jsonb THEN
