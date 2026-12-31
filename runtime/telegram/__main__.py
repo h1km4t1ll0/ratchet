@@ -20,6 +20,9 @@ def options(argv=None):
     parser.add_argument("--telegram-user", type=int, required=True, help="your private Telegram user ID")
     parser.add_argument("--allow-delivery", required=True, action="store_true",
                         help="consent to sending new result titles and links and accepting button ratings")
+    parser.add_argument("--allow-replies", action="store_true",
+                        help="accept Telegram replies to delivered results during this run. "
+                             "From Hex stores replies and may update ratings or your car search budget")
     return parser.parse_args(argv)
 
 
@@ -37,6 +40,10 @@ def run(args):
     account = Ratchet(args.port, args.tenant, args.username)
     print(f"Link {args.tenant}/{args.username} to Telegram user {args.telegram_user} for this run.")
     print("Telegram will receive new result titles and public links. Buttons submit ratings to Hex.")
+    if args.allow_replies:
+        print("Use Telegram Reply on a delivered result within one hour. Reply text is stored locally in Ratchet.")
+        print("Replies can change ratings or your car search budget. Ratchet uses no model for replies.")
+        print("Telegram gets a brief status. Full personal answers stay in From Hex.")
     telegram = Telegram(secret("Dedicated Telegram bot token: "))
     bot = telegram.call("getMe")
     if (not isinstance(bot, dict) or bot.get("is_bot") is not True or not isinstance(bot.get("username"), str)
@@ -44,7 +51,7 @@ def run(args):
         raise Disconnected("Expected a dedicated bot with a username.")
     try:
         account.login(secret("Local Ratchet password: "))
-        session = Bridge(account, telegram, bot.get("id"), args.telegram_user)
+        session = Bridge(account, telegram, bot.get("id"), args.telegram_user, allow_replies=args.allow_replies)
         print(f"Send /link {session.code} to @{bot['username']} privately within five minutes.")
         print("Send /stop or press Ctrl+C to disconnect.")
         delay = 1

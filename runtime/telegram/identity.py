@@ -1,0 +1,57 @@
+"""Recognize direct messages from one Telegram user and their dedicated bot."""
+
+import re
+
+
+def _positive(value):
+    return type(value) is int and value > 0
+
+
+def _sender(sender, identity, bot=False):
+    return (isinstance(sender, dict) and _positive(identity) and _positive(sender.get("id"))
+            and sender["id"] == identity and sender.get("is_bot") is bot)
+
+
+def _private(message, user):
+    if not isinstance(message, dict) or any(key in message for key in (
+        "sender_chat", "forward_origin", "forward_from", "forward_from_chat", "forward_from_message_id",
+        "forward_signature", "forward_sender_name", "forward_date", "via_bot", "is_from_offline",
+        "business_connection_id", "sender_business_bot", "guest_bot_caller_user", "guest_bot_caller_chat",
+        "write_access_allowed", "direct_messages_topic", "is_automatic_forward", "edit_date",
+    )):
+        return False
+    chat = message.get("chat")
+    return (isinstance(chat, dict) and chat.get("type") == "private" and _positive(chat.get("id"))
+            and chat["id"] == user and _positive(message.get("message_id")) and _positive(message.get("date")))
+
+
+# A new Telegram message type must not silently become a private Inbox write.
+_TEXT_FIELDS = {"message_id", "date", "chat", "from", "text", "entities", "link_preview_options",
+                "has_protected_content"}
+_REPLY_FIELDS = _TEXT_FIELDS | {"reply_to_message", "quote"}
+_DELIVERY_FIELDS = _TEXT_FIELDS | {"reply_markup"}
+
+
+def reply_target(update, user, bot_id):
+    """Return a direct text reply's bot target. The caller must match its live receipt."""
+    if (not isinstance(update, dict) or update.keys() != {"update_id", "message"}
+            or not _positive(update["update_id"]) or user == bot_id):
+        return None
+    message = update["message"]
+    if (not _private(message, user) or not _sender(message.get("from"), user)
+            or not message.keys() <= _REPLY_FIELDS):
+        return None
+    text = message.get("text")
+    entities = message.get("entities", [])
+    if (not isinstance(text, str) or not text.strip() or re.search(r"(?:^|\s)/", text)
+            or not isinstance(entities, list)
+            or any(not isinstance(entity, dict) or not isinstance(entity.get("type"), str)
+                   or entity["type"] == "bot_command" for entity in entities)):
+        return None
+    target = message.get("reply_to_message")
+    if (not _private(target, user) or not _sender(target.get("from"), bot_id, True)
+            or not target.keys() <= _DELIVERY_FIELDS or message["message_id"] == target["message_id"]):
+        return None
+    if "text" in target and (not isinstance(target["text"], str) or not target["text"].strip()):
+        return None
+    return target
