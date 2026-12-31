@@ -7,7 +7,7 @@ import { savedPhase, workingPartner } from './task-state.js'
 function phaseFocus(task: BackgroundTask, offline: boolean) {
   const next = task.completed + 1
   const staged = savedPhase(task)
-  const partner = staged ? 0 : workingPartner(task)
+  const partner = workingPartner(task)
   const waiting = task.waitingForPhase === 1 || task.waitingForProvider === 1 ||
     task.waitingForWorkspace === 1 || task.waitingForCodex === 1
 

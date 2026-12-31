@@ -73,12 +73,28 @@ export async function checkTaskWatch(page) {
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto(base + '/#/chats/' + id)
     await page.reload()
-    await draft.fill(typed)
     await latest.waitFor()
+    const offset = await feed.evaluate(async el => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      return el.scrollHeight - el.scrollTop - el.clientHeight
+    })
+    assert.ok(Math.abs(offset) <= 1, 'The watch row must not hide the bottom of the chat on load')
+    await draft.fill(typed)
     const initialReads = reads
     assert.equal(await watch.locator('[data-act]').count(), 0)
     await feed.evaluate(el => { el.scrollTop = 0 })
     assert.ok(await card.evaluate(el => el.getBoundingClientRect().top > innerHeight))
+    model.task = { ...model.task, waitingForWorkspace: 1 }
+    await card.locator('.task-waiting-workspace').waitFor()
+    const status = card.locator('.task-status b')
+    assert.equal(await overview.locator('strong').innerText(), await status.innerText())
+    assert.equal(await feed.evaluate(el => el.scrollTop), 0)
+    assert.equal(await card.locator('[aria-current=step]').count(), 0)
+    model.task = { ...model.task, waitingForWorkspace: undefined }
+    await card.locator('.task-waiting-workspace').waitFor({ state: 'detached' })
+    assert.equal(await overview.locator('strong').innerText(), await status.innerText())
+    assert.equal(await feed.evaluate(el => el.scrollTop), 0)
+    assert.equal(await card.locator('[aria-current=step]').count(), 1)
     await overview.press('Space')
     await focusInFeed(card)
     await card.locator('.task-outline summary').press('Enter')

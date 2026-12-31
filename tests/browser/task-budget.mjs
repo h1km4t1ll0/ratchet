@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { base, state, checkpoint } from './fixture.mjs'
 import { openEmptyChat } from '../composer.mjs'
 import { checkTaskReview } from './task-review.mjs'
+import { checkTaskMeasurements } from './task-measurements.mjs'
 import { checkTaskInterval } from './task-interval.mjs'
 
 // A workspace wait can begin and end between two writes of the same checkpoint.
@@ -208,6 +209,7 @@ async function checkPhaseUsage(page) {
     await page.setViewportSize({ width: 320, height: 640 })
     await page.goto(base + '/#/chats/' + id)
     await page.reload()
+    await checkTaskMeasurements(card, initial)
     await draft.fill('Question for later')
     await summary.waitFor()
     assert.ok(await details.locator('table').isHidden())

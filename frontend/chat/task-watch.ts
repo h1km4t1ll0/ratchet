@@ -57,9 +57,10 @@ function watchText(task: BackgroundTask, card: HTMLElement) {
   const partner = workingPartner(task)
   const staged = savedPhase(task)
   const name = (step: number) => plan?.[step - 1] || tr('Phase') + ' ' + step
-  const pair = partner && !staged && !offline && !card.querySelector('.task-status b span')
-  const detail = reason || review || (staged ? staged + ' · ' + tr('Report saved, waiting to publish')
-    : name(phase) + (pair ? ' + ' + name(partner) : ''))
+  const pair = partner && !offline && !card.querySelector('.task-status b span')
+  const progress = staged ? staged + ' · ' + tr('Report saved, waiting to publish')
+    : name(phase) + (pair ? ' + ' + name(partner) : '')
+  const detail = offline ? tr('Not confirmed') + ' · ' + name(phase) : reason || review || progress
   return { status, detail, warning: !!offline || task.status !== 'running' }
 }
 
@@ -89,6 +90,11 @@ export function watchTask(app: Workspace) {
     const compose = find('#compose'), feed = find('#feed')
     const current = compose && feed && snapshot(app)
     if (!current || !feed || !compose) {
+      if (watch.matches(':focus-within') && app.page === 'chat' && app.user?.role === 'admin' &&
+          app.chatId === app.state?.task?.id && app.state.task.status === 'completed') {
+        const card = find('#feed .task-card')
+        if (card && card.dataset.run === watch.dataset.run) card.focus({ preventScroll: true })
+      }
       watch.remove()
       return
     }
@@ -98,16 +104,31 @@ export function watchTask(app: Workspace) {
     const count = task.completed + ' / ' + task.phases
     watch.dataset.run = task.runId
     watch.classList.toggle('task-watch-paused', warning)
-    main.title = main.ariaLabel = [tr('Back to task'), status, tr('Phases completed'), count, detail].join(' · ')
-    main.innerHTML = `${icon('route', 17)}<span><strong>${h(status)}</strong><bdi>${h(detail)}</bdi></span>
-      <span class="watch-count">${count}</span>`
+    const header = [tr('Back to task'), status, tr('Phases completed'), count, detail].join(' · ')
+    if (header !== main.title) {
+      main.title = main.ariaLabel = header
+      main.innerHTML = `${icon(warning ? 'pause' : 'route', 17)}<span><strong>${h(status)}</strong><bdi>${h(detail)}</bdi></span>
+        <span class="watch-count">${count}</span>`
+    }
     if (!report && document.activeElement === last) main.focus({ preventScroll: true })
     last.hidden = !report
-    last.dataset.phase = String(latest)
-    last.title = last.ariaLabel = tr('Open latest report') + ' · ' + latest
-    last.innerHTML = `${icon('arrow', 15)}<span>${h(tr('Reports'))} · ${latest}</span>`
-    if (watch.parentElement !== compose) compose.prepend(watch)
-    if (pin) feed.scrollTop = feed.scrollHeight
+    const title = tr('Open latest report') + ' · ' + latest
+    if (last.title !== title) {
+      last.dataset.phase = String(latest)
+      last.title = last.ariaLabel = title
+      last.innerHTML = `${icon('arrow', 15)}<span>${h(tr('Open latest report'))}</span><b>${latest}</b>`
+    }
+    if (watch.parentElement === compose) return
+    compose.prepend(watch)
+    if (!pin) return
+    feed.scrollTop = feed.scrollHeight
+    // On a fresh load the application header can finish mounting after the
+    // composer. Follow the bottom only if the reader has not moved away.
+    const top = feed.scrollTop
+    requestAnimationFrame(() => {
+      if (feed.isConnected && watch.parentElement === compose && feed.scrollTop === top &&
+          !feed.matches(':focus-within')) feed.scrollTop = feed.scrollHeight
+    })
   }
 
   // Navigation mounts a fresh composer. An in-place poll only touches the

@@ -254,7 +254,7 @@ export function refreshTaskUsage(card: HTMLElement, task: BackgroundTask) {
     details?.remove()
     const html = taskUsage(task)
     if (html) {
-      const anchor = card.querySelector('.task-reports') ?? card.querySelector('.task-guidance') ?? card.querySelector('progress')
+      const anchor = [...card.querySelectorAll(':scope > :is(progress, .danger, .task-guidance, .task-reports)')].at(-1)
       if (anchor) anchor.insertAdjacentHTML('afterend', html)
       else card.insertAdjacentHTML('beforeend', html)
     }

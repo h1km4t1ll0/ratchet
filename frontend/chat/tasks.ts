@@ -11,10 +11,9 @@ import { icon } from '../art.js'
 import { taskLimits, taskOptions, taskTiming } from './task-setup.js'
 import { formState } from '../hex/forms.js'
 import {
-  autoResumeStatus, copyReview, exhausted, paused, resumable, taskCardGuidance, replacementWarning, reviewBehind, reviewPanel, sameReview,
-  copyWait, observationTime, sameWait, taskLabel, taskStartProgress,
+  autoResumeStatus, copyReview, copyWait, exhausted, observationTime, paused, replacementWarning, resumable,
+  reviewBehind, reviewPanel, sameReview, sameWait, taskCardGuidance, taskLabel, taskStartProgress,
 } from './task-review.js'
-
 import { taskActive, savedPhase, workingPartner } from './task-state.js'
 import { pendingReports, reportIndex } from './task-reports.js'
 import { taskOutline, refreshTaskOutline } from './task-outline.js'
@@ -81,6 +80,7 @@ function markOffline(task: State['task'], failed: boolean) {
   if (card?.dataset.run === task.runId) {
     const restore = holdTaskFocus()
     required('.task-offline', card).textContent = updateWarning(task)
+    required('.task-status b', card).innerHTML = failed ? tr('Not confirmed') : taskLabel(task, workingPartner(task))
     refreshTaskOutline(card, task, failed)
     restore?.()
   } else refreshTaskLink(task)
@@ -103,19 +103,19 @@ export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, numb
     <div class="task-goal pre">${h(goal ? shortGoal(goal) : prompt)}</div>
     ${goal ? `<details class="mission-input"><summary>${tr('Request context')}</summary><pre dir="ltr">${h(prompt)}</pre></details>` : ''}
     <div role="status">
-      <div class="task-status"><b>${taskLabel(task, workingPartner(task))}</b>
+      <div class="task-status"><b>${offline.has(task) ? tr('Not confirmed') : taskLabel(task, workingPartner(task))}</b>
         <span>${tr('Phases completed')} · ${completed} / ${phases}</span>
         ${autoResumeStatus(task)}
         ${staged ? `<span>${staged} · ${tr('Report saved, waiting to publish')}</span>` : ''}</div>
       <div class="task-offline">${updateWarning(task)}</div></div>
     <progress max="${phases}" value="${completed}" aria-label="${h(tr('Phases completed'))}"></progress>
+    ${task.error && tr(task.error) !== warning ? `<p class="danger">${h(tr(task.error))}</p>` : ''}
+    ${warning ? `<p class="danger task-budget-warning">${h(warning)}</p>` : ''}
     ${hint ? `<p class="task-guidance">${h(hint)}</p>` : ''}
     ${reportLinks(task, reports)}
     ${taskUsage(task)}
     ${reviewPanel(task)}
     ${taskOutline(task, reports, offline.has(task))}
-    ${task.error && tr(task.error) !== warning ? `<p class="danger">${h(tr(task.error))}</p>` : ''}
-    ${warning ? `<p class="danger task-budget-warning">${h(warning)}</p>` : ''}
   </section>`
 }
 

@@ -47,7 +47,7 @@
 }
 .task-watch [data-watch=report] {
   color: #d7d9de;
-  box-shadow: inset 1px 0 #ffffff17;
+  border: 1px solid #ffffff17;
   gap: 6px;
   min-width: 44px;
   max-width: 36%;
@@ -57,6 +57,7 @@
   text-overflow: ellipsis;
   overflow: hidden;
 }
+.task-watch [data-watch=report] b { font-weight: 550; color: var(--ink) }
 .task-watch [hidden] { display: none }
 .task-card .task-phase-jump {
   max-width: 100%;
@@ -87,6 +88,7 @@
   .task-watch { padding: 0; gap: 0; margin-top: -3px }
   .task-watch button { padding-inline: 5px; gap: 6px }
   .task-watch [data-watch=report] span { display: none }
+  .task-watch [data-watch=report] { gap: 3px }
   .task-watch [data-watch=card] > svg { display: none }
 }
 @media (prefers-reduced-motion: no-preference) {
