@@ -1,4 +1,5 @@
 import { staticPath } from './assets.mjs'
+import { checkDeviceSetup } from './browser/device-setup.mjs'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
@@ -270,10 +271,13 @@ export async function testComposer(url, credentials, fixture) {
     await page.waitForSelector('#memory')
     await page.goBack()
     await page.waitForSelector('#compose')
+    if (fixture) await text.fill('Keep this draft')
     await click('[data-act=quickCommands]')
     await click('[data-act=computer]')
     await page.waitForSelector('.devices')
+    if (fixture) await checkDeviceSetup(page)
     await page.keyboard.press('Escape')
+    if (fixture) await text.fill('')
     await fixture?.checkpoint(page)
     await testKnowledge(page)
     console.log('PASS  links, browser history, inline jobs and opt-in device picker')

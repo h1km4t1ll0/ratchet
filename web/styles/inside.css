@@ -42,17 +42,88 @@ a.deep-link,
   justify-content: flex-start;
   padding: 14px;
   gap: 9px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-height: 48px;
+  text-align: left;
+  margin-bottom: 8px;
 }
+.devices { min-width: 0 }
+.devices details { padding-block: 14px; border-block: 1px solid var(--line) }
+.devices summary { font-size: 15px; font-weight: 580 }
 .devices p {
-  font-size: 14px;
-  line-height: 1.55;
+  margin: 0;
+  color: #b8bcc3;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 .devices h3 {
-  margin: 14px 0 6px;
+  margin: 18px 0 5px;
+  font-size: 15px;
+  font-weight: 610;
 }
 .devices pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  font-size: 13px;
+  color: #ffbf97;
+  padding: 12px;
+  user-select: all;
+}
+.device-access {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  margin: 10px 0 16px;
+}
+.device-access svg { flex: none; margin-top: 1px; color: var(--green) }
+.device-targets {
+  display: flex;
+  align-items: stretch;
+  padding: 4px;
+  background: #161719;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  margin-top: 16px;
+  gap: 3px;
+}
+.device-targets button {
+  min-width: 0;
+  min-height: 38px;
+  flex: 1;
+  padding: 6px;
+  border-radius: 9px;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.device-targets button:last-child { flex: .55 }
+.device-targets button[aria-pressed=true] {
+  background: #313337;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px #ffffff12, 0 1px 3px #0004;
+}
+.device-options { margin: 10px 0 14px }
+.device-options label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #ffffff08;
+}
+.device-options label span { flex: 1; font-size: 14px; font-weight: 520 }
+.device-options label svg { color: var(--dim); flex: none }
+.device-options .switch { flex: none; margin: 0 }
+.device-options .device-private { color: #ffbc92; margin-top: 8px }
+.device-title + [hidden] + [hidden] + p { margin-top: 10px }
+.devices .hex-bottom { margin-top: 16px }
+@media (max-width: 400px) {
+  .device-targets button { padding: 5px 3px; font-size: 12px; hyphens: auto }
 }
 .thread .in-plan {
   margin: 16px 0 20px;

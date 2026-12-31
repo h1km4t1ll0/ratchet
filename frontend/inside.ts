@@ -3,6 +3,7 @@ import { h, button, ib } from './controls.js'
 import { tr } from './i18n.js'
 import { icon } from './art.js'
 import { dismissMcpMatches } from './chat/mcp.js'
+import { required } from './dom.js'
 
 const pages: Record<string, string> = {
   knowledge: 'memory',
@@ -41,7 +42,43 @@ export function linksMarkdown(text: string) {
     },
   )
 }
+// Only generate commands from fixed choices and a validated tenant. The
+// private viewer link is created on the host and never enters this page.
+function setupDevice(modal: HTMLDialogElement, tenant: string) {
+  const command = required('pre', modal)
+  const options = required('.device-options', modal)
+  const title = required('.device-title', modal)
+  const info = required('.device-info', modal)
+  const watch = required<HTMLInputElement>('[data-watch]', modal)
+  const privacy = required('.device-private', modal)
+  const targets = modal.querySelectorAll<HTMLButtonElement>('[data-target]')
+  const prefix = (tenant === 'default' ? '' : 'RATCHET_TENANT=' + tenant + ' ') + './ratchet computer '
+  let target = 'offline'
+  function update() {
+    const mac = target === 'mac', site = target === 'site'
+    const preview = !mac && watch.checked
+    title.textContent = mac ? 'Mac · TextEdit' : 'Chromium · Docker'
+    info.hidden = mac
+    info.textContent = site ? tr('Replace example.org with one public HTTPS site.')
+      : tr('Try a sample page in Docker. Chromium runs without network access.')
+    options.hidden = mac
+    privacy.hidden = !preview
+    command.textContent = prefix + (mac ? 'mac com.apple.TextEdit' :
+      'browser' + (site ? ' https://example.org' : '') + (preview ? ' --watch' : ''))
+    for (const button of targets) button.setAttribute('aria-pressed', String(button.dataset.target === target))
+  }
+  for (const button of targets) button.onclick = () => {
+    if (target === button.dataset.target) return
+    target = button.dataset.target!
+    watch.checked = false
+    update()
+  }
+  watch.onchange = update
+  update()
+}
+
 export function controls({ api, modal, dialog, notice, user, readOnly }: Context & { user: () => User; readOnly: () => boolean }) {
+  let lookup = 0
   let mode: Intent | null = null,
     devices: Intent[] = []
   function paint() {
@@ -77,22 +114,37 @@ export function controls({ api, modal, dialog, notice, user, readOnly }: Context
       }),
     computer: async () => {
       if (readOnly()) return notice(tr('Read only'))
-      devices = await api('devices')
-      const tenant = user().tenant
-      const cmd = (tenant === 'default' ? '' : 'RATCHET_TENANT=' + tenant + ' ') + './ratchet computer '
-      const help = (title: string, code: string) =>
-        `<h3>${title}</h3><section class="snippet"><div class="row"><small class="grow">${tr('Terminal')}</small>${ib('snippet', 'copy', tr('Copy command'))}</div><pre>${h(cmd + code)}</pre></section>`
+      const owner = user(), hash = location.hash, seq = ++lookup
+      const previous = modal.open ? modal.querySelector('.devices') : null
+      const list = await api('devices')
+      if (lookup !== seq || hash !== location.hash || user() !== owner || readOnly() ||
+          (previous ? !modal.open || !modal.contains(previous) : modal.open)) return
+      const tenant = owner.tenant
+      if (!/^[a-z0-9_-]{1,32}$/.test(tenant)) return notice(tr('Ratchet server unavailable'))
+      devices = list
       dialog(
         tr('Computer'),
-        `<div class="devices"><p>${tr('One request only. Confirm each action.')}</p>
+        `<div class="devices">
       ${devices.map((d, i) => button('chooseDevice', 'monitor', d.label, i, 'device-row')).join('')}
-      <p>${tr('The selected model receives interface text.')}</p>
+      <div class="device-access">${icon('shield', 18)}<p>${h(tr('One request only. Confirm each action.'))} ${h(tr('The selected model receives interface text.'))}</p></div>
       <details ${devices.length ? '' : 'open'}><summary>${tr('Connect a device')}</summary>
-      ${help('Chromium · Docker', 'browser https://example.org')}
-      ${help('Mac · TextEdit', 'mac com.apple.TextEdit')}
-      <p>${tr('Replace the site or app. Press Ctrl+C to disconnect.')}</p></details>
+      <div class="device-targets" role="group" aria-label="${h(tr('Connect a device'))}">
+        <button type="button" data-target="offline">${h(tr('Offline demo'))}</button>
+        <button type="button" data-target="site">${h(tr('One website'))}</button>
+        <button type="button" data-target="mac">Mac</button>
+      </div>
+      <h3 class="device-title"></h3><p class="device-info"></p>
+      <div class="device-options">
+        <label>${icon('eye', 17)}<span>${h(tr('Show a live preview'))}</span>
+          <input type="checkbox" class="switch" data-watch aria-describedby="device-privacy"></label>
+        <p id="device-privacy" class="device-private" hidden>${h(tr('Open the private link printed in the terminal on this computer. Keep it secret. Page text may be visible.'))}</p>
+      </div>
+      <p>${h(tr('Run this command from the Ratchet folder. Then select Refresh here.'))}</p>
+      <section class="snippet"><div class="row"><small class="grow">${h(tr('Terminal'))}</small>${ib('snippet', 'copy', tr('Copy command'))}</div><pre aria-live="polite"></pre></section>
+      <p>${h(tr('Keep the terminal open. Press Ctrl+C to disconnect.'))}</p></details>
       <div class="hex-bottom">${button('computer', 'refresh', tr('Refresh'), '', 'quiet')}${button('close', null, tr('Close'), '', 'primary')}</div></div>`,
       )
+      setupDevice(modal, tenant)
     },
     chooseDevice: (index) => {
       const device = devices[+index]

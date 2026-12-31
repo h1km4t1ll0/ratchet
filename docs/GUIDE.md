@@ -315,7 +315,9 @@ The first command starts an offline test page. The second uses a temporary Chrom
 
 ### Watch Hex use Chromium
 
-Start the offline browser with `./ratchet computer browser --watch`. Open the private link printed in the terminal on the same machine. In chat, select the connected Chromium device and ask Hex to type a sample note and click **Show**. Approve the actions you want. To use one site, run `./ratchet computer browser https://example.org --watch`.
+In chat, open **+ → Computer → Connect a device**. Choose **Offline demo**, turn on **Show a live preview** and copy the command. Run `./ratchet computer browser --watch` from the Ratchet checkout. The first run may download dependencies. Open the private link printed in the terminal on the same computer.
+
+Select **Refresh** in the dialog, choose the connected Chromium device and ask Hex to type a sample note and click **Show**. Approve the actions you want. For a live site, choose **One website**, turn on the preview and replace the example origin in `./ratchet computer browser https://example.org --watch`. Switching targets turns the preview option off. The Mac adapter has no viewer.
 
 The viewer shows the current browser viewport at most once per second. It has no input controls for the remote browser. **Pause** hides the preview and stops fetching frames in that tab. Hex can continue working. Stop the adapter with Ctrl+C to end capture and close the local viewer.
 
