@@ -16,13 +16,17 @@ export async function checkBrain(page) {
     firstChat: 'origin', firstSource: 'Getting into photography <img data-probe>', firstCreated: now - 7200000,
     checked: now, web: false, title: '', url: '', reason: '', seen: false, rated: 1, lastVote: 1,
     activity: [
-      { at: now, route: 'web', candidates: 6, matches: 0, query: 'street photography' },
+      { at: now, route: 'web', candidates: 6, hidden: 2, matches: 0, query: 'street photography' },
       { at: now - 1800000, route: 'web', candidates: 4, matches: 1, query: 'street photography',
         matchedQuery: 'street photography news', title: 'Night walks <img data-probe>', site: 'example.org', reason: 'One new match' },
     ],
   }
-  const profile = { enabled: true, revision: uuid(101), items: [topic, { ...topic, id: uuid(42), topic: 'Urban wildlife',
-    query: 'urban wildlife', activity: [], firstSource: 'Urban walks', firstChat: 'park' }],
+  const paused = { ...topic, id: uuid(42), topic: 'Urban wildlife', query: 'urban wildlife', activity: [],
+    source: 'Watching foxes.', firstSource: 'Urban walks', firstChat: 'park', intentPaused: true,
+    intentReason: 'postponed', intentChat: 'later', intentSource: 'Pause this until spring.', web: true, scout: false, nextRun: 0 }
+  const noticed = { ...topic, id: uuid(43), status: 'noticed', learned: false, topic: 'Birds', query: 'birds',
+    activity: [], source: 'Birdwatching', firstSource: undefined, firstChat: undefined, firstCreated: undefined }
+  const profile = { enabled: true, revision: uuid(101), items: [topic, paused, noticed],
     webAvailable: true, scout: false, instant: false, hour: 19, zone: 'UTC', nextRun: 0 }
   const task = { id: uuid(7), kind: 'prepare', status: 'queued', title: 'Prepare a kit', detail: '', due: now,
     priority: 'high', goal: 'Keep it light', created: now, sources: [{ chat: 'origin', text: 'Walking with a camera' }],
@@ -30,19 +34,48 @@ export async function checkBrain(page) {
   const agenda = { semantic: true, mail: false, memory: true, zone: 'UTC', linked: 0, calendar: 0,
     revision: uuid(99), entries: [task] }
   let hold, release, delay, requested
-  const actions = []
+  const actions = [], writes = []
+  let session = owner, reads = 0, invalidReceipt
+  const word = 'Объектив42', shortWord = '夜景', longWord = '𐐀'.repeat(32)
+  const privateTerms = [word, shortWord, longWord, 'किताब', 'Café']
+  const staysPrivate = async () => {
+    const storage = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, decodeURI(location.href)]))
+    for (const term of privateTerms) assert(!storage.includes(term))
+  }
   const handler = async route => {
     const req = route.request().postDataJSON()
     const reply = data => route.fulfill({ json: { data } })
-    if (req.op === 'me') return reply(owner)
+    if (req.op !== 'radar' || req.action !== 'preference') {
+      for (const term of privateTerms) assert(!JSON.stringify(req).includes(term))
+    }
+    if (req.op === 'me') return reply(session)
     if (req.op === 'state') return reply({ ...state, config: { ...state.config, provider: 'codex' } })
     if (req.op === 'inbox') return reply({ messages: [], revision: uuid(100), passive: false })
     if (req.op === 'radar') {
       if (req.action === 'brain') {
-        assert.deepEqual(req.expected, expected)
+        reads++
+        assert.deepEqual(req, { op: 'radar', action: 'brain', expected })
         if (hold) { requested(); await hold }
+        return reply(profile)
       }
-      return reply(profile)
+      // Only a Brain read carries activity. A write returns an ordinary Radar snapshot.
+      const snapshot = () => ({ ...profile, items: profile.items.map(({ activity, ...row }) => row) })
+      if (req.action === 'read') return reply(snapshot())
+      assert.equal(req.action, 'preference')
+      writes.push(req)
+      const row = profile.items.find(i => i.id === req.item)
+      if (invalidReceipt) {
+        const response = snapshot()
+        if (!invalidReceipt.stale) response.revision = uuid(250)
+        const item = response.items.find(i => i.id === req.item)
+        item.preference = req.preference
+        Object.assign(item, invalidReceipt.changes)
+        return reply(response)
+      }
+      if (req.preference) row.preference = req.preference
+      else delete row.preference
+      profile.revision = uuid(101 + writes.length)
+      return reply(snapshot())
     }
     if (req.op !== 'agenda') return route.fallback()
     if (req.action !== 'read') {
@@ -57,7 +90,28 @@ export async function checkBrain(page) {
   }
   const brain = page.locator('#brain')
   const go = () => page.locator('#rail [data-id=brain]').click()
-  const fits = () => brain.evaluate(el => [el, ...el.querySelectorAll('.brain-map,.brain-log,.brain-focus')].every(e => e.scrollWidth <= e.clientWidth + 1))
+  const fits = () => brain.evaluate(el => [el, ...el.querySelectorAll('.brain-map,.brain-log,.brain-focus,.brain-rule,.brain-options')]
+    .every(e => e.scrollWidth <= e.clientWidth + 1))
+  const rule = name => brain.locator('[data-rule=' + name + ']')
+  const field = brain.locator('#brain-term')
+  const saved = brain.locator('.brain-saved')
+  const mode = value => brain.locator('input[name=brain-mode][value=' + value + ']')
+  const change = async (item, preference) => {
+    const revision = profile.revision, before = writes.length
+    await rule(preference ? 'save' : 'remove').click()
+    await brain.locator('.brain-shell:not([aria-busy])').waitFor()
+    assert.deepEqual(writes.slice(before), [{ op: 'radar', action: 'preference', item: item.id, expected, revision, preference }])
+    if (invalidReceipt) {
+      await brain.locator('[role=alert]').waitFor()
+      assert.equal(await brain.locator('.brain-map').count(), 0)
+      return
+    }
+    assert.equal(await brain.locator('[data-node][aria-pressed=true]').getAttribute('data-node'), item.id)
+    if (preference) assert.equal(await saved.locator('bdi').innerText(), preference.term)
+    else assert.equal(await saved.count(), 0)
+    await staysPrivate()
+    assert(await fits())
+  }
   await page.route(base + '/api', handler)
   try {
     await page.evaluate(() => localStorage.setItem('ratchet.language', 'en'))
@@ -70,20 +124,85 @@ export async function checkBrain(page) {
     assert.equal(new URL(page.url()).hash, '#/brain')
     assert.deepEqual(await brain.locator('.brain-map a').evaluateAll(nodes => nodes.map(n => n.hash)), ['#/chats/origin', '#/chats/other'])
     assert(await fits())
-    await brain.locator('[data-node="' + uuid(42) + '"]').click()
+    await brain.locator('[data-node="' + noticed.id + '"]').click()
+    assert.equal(await brain.locator('.brain-rule').count(), 0)
+    await brain.locator('[data-node="' + paused.id + '"]').click()
     assert.equal(await brain.locator('.brain-map a').first().getAttribute('href'), '#/chats/park')
-    await brain.locator('[data-node="' + uuid(41) + '"]').click()
-    await page.setViewportSize({ width: 320, height: 820 })
+    assert.equal(await brain.locator('.brain-hold').getAttribute('href'), '#/chats/later')
+    await rule('edit').click()
+    await field.fill(shortWord)
+    await mode('hide').check()
+    await change(paused, { mode: 'hide', term: shortWord })
+    assert((await brain.locator('.brain-hold').innerText()).includes(paused.intentSource))
+    await brain.locator('[data-node="' + topic.id + '"]').click()
+    assert.equal(await saved.count(), 0)
+    await rule('edit').click()
+    assert(await mode('boost').isChecked())
+    assert.equal(await field.getAttribute('autocomplete'), 'off')
+    for (const invalid of ['𐐀', '雪'.repeat(33), 'blue sky', 'word!', 'a😀', '<img data-probe>']) {
+      await field.fill(invalid)
+      await rule('save').click()
+      assert.equal(await field.getAttribute('aria-invalid'), 'true')
+    }
+    await field.fill('  ' + word + '  ')
+    assert.equal(await field.getAttribute('aria-invalid'), null)
+    assert.equal(writes.length, 1)
     assert(await fits())
+    await change(topic, { mode: 'boost', term: word })
+    await rule('edit').click()
+    assert.equal(await field.inputValue(), word)
+    await field.fill('cancelled')
+    await rule('cancel').click()
+    assert.equal(await saved.locator('bdi').innerText(), word)
+    assert.equal(writes.length, 2)
+    await page.setViewportSize({ width: 320, height: 820 })
+    await rule('edit').click()
+    await mode('lower').check()
+    assert(await fits())
+    await field.fill('किताब')
+    await change(topic, { mode: 'lower', term: 'किताब' })
+    await rule('edit').click()
+    await field.fill('Cafe\u0301')
+    await change(topic, { mode: 'lower', term: 'Café' })
+    await rule('edit').click()
+    await field.fill(longWord)
+    await change(topic, { mode: 'lower', term: longWord })
+    await rule('edit').click()
+    assert(await mode('lower').isChecked())
+    await rule('cancel').click()
+    await change(topic, null)
     await brain.locator('[data-brain=log]').click()
     assert.equal(await brain.locator('.brain-log details').count(), 2)
+    await brain.locator('.brain-log summary').first().click()
+    assert.equal(await brain.locator('.brain-log details[open] .brain-hidden b').innerText(), '2')
     await brain.locator('.brain-log summary').last().click()
     assert((await brain.innerText()).includes('street photography news'))
+    assert(!(await brain.innerText()).includes(shortWord))
     assert.equal(await brain.locator('[data-probe]').count(), 0)
     assert(await fits())
     await brain.locator('[data-brain=map]').click()
+    for (invalidReceipt of [{ stale: true }, { changes: { query: 'expanded' } }, { changes: { web: true } }]) {
+      await rule('edit').click()
+      await field.fill(word)
+      await change(topic, { mode: 'boost', term: word })
+      await brain.locator('[data-brain=refresh]').click()
+      await rule('edit').waitFor()
+      assert.equal(await saved.count(), 0)
+    }
+    invalidReceipt = undefined
+    for (const invalid of [{ preference: { mode: 'hide', term: '<img data-probe>' } },
+      { activity: [{ ...topic.activity[0], matches: 1, hidden: 6 }] }]) {
+      profile.items[0] = { ...topic, ...invalid }
+      await brain.locator('[data-brain=refresh]').click()
+      await brain.locator('[role=alert]').waitFor()
+      assert.equal(await brain.locator('.brain-map, [data-probe]').count(), 0)
+    }
+    profile.items[0] = topic
+    await brain.locator('[data-brain=refresh]').click()
+    await brain.locator('[data-node="' + paused.id + '"]').click()
+    assert.equal(await saved.locator('bdi').innerText(), shortWord)
     await brain.locator('[data-act=radar]').first().click()
-    await page.locator('#modal[open] #radar').waitFor()
+    assert.equal(await page.locator('#modal[open] #radar .radar-interest bdi').innerText(), shortWord)
     await page.keyboard.press('Escape')
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.locator('#rail .inbox-link').click()
@@ -102,8 +221,18 @@ export async function checkBrain(page) {
     await brain.waitFor({ state: 'detached' })
     release()
     await entry.waitFor()
-    assert(!(await page.locator('body').innerText()).includes(topic.source))
-    console.log('PASS  private memory links, activity, late navigation and resumable preparation')
+    const inbox = await page.locator('body').innerText()
+    assert(!inbox.includes(topic.source) && !inbox.includes(shortWord))
+    hold = undefined
+    const before = reads
+    session = { ...owner, username: 'reader', role: 'viewer' }
+    await checkpoint(page)
+    await page.goto(base + '/?fixture=reader#/brain')
+    await page.locator('body:not(.locked) #top').waitFor()
+    assert.equal(await page.locator('#brain, #rail [data-id=brain]').count(), 0)
+    assert.equal(reads, before)
+    await staysPrivate()
+    console.log('PASS  private title rules, source links, activity, late navigation and resumable preparation')
   } finally {
     release?.()
     await page.unroute(base + '/api', handler)

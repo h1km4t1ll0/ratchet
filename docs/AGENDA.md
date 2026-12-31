@@ -36,6 +36,24 @@ Open **Hex Brain** in the sidebar. On the **Memory map**, pick a topic to trace 
 
 The **Activity log** shows up to eight completed checks per topic, starting with the newest. Select **Last checked** to focus on one topic. Expand a row to compare the original phrase and any retry, the candidate count, how many links got through and the reason for the top match. The count includes candidates handed to the ranker on both attempts, which may include duplicates. A check with zero matches sent no new message. Failed requests cannot produce a completed entry. Deleting a topic also removes its activity.
 
+### Correct how Hex ranks a topic
+
+Open **Hex Brain → Memory map**, select a confirmed topic and check the quotes that led to it. Under **Private title rule**, choose **Set up**. For example, if you want street photography tips for night walks, enter `night`, select **Rank higher** and choose **Save rule**. The rule applies only to future results for that topic. You can also change it while the topic is paused.
+
+Use one whole word of 2–32 letters or digits. Matching ignores case. For example, `film` matches “Film cameras” and skips “Filmmaking”. Choose one action.
+
+- **Rank higher** adds 32 points to matching titles.
+- **Rank lower** subtracts up to 32 points. A matching result can still win.
+- **Hide matches** removes matching titles, including alternatives. Hex skips the second search attempt for this topic while this rule is active.
+
+The [ranking policy](../gate/src/preference.rt) applies after relevance, freshness, duplicate and negative feedback checks. Open **Activity log** for the selected result’s explanation and the count of eligible candidates hidden by a rule. The log does not store a copy of the rule. Older deliveries keep their original explanation.
+
+The rule stays in your private Radar profile until you edit it, choose **Remove rule** or erase the topic. Hex uses it on the server after fetching results. It does not add the word to a browser request or planner prompt, change the approved search phrase, enable web access or resume a paused topic. A request already in progress may still reach its destination. Changing the rule prevents its old result from being published.
+
+[Ratings](GUIDE.md#teach-hex-what-is-useful) lose half their weight after 14 days. **Learn from skipped suggestions** is a separate opt-in under **From Hex**. After a day without a response, a viewed suggestion can have a small effect on the order. The effect drops after a week and expires after 30 days. Switching it off clears the view timestamps.
+
+When a later chat pauses a topic, Hex leaves it out of related interests, the local “my interests” answer and the topic list for **Ask Codex**. The original source links and the reason for the pause remain available in the map while Hex has access to that evidence. Asking Codex about an old delivery still shares that delivery.
+
 ## Remember my interests
 
 In **From Hex → Set up**, enable **Tasks from chats** and **Remember my interests**. For public searches, open **Interests → Web alerts**. Choose **As soon as found** or **Daily web digest**. Either permission covers current and future topics, including interests that Hex learns later. Your existing daily schedule stays in place until you change it.
