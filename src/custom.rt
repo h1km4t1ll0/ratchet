@@ -142,6 +142,10 @@ pub fn install(card: &Value) -> Res<String> {
     if !scope::admin() { return Err("Insufficient permissions".to_string()); }
     let id = name(card.field("title")?)?;
     vacant(id)?;
+    // A previous successful replay is never an authorization to install.
+    if card.get("recovery").is_ok() || card.get("recoveryEvidence").is_ok() {
+        recovery::recheck(card, None)?;
+    }
     let script = card.field("script")?;
     if hex::reviewed_transform(card, card.field("example")?)? != card.field("sample")? {
         return Err("Sample output changed. Generate a new tool.".to_string());

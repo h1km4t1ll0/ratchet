@@ -6,7 +6,11 @@ use crate::json::{Value, quote as q};
 use super::text;
 
 const STOP: &str = "No reproducible improvement.";
+const FAILED: &str = "The correction failed its checks. Nothing was enabled.";
+const SUITE: &str = "transform-v1";
 
+// Changing a case or the order requires a new suite identifier and
+// corresponding labels in the review screen.
 fn cases() -> Vec<String> {
     vec![
         "A short example".to_string(),
@@ -18,6 +22,10 @@ fn cases() -> Vec<String> {
     ]
 }
 
+fn mask(scores: &[bool]) -> String {
+    scores.iter().map(|ok| if *ok { '1' } else { '0' }).collect()
+}
+
 // Keep runner, identity and transport errors separate from a genuine
 // disagreement with the reference. Require identical bytes on replay.
 #[unconfined]
@@ -25,9 +33,11 @@ fn evaluate(script: &str, proof: &str, reference: &str, suite: &[String]) -> Res
     let mut scores = Vec::new();
     let start = crate::now_ms();
     for input in suite {
-        if crate::now_ms().saturating_sub(start) >= 30000 { return Err(STOP.to_string()); }
+        if crate::now_ms().saturating_sub(start) >= 30000 {
+            return Err("The correction check timed out. Try again.".to_string());
+        }
         let value = hex::transform(script,input,None,Some(proof))?;
-        if value != hex::transform(script,input,None,Some(proof))? { return Err(STOP.to_string()); }
+        if value != hex::transform(script,input,None,Some(proof))? { return Err(FAILED.to_string()); }
         let checked = if measure::unit(reference).is_some() {
             measure::check(reference,input,&value)
         } else { text::check(reference,input,&value) };
@@ -49,12 +59,13 @@ fn candidate(old: &Value) -> Res<String> {
     let sample = old.field("sample")?;
     let rule = text::stored(old)?;
     let measurement = measure::stored(old)?;
-    let (source,detail) = match (measurement,rule) {
-        (Some(unit),None) => (measure::source(unit)?,format!("\"measurement\":{}",q(unit))),
-        (None,Some(operation)) => (text::source(operation).ok_or(STOP)?,format!("\"textRule\":{}",q(operation))),
+    let (source,operation,detail) = match (measurement,rule) {
+        (Some(unit),None) => (measure::source(unit)?,unit,format!("\"measurement\":{}",q(unit))),
+        (None,Some(op)) => (text::source(op).ok_or(STOP)?,op,format!("\"textRule\":{}",q(op))),
         _ => return Err(STOP.to_string()),
     };
-    if script == source || old.get("recovery").is_ok() || old.field("outputCheck")? != "input"
+    if script == source || old.get("recovery").is_ok() || old.get("recoveryEvidence").is_ok()
+        || old.field("outputCheck")? != "input"
         || example.len() > 1024 || sample.len() > 4096 || repair::admissible(script)?
         || repair::compare(script,source)? != "unconstrained" {
         return Err(STOP.to_string());
@@ -70,7 +81,7 @@ fn candidate(old: &Value) -> Res<String> {
     // and a fresh approval are required even for a built-in implementation.
     repair::admissible(source)?;
     let (result,proof) = hex::transform_with_proof(source,example)?;
-    if proof == prior || result != sample { return Err(STOP.to_string()); }
+    if proof.eq_ignore_ascii_case(prior) || result != sample { return Err(STOP.to_string()); }
     if rule.is_some() { text::check(source,example,&result)?; }
     hex::check_variation(source,example,&result,&proof,measurement)?;
     let proposed = evaluate(source,&proof,source,&suite)?;
@@ -83,8 +94,59 @@ fn candidate(old: &Value) -> Res<String> {
     let token = format!("tool-{}",crate::now_ms());
     if token == old.field("token")? { return Err(STOP.to_string()); }
     let scores = format!("{{\"prior\":{},\"before\":{before},\"after\":{after},\"cases\":{total}}}",q(prior));
-    Ok(format!("{{\"kind\":\"tool\",\"token\":{},\"title\":{},\"script\":{},\"example\":{},\"sample\":{},\"proof\":{},\"outputCheck\":\"input\",{detail},\"recovery\":{scores}}}",
+    let evidence = format!("{{\"suite\":{},\"prior\":{},\"proof\":{},\"operation\":{},\"before\":{},\"after\":{}}}",
+        q(SUITE),q(prior),q(&proof),q(operation),q(&mask(&existing)),q(&mask(&proposed)));
+    Ok(format!("{{\"kind\":\"tool\",\"token\":{},\"title\":{},\"script\":{},\"example\":{},\"sample\":{},\"proof\":{},\"outputCheck\":\"input\",{detail},\"recovery\":{scores},\"recoveryEvidence\":{evidence}}}",
         q(&token),q(title),q(source),q(example),q(sample),q(&proof)))
+}
+
+// Only the pending server record supplies the program and comparison.
+// Older aggregate-only proposals may still be saved after a fresh run.
+fn validate(card: &Value, total: usize, expected: Option<&str>) -> Res<()> {
+    let summary = card.get("recovery")?;
+    let prior = hex::stored_digest(summary.field("prior")?)?;
+    let proof = hex::stored_digest(card.field("proof")?)?;
+    let before = summary.get("before")?.number()?;
+    if !matches!(summary, Value::Object(fields) if fields.len() == 4)
+        || card.field("kind")? != "tool" || card.field("outputCheck")? != "input"
+        || card.get("local").is_ok() || card.get("packing").is_ok()
+        || card.field("example")?.len() > 1024 || card.field("sample")?.len() > 4096
+        || card.field("sample")?.trim().is_empty()
+        || prior.eq_ignore_ascii_case(proof) || summary.get("cases")?.number()? != total as u64
+        || summary.get("after")?.number()? != total as u64 || before > total.saturating_sub(2) as u64 {
+        return Err(FAILED.to_string());
+    }
+    let (operation,source) = match (measure::stored(card)?,text::stored(card)?) {
+        (Some(unit),None) if card.field("measurement").ok() == Some(unit) => (unit,measure::source(unit)?),
+        (None,Some(op)) => (op,text::source(op).ok_or(FAILED)?),
+        _ => return Err(FAILED.to_string()),
+    };
+    if card.field("script")? != source { return Err(FAILED.to_string()); }
+    if let Some(pin) = expected {
+        if pin != proof { return Err(FAILED.to_string()); }
+    } else if card.get("recoveryEvidence").is_err() { return Ok(()); }
+    let evidence = card.get("recoveryEvidence")?;
+    let original = evidence.field("before")?;
+    if !matches!(evidence, Value::Object(fields) if fields.len() == 6)
+        || evidence.field("suite")? != SUITE || evidence.field("operation")? != operation
+        || evidence.field("prior")? != prior || evidence.field("proof")? != proof
+        || original.len() != total || !original.bytes().all(|b| b == b'0' || b == b'1')
+        || original.bytes().filter(|b| *b == b'1').count() as u64 != before
+        || evidence.field("after")? != "1".repeat(total) {
+        return Err(FAILED.to_string());
+    }
+    Ok(())
+}
+
+#[unconfined]
+pub(crate) fn recheck(card: &Value, expected: Option<&str>) -> Res<()> {
+    if !crate::scope::admin() { return Err("Insufficient permissions".to_string()); }
+    let suite = cases();
+    validate(card,suite.len(),expected).map_err(|_| FAILED.to_string())?;
+    let source = card.field("script")?;
+    let results = evaluate(source,card.field("proof")?,source,&suite)?;
+    if !results.iter().all(|ok| *ok) { return Err(FAILED.to_string()); }
+    crate::relay::cancelled()
 }
 
 #[unconfined]

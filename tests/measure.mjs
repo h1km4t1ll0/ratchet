@@ -9,6 +9,10 @@ const tasks = {
   lines: ['Посчитай количество строк.', 'input.lines().count()', text => text.split('\n').length - Number(!text || text.endsWith('\n'))],
 }
 const draft = { name: 'units', example: 'abc' }
+const forgedEvidence = {
+  suite: 'transform-v1', prior: 'a'.repeat(64), proof: 'b'.repeat(64),
+  operation: 'trim', before: '000000', after: '111111',
+}
 const task = (id, description) => ({ id, input: '/tool ' + description })
 const missing = /incomplete or ambiguous/
 const wrong = /does not match the selected unit/
@@ -55,6 +59,18 @@ export async function testMeasureRefusal(root, drive) {
   assert.deepEqual((await root('state')).custom, [])
   assert.deepEqual((await root('state')).jobs, [])
   console.log('PASS  Hex refuses ambiguous count drafts, filtered shortcuts, unit changes and schedule substitutions')
+}
+
+async function recheck(root, id, history, prior, replacement, operation, before) {
+  assert.deepEqual(replacement.recoveryEvidence, {
+    suite: 'transform-v1', prior: prior.proof, proof: replacement.proof, operation, before, after: '111111',
+  })
+  const request = { id, token: replacement.token, decision: 'recheck' }
+  await assert.rejects(root('decidePlan', request))
+  await assert.rejects(root('decidePlan', { ...request, proof: prior.proof, recoveryEvidence: forgedEvidence }))
+  assert.equal(await root('decidePlan', { ...request, proof: replacement.proof }), true)
+  assert.deepEqual(await root('messages', { id }), history)
+  assert.deepEqual((await root('state')).custom, [])
 }
 
 export async function testMeasures(root, drive) {
@@ -111,9 +127,14 @@ export async function testMeasures(root, drive) {
   // any part of the test string or its result.
   const capped = 'fn transform(s: &str) -> String { if s.len() > 255 { "255".to_string() } else { s.len().to_string() } }'
   const generate = async id => JSON.parse(await drive('chat', task(id, tasks.bytes[0]), () =>
-    JSON.stringify({ ...draft, script: capped, measurement: 'lines' })))
+    JSON.stringify({ ...draft, script: capped, measurement: 'lines', recoveryEvidence: forgedEvidence })))
   const closed = 'capped-size'
   const rejected = await generate(closed)
+  assert.equal(rejected.recoveryEvidence, undefined)
+  await assert.rejects(root('decidePlan', {
+    id: closed, token: rejected.token, decision: 'recheck', proof: rejected.proof,
+    recoveryEvidence: { ...forgedEvidence, proof: rejected.proof, operation: 'bytes' },
+  }))
   const input = 'private-test'.repeat(23)
   await assert.rejects(root('tryTool', { id: closed, token: rejected.token, input, measurement: 'words' }), wrong)
   await assert.rejects(root('decidePlan', { id: closed, token: rejected.token, decision: 'save' }), /closed or replaced/)
@@ -125,6 +146,7 @@ export async function testMeasures(root, drive) {
   assert.equal(history.at(-1).role, 'plan')
   const replacement = JSON.parse(history.at(-1).content)
   assert.deepEqual(replacement.recovery, { prior: rejected.proof, before: 4, after: 6, cases: 6 })
+  await recheck(root, closed, history, rejected, replacement, 'bytes', '111100')
   assert.equal(replacement.title, rejected.title)
   assert.equal(replacement.measurement, 'bytes')
   assert.equal(replacement.example, rejected.example)
@@ -137,6 +159,9 @@ export async function testMeasures(root, drive) {
   assert.deepEqual(await root('messages', { id: closed }), history)
   assert.deepEqual((await root('state')).custom, [])
   await root('decidePlan', { id: closed, token: replacement.token, decision: 'cancel' })
+  await assert.rejects(root('decidePlan', {
+    id: closed, token: replacement.token, proof: replacement.proof, decision: 'recheck',
+  }), /closed or replaced/)
   await assert.rejects(root('decidePlan', { id: closed, token: replacement.token, decision: 'save' }), /closed or replaced/)
   assert.deepEqual((await root('state')).custom, [])
   console.log('PASS  rejected capped count, synthetic checks 4/6 to 6/6, private input, new token and cancellation')
@@ -179,11 +204,14 @@ async function testTextRecovery(root, drive) {
   const request = task(id, 'Convert the text to uppercase.')
   const make = async req => JSON.parse(await drive('chat', req, (_, i) => {
     assert.equal(i, 0)
-    return JSON.stringify({ ...draft, script: ascii, textRule: 'trim', recovery: { before: 0, after: 99 } })
+    return JSON.stringify({
+      ...draft, script: ascii, textRule: 'trim', recovery: { before: 0, after: 99 }, recoveryEvidence: forgedEvidence,
+    })
   }))
   const original = await make(request)
   assert.equal(original.textRule, 'upper')
   assert.equal(original.recovery, undefined)
+  assert.equal(original.recoveryEvidence, undefined)
   const privateText = 'straße прИвет ğ'
   const wrongText = /does not match the selected text operation/
   await assert.rejects(root('tryTool', { id, token: original.token, input: privateText, textRule: 'trim' }), wrongText)
@@ -194,6 +222,7 @@ async function testTextRecovery(root, drive) {
   const recovered = JSON.parse(messages.at(-1).content)
   assert.equal(recovered.textRule, 'upper')
   assert.deepEqual(recovered.recovery, { prior: original.proof, before: 3, after: 6, cases: 6 })
+  await recheck(root, id, messages, original, recovered, 'upper', '111000')
   assert.equal(recovered.script, fixed)
   assert.notEqual(recovered.token, original.token)
   assert.notEqual(recovered.proof, original.proof)
@@ -202,6 +231,9 @@ async function testTextRecovery(root, drive) {
   assert.equal(await root('tryTool', { ...pending, input: privateText }), 'STRASSE ПРИВЕТ Ğ')
   await root('decidePlan', { ...pending, decision: 'save' })
   try {
+    await assert.rejects(root('decidePlan', {
+      id, token: recovered.token, proof: recovered.proof, decision: 'recheck',
+    }), /closed or replaced/)
     assert.equal(await root('toolSource', { id: draft.name }), fixed)
     assert.equal(await root('chat', { id, input: '/use units mañana' }), 'MAÑANA')
   } finally { await removeTool(root, draft.name) }

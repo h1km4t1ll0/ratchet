@@ -381,6 +381,43 @@ def exercise_recovery(settings, peer, env):
             expected = old if i <= len(two_losses) else None if i == len(two_losses) + 1 else new
             if request.get("reviewed") != expected or "untrusted" in request["source"]:
                 raise AssertionError((label, i, request.get("reviewed")))
+    # Stop on the last replay or the sample that must follow it on save.
+    canonical = "fn transform(input: &str) -> String { input.len().to_string() }"
+    evidence = dict(suite="transform-v1", prior=old, proof=new, operation="bytes", before="111100", after="111111")
+    scores = dict(prior=old, before=4, after=6, cases=6)
+    ordinary = dict(card, script=canonical, proof=new, token="replacement")
+    fixed = dict(ordinary, recovery=scores, recoveryEvidence=evidence)
+    replay = [answer(n, new) for n in lengths for _ in range(2)]
+    check = dict(op="decidePlan", id="review", token="replacement", decision="recheck", proof=new)
+    save = dict(op="decidePlan", id="review", token="replacement", decision="save")
+    for label, stored, request, replies in [
+        ("ordinary", ordinary, dict(check, recovery=scores, recoveryEvidence=evidence), []),
+        ("missing proof", fixed, dict(save, decision="recheck"), []),
+        ("stale", fixed, dict(check, proof=old), []),
+        ("legacy recheck", dict(ordinary, recovery=scores), check, []),
+        ("wrong source", dict(fixed, script=script), check, []),
+        ("wrong suite", dict(fixed, recoveryEvidence=dict(evidence, suite="other")), check, []),
+        ("wrong operation", dict(fixed, recoveryEvidence=dict(evidence, operation="words")), save, []),
+        ("wrong identity", dict(fixed, recoveryEvidence=dict(evidence, proof=old)), check, []),
+        ("wrong prior", dict(fixed, recoveryEvidence=dict(evidence, prior=new)), save, []),
+        ("wrong total", dict(fixed, recovery=dict(scores, before=3)), check, []),
+        ("wrong mask", dict(fixed, recoveryEvidence=dict(evidence, after="111101")), save, []),
+        ("invalid mask", dict(fixed, recoveryEvidence=dict(evidence, before="11110?")), check, []),
+        ("changed binary", fixed, check, replay[:-1] + [answer(lengths[-1], old)]),
+        ("unstable", fixed, check, replay[:-1] + [answer(0, new)]),
+        ("regression", fixed, check, replay[:-2] + [answer(0, new)]),
+        ("save regression", fixed, save, replay[:-2] + [answer(0, new)]),
+        ("save sample", fixed, dict(save, proof=old), replay + [answer(0, new)]),
+    ]:
+        settings.plan = json.dumps(dict(role="plan", content=json.dumps(stored))) + "\n"
+        settings.calls, settings.changes, peer.requests, peer.replies = [], [], [], list(replies)
+        result = subprocess.run(["/engine", "api", json.dumps(request)], env=env, capture_output=True, timeout=30)
+        if (result.returncode != 1 or result.stdout or not result.stderr or settings.changes or settings.calls
+                or len(peer.requests) != len(replies)
+                or any(r["mode"] != "run" or r.get("reviewed") != new or canonical not in r["source"]
+                       for r in peer.requests)):
+            raise AssertionError((label, len(peer.requests), settings.changes, result.stderr[:180]))
+    print("PASS  refused stale or forged evidence and failed pinned replays without writes")
     del settings.recovery
     print("PASS  only stable, repeated failures can reach a fresh review with two pinned executables")
 

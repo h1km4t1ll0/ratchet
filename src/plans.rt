@@ -66,6 +66,9 @@ pub fn decide(chat:&str,v:&Value)->Res<()>{
     let token=v.field("token")?;
     let plan=pending(chat,token)?;
     let message=match v.field("decision")? {
+        // A replay checks only the pending correction. Never consume the
+        // decision token, install anything or append an approval event.
+        "recheck" => return crate::custom::recovery::recheck(&plan,Some(v.field("proof")?)),
         "cancel" if plan.field("kind").unwrap_or("") == "tool" => "Tool draft discarded.".to_string(),
         "save" if plan.field("kind").unwrap_or("") == "tool" => crate::custom::install(&plan)?,
         "cancel"=>"Task cancelled. The schedule is unchanged.".to_string(),
