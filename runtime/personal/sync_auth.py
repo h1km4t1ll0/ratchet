@@ -90,18 +90,23 @@ def google_identity(service: str, form: dict, *, connected: bool) -> tuple[Remot
         raise Problem("Could not verify the provider account.") from None
 
 
-def authorize(service: str, credentials: dict, *, connected=False) -> tuple[Remote, str]:
-    """Refresh Google or verify GitHub. Return the immutable subject, never a login or email."""
+def check_credentials(service, credentials, *, connected=False):
     fields = {"token"} if service == "github" else {"client_id", "client_secret", "refresh_token"}
     if (service not in ("calendar", "drive", "github") or not isinstance(credentials, dict)
             or set(credentials) != fields or any(not isinstance(value, str) or not re.fullmatch(r"[!-~]{1,4096}", value)
                                                 for value in credentials.values())):
         raise Problem("Invalid sync credentials.")
+    if connected and service == "github" and not re.fullmatch(r"gho_[A-Za-z0-9._~+/-]{8,4092}={0,2}",
+                                                              credentials["token"]):
+        raise Revoked("Expected a GitHub OAuth App token.")
+
+
+def authorize(service: str, credentials: dict, *, connected=False) -> tuple[Remote, str]:
+    """Refresh Google or verify GitHub. Return the immutable subject, never a login or email."""
+    check_credentials(service, credentials, connected=connected)
     if service != "github":
         api, subject, _ = google_identity(service, dict(credentials, grant_type="refresh_token"), connected=connected)
         return api, subject
-    if connected and not credentials["token"].startswith("gho_"):
-        raise Revoked("Expected a GitHub OAuth App token.")
     try:
         api = Remote(service, credentials["token"])
         viewer = api.query("query { viewer { id } }", {}).get("viewer")

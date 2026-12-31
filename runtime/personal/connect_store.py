@@ -10,7 +10,8 @@ import secrets
 
 from . import connect_keychain
 from .client import Problem, Revoked, unique_fields
-from .sync_api import config, digest
+from .sync_api import check_password, config, digest
+from .sync_auth import check_credentials
 from .sync_store import Store
 
 
@@ -55,6 +56,13 @@ def credential(store, cfg, name):
     record = connection(store, cfg)
     if record is None:
         return store.read(name + ".json")
+    return browser_bundle(store, cfg, record)[name]
+
+
+def browser_bundle(store, cfg, record):
+    """Read both fields from one matching item, including across a Keychain prompt."""
+    if record is None or connection(store, cfg) != record:
+        raise Revoked(_INVALID)
     if record["backend"] == "keychain":
         raw = connect_keychain.read(record["binding"])
         try:
@@ -64,10 +72,33 @@ def credential(store, cfg, name):
     else:
         bundle = store.read("secrets.json")
     if (type(bundle) is not dict or set(bundle) != {"binding", "provider", "ratchet"}
-            or bundle["binding"] != record["binding"] or type(bundle[name]) is not dict
+            or bundle["binding"] != record["binding"]
+            or any(type(bundle[k]) is not dict for k in ("provider", "ratchet"))
             or connection(store, cfg) != record):
         raise Revoked(_INVALID)
-    return bundle[name]
+    return bundle
+
+
+def replace_credentials(store, cfg, record, provider, password, *, expected=None):
+    """Rotate one reviewed bundle while reconnect holds the worker and control locks."""
+    from .sync_poll import grant
+    prior = grant(store)
+    if (record is None or config(store.read("config.json")) != cfg
+            or prior and (prior["running"] or prior["config"] != cfg or prior["consent"] is None)):
+        raise Revoked(_INVALID)
+    check_grant(store, prior)
+    check_credentials(cfg["service"], provider, connected=True)
+    local = dict(password=password)
+    check_password(local)
+    previous = browser_bundle(store, cfg, record)
+    if (expected is not None and previous != expected or grant(store) != prior
+            or config(store.read("config.json")) != cfg or connection(store, cfg) != record):
+        raise Revoked(_INVALID)
+    bundle = dict(binding=record["binding"], provider=provider, ratchet=local)
+    if record["backend"] == "keychain":
+        connect_keychain.update(record["binding"], json.dumps(bundle, separators=(",", ":")).encode())
+    else:
+        store.write("secrets.json", bundle)
 
 
 @contextmanager

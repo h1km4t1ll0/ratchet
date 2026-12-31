@@ -178,11 +178,15 @@ def session(store, cfg):
     return authenticated(cfg, credential(store, cfg, "ratchet"))
 
 
-@contextmanager
-def authenticated(cfg, credentials):
+def check_password(credentials):
     if (set(credentials) != {"password"} or not isinstance(credentials["password"], str)
             or len(credentials["password"]) < 12 or len(credentials["password"].encode()) > 72):
         raise Problem("Invalid local credentials.")
+
+
+@contextmanager
+def authenticated(cfg, credentials):
+    check_password(credentials)
     account = SyncAgenda(cfg["port"], cfg["tenant"], cfg["username"])
     account.login(credentials["password"])
     try:
