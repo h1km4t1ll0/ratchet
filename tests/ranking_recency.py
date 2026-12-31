@@ -67,4 +67,12 @@ def run(program, request, vote, evaluate):
             vote("woodland", f"{denial} aperture event{i}", 1, 28 * DAY) for i in range(4)]
         _, row = evaluate(program, [request("photography", ["aperture"], history)])[0]
         assert row["ranking"]["semantic"] == 0 and row["ranking"]["context"] < 0, row
+    # When the same headline was rated in several chats the selected
+    # time must come from the newest duplicate, independent of input order.
+    earlier = pairs("guide", "opinion", 40 * DAY, 8)
+    update = pairs("guide", "opinion", DAY, 1, True)
+    duplicate = [dict(row, age=40 * DAY) for row in update]
+    for history in (update + earlier + duplicate, duplicate + earlier + update):
+        _, row = evaluate(program, [request("geology", ["guide", "opinion"], history)])[0]
+        assert row["title"] == "geology opinion", row
     print("PASS  recent corrections across exact words, aliases and families independent of row order")

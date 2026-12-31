@@ -319,8 +319,8 @@ pub fn profile(job: &Value) -> Res<Profile> {
             rated.push(interest::normalize(text));
         }
     }
-    let mut examples = Vec::new();
-    let mut distinct = Vec::new();
+    let mut examples: Vec<learning::Example> = Vec::new();
+    let mut distinct: Vec<((String, bool), usize)> = Vec::new();
     let mut origins = Vec::new();
     for (index, row) in samples.iter_mut().enumerate() {
         if row.weight == 0 { continue; }
@@ -334,8 +334,16 @@ pub fn profile(job: &Value) -> Res<Profile> {
         // Replayed copies of the same headline and direction do not
         // supply independent evidence for a new private cue.
         let identity = (interest::normalize(&row.title), row.up);
-        let families = if distinct.contains(&identity) { Vec::new() }
-            else { distinct.push(identity); signals.families };
+        let mut families = signals.families;
+        if let Some((_, position)) = distinct.iter_mut().find(|(key, _)| *key == identity) {
+            // Prefer a measured date over an unknown one. A stale copy
+            // must not steal the timestamp of a more recent correction.
+            let prior = &mut examples[*position];
+            if row.age.is_some() && (prior.age.is_none() || row.age < prior.age) {
+                prior.families.clear();
+                *position = examples.len();
+            } else { families.clear(); }
+        } else { distinct.push((identity, examples.len())); }
         origins.push(index);
         examples.push(learning::Example {
             keys: signals.keys, families, topic: row.topic.clone(), up: row.up, weight: row.weight, age: row.age,
