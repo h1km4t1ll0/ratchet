@@ -71,6 +71,10 @@ CREATE TABLE IF NOT EXISTS ratchet_private.agenda_sources (
   PRIMARY KEY(owner,source)
 );
 REVOKE ALL ON ratchet_private.agenda_sources FROM PUBLIC;
+-- The inbox sees a short label and a revocable UI handle. The provider
+-- identity, full digest and worker's consent token never enter the profile.
+ALTER TABLE ratchet_private.agenda_sources ADD COLUMN IF NOT EXISTS handle uuid NOT NULL DEFAULT gen_random_uuid();
+CREATE UNIQUE INDEX IF NOT EXISTS agenda_source_handle ON ratchet_private.agenda_sources(owner,handle);
 ALTER TABLE ratchet_private.agenda_entries ADD COLUMN IF NOT EXISTS sync_source text;
 DO $$
 BEGIN
@@ -172,6 +176,11 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,ratchet_private AS $
       'linked',(SELECT count(*) FROM mail_links WHERE installation=a.installation
         AND tenant=a.tenant AND username=a.username),
       'calendar',count(*) FILTER(WHERE kind='calendar' AND sync_source IS NULL),
+      'connections',coalesce((SELECT jsonb_agg(jsonb_build_object(
+        'id',s.handle,'hint',left(s.source,8),'service',s.service,'enabled',s.enabled,
+        'checked',agenda_ms(s.checked),'count',(SELECT count(*) FROM agenda_entries e
+          WHERE e.owner=s.owner AND e.sync_source=s.source)) ORDER BY s.service,s.handle)
+        FROM agenda_sources s WHERE s.owner=a.id),'[]'::jsonb),
       'entries',coalesce(jsonb_agg(jsonb_build_object('id',id,'kind',kind,'title',title,'detail',detail,
         'sources',sources,'created',agenda_ms(created_at),'due',agenda_ms(due),
         'status',CASE WHEN state='done' THEN 'done'
@@ -292,7 +301,8 @@ BEGIN
     IF data->'version' IS DISTINCT FROM to_jsonb(coalesce(link.version,a.revision)) THEN RETURN stale; END IF;
     IF link.owner IS NULL AND (SELECT count(*) FROM agenda_sources WHERE owner=a.id)>=6 THEN RETURN invalid; END IF;
     INSERT INTO agenda_sources(owner,source,service) VALUES(a.id,key_id,provider_name)
-      ON CONFLICT(owner,source) DO UPDATE SET consent=gen_random_uuid(),enabled=true,version=gen_random_uuid();
+      ON CONFLICT(owner,source) DO UPDATE SET consent=gen_random_uuid(),handle=gen_random_uuid(),
+        enabled=true,version=gen_random_uuid();
     UPDATE agenda_state SET revision=gen_random_uuid() WHERE id=a.id RETURNING * INTO a;
   ELSIF data<>'{"action":"sync-status"}'::jsonb THEN
     IF link.owner IS NULL OR data->'consent' IS DISTINCT FROM to_jsonb(link.consent) THEN RETURN stale; END IF;
@@ -349,6 +359,14 @@ BEGIN
         AND tenant=holder.tenant AND username=holder.username) THEN RETURN '{"error":"Link a mailbox first."}'; END IF;
     UPDATE agenda_state SET semantic=(data->>'semantic')::boolean,mail=(data->>'mail')::boolean,
       memory=coalesce((data->>'memory')::boolean,a.memory),zone=data->>'zone' WHERE id=a.id;
+  ELSIF action IN ('disconnect','erase-source') AND data-ARRAY['action','id']='{}'::jsonb THEN
+    IF action='disconnect' THEN
+      UPDATE agenda_sources SET enabled=false,version=gen_random_uuid()
+        WHERE owner=a.id AND handle::text=data->>'id' AND enabled;
+    ELSE
+      DELETE FROM agenda_sources WHERE owner=a.id AND handle::text=data->>'id';
+    END IF;
+    IF NOT FOUND THEN RETURN stale; END IF;
   ELSIF data-'events'='{"action":"calendar"}'::jsonb THEN
     IF NOT agenda_calendar(a.id,data->'events') THEN RETURN invalid; END IF;
   ELSIF action IN ('done','dismiss','pause','resume') AND data-ARRAY['action','id']='{}'::jsonb THEN

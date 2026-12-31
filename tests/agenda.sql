@@ -56,7 +56,7 @@ BEGIN
   other := pg_temp.agenda(ns,member,member_req);
   ASSERT (profile->>'topicsRevision')::uuid IS NOT NULL;
   ASSERT profile-ARRAY['revision','topicsRevision']=
-    '{"semantic":false,"memory":false,"mail":false,"zone":"UTC","calendar":0,"linked":0,"entries":[]}'::jsonb;
+    '{"semantic":false,"memory":false,"mail":false,"zone":"UTC","calendar":0,"linked":0,"connections":[],"entries":[]}'::jsonb;
   settings := settings||jsonb_build_object('revision',profile->'revision');
   ASSERT pg_temp.agenda(ns,ticket,settings) ? 'error'; -- Radar still disabled.
   ASSERT pg_temp.agenda(ns,ticket,settings||'{"mail":true,"semantic":false}') ? 'error';

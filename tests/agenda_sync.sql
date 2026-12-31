@@ -117,6 +117,7 @@ BEGIN
   calendar := pg_temp.sync_rpc(ns,ticket,pg_temp.packet(saved,'apply',jsonb_build_array(second,meeting)));
   ASSERT calendar->'version'<>saved->'version' AND calendar->'consent'=saved->'consent';
   ASSERT pg_temp.sync_rpc(ns,ticket,pg_temp.packet(saved,'apply','[]')) ? 'error';
+  profile := jsonb_set(profile,'{connections,0,checked}',calendar->'checked');
   ASSERT pg_temp.sync_rpc(ns,ticket)=profile;
 
   -- A valid first update followed by a malformed item cannot update,
@@ -194,6 +195,8 @@ BEGIN
   ASSERT pg_temp.sync_rpc(ns,ticket,packet) ? 'error';
   ASSERT pg_temp.sync_rpc(ns,ticket,pg_temp.packet(stopped,'apply','[]')) ? 'error';
   ASSERT pg_temp.sync_rpc(ns,ticket,pg_temp.packet(calendar,'enable')) ? 'error';
+  SELECT jsonb_set(profile,ARRAY['connections',(pos-1)::text,'enabled'],'false') INTO STRICT profile
+    FROM jsonb_array_elements(profile->'connections') WITH ORDINALITY t(item,pos) WHERE item->>'hint'='aaaaaaaa';
   ASSERT pg_temp.sync_rpc(ns,ticket)=profile;
   saved := pg_temp.sync_rpc(ns,ticket,pg_temp.packet(stopped,'enable'));
   ASSERT saved @> '{"enabled":true,"count":1}' AND saved->'consent'<>calendar->'consent';
@@ -228,6 +231,29 @@ BEGIN
   ASSERT NOT EXISTS(SELECT FROM ratchet_private.events WHERE space=ns);
   ASSERT NOT EXISTS(SELECT FROM ratchet_private.objects WHERE space=ns);
   ASSERT NOT EXISTS(SELECT FROM ratchet_private.audit WHERE installation=ns);
+
+  -- The inbox can stop just one connection. It never needs a worker grant
+  -- or full source key, and a new authorization replaces the UI handle.
+  calendar := pg_temp.sync_rpc(ns,ticket,pg_temp.packet(calendar,'apply',jsonb_build_array(meeting,second)));
+  profile := pg_temp.sync_rpc(ns,ticket);
+  SELECT value INTO STRICT saved FROM jsonb_array_elements(profile->'connections') WHERE value->>'hint'='aaaaaaaa';
+  ASSERT saved @> '{"enabled":true,"service":"calendar","count":2}' AND saved->>'checked' IS NOT NULL;
+  ASSERT position(calendar->>'consent' IN profile::text)=0 AND position(lookup->>'source' IN profile::text)=0;
+  packet := jsonb_build_object('action','disconnect','id',saved->'id','revision',profile->'revision');
+  ASSERT pg_temp.sync_rpc(ns,member,team||packet||jsonb_build_object('revision',peer_profile->'revision')) ? 'error';
+  prior := pg_temp.sync_rpc(ns,ticket,packet);
+  ASSERT prior @> '{"connections":[{"hint":"aaaaaaaa","enabled":false,"count":2}]}';
+  ASSERT prior->'entries'=profile->'entries';
+  ASSERT pg_temp.sync_rpc(ns,ticket,pg_temp.packet(calendar,'apply',batch)) ? 'error';
+  ASSERT pg_temp.sync_rpc(ns,ticket,packet||'{"action":"erase-source"}') ? 'error';
+  calendar := pg_temp.sync_rpc(ns,ticket,pg_temp.packet(pg_temp.sync_rpc(ns,ticket,lookup),'enable'));
+  profile := pg_temp.sync_rpc(ns,ticket);
+  packet := packet||jsonb_build_object('action','erase-source','revision',profile->'revision');
+  ASSERT pg_temp.sync_rpc(ns,ticket,packet) ? 'error';
+  SELECT value INTO STRICT saved FROM jsonb_array_elements(profile->'connections') WHERE value->>'hint'='aaaaaaaa';
+  profile := pg_temp.sync_rpc(ns,ticket,packet||jsonb_build_object('id',saved->'id'));
+  ASSERT jsonb_array_length(profile->'connections')=5 AND jsonb_array_length(profile->'entries')=3;
+  ASSERT profile @> '{"calendar":1,"entries":[{"title":"Reimported"},{"title":"Other calendar"},{"title":"github"}]}';
 
   -- Revocation erases this owner's grants. Restoring a role never restores
   -- consent, even for an authenticated worker with a formerly valid packet.
