@@ -1,6 +1,8 @@
 """Serialize agent and terminal requests over the same restricted browser adapter."""
 
+import math
 import re
+import secrets
 import time
 from time import monotonic
 
@@ -16,7 +18,7 @@ def _snapshot(text):
 
 
 class BrowserControl:
-    def __init__(self, request, interactive, display, checkpoint=None, on_control=None, profile=None):
+    def __init__(self, request, interactive, display, checkpoint=None, on_control=None, profile=None, *, signal=None):
         if profile is not None:
             if not interactive or checkpoint is not None:
                 raise ValueError("Profiles require a foreground terminal without checkpoint mode.")
@@ -29,7 +31,11 @@ class BrowserControl:
         self.display = display
         self.checkpoint = checkpoint
         self.profile = profile
+        self.signal = signal
+        self.grant = None
+        self.until = None
         self.share_until = None
+        self._clock = None
         self.last_request = None
         self.pending = None
         self.released = None
@@ -43,38 +49,108 @@ class BrowserControl:
         if self.on_control:
             self.on_control(paused)
 
+    def _notify(self, event):
+        # One-way host messages never consume an in-flight browser reply.
+        if self.signal(event) is False:
+            raise BrokenPipeError()
+
     def _pause(self):
-        self._set_local(True)
-        self.share_until = None
+        previous = self.grant
+        self.paused = True
+        self.grant = self.until = self.share_until = None
         self.pending = None
         self.refresh = True
         self.snapshot = ""
+        try:
+            if previous:
+                self._notify({"profile": "revoke", "grant": previous})
+        finally:
+            self._set_local(True)
         if self.interactive:
-            resume = "/share to review sharing" if self.profile else "/resume to allow new requests"
+            resume = "/share to review sharing again" if self.profile else "/resume to allow new requests"
             self.display("Local control. Hex cannot inspect or act. Enter inspect for the current page, "
                          f"/help for commands or {resume}. Do not enter secrets.")
 
-    def _release(self):
-        self.released = time.time_ns() // 1_000_000
+    def _release(self, minutes=None):
+        if self.profile:
+            if not callable(self.signal):
+                self.display("Sharing unavailable. The browser remains under local control.")
+                return
+            start, wall = self._clock
+            self.released = wall // 1_000_000
+            self.grant = secrets.token_hex(12)
+            self.until = self.released + minutes * 60_000
+            self.share_until = start + minutes * 60
+            try:
+                self._notify({"profile": "grant", "grant": self.grant, "started": self.released, "until": self.until})
+            except BaseException:
+                self.grant = self.until = self.share_until = None
+                raise
+            # A blocked write or machine sleep can consume the whole grant.
+            self.tick()
+            if self.grant is None:
+                return
+        else:
+            self.released = time.time_ns() // 1_000_000
         self.last_request = self.released
         self.snapshot = ""
-        self._set_local(False)
-        self.display("Local control ended. Hex needs a new approved inspection to continue.")
+        try:
+            self._set_local(False)
+        except BaseException:
+            self._pause()
+            raise
+        if self.profile:
+            self.display(f"Sharing for up to {self._remaining()}. Choose the device again in chat and approve a "
+                         "new inspection. Use /status for time left or /takeover to stop sharing.")
+        else:
+            self.display("Local control ended. Hex needs a new approved inspection to continue.")
 
     def tick(self):
-        # Also check elapsed wall time on platforms whose monotonic clock stops during sleep.
-        if self.share_until is None:
+        # Wall time includes sleep on platforms whose monotonic clock stops.
+        if not self.profile or (self.grant is None and self.pending is None):
             return
-        if monotonic() >= self.share_until or time.time_ns() // 1_000_000 >= self.released + 300_000:
-            self.display("Profile sharing expired.")
+        previous, stamp = self._clock
+        now, wall = self._clock = (monotonic(), time.time_ns())
+        rollback = now < previous or wall < stamp
+        if self.pending:
+            _, _, deadline, cutoff = self.pending
+            if rollback or now >= deadline or wall >= cutoff:
+                self.pending = None
+        elif rollback or now >= self.share_until or wall >= self.until * 1_000_000:
             self._pause()
+            self.display("Profile sharing expired. Local control is active.")
+
+    def _remaining(self):
+        now, wall = self._clock
+        seconds = math.ceil(min(self.share_until - now, (self.until * 1_000_000 - wall) / 1_000_000_000))
+        return f"{seconds // 60:02d}:{seconds % 60:02d}"
+
+    def _status(self):
+        if self.paused:
+            self.display(f"{self.profile}\nLocal control. Use /share to review access.")
+            return
+        self.display(f"{self.profile}\nSharing · {self._remaining()} remaining. "
+                     "Use /takeover to stop sharing.")
+
+    def interrupt(self, line):
+        # An agent action owns the adapter reply. Never issue a nested request.
+        if not self.interactive:
+            return
+        self.tick()
+        if line == "/takeover":
+            self._pause()
+            self.display("An action already in progress may finish. Wait for it before entering inspect.")
+        elif self.profile and line == "/status":
+            self._status()
+        else:
+            self.display("Wait for the current action to finish or use /takeover to return to local control.")
 
     def _fresh_request(self, message):
         # The broker stamps each approved request with its Unix millisecond ID.
         issued = message.get("id")
         expires = message.get("expires")
-        now = time.time_ns() // 1_000_000
-        if (not isinstance(issued, str) or not re.fullmatch(r"[0-9]{1,20}", issued)
+        now = (self._clock[1] if self.profile else time.time_ns()) // 1_000_000
+        if (not isinstance(issued, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", issued)
                 or type(expires) is not int or expires != int(issued) + 3000
                 or not self.last_request < int(issued) <= now < expires):
             return False
@@ -86,23 +162,38 @@ class BrowserControl:
         if not isinstance(message, dict):
             return {"text": "Unsupported browser request."}
         command = message.get("input")
-        if not self.paused and command == "handoff":
+        if not self.profile and not self.paused and command == "handoff":
             self._pause()
         if self.paused:
             return {"text": "@handoff" if self.interactive else "@handoff-offline"}
+        grant = self.grant
+        if self.profile and (not grant or message.get("grant") != grant):
+            return {"text": "@handoff"}
         snapshot = message.get("snapshot", "")
         if not isinstance(command, str) or not isinstance(snapshot, str) or command.startswith("/"):
             return {"text": "Unsupported browser request."}
-        if command not in ("inspect", "observe"):
+        if command not in ("inspect", "observe", "handoff"):
             if self.refresh or (self.profile and snapshot != self.snapshot):
                 return {"text": "Use inspect before acting on the current page."}
         if (self.refresh or self.profile) and not self._fresh_request(message):
             return {"text": "Request expired or queued before release. Request a new inspection."}
+        if command == "handoff":
+            self._pause()
+            return {"text": "@handoff"}
         # Only the terminal can speak the host protocol. Never forward additional
         # broker fields or return adapter metadata, even on an invalid reply.
-        result = self.request({"input": command, "snapshot": snapshot})
+        request = {"input": command, "snapshot": snapshot}
+        if self.profile:
+            expires = message["expires"]
+            now, wall = self._clock
+            deadline = now + (expires * 1_000_000 - wall) / 1_000_000_000
+            request.update(grant=grant, expires=expires)
+        result = self.request(request)
         self.tick()
-        if self.paused:
+        if self.paused or grant != self.grant or (self.profile and (
+                self._clock[0] >= deadline or self._clock[1] >= expires * 1_000_000)):
+            self.snapshot = ""
+            self.refresh = True
             return {"text": "@handoff"}
         text = _reply_text(result)
         current = _snapshot(text)
@@ -114,31 +205,34 @@ class BrowserControl:
         return {"text": text}
 
     def _profile_command(self, line, pending):
-        if line in ("/share", "/save-exit"):
-            action = line[1:]
-            if action == "share":
-                warning = ("For up to 5 minutes, tenant administrators and the selected model can see "
+        share = re.fullmatch(r"/share(?: ([1-5]))?", line)
+        if share or line == "/save-exit":
+            action = "share" if share else "save-exit"
+            minutes = int(share[1] or "5") if share else None
+            if share:
+                duration = "1 minute" if minutes == 1 else f"{minutes} minutes"
+                warning = (f"For up to {duration}, all tenant administrators and the selected model can see "
                            "authenticated page content. Hex can perform approved actions as the signed-in "
-                           "account. Use /takeover to stop sharing.")
+                           "account. Use /takeover to stop sharing. An action in progress may finish.")
             else:
                 warning = ("Close the browser and save this profile locally, including sign-ins and site "
                            "data. Ctrl+C exits without saving changes. Site actions cannot be undone here.")
             self.display(f"{self.profile}\n{warning}\nType /confirm {action} within 60 seconds. "
                          "Any other input cancels this review.")
-            self.pending = (action, monotonic() + 60, time.time_ns() + 60_000_000_000)
+            now, wall = self._clock = (monotonic(), time.time_ns())
+            self.pending = (action, minutes, now + 60, wall + 60_000_000_000)
         elif line == "/cancel":
             self.display("Review cancelled.")
         elif line.startswith("/confirm "):
-            if (not pending or line != "/confirm " + pending[0]
-                    or monotonic() >= pending[1] or time.time_ns() >= pending[2]):
+            if not pending or line != "/confirm " + pending[0]:
                 self.display("No matching review. Request a new profile review.")
             elif pending[0] == "save-exit":
                 return "save-exit"
             else:
-                self.share_until = monotonic() + 300
-                self._release()
+                self._release(pending[1])
         else:
-            self.display("Use /share to review profile access or /save-exit to review saving and closing.")
+            self.display("Use /share or /share N (1–5 whole minutes) to review profile access, "
+                         "/status for time left or /save-exit to review saving and closing.")
 
     def _show(self, result):
         text = _reply_text(result)
@@ -192,8 +286,14 @@ class BrowserControl:
         if line == "/takeover":
             self._pause()
             line = "inspect"
+        elif self.profile and line == "/status":
+            self._status()
+            return
         elif not self.paused:
-            self.display("Type /takeover to pause Hex before its next action.")
+            if self.profile:
+                self.display("Use /status for time left or /takeover to stop sharing before a new review.")
+            else:
+                self.display("Type /takeover to pause Hex before its next action.")
             return
         elif line == "/resume" and not self.profile:
             self._release()
@@ -202,7 +302,8 @@ class BrowserControl:
             self.display("inspect · open https://… · click @e1 · fill @e1 sample text · check @e1 · "
                          "uncheck @e1 · select @e1 label · press Enter/Tab/Escape · scroll up/down")
             if self.profile:
-                self.display("Review access with /share or save and close with /save-exit. "
+                self.display("Review /share (5 minutes) or /share N (1–5 whole minutes), then /confirm share. "
+                             "Use /status for time left, /takeover to stop sharing or /save-exit to save and close. "
                              "Use /cancel to discard a review. Ctrl+C exits without saving changes.")
             else:
                 self.display("Use /resume to allow new requests.")

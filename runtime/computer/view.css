@@ -118,7 +118,13 @@ p { max-width: 40ch; margin-top: 9px; color: var(--muted); text-wrap: pretty }
 }
 #size { color: var(--muted); font: 12px ui-monospace, Menlo, monospace }
 #control { color: #d7d8dc; font-size: 13px; text-align: center }
-#control:empty { display: none }
+#remaining:not(:empty) {
+  display: inline-block;
+  margin-left: 8px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  font-weight: 620;
+}
 .controls { gap: 4px }
 button {
   justify-content: center;

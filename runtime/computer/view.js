@@ -13,14 +13,18 @@
     const full = el('full')
     const viewport = el('viewport')
     const control = el('control')
+    const permission = el('permission')
+    const countdown = el('remaining')
     const controlLabels = new Map([
       ['hex', 'Hex can request steps · Type /takeover in the terminal'],
+      ['shared', 'Profile shared · Type /takeover in the terminal'],
+      ['expired', 'Share expired · Check the terminal'],
       ['local', 'Local control · Hex paused'],
       ['unattended', 'Hex can request steps'],
       ['paused', 'Hex paused'],
     ])
     let frame = el('frame')
-    let request, pollTimer, expiryTimer
+    let request, pollTimer, expiryTimer, countdownTimer
     let nextPoll = 0
     let leaving = false
     const lifetime = 4000
@@ -38,6 +42,28 @@
       image.removeAttribute('src')
     }
 
+    function showControl(mode, duration, start, wall) {
+      clearTimeout(countdownTimer)
+      let timer = ''
+      if (mode === 'shared') {
+        // Include fetch and decode delays. A hung poll cannot keep this label alive.
+        const elapsed = Math.max(performance.now() - start, Date.now() - wall)
+        const left = Number(duration) - elapsed
+        if (!/^[1-9]\d{0,5}$/.test(duration) || Number(duration) > 300000 || !(left > 0)) {
+          mode = 'expired'
+        } else {
+          const seconds = Math.ceil(left / 1000)
+          timer = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') + ' left'
+          countdownTimer = setTimeout(() => showControl(mode, duration, start, wall),
+            Math.ceil(left - (seconds - 1) * 1000))
+        }
+      }
+      const label = controlLabels.get(mode) || ''
+      if (permission.textContent !== label) permission.textContent = label
+      if (countdown.textContent !== timer) countdown.textContent = timer
+      control.hidden = !label
+    }
+
     function show(state) {
       clearTimeout(expiryTimer)
       const live = state === 'live'
@@ -45,7 +71,7 @@
         viewport.hidden = true
         discard(frame)
         el('size').textContent = ''
-        control.textContent = ''
+        showControl()
       }
       if (document.body.dataset.state === state) return
       document.body.dataset.state = state
@@ -82,6 +108,7 @@
     async function poll() {
       if (request || !active()) return
       const start = performance.now()
+      const wall = Date.now()
       if (start < nextPoll) return schedule()
       nextPoll = start + 1000
       request = new AbortController()
@@ -119,8 +146,7 @@
         frame = candidate
         candidate = undefined
         el('size').textContent = frame.naturalWidth + ' × ' + frame.naturalHeight
-        const label = controlLabels.get(response.headers.get('X-Browser-Control')) || ''
-        if (control.textContent !== label) control.textContent = label
+        showControl(response.headers.get('X-Browser-Control'), response.headers.get('X-Browser-Remaining-Ms'), start, wall)
         viewport.hidden = false
         show('live')
         expiryTimer = setTimeout(() => show('stale'), remaining)

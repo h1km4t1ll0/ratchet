@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import secrets
 from threading import Lock, Thread
+import time
 from time import monotonic
 
 
@@ -27,7 +28,7 @@ class Handler(BaseHTTPRequestHandler):
     def send_error(self, code, *_):
         self.reply(405 if code == 501 else code)
 
-    def reply(self, status, body=b"", mime="text/plain", age=None, control=None):
+    def reply(self, status, body=b"", mime="text/plain", age=None, control=None, remaining=None):
         self.send_response(status)
         if status != 204:
             self.send_header("Content-Type", mime)
@@ -36,6 +37,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("X-Frame-Age-Ms", str(age))
             if control is not None:
                 self.send_header("X-Browser-Control", control)
+            if remaining is not None:
+                self.send_header("X-Browser-Remaining-Ms", str(remaining))
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -65,20 +68,21 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403)
         with view.lock:
             frame = view.latest
-            control = view.control
+            control, remaining = view._control_status()
             age = int((monotonic() - frame[0]) * 1000) if frame else -1
             if not 0 <= age < 4000:
                 view.latest = None
                 frame = None
         if frame is None:
             return self.reply(204)
-        self.reply(200, frame[1], "image/jpeg", age, control)
+        self.reply(200, frame[1], "image/jpeg", age, control, remaining)
 
 
 class View:
     def __init__(self, interactive=False):
         self.interactive = interactive
         self.control = None
+        self.grant = None
         self.latest = None
         self.lock = Lock()
         self.key = secrets.token_hex(32)
@@ -87,12 +91,34 @@ class View:
         self.url = f"http://127.0.0.1:{self.server.server_port}/#{self.key}"
         Thread(target=self.server.serve_forever, args=(0.1,), daemon=True).start()
 
-    def set_local(self, paused):
+    def set_local(self, paused, expires_at=None):
         with self.lock:
-            if self.interactive:
+            self.grant = None
+            if self.interactive and not paused and expires_at is not None:
+                now = time.time_ns() // 1_000_000
+                self.control = "expired"
+                if type(expires_at) is int and 0 < expires_at - now <= 300_000:
+                    self.control = "shared"
+                    cutoff = time.monotonic_ns() // 1_000_000 + expires_at - now
+                    self.grant = (now, expires_at, cutoff)
+            elif self.interactive:
                 self.control = "local" if paused else "hex"
             else:
                 self.control = "paused" if paused else "unattended"
+
+    def _control_status(self):
+        # Under the frame lock. Only the local controller can start a countdown.
+        if self.grant is None:
+            return self.control, None
+        previous, deadline, cutoff = self.grant
+        now = time.time_ns() // 1_000_000
+        remaining = min(deadline - now, cutoff - time.monotonic_ns() // 1_000_000)
+        if now < previous or remaining <= 0:
+            self.grant = None
+            self.control = "expired"
+            return self.control, None
+        self.grant = (now, deadline, cutoff)
+        return "shared", remaining
 
     def receive(self, line):
         if len(line) > _LIMIT or not line.startswith(_PREFIX) or not line.endswith(b"\n"):

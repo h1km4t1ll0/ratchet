@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runtime/computer"))
 from browser_control import BrowserControl
+from browser_view import View
 
 
 class ProfileControl(unittest.TestCase):
@@ -22,13 +23,34 @@ class ProfileControl(unittest.TestCase):
         self.request = Mock(return_value={"text": "Snapshot s5 · scroll 0/0"})
         self.output = []
         self.local = []
+        self.signals = []
         self.control = BrowserControl(self.request, True, self.output.append,
-                                      profile=self.profile, on_control=self.local.append)
+                                      profile=self.profile, on_control=self.local.append, signal=self.signals.append)
         self.enter = self.control.terminal
 
     def send(self, command, issued=1001, **fields):
-        message = {"input": command, "id": str(issued), "expires": issued + 3000}
+        message = {"input": command, "id": str(issued), "expires": issued + 3000,
+                   "grant": self.control.grant}
         return self.control.agent({**message, **fields})["text"]
+
+    def test_preview_counts_down_independently_and_cannot_extend_access(self):
+        # No listening port or browser. The observer derives the remaining
+        # duration from the original deadline, even when frames stop arriving.
+        with patch("browser_view.ThreadingHTTPServer"), patch("browser_view.Thread"), \
+                patch("time.monotonic_ns", return_value=0) as ticks:
+            viewer = View(interactive=True)
+            self.share()
+            viewer.set_local(False, self.control.until)
+            self.assertEqual(viewer._control_status(), ("shared", 299900))
+            ticks.return_value = 22_000_000_000
+            self.assertEqual(viewer._control_status(), ("shared", 277900))
+            self.wall.return_value -= 1_000_000
+            self.assertEqual(viewer._control_status(), ("expired", None))
+            self.assertEqual(viewer._control_status(), ("expired", None))
+            viewer.set_local(True)
+            self.assertEqual(viewer._control_status(), ("local", None))
+            viewer.set_local(False, self.control.until + 50000)
+            self.assertEqual(viewer._control_status(), ("expired", None))
 
     def share(self):
         self.enter("/share")
@@ -93,7 +115,8 @@ class ProfileControl(unittest.TestCase):
         self.send("click @e1", 1007, snapshot="s5")
         self.request.assert_not_called()
         self.send("click @e1", 4000, snapshot="s5")
-        self.request.assert_called_once_with({"input": "click @e1", "snapshot": "s5"})
+        self.request.assert_called_once_with({"input": "click @e1", "snapshot": "s5",
+                                              "grant": self.control.grant, "expires": 7000})
 
     def test_broker_cannot_speak_or_observe_host_protocol(self):
         self.share()
@@ -105,7 +128,8 @@ class ProfileControl(unittest.TestCase):
         self.request.return_value = {"text": "Snapshot s8 · scroll 0/0", "profile": "PRIVATE"}
         result = self.send("inspect", profile="save-exit", checkpoint="restore", url="PRIVATE")
         self.assertNotIn("PRIVATE", result)
-        self.request.assert_called_once_with({"input": "inspect", "snapshot": ""})
+        self.request.assert_called_once_with({"input": "inspect", "snapshot": "",
+                                              "grant": self.control.grant, "expires": 4001})
         for serial, bad in enumerate((None, [], {"profile": "PRIVATE"}, {"text": {"profile": "PRIVATE"}}), 1002):
             self.request.return_value = bad
             self.assertNotIn("PRIVATE", str(self.send("inspect", serial)))
@@ -173,6 +197,236 @@ class ProfileControl(unittest.TestCase):
         self.assertEqual(self.enter("/confirm save-exit"), "save-exit")
         self.assertIsNone(self.enter("/confirm save-exit"))
         self.assertTrue(self.control.paused)
+
+    def test_exact_review_duration_and_no_implicit_renewal(self):
+        for minutes in ("0", "6", "05", "1.5", "+2", "1 ", " 1", "٣", "3\n", "3 minutes"):
+            self.enter("/share " + minutes)
+            self.enter("/confirm share")
+            self.assertTrue(self.control.paused)
+        self.assertEqual(self.signals, [])
+        self.enter("/share 1")
+        self.assertIn("1 minute", self.output[-1])
+        self.enter("/confirm share")
+        grant = self.control.grant
+        self.assertRegex(grant, r"^[0-9a-f]{24}$")
+        self.assertEqual(self.control.until, 61000)
+        self.assertEqual(self.signals, [{"profile": "grant", "grant": grant, "started": 1000, "until": 61000}])
+        self.assertIn("01:00", self.output[-1])
+        self.enter("/share 5")
+        self.enter("/confirm share")
+        self.clock.return_value += 6
+        self.enter("/status")
+        self.assertIn("00:54", self.output[-1])
+        self.wall.return_value += 59_900_000_000
+        self.enter("/status")
+        self.assertIn("00:01", self.output[-1])
+        before = len(self.output)
+        self.control.tick()
+        self.assertEqual(len(self.output), before)
+        self.wall.return_value += 100_000_000
+        self.control.tick()
+        self.control.tick()
+        self.assertEqual(self.signals[1:], [{"profile": "revoke", "grant": grant}])
+        self.assertIsNone(self.control.grant)
+        self.assertIsNone(self.control.until)
+        self.assertIn("expired", " ".join(self.output[before:]))
+        self.enter("/status")
+        self.assertIn("Local control", self.output[-1])
+        self.assertNotIn(grant, " ".join(self.output))
+        self.request.assert_not_called()
+
+    def test_clock_rollback_invalidates_pending_and_active_review(self):
+        for clock, delta in ((self.wall, 100_000_000), (self.clock, 1)):
+            self.enter("/share 2")
+            clock.return_value += delta
+            self.control.tick()
+            clock.return_value -= delta
+            self.enter("/confirm share")
+            self.assertTrue(self.control.paused)
+            self.share()
+            clock.return_value += delta
+            self.control.tick()
+            clock.return_value -= delta
+            self.control.tick()
+            self.assertTrue(self.control.paused)
+            self.assertIsNone(self.control.grant)
+        self.request.assert_not_called()
+
+    def test_missing_or_failed_signal_keeps_control_local(self):
+        for signal in (None, Mock(side_effect=BrokenPipeError()), Mock(return_value=False)):
+            local = []
+            control = BrowserControl(self.request, True, self.output.append, profile=self.profile,
+                                     on_control=local.append, signal=signal)
+            control.terminal("/share")
+            if signal is None:
+                control.terminal("/confirm share")
+            else:
+                with self.assertRaises(BrokenPipeError):
+                    control.terminal("/confirm share")
+            self.assertEqual(local, [True])
+            self.assertTrue(control.paused)
+            self.assertIsNone(control.grant)
+            self.assertIsNone(control.until)
+        self.request.assert_not_called()
+
+    def test_adapter_notified_before_control_changes_even_on_revoke_failure(self):
+        events = []
+
+        def signal(message):
+            events.append(message["profile"])
+            if message["profile"] == "revoke":
+                raise BrokenPipeError()
+
+        control = BrowserControl(self.request, True, self.output.append, profile=self.profile,
+                                 on_control=events.append, signal=signal)
+        control.terminal("/share")
+        control.terminal("/confirm share")
+        grant = control.grant
+        with self.assertRaises(BrokenPipeError):
+            control.terminal("/takeover")
+        self.assertEqual(events, [True, "grant", False, "revoke", True])
+        self.assertTrue(control.paused)
+        self.assertIsNone(control.grant)
+        self.assertEqual(control.agent({"input": "inspect", "grant": grant, "id": "1001", "expires": 4001}),
+                         {"text": "@handoff"})
+        self.request.assert_not_called()
+
+    def test_delayed_signal_never_publishes_expired_grant(self):
+        def delayed_signal(message):
+            self.signals.append(message)
+            self.wall.return_value += 60_000_000_000
+
+        control = BrowserControl(self.request, True, self.output.append, profile=self.profile,
+                                 on_control=self.local.append, signal=delayed_signal)
+        control.terminal("/share 1")
+        control.terminal("/confirm share")
+        self.assertTrue(control.paused)
+        self.assertIsNone(control.grant)
+        self.assertEqual([event["profile"] for event in self.signals], ["grant", "revoke"])
+        self.assertNotIn(False, self.local)
+        self.request.assert_not_called()
+
+    def test_failed_control_notification_revokes_the_private_grant(self):
+        def display_state(local):
+            if not local:
+                raise OSError("Preview unavailable")
+
+        control = BrowserControl(self.request, True, self.output.append, profile=self.profile,
+                                 on_control=display_state, signal=self.signals.append)
+        control.terminal("/share")
+        with self.assertRaises(OSError):
+            control.terminal("/confirm share")
+        self.assertTrue(control.paused)
+        self.assertIsNone(control.grant)
+        self.assertEqual(self.signals[-1], {"profile": "revoke", "grant": self.signals[0]["grant"]})
+        self.request.assert_not_called()
+
+    def test_restart_rejects_old_grant_even_with_same_release_time(self):
+        self.share()
+        grant = self.control.grant
+        self.wall.return_value = 1_000_000_000
+        control = BrowserControl(self.request, True, self.output.append, profile=self.profile,
+                                 signal=self.signals.append)
+        message = {"input": "inspect", "id": "1001", "expires": 4001, "grant": grant}
+        self.assertEqual(control.agent(message), {"text": "@handoff"})
+        control.terminal("/share 3")
+        control.terminal("/confirm share")
+        self.assertNotEqual(control.grant, grant)
+        self.wall.return_value += 100_000_000
+        self.assertEqual(control.agent(message), {"text": "@handoff"})
+        self.request.assert_not_called()
+        self.assertIn("Snapshot", control.agent({**message, "grant": control.grant})["text"])
+        self.request.assert_called_once()
+
+    def test_wall_deadline_and_status_each_cancel_a_confirmation(self):
+        for action in ("share", "save-exit"):
+            self.enter("/" + action)
+            self.wall.return_value += 60_000_000_000
+            self.assertIsNone(self.enter("/confirm " + action))
+            self.enter("/" + action)
+            self.enter("/status")
+            self.assertIsNone(self.enter("/confirm " + action))
+        self.assertEqual(self.signals, [])
+        self.assertTrue(self.control.paused)
+
+    def test_grant_bound_to_each_request_including_handoff_and_reshare(self):
+        self.share()
+        prior = self.control.grant
+        self.enter("/takeover")
+        self.request.assert_called_once_with({"input": "inspect", "snapshot": ""})
+        self.request.reset_mock()
+        self.enter("/share 2")
+        self.enter("/confirm share")
+        self.assertNotEqual(prior, self.control.grant)
+        self.wall.return_value += 100_000_000
+        for command in ("inspect", "observe", "handoff"):
+            for grant in (prior, None, {}, 123):
+                self.assertEqual(self.send(command, 1101, grant=grant), "@handoff")
+            self.control.agent({"input": command, "id": "1101", "expires": 4101})
+        for issued in (1100, 1201):
+            self.send("handoff", issued)
+        self.send("handoff", 1101, expires=4102)
+        self.assertFalse(self.control.paused)
+        self.request.assert_not_called()
+        self.send("inspect", 1101)
+        self.send("handoff", 1101)
+        self.assertFalse(self.control.paused)
+        self.assertEqual(self.send("handoff", 1102), "@handoff")
+        self.assertTrue(self.control.paused)
+        self.request.assert_called_once()
+
+    def test_takeover_during_request_never_performs_nested_inspection(self):
+        self.share()
+        grant = self.control.grant
+
+        def delayed(_):
+            self.control.interrupt("/status")
+            self.assertIn("05:00", self.output[-1])
+            self.control.interrupt("/takeover")
+            self.assertEqual(self.signals[-1], {"profile": "revoke", "grant": grant})
+            for line in ("inspect", "/share", "/confirm share", "/save-exit", "/confirm save-exit"):
+                self.control.interrupt(line)
+            return {"text": "Snapshot s8 · PRIVATE"}
+
+        self.request.side_effect = delayed
+        self.assertEqual(self.send("observe"), "@handoff")
+        self.request.assert_called_once()
+        self.assertEqual(self.control.snapshot, "")
+        self.assertTrue(self.control.paused)
+        self.assertNotIn("PRIVATE", " ".join(self.output))
+
+    def test_changed_grant_withholds_in_flight_result_even_after_reshare(self):
+        self.share()
+        original = self.control.grant
+
+        def delayed(_):
+            self.control.interrupt("/takeover")
+            self.share()
+            return {"text": "Snapshot s8 · PRIVATE"}
+
+        self.request.side_effect = delayed
+        self.assertEqual(self.send("inspect"), "@handoff")
+        self.assertNotEqual(self.control.grant, original)
+        self.assertEqual(self.control.snapshot, "")
+        self.assertTrue(self.control.refresh)
+        self.request.assert_called_once()
+
+    def test_request_deadline_discards_late_snapshot_before_grant_expires(self):
+        self.share()
+        self.send("inspect")
+        for issued, clock, delta in ((1002, self.wall, 2_902_000_000), (4003, self.clock, 3)):
+            def late(_):
+                clock.return_value += delta
+                return {"text": "Snapshot s8 · PRIVATE"}
+
+            self.request.side_effect = late
+            self.assertEqual(self.send("inspect", issued), "@handoff")
+            self.assertEqual(self.control.snapshot, "")
+            self.assertTrue(self.control.refresh)
+            self.assertFalse(self.control.paused)
+            self.wall.return_value += 100_000_000
+        self.request.assert_called_with({"input": "inspect", "snapshot": "", "grant": self.control.grant,
+                                         "expires": 7003})
 
 
 if __name__ == "__main__":
