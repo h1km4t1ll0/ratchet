@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 from .client import Problem, Remote, Revoked, unique_fields
 
 
-_SCOPES = {
+GOOGLE_SCOPES = {
     "calendar": {"openid", "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
                  "https://www.googleapis.com/auth/calendar.events.owned.readonly"},
     "drive": {"openid", "https://www.googleapis.com/auth/drive.metadata.readonly"},
@@ -44,44 +44,67 @@ def _google(host, method, path, headers, body=None):
         return data
 
 
-def _refresh(service, credentials):
+def _subject(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9._~+/=-]{1,255}", value):
+        raise Problem("Missing or invalid provider account ID.")
+    return value
+
+
+def _google_access(service, form, connected):
     grant = _google("oauth2.googleapis.com", "POST", "/token",
                     {"Content-Type": "application/x-www-form-urlencoded"},
-                    urlencode(dict(credentials, grant_type="refresh_token")).encode("ascii"))
+                    urlencode(form).encode("ascii"))
     token = grant.get("access_token")
     scope = grant.get("scope")
     if (not isinstance(token, str) or not isinstance(grant.get("token_type"), str)
             or grant["token_type"].lower() != "bearer"
             or type(grant.get("expires_in")) is not int or grant["expires_in"] <= 0):
         raise Problem("Invalid Google access token response.")
-    # An out-of-band grant has no trusted original scope to fall back to.
+    # Check actual permissions independently at exchange and on every refresh.
     if not isinstance(scope, str) or not scope:
         raise Problem("Could not verify Google permissions.")
-    if set(scope.split(" ")) != _SCOPES[service]:
+    # Browser grants include the required OIDC email claim. Google may return
+    # its URI alias. Existing out-of-band grants keep their original strict set.
+    granted = ["email" if value == "https://www.googleapis.com/auth/userinfo.email" else value
+               for value in scope.split(" ")]
+    expected = GOOGLE_SCOPES[service] | ({"email"} if connected else set())
+    if sorted(granted) != sorted(expected):
         raise Revoked("Use a separate Google grant with exactly the requested read-only permissions.")
-    return token
+    if form["grant_type"] == "authorization_code":
+        refresh = grant.get("refresh_token")
+        if not isinstance(refresh, str) or not re.fullmatch(r"[!-~]{1,4096}", refresh):
+            raise Problem("Google did not return a usable refresh token. Check offline consent.")
+    return grant
 
 
-def authorize(service: str, credentials: dict) -> tuple[Remote, str]:
+def google_identity(service: str, form: dict, *, connected: bool) -> tuple[Remote, str, str | None]:
+    """Bind the bearer to Google UserInfo over TLS. Never trust a browser-supplied identity."""
+    try:
+        grant = _google_access(service, form, connected)
+        token = grant["access_token"]
+        api = Remote(service, token)  # Validate the bearer token before it enters any header.
+        info = _google("openidconnect.googleapis.com", "GET", "/v1/userinfo",
+                       {"Authorization": "Bearer " + token})
+        return api, _subject(info.get("sub")), grant.get("refresh_token")
+    except (OSError, ValueError, RecursionError, http.client.HTTPException):
+        raise Problem("Could not verify the provider account.") from None
+
+
+def authorize(service: str, credentials: dict, *, connected=False) -> tuple[Remote, str]:
     """Refresh Google or verify GitHub. Return the immutable subject, never a login or email."""
     fields = {"token"} if service == "github" else {"client_id", "client_secret", "refresh_token"}
     if (service not in ("calendar", "drive", "github") or not isinstance(credentials, dict)
             or set(credentials) != fields or any(not isinstance(value, str) or not re.fullmatch(r"[!-~]{1,4096}", value)
                                                 for value in credentials.values())):
         raise Problem("Invalid sync credentials.")
+    if service != "github":
+        api, subject, _ = google_identity(service, dict(credentials, grant_type="refresh_token"), connected=connected)
+        return api, subject
+    if connected and not credentials["token"].startswith("gho_"):
+        raise Revoked("Expected a GitHub OAuth App token.")
     try:
-        if service == "github":
-            api = Remote(service, credentials["token"])
-            viewer = api.query("query { viewer { id } }", {}).get("viewer")
-            subject = viewer.get("id") if isinstance(viewer, dict) else None
-        else:
-            token = _refresh(service, credentials)
-            api = Remote(service, token)  # Validate the bearer token before it enters any header.
-            info = _google("openidconnect.googleapis.com", "GET", "/v1/userinfo",
-                           {"Authorization": "Bearer " + token})
-            subject = info.get("sub")
+        api = Remote(service, credentials["token"])
+        viewer = api.query("query { viewer { id } }", {}).get("viewer")
+        return api, _subject(viewer.get("id") if isinstance(viewer, dict) else None)
     except (OSError, ValueError, RecursionError, http.client.HTTPException):
         raise Problem("Could not verify the provider account.") from None
-    if not isinstance(subject, str) or not re.fullmatch(r"[A-Za-z0-9._~+/=-]{1,255}", subject):
-        raise Problem("Missing or invalid provider account ID.")
-    return api, subject
