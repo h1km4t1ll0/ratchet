@@ -116,7 +116,8 @@ export interface RadarPreference {
 export interface RadarItem {
   preference?: RadarPreference
   intentPaused?: boolean
-  intentReason?: 'postponed' | 'cancelled'
+  intentReason?: 'postponed' | 'cancelled' | 'purchased' | 'budget' | 'changed'
+  intentAt?: number
   intentChat?: string
   intentSource?: string
   activity?: SearchDecision[]
