@@ -11,6 +11,36 @@ from threading import Thread
 from saved_programs import Records
 
 
+def tool_result(mode):
+    result = dict(content=[dict(type='text', text='Found it')], isError=False)
+    if mode == 'error':
+        return dict(content=[dict(type='text', text='private remote error')], isError=True)
+    if mode == 'text-blocks':
+        return dict(content=[dict(type='text', text=text) for text in ('', 'First', '', '雪')])
+    if mode == 'missing-content':
+        return dict(structuredContent=dict(id=42))
+    if mode == 'missing-text':
+        return dict(content=[dict(type='text')], structuredContent=dict(id=42))
+    # A valid fallback cannot rescue invalid primary content.
+    if mode in ('both', 'structured', 'blank-text', 'mixed-media', 'nul-text', 'oversized-text'):
+        result['structuredContent'] = dict(id=9007199254740993)
+    if mode == 'structured':
+        result['content'] = []
+    elif mode == 'blank-text':
+        result['content'][0]['text'] = ' \n\t'
+    elif mode == 'bad-structured':
+        result['structuredContent'] = []
+    elif mode == 'mixed-media':
+        result['content'].append(dict(type='image', mimeType='image/png', data='AA=='))
+    elif mode == 'nul-text':
+        result['content'][0]['text'] = 'prefix\0suffix'
+    elif mode == 'oversized-text':
+        result['content'][0]['text'] = '\u3000' * 10923  # Whitespace, 32 KiB + 1 in UTF-8.
+    elif mode == 'oversized-structured':
+        return dict(content=[], structuredContent=dict(note='x' * 32768))
+    return result
+
+
 class Remote(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -25,6 +55,15 @@ class Remote(BaseHTTPRequestHandler):
         method = req['method']
         self.server.calls.append((req, dict(self.headers)))
         mode = self.server.mode
+        reject = getattr(self.server, 'reject', None)
+        if reject and method == reject[0]:
+            body = b'private remote error'
+            self.send_response(reject[1], 'private remote status')
+            self.send_header('WWW-Authenticate', 'Bearer realm="private remote challenge"')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if method == 'notifications/initialized':
             self.send_response(200 if mode == 'bad-notification' else 202)
             self.end_headers()
@@ -67,9 +106,7 @@ class Remote(BaseHTTPRequestHandler):
             if 'cursor' not in req.get('params', {}) or mode == 'loop':
                 result['nextCursor'] = 'another'
         elif method == 'tools/call':
-            result = dict(content=[dict(type='text', text='Found it')], isError=False)
-            if mode == 'error':
-                result = dict(content=[dict(type='text', text='private remote error')], isError=True)
+            result = tool_result(mode)
         else:
             self.send_error(400)
             return
@@ -89,11 +126,26 @@ class Remote(BaseHTTPRequestHandler):
         mode = self.server.mode
         body = json.dumps(rpc, ensure_ascii=False)
         chunked = mode == 'chunked' or (mode == 'truncated' and method == 'tools/list')
-        events = chunked or mode in ('sse', 'double-event')
+        events = chunked or mode in ('sse', 'double-event') or mode.startswith('sse-')
         if events:
             event = 'event: message\r\ndata: ' + body.replace(', ', ',\r\ndata: ', 1) + '\r\n\r\n'
             body = ': keepalive\r\n\r\ndata: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\r\n\r\n'
-            body += event * (2 if mode == 'double-event' and method == 'tools/list' else 1)
+            body += event
+            if mode == 'sse-bom':
+                body = '\ufeff' + body
+            elif mode == 'sse-prime':
+                body = 'id: stream-1\ndata:\n\n' + body
+            elif mode == 'sse-cr':
+                body = body.replace('\r\n', '\r')
+            elif mode == 'sse-mixed':
+                body = body.replace('message\r\n', 'message\r').replace('\r\n\r\n', '\n\r')
+            elif method == 'tools/list':
+                if mode == 'double-event':
+                    body += event
+                elif mode == 'sse-partial':
+                    body += event[:-2]  # No blank line terminates the second response.
+                elif mode == 'sse-request':
+                    body += 'data: {"jsonrpc":"2.0","id":9,"method":"ping"}\n\n'
         payload = body.encode()
         if chunked:
             self.protocol_version = 'HTTP/1.1'
@@ -101,8 +153,8 @@ class Remote(BaseHTTPRequestHandler):
         self.send_header('Content-Type', 'text/event-stream' if events else 'application/json')
         if method == 'initialize' and mode != 'stateless':
             self.send_header('Mcp-Session-Id', 'fixture-session')
-        elif method == 'tools/list' and mode == 'changed-session':
-            self.send_header('Mcp-Session-Id', 'replacement')
+        elif (method, mode) in (('tools/list', 'changed-session'), ('tools/call', 'changed-after-call')):
+            self.send_header('Mcp-Session-Id', 'replacement-session')
         if chunked:
             self.send_header('Transfer-Encoding', 'chunked')
         else:
@@ -135,6 +187,7 @@ class McpFixture(unittest.TestCase):
         self.remote.calls = []
         self.remote.closed = []
         self.remote.mode = 'json'
+        self.remote.reject = None
         self.db.settings = json.dumps(dict(provider='local', model='fixture', steps='4', tools='mcp', token=''))
         self.server = dict(tenant='default', name='docs', tools=['find'], token='fixture-token',
                            url=f'http://127.0.0.1:{self.remote.server_port}/mcp')
@@ -152,7 +205,10 @@ class McpFixture(unittest.TestCase):
 
     def tearDown(self):
         payload = json.dumps([self.db.records, self.db.requests])
-        for private in ('fixture-token', 'fixture-session', self.server['url'], 'private remote error'):
+        self.assert_private(payload)
+
+    def assert_private(self, payload):
+        for private in ('fixture-token', 'fixture-session', 'replacement-session', self.server['url'], 'private remote'):
             self.assertNotIn(private, payload)
 
 
@@ -177,7 +233,8 @@ class McpChat(McpFixture):
         names = self.api('chat', input='/mcp')
         self.assertIn('docs', names)
         self.assertFalse(self.remote.calls)
-        for mode in ('json', 'sse', 'chunked'):
+        modes = ('json', 'sse', 'chunked', 'sse-bom', 'sse-prime', 'sse-cr', 'sse-mixed')
+        for mode in modes:
             self.remote.mode = mode
             found = json.loads(self.api('chat', input='/mcp docs'))
             self.assertEqual([item['name'] for item in found], ['find'])
@@ -185,21 +242,23 @@ class McpChat(McpFixture):
             if mode == 'chunked':
                 self.assertEqual(found[0]['description'], 'Look up a café')
         self.assertEqual([req['method'] for req, _ in self.remote.calls],
-                         ['initialize', 'notifications/initialized', 'tools/list', 'tools/list'] * 3)
-        self.assertEqual([req.get('id') for req, _ in self.remote.calls], [1, None, 2, 3] * 3)
+                         ['initialize', 'notifications/initialized', 'tools/list', 'tools/list'] * len(modes))
+        self.assertEqual([req.get('id') for req, _ in self.remote.calls], [1, None, 2, 3] * len(modes))
         for req, raw in self.remote.calls:
             headers = {key.lower(): value for key, value in raw.items()}
             self.assertEqual(headers['authorization'], 'Bearer fixture-token')
             self.assertIn('text/event-stream', headers['accept'])
             self.assertEqual(req['jsonrpc'], '2.0')
-            if req['method'] != 'initialize':
+            if req['method'] == 'initialize':
+                self.assertNotIn('mcp-session-id', headers)
+            else:
                 self.assertEqual(headers['mcp-session-id'], 'fixture-session')
                 self.assertEqual(headers['mcp-protocol-version'], '2025-11-25')
             if req['method'] == 'notifications/initialized':
                 self.assertNotIn('id', req)
             if req.get('id') == 3:
                 self.assertEqual(req['params'], dict(cursor='another'))
-        self.assertEqual(len(self.remote.closed), 3)
+        self.assertEqual(len(self.remote.closed), len(modes))
         for headers in self.remote.closed:
             self.assertEqual(headers['mcp-session-id'], 'fixture-session')
             self.assertEqual(headers['mcp-protocol-version'], '2025-11-25')
@@ -237,6 +296,32 @@ class McpChat(McpFixture):
             self.assertEqual(headers['mcp-protocol-version'], '2025-06-18')
         self.assertEqual(self.remote.closed[0]['mcp-protocol-version'], '2025-06-18')
 
+    def test_http_diagnostics_stop_at_the_failing_phase(self):
+        phases = ['initialize', 'notifications/initialized', 'tools/list']
+        expired = 'The MCP session expired (HTTP 404).'
+        rejected = 'The MCP bridge rejected the request.'
+        cases = [
+            ('json', 'initialize', 401, 'The MCP bridge requires authentication (HTTP 401).'),
+            ('json', 'notifications/initialized', 403, 'The MCP bridge denied access (HTTP 403).'),
+            ('json', 'tools/list', 429, 'The MCP bridge rate limit was reached (HTTP 429).'),
+            ('json', 'initialize', 404, rejected),
+            ('stateless', 'tools/list', 404, rejected),
+            ('json', 'notifications/initialized', 404, expired),
+            ('json', 'tools/list', 404, expired),
+        ]
+        for mode, phase, code, message in cases:
+            with self.subTest(mode=mode, phase=phase, code=code):
+                self.remote.mode = mode
+                self.remote.reject = (phase, code)
+                self.remote.calls.clear()
+                self.remote.closed.clear()
+                error = self.api('mcpCatalog', id='docs', fail=True)
+                self.assertEqual(error.strip(), message)
+                self.assert_private(error)
+                self.assertEqual([r['method'] for r, _ in self.remote.calls], phases[:phases.index(phase) + 1])
+                cleanup = [] if phase == 'initialize' or code == 404 else ['fixture-session']
+                self.assertEqual([h.get('mcp-session-id') for h in self.remote.closed], cleanup)
+
     def test_negotiation_failure_stops_before_discovery(self):
         for mode in ('unsupported', 'no-tools', 'bad-notification'):
             with self.subTest(mode=mode):
@@ -266,18 +351,21 @@ class McpChat(McpFixture):
 
     def test_bad_reply_cannot_expose_an_untrusted_catalog(self):
         for mode in ('wrong-id', 'string-id', 'wrong-rpc', 'loop', 'bad-schema', 'bad-required',
-                     'bad-hidden-schema', 'duplicate-name', 'double-event', 'truncated', 'changed-session'):
+                     'bad-hidden-schema', 'duplicate-name', 'double-event', 'sse-partial', 'sse-request',
+                     'truncated', 'changed-session'):
             with self.subTest(mode=mode):
                 self.remote.mode = mode
                 self.remote.calls = []
+                self.remote.closed.clear()
                 error = self.api('chat', input='/mcp docs', fail=True)
-                self.assertNotIn('fixture-session', error)
-                self.assertNotIn('fixture-token', error)
-                self.assertNotIn(self.server['url'], error)
+                self.assert_private(error)
+                if mode == 'changed-session':
+                    self.assertIn('The MCP bridge changed the session ID.', error)
+                    self.assertEqual([h.get('mcp-session-id') for h in self.remote.closed], ['fixture-session'])
                 self.assertEqual(self.remote.calls[-1][0]['method'], 'tools/list')
                 self.assertNotIn('tools/call', [r['method'] for r, _ in self.remote.calls])
 
-    def invoke(self, allow, failed=False, dispatched=None):
+    def invoke(self, allow, failed=False, dispatched=None, expected='Found it'):
         args = '{"query":"hello", "ids":[1,true,null]}'
         cmd = self.request('chat', input='/mcp docs/find ' + args, access='full')
         with subprocess.Popen(cmd, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
@@ -297,9 +385,9 @@ class McpChat(McpFixture):
                 self.api('approve' if allow else 'deny', id=approval['id'])
                 stdout, stderr = proc.communicate(timeout=10)
                 self.assertEqual(proc.returncode, 0 if allow and not failed else 1, stderr[:160])
-                self.assertNotIn(b'private remote error', stdout + stderr)
+                self.assert_private((stdout + stderr).decode())
                 if allow and not failed:
-                    self.assertEqual(json.loads(stdout), 'Found it')
+                    self.assertEqual(json.loads(stdout), expected)
             finally:
                 if proc.poll() is None:
                     proc.kill()
@@ -309,17 +397,56 @@ class McpChat(McpFixture):
             self.assertEqual(calls[0]['id'], 4)
             self.assertEqual(calls[0]['params'], dict(name='find', arguments=json.loads(args)))
         self.assertIsNone(self.api('approval'))
+        return stderr.decode()
 
     def test_approval_is_one_shot_even_in_full_mode(self):
         self.invoke(False)
         self.invoke(True)
 
+    def test_expired_session_after_dispatch_is_unknown_and_never_replayed(self):
+        self.remote.reject = ('tools/call', 404)
+        error = self.invoke(True, failed=True)
+        self.assertIn('MCP tool outcome is unknown. Check the bridge before retrying.', error)
+        self.assertNotIn('session expired', error)
+        self.assertEqual([r['method'] for r, _ in self.remote.calls],
+                         ['initialize', 'notifications/initialized', 'tools/list', 'tools/list', 'tools/call'])
+        self.assertFalse(self.remote.closed)
+
+    def test_replacement_session_after_dispatch_is_never_used(self):
+        self.remote.mode = 'changed-after-call'
+        error = self.invoke(True, failed=True)
+        self.assertIn('outcome is unknown', error)
+        self.assertEqual(len(self.remote.calls), 5)
+        self.assertEqual([h.get('mcp-session-id') for h in self.remote.closed], ['fixture-session'])
+
+    def test_text_block_boundaries_are_preserved(self):
+        self.remote.mode = 'text-blocks'
+        self.invoke(True, expected='\nFirst\n\n雪')
+
+    def test_text_takes_precedence_over_structured_fallback(self):
+        for mode in ('both', 'structured', 'blank-text'):
+            with self.subTest(mode=mode):
+                self.remote.mode = mode
+                self.remote.calls.clear()
+                self.invoke(True, expected='Found it' if mode == 'both' else '{"id":9007199254740993}')
+
     def test_failed_call_is_not_replayed(self):
-        for mode in ('error', 'rpc-error'):
+        cases = {
+            'error': 'tool reported an error',
+            'rpc-error': 'tool outcome is unknown',
+            'bad-structured': 'Invalid MCP response',
+            'missing-content': 'Invalid MCP response',
+            'missing-text': 'Invalid MCP response',
+            'mixed-media': 'unsupported content',
+            'nul-text': 'empty, invalid or oversized text',
+            'oversized-text': 'empty, invalid or oversized text',
+            'oversized-structured': 'empty, invalid or oversized text',
+        }
+        for mode, reason in cases.items():
             with self.subTest(mode=mode):
                 self.remote.mode = mode
                 self.remote.calls = []
-                self.invoke(True, failed=True)
+                self.assertIn(reason, self.invoke(True, failed=True))
 
     def test_approval_cannot_call_a_tool_removed_from_the_catalog(self):
         self.remote.mode = 'missing-tool'

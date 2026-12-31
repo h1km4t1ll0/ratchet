@@ -55,13 +55,32 @@ struct Headers {
     session: String,
 }
 
-fn headers(raw: &str, notification: bool) -> Res<Headers> {
-    let mut lines = raw.split("\r\n");
-    let mut status = lines.next().unwrap_or("").split_whitespace();
-    let expected = if notification { "202" } else { "200" };
-    if !matches!(status.next(), Some("HTTP/1.1") | Some("HTTP/1.0")) || status.next() != Some(expected) {
-        return Err("The MCP bridge rejected the request.".to_string());
+// Never echo the server's status text, challenge headers or error body.
+fn check_status(line: &str, notification: bool, active_session: &mut String) -> Res<()> {
+    let mut status = line.split_whitespace();
+    if !matches!(status.next(), Some("HTTP/1.1") | Some("HTTP/1.0")) {
+        return Err(INVALID.to_string());
     }
+    let expected = if notification { "202" } else { "200" };
+    let code = status.next().unwrap_or("");
+    if code == expected { return Ok(()); }
+    let reason = match code {
+        "401" => "The MCP bridge requires authentication (HTTP 401).",
+        "403" => "The MCP bridge denied access (HTTP 403).",
+        "429" => "The MCP bridge rate limit was reached (HTTP 429).",
+        "404" if !active_session.is_empty() => {
+            // The server no longer recognizes this ID. Do not send it again for cleanup.
+            active_session.clear();
+            "The MCP session expired (HTTP 404)."
+        }
+        _ => "The MCP bridge rejected the request.",
+    };
+    Err(reason.to_string())
+}
+
+fn headers(raw: &str, notification: bool, active_session: &mut String) -> Res<Headers> {
+    let mut lines = raw.split("\r\n");
+    check_status(lines.next().unwrap_or(""), notification, active_session)?;
     let mut length = None;
     let mut chunks = false;
     let mut session = String::new();
@@ -128,7 +147,7 @@ fn unchunk(raw: &[u8], at: &mut usize, out: &mut Vec<u8>) -> Res<bool> {
 }
 
 #[unconfined]
-fn read(stream: &mut TcpStream, notification: bool, seconds: u64) -> Res<(Headers, String)> {
+fn read(stream: &mut TcpStream, notification: bool, seconds: u64, active_session: &mut String) -> Res<(Headers, String)> {
     let start = Instant::now();
     let mut raw = Vec::new();
     let mut buf = [0u8; 8192];
@@ -152,7 +171,7 @@ fn read(stream: &mut TcpStream, notification: bool, seconds: u64) -> Res<(Header
             if i > 16384 { return Err(INVALID.to_string()); }
             if i + 4 <= raw.len() {
                 let head = std::str::from_utf8(&raw[..i]).map_err(|_| INVALID.to_string())?;
-                meta = Some(headers(head, notification)?);
+                meta = Some(headers(head, notification, active_session)?);
                 i += 4;
             }
         }
@@ -195,9 +214,11 @@ impl Endpoint {
     pub fn post(&mut self, body: &str, notification: bool, seconds: u64) -> Res<(String, bool)> {
         relay::cancelled()?;
         let mut stream = self.send("POST", body)?;
-        let (head, text) = read(&mut stream, notification, seconds)?;
+        let (head, text) = read(&mut stream, notification, seconds, &mut self.session)?;
         if self.version.is_empty() { self.session = head.session.clone(); }
-        else if !head.session.is_empty() && head.session != self.session { return Err(INVALID.to_string()); }
+        else if !head.session.is_empty() && head.session != self.session {
+            return Err("The MCP bridge changed the session ID.".to_string());
+        }
         Ok((text, head.events))
     }
 

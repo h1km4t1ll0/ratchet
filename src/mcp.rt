@@ -23,10 +23,14 @@ fn envelope(body: &str, events: bool, id: u64) -> Res<Value> {
 // Accept a finite stream with a single response and optional notifications.
 // Never answer a server request or resume an interrupted stream.
 fn event_response(body: &str) -> Res<Value> {
+    // Transport has bounded and decoded the complete stream. Strip one BOM
+    // and fold CRLF before bare CR so a pair cannot end an event twice.
+    let stream = body.strip_prefix('\u{feff}').unwrap_or(body).replace("\r\n", "\n").replace('\r', "\n");
     let mut response = None;
     let mut data = String::new();
-    for line in body.lines() {
+    for line in stream.lines() {
         if line.is_empty() {
+            // An ID with an empty data field can prime a stream.
             if data.is_empty() { continue; }
             let value = json::parse(&data)?;
             data.clear();
@@ -129,27 +133,29 @@ fn output(result: &Value) -> Res<String> {
             return Err("The MCP tool reported an error.".to_string());
         }
     }
-    let mut text = String::new();
-    match result.get("content")? {
-        Value::Array(items) => {
-            for item in items {
-                if item.field("type")? != "text" {
-                    return Err("The MCP tool returned unsupported content.".to_string());
-                }
-                if !text.is_empty() { text.push('\n'); }
-                text.push_str(item.field("text")?);
-            }
-            if items.is_empty() {
-                if let Ok(value) = result.get("structuredContent") {
-                    if matches!(value, Value::Object(_)) { text = json::encode(value); }
-                }
-            }
-        }
+    let items = match result.get("content") {
+        Ok(Value::Array(items)) => items,
         _ => return Err(INVALID.to_string()),
+    };
+    let bad_text = "The MCP tool returned empty, invalid or oversized text.";
+    let mut text = String::new();
+    for (index, item) in items.iter().enumerate() {
+        if item.field("type").map_err(|_| INVALID.to_string())? != "text" {
+            return Err("The MCP tool returned unsupported content.".to_string());
+        }
+        let part = item.field("text").map_err(|_| INVALID.to_string())?;
+        if index > 0 { text.push('\n'); }
+        if text.len() + part.len() > 32768 || part.contains('\0') {
+            return Err(bad_text.to_string());
+        }
+        text.push_str(part);
     }
-    if text.trim().is_empty() || text.len() > 32768 || text.contains('\0') {
-        return Err("The MCP tool returned empty, invalid or oversized text.".to_string());
+    // Only valid, blank text can fall back to a structured result.
+    if let Ok(value) = result.get("structuredContent") {
+        if !matches!(value, Value::Object(_)) { return Err(INVALID.to_string()); }
+        if text.trim().is_empty() { text = json::encode(value); }
     }
+    if text.trim().is_empty() || text.len() > 32768 { return Err(bad_text.to_string()); }
     Ok(text)
 }
 
