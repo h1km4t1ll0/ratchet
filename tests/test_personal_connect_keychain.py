@@ -79,15 +79,19 @@ class KeychainTests(TestCase):
 
     def test_unsupported_system_or_invalid_arguments_never_load_frameworks(self):
         for key in ("", "a" * 63, _KEY.upper(), _KEY + "\n", "z" * 64, None, _KEY.encode()):
-            for operation in (keychain.read, keychain.delete, lambda key: keychain.put(key, _DATA)):
+            for operation in (keychain.read, keychain.delete, lambda key: keychain.put(key, _DATA),
+                              lambda key: keychain.update(key, _DATA)):
                 with self.subTest(key=key), self.assertRaises(Problem):
                     operation(key)
         for data in (None, b"", b"x" * 16385, "test", bytearray(_DATA)):
             with self.assertRaises(Problem):
                 keychain.put(_KEY, data)
+            with self.assertRaises(Problem):
+                keychain.update(_KEY, data)
         with patch.object(keychain.sys, "platform", "linux"):
             self.assertFalse(keychain.available())
-            for operation in (keychain.read, keychain.delete, lambda key: keychain.put(key, _DATA)):
+            for operation in (keychain.read, keychain.delete, lambda key: keychain.put(key, _DATA),
+                              lambda key: keychain.update(key, _DATA)):
                 with self.assertRaises(Problem):
                     operation(_KEY)
         self.loader.assert_not_called()
@@ -101,6 +105,28 @@ class KeychainTests(TestCase):
         self.sec.SecItemDelete.assert_not_called()
         self.sec.SecItemCopyMatching.assert_not_called()
         self.assertEqual(self.live, {})
+
+    def test_update_changes_only_the_bound_item_data_and_never_creates_a_fallback(self):
+        def replace(query, changes):
+            self.assertEqual(self.live[query], dict(kSecClass="kSecClassGenericPassword",
+                             kSecAttrService="Ratchet.personal.sync.v1", kSecAttrAccount=_KEY,
+                             kSecAttrSynchronizable="kCFBooleanFalse"))
+            self.assertEqual(self.live[changes], {"kSecValueData": _DATA})
+            return 0
+        self.sec.SecItemUpdate.side_effect = replace
+        self.assertIsNone(keychain.update(_KEY, _DATA))
+        self.assertEqual(self.live, {})
+        for refusal in (-25300, -25308, -25299):
+            self.sec.SecItemUpdate.side_effect = None
+            self.sec.SecItemUpdate.return_value = refusal
+            with self.assertRaises(Problem) as failure:
+                keychain.update(_KEY, _DATA)
+            self.assertNotIn(_KEY, str(failure.exception))
+            self.assertNotIn("synthetic", str(failure.exception))
+            self.assertEqual(self.live, {})
+        self.sec.SecItemAdd.assert_not_called()
+        self.sec.SecItemDelete.assert_not_called()
+        self.sec.SecItemCopyMatching.assert_not_called()
 
     def test_deletion_missing_is_idempotent_but_denial_is_fatal(self):
         self.sec.SecItemDelete.return_value = -25300

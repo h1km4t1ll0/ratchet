@@ -50,6 +50,8 @@ def _symbol(lib, name, struct=False):
 def _item(key, operation, data=None):
     if not available() or type(key) is not str or not re.fullmatch(r"[a-f0-9]{64}", key):
         raise Problem("Expected a Ratchet sync item in the local macOS Keychain.")
+    if operation in ("put", "update") and (type(data) is not bytes or not 0 < len(data) <= _LIMIT):
+        raise Problem("Invalid sync bundle for macOS Keychain.")
     try:
         with ExitStack() as stack:
             cf, sec = _library("CoreFoundation"), _library("Security")
@@ -69,23 +71,34 @@ def _item(key, operation, data=None):
                 "kSecAttrAccount": own(string(None, key.encode("ascii"), utf8)),
                 "kSecAttrSynchronizable": _symbol(cf, "kCFBooleanFalse"),
             }
-            if operation == "put":
+            if operation in ("put", "update"):
                 create = _bind(cf, "CFDataCreate", _P, _P, ctypes.c_char_p, _INDEX)
-                attrs["kSecValueData"] = own(create(None, data, len(data)))
+                change = {"kSecValueData": own(create(None, data, len(data)))}
+                if operation == "put":
+                    attrs.update(change)
             elif operation == "read":
                 attrs["kSecMatchLimit"] = _symbol(sec, "kSecMatchLimitOne")
                 attrs["kSecReturnData"] = _symbol(cf, "kCFBooleanTrue")
 
             dictionary = _bind(cf, "CFDictionaryCreate", _P, _P, _P, _P, _INDEX, _P, _P)
-            array = _P * len(attrs)
-            keys = array(*(_symbol(sec, name) for name in attrs))
-            values = array(*attrs.values())
-            query = own(dictionary(None, keys, values, len(attrs),
-                                   _symbol(cf, "kCFTypeDictionaryKeyCallBacks", struct=True),
-                                   _symbol(cf, "kCFTypeDictionaryValueCallBacks", struct=True)))
+
+            def options(fields):
+                array = _P * len(fields)
+                keys = array(*(_symbol(sec, name) for name in fields))
+                values = array(*fields.values())
+                return own(dictionary(None, keys, values, len(fields),
+                                      _symbol(cf, "kCFTypeDictionaryKeyCallBacks", struct=True),
+                                      _symbol(cf, "kCFTypeDictionaryValueCallBacks", struct=True)))
+
+            query = options(attrs)
             if operation == "put":
                 # Atomic create only. Never update on errSecDuplicateItem.
                 if _bind(sec, "SecItemAdd", _STATUS, _P, _P)(query, None) != 0:
+                    raise Problem(_ERROR)
+            elif operation == "update":
+                # Preserve the item's ACL and binding. A missing item is an
+                # error, never a request to create a different one.
+                if _bind(sec, "SecItemUpdate", _STATUS, _P, _P)(query, options(change)) != 0:
                     raise Problem(_ERROR)
             elif operation == "delete":
                 if _bind(sec, "SecItemDelete", _STATUS, _P)(query) not in (0, _NOT_FOUND):
@@ -114,9 +127,11 @@ def _bytes(cf, result):
 
 
 def put(key: str, data: bytes) -> None:
-    if type(data) is not bytes or not 0 < len(data) <= _LIMIT:
-        raise Problem("Invalid sync bundle for macOS Keychain.")
     _item(key, "put", data)
+
+
+def update(key: str, data: bytes) -> None:
+    _item(key, "update", data)
 
 
 def read(key: str) -> bytes:
