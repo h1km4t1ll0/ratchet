@@ -1,5 +1,5 @@
 import { icon } from '../art.js'
-import { date, h, ib } from '../controls.js'
+import { date, h } from '../controls.js'
 import { tr } from '../i18n.js'
 import type { Agenda, AgendaEntry, Radar, SyncSource } from '../types.js'
 import { modeTitle, modeDetail } from './scout.js'
@@ -22,6 +22,8 @@ export function valid(data: Agenda) {
     (data.connections === undefined || Array.isArray(data.connections) && data.connections.length <= 6 &&
       data.connections.every(link => link && uuid(link.id) && typeof link.hint === 'string' && /^[a-f0-9]{8}$/.test(link.hint) &&
         ['calendar', 'drive', 'github'].includes(link.service) && typeof link.enabled === 'boolean' &&
+        (link.label === undefined || typeof link.label === 'string' && Array.from(link.label).length <= 48 &&
+          !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(link.label)) &&
         (link.checked === null || time(link.checked)) && count(link.count) && link.count <= 100) &&
       new Set(data.connections.map(link => link.id)).size === data.connections.length) &&
     // Up to six explicit sync grants with 100 items each, plus the private agenda.
@@ -58,22 +60,7 @@ export function tools(data: Agenda, ready: number, expanded: boolean) {
 
 function collection(source: SyncSource) {
   const service = { calendar: 'Google Calendar', drive: 'Google Drive', github: 'GitHub' }[source.service]
-  return `<strong>${service} <small>· ${source.hint}</small></strong>`
-}
-
-export function connections(sources: SyncSource[]) {
-  return sources.map(link => `<section class="agenda-connection" data-source="${link.id}">
-    ${collection(link)}
-    <p>${h(link.enabled ? tr('Sync allowed') : tr('Stopped'))} · ${h(tr('Saved'))} ${link.count}<br>
-      ${h(link.checked === null ? tr('Waiting for the first check') : tr('Last checked') + ' · ' + date(link.checked))}</p>
-    <div class="agenda-buttons">
-      ${link.enabled ? button('disconnect', tr('Stop'), 'pause', 'secondary') : ''}
-      ${button('erase-source', tr('Delete'), 'trash')}
-    </div></section>`).join('') +
-    `<p>${h(tr('Connect a calendar, Drive folder or GitHub repository from the terminal.'))}</p>
-    <section class="snippet"><div class="row"><small class="grow">${h(tr('Terminal'))}</small>
-      ${ib('snippet', 'copy', tr('Copy command'))}</div><pre class="agenda-help">./ratchet personal sync setup</pre></section>
-    <div class="agenda-buttons">${button('cancel', tr('Close'), 'close', 'secondary')}</div>`
+  return `<strong>${source.label ? `<bdi>${h(source.label)}</bdi> · ` : ''}${service} <small>· ${source.hint}</small></strong>`
 }
 
 export function confirmSource(source: SyncSource, erase: boolean) {

@@ -279,13 +279,45 @@ export async function checkAgenda(page) {
     await button('connections').click()
     assert.match(await modal.innerText(), /Google Drive[\s\S]*a1bb1212[\s\S]*Last checked/)
     assert.match(await modal.innerText(), /Waiting for the first check/)
-    assert.equal(await modal.locator('.agenda-help').textContent(), './ratchet personal sync setup')
-    assert.ok(await modal.getByRole('button', { name: 'Copy command' }).isVisible())
     await fits(modal)
     const previous = writes().length
+    await button('add-source').click()
+    for (const service of ['calendar', 'drive', 'github', 'manual']) {
+      await modal.locator('[data-service="' + service + '"]').click()
+      const command = './ratchet personal sync ' + (service === 'manual' ? 'setup' : 'connect ' + service)
+      assert.equal(await modal.locator('.agenda-help').textContent(), command)
+      assert.ok(await modal.getByRole('button', { name: 'Copy command' }).isVisible())
+      assert.equal(await modal.locator('input').count(), 0)
+      await fits(modal)
+      await button('pick-source').click()
+    }
+    await modal.locator('[data-service=calendar]').click()
+    await button('check-source').click()
+    await modal.getByText('No new connection yet.').waitFor()
+    assert.equal(writes().length, previous)
+    const calendarLink = { ...other, id: uuid(72), hint: '122334ab', service: 'calendar' }
+    data = { ...data, connections: [source, other, calendarLink], revision: uuid(30) }
+    await button('check-source').click()
+    await modal.locator('[data-source="' + calendarLink.id + '"]').waitFor()
+    assert.match(await modal.innerText(), /Google Calendar/)
+    await button('name-source').first().click()
+    const rename = modal.locator('input[name=source-label]')
+    await rename.fill('  ')
+    assert.ok(await button('save-name').isDisabled())
+    const label = 'Design <img data-probe>'
+    await rename.fill(label)
+    data = { ...data, connections: [{ ...source, label }, other, calendarLink], revision: uuid(23) }
+    await button('save-name').click()
+    await modal.waitFor({ state: 'hidden' })
+    assert.deepEqual(writes().at(-1), { op: 'agenda', action: 'name-source', id: source.id, label, expected, revision: uuid(30) })
+    await button('connections').click()
+    assert.ok((await modal.innerText()).includes(label))
+    assert.equal(await modal.locator('[data-probe]').count(), 0)
+    await fits(modal)
+    const named = writes().length
     await button('disconnect').first().click()
     await button('cancel').click()
-    assert.equal(writes().length, previous)
+    assert.equal(writes().length, named)
     await button('connections').click()
     await button('disconnect').first().click()
     data = { ...data, connections: [{ ...source, enabled: false }, other], revision: uuid(24) }
@@ -303,6 +335,17 @@ export async function checkAgenda(page) {
     assert.deepEqual(writes().at(-1), { op: 'agenda', action: 'erase-source', id: source.id, expected, revision: uuid(24) })
     await button('connections').click()
     assert.ok(!(await modal.innerText()).includes(source.hint))
+    await button('add-source').click()
+    await modal.locator('[data-service=drive]').click()
+    hold = new Promise(resolve => { release = resolve })
+    const checking = page.waitForRequest(r => r.url() === base + '/api' && r.postDataJSON().op === 'agenda')
+    await button('check-source').click()
+    await checking
+    await close()
+    await button('settings').click()
+    release()
+    await modal.locator('[name=semantic]').waitFor()
+    assert.equal(await modal.locator('[data-source]').count(), 0)
     await close()
     console.log('PASS  private sync grants show freshness, require confirmation and isolate removal')
 

@@ -1068,5 +1068,15 @@
   "Connect a calendar, Drive folder or GitHub repository from the terminal.": "Terminalden takvim, Drive klasörü veya GitHub deposu bağlayın.",
   "Delete this connection and its synced items from Ratchet?": "Bu bağlantı ve eşitlenen öğeler Ratchet üzerinden silinsin mi?",
   "Stop syncing and keep existing items?": "Eşitleme durdurulup mevcut öğeler korunsun mu?",
-  "Local credentials stay on the computer running sync.": "Giriş bilgileri eşitlemeyi çalıştıran bilgisayarda kalır."
+  "Local credentials stay on the computer running sync.": "Giriş bilgileri eşitlemeyi çalıştıran bilgisayarda kalır.",
+  "Events from one calendar you own": "Sahibi olduğunuz bir takvimin etkinlikleri",
+  "File names and dates in one folder": "Bir klasördeki dosya adları ve tarihleri",
+  "Open issues in one public repository": "Herkese açık bir depodaki açık sorunlar",
+  "Use an existing token or a private repository": "Mevcut bir belirteç veya özel bir depo kullan",
+  "Choose a source to sync": "Eşitlenecek kaynağı seçin",
+  "All six source slots are in use.": "Altı kaynak yuvası da kullanımda.",
+  "Run this command on the computer hosting Ratchet.": "Bu komutu Ratchet çalıştıran bilgisayarda yürütün.",
+  "Enter your OAuth app details in the terminal. Review access in the browser.": "Terminalde OAuth uygulamanızın bilgilerini girin. Tarayıcıda izinleri gözden geçirin.",
+  "Approve the source and start sync. Then check for the first update here.": "Kaynağı onaylayıp eşitlemeyi başlatın. Ardından ilk güncellemeyi burada kontrol edin.",
+  "No new connection yet.": "Henüz yeni bağlantı yok."
 }

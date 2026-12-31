@@ -1068,5 +1068,15 @@
   "Connect a calendar, Drive folder or GitHub repository from the terminal.": "Подключите календарь, папку Drive или репозиторий GitHub через терминал.",
   "Delete this connection and its synced items from Ratchet?": "Удалить из Ratchet это подключение и все полученные через него записи?",
   "Stop syncing and keep existing items?": "Остановить синхронизацию и оставить полученные записи?",
-  "Local credentials stay on the computer running sync.": "Данные для входа останутся на компьютере, где запущена синхронизация."
+  "Local credentials stay on the computer running sync.": "Данные для входа останутся на компьютере, где запущена синхронизация.",
+  "Events from one calendar you own": "События из одного вашего календаря",
+  "File names and dates in one folder": "Имена файлов и даты в одной папке",
+  "Open issues in one public repository": "Открытые задачи одного публичного репозитория",
+  "Use an existing token or a private repository": "Использовать готовый токен или приватный репозиторий",
+  "Choose a source to sync": "Выберите источник для синхронизации",
+  "All six source slots are in use.": "Подключены все шесть источников.",
+  "Run this command on the computer hosting Ratchet.": "Выполните команду на компьютере, где работает Ratchet.",
+  "Enter your OAuth app details in the terminal. Review access in the browser.": "Введите данные OAuth-приложения в терминале. Проверьте права доступа в браузере.",
+  "Approve the source and start sync. Then check for the first update here.": "Подтвердите источник и запустите синхронизацию. Затем проверьте здесь, появились ли данные.",
+  "No new connection yet.": "Новое подключение пока не появилось."
 }

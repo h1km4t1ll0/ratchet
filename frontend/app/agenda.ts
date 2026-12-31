@@ -2,19 +2,21 @@ import { h } from '../controls.js'
 import { required } from '../dom.js'
 import { tr } from '../i18n.js'
 import type { Agenda } from '../types.js'
+import { bindConnections, connections, type ConnectionChange } from './connections.js'
 import { calendar } from './calendar.js'
 import { validRadar } from './radar.js'
 import * as view from './agenda-view.js'
 import type { Workspace } from './workspace.js'
 
 type Update =
-  | { action: 'disconnect' | 'erase-source'; id: string }
+  | ConnectionChange
   | { action: 'done' | 'dismiss' | 'pause' | 'resume'; id: string }
   | { action: 'calendar'; events: ReturnType<typeof calendar> }
   | { action: 'settings'; semantic: boolean; mail: boolean; zone: string; memory?: boolean }
 
 function acknowledged(req: Update, data: Agenda) {
   switch (req.action) {
+    case 'name-source': return data.connections?.some(link => link.id === req.id && link.label === req.label)
     case 'disconnect': return data.connections?.some(link => link.id === req.id && !link.enabled)
     case 'erase-source': return data.connections?.every(link => link.id !== req.id)
     case 'pause': return data.entries.some(row => row.id === req.id && row.status === 'paused')
@@ -161,8 +163,7 @@ export function personalAgenda(app: Workspace, badge: () => void, mail: (button:
     const row = snapshot.entries.find(e => e.id === id)
     if (action === 'dismiss' && !row) return
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-    let decision: Update | undefined
-    const body = action === 'connections' ? view.connections(snapshot.connections || []) :
+    const body = action === 'connections' ? connections(snapshot.connections || []) :
       action === 'settings' ? view.settings(data, eligible(), zone) :
       row ? view.confirmErase(row.title) : view.importCalendar(snapshot.calendar)
     const title = action === 'connections' ? tr('Account sync') : action === 'calendar' ? tr('Calendar') : view.title()
@@ -172,6 +173,16 @@ export function personalAgenda(app: Workspace, badge: () => void, mail: (button:
     modal.addEventListener('close', () => {
       if (pane === box && !modal.open) close()
     }, { once: true })
+    const openMail = () => {
+      close()
+      const trigger = root?.querySelector<HTMLButtonElement>('[data-inbox=mail]')
+      if (trigger) { external = true; mail(trigger) }
+    }
+    if (action === 'connections') {
+      bindConnections(app, box, snapshot, decision => Boolean(current(box) && !writing && data === decision),
+        next => show(next, true), update => void write(update), close, openMail)
+      return
+    }
     let events: ReturnType<typeof calendar> = []
     let fileVersion = 0
     let remembered = snapshot.memory
@@ -203,14 +214,6 @@ export function personalAgenda(app: Workspace, badge: () => void, mail: (button:
       if (!current(box) || !e.isTrusted || e.detail > 1 || writing || data !== snapshot || !(e.target instanceof Element)) return
       const key = e.target.closest<HTMLButtonElement>('button[data-agenda]')?.dataset.agenda
       if (key === 'cancel') close()
-      else if (action === 'connections' && (key === 'disconnect' || key === 'erase-source')) {
-        const id = e.target.closest<HTMLElement>('[data-source]')?.dataset.source
-        const link = snapshot.connections?.find(item => item.id === id)
-        if (!link || (key === 'disconnect' && !link.enabled)) return
-        decision = { action: key, id: link.id }
-        box.innerHTML = view.confirmSource(link, key === 'erase-source')
-        required('[data-agenda=cancel]', box).focus()
-      } else if (action === 'connections' && key === 'confirm-source' && decision) void write(decision)
       else if (key === 'save' && action === 'settings') {
         const semantic = required<HTMLInputElement>('[name=semantic]', box).checked
         const mail = required<HTMLInputElement>('[name=mail]', box).checked
@@ -218,11 +221,8 @@ export function personalAgenda(app: Workspace, badge: () => void, mail: (button:
         const memory = snapshot.memory !== undefined && required<HTMLInputElement>('[name=memory]', box).checked
         if (memory && (!semantic || !snapshot.memory && !eligible())) return
         void write({ action: 'settings', semantic, mail, zone, ...(snapshot.memory === undefined ? {} : { memory }) })
-      } else if (key === 'link') {
-        close()
-        const trigger = root?.querySelector<HTMLButtonElement>('[data-inbox=mail]')
-        if (trigger) { external = true; mail(trigger) }
-      } else if (key === 'remove' && action === 'calendar') {
+      } else if (key === 'link') openMail()
+      else if (key === 'remove' && action === 'calendar') {
         ++fileVersion
         events = []
         box.innerHTML = view.confirmErase(tr('Calendar') + ' · ' + snapshot.calendar)

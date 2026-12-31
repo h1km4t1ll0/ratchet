@@ -1068,5 +1068,15 @@
   "Connect a calendar, Drive folder or GitHub repository from the terminal.": "टर्मिनल से कैलेंडर, Drive फ़ोल्डर या GitHub रिपॉज़िटरी जोड़ें।",
   "Delete this connection and its synced items from Ratchet?": "इस कनेक्शन और सिंक किए गए आइटम को Ratchet से मिटाएँ?",
   "Stop syncing and keep existing items?": "सिंक रोकें और मौजूदा आइटम रखें?",
-  "Local credentials stay on the computer running sync.": "लॉगिन की जानकारी सिंक चलाने वाले कंप्यूटर पर रहेगी।"
+  "Local credentials stay on the computer running sync.": "लॉगिन की जानकारी सिंक चलाने वाले कंप्यूटर पर रहेगी।",
+  "Events from one calendar you own": "आपके किसी एक कैलेंडर के इवेंट",
+  "File names and dates in one folder": "एक फ़ोल्डर की फ़ाइलों के नाम और तारीखें",
+  "Open issues in one public repository": "एक सार्वजनिक रिपॉज़िटरी में खुले मुद्दे",
+  "Use an existing token or a private repository": "मौजूदा टोकन या निजी रिपॉज़िटरी का उपयोग करें",
+  "Choose a source to sync": "सिंक करने के लिए स्रोत चुनें",
+  "All six source slots are in use.": "सभी छह स्रोत जुड़े हुए हैं।",
+  "Run this command on the computer hosting Ratchet.": "यह कमांड उस कंप्यूटर पर चलाएँ जहाँ Ratchet चल रहा है।",
+  "Enter your OAuth app details in the terminal. Review access in the browser.": "टर्मिनल में अपने OAuth ऐप की जानकारी दर्ज करें। ब्राउज़र में अनुमतियाँ जाँचें।",
+  "Approve the source and start sync. Then check for the first update here.": "स्रोत को मंज़ूरी दें और सिंक शुरू करें। फिर यहाँ पहला अपडेट जाँचें।",
+  "No new connection yet.": "अभी कोई नया कनेक्शन नहीं है।"
 }

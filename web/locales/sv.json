@@ -1068,5 +1068,15 @@
   "Connect a calendar, Drive folder or GitHub repository from the terminal.": "Anslut en kalender, en Drive-mapp eller ett GitHub-arkiv från terminalen.",
   "Delete this connection and its synced items from Ratchet?": "Radera anslutningen och synkroniserade objekt från Ratchet?",
   "Stop syncing and keep existing items?": "Stoppa synkroniseringen och behålla befintliga objekt?",
-  "Local credentials stay on the computer running sync.": "Inloggningsuppgifterna finns kvar på datorn som kör synkroniseringen."
+  "Local credentials stay on the computer running sync.": "Inloggningsuppgifterna finns kvar på datorn som kör synkroniseringen.",
+  "Events from one calendar you own": "Händelser i en kalender som du äger",
+  "File names and dates in one folder": "Filnamn och datum i en mapp",
+  "Open issues in one public repository": "Öppna ärenden i ett offentligt kodarkiv",
+  "Use an existing token or a private repository": "Använd en befintlig token eller ett privat kodarkiv",
+  "Choose a source to sync": "Välj en källa att synkronisera",
+  "All six source slots are in use.": "Alla sex platser för källor används.",
+  "Run this command on the computer hosting Ratchet.": "Kör kommandot på datorn där Ratchet körs.",
+  "Enter your OAuth app details in the terminal. Review access in the browser.": "Ange uppgifterna för din OAuth-app i terminalen. Granska behörigheterna i webbläsaren.",
+  "Approve the source and start sync. Then check for the first update here.": "Godkänn källan och starta synkroniseringen. Kontrollera sedan den första uppdateringen här.",
+  "No new connection yet.": "Ingen ny anslutning ännu."
 }

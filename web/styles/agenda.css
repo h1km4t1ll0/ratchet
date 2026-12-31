@@ -74,7 +74,53 @@
   border-radius: 14px;
   background: #191b1e;
 }
-.agenda-connection p { font-size: 13px; margin: 4px 0 }
+.sync-head, .sync-title, .sync-pick button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  text-align: start;
+  white-space: normal;
+}
+.sync-head { justify-content: space-between }
+.sync-tools { margin-bottom: 12px; flex-wrap: wrap }
+.sync-title { margin-bottom: 18px }
+.sync-head .sync-title { margin-bottom: 0 }
+.sync-symbol {
+  width: 38px;
+  height: 38px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: #cec1ff;
+  background: #312e40;
+  border-radius: 12px;
+}
+.sync-symbol[data-kind=calendar] { background: #253349; color: #98c7ff }
+.sync-symbol[data-kind=drive] { background: #223832; color: #83dbc0 }
+.sync-symbol[data-kind=github] { background: #433226; color: #ffba8d }
+.sync-pick button {
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: #191b1e;
+}
+.sync-pick button:is(:hover,:focus-visible) { background: #272a2e; border-color: #646971 }
+.sync-pick button > svg { margin-inline-start: auto; color: var(--dim); flex: none }
+.sync-title > div, .sync-pick button > span { min-width: 0; overflow-wrap: anywhere }
+.sync-title strong, .sync-pick strong { font-size: 15px; color: var(--ink) }
+.sync-title small, .sync-pick small { display: block; color: #b6bbc3; font-weight: 400; font-size: 13px; line-height: 1.4; margin-top: 3px }
+.sync-name { display: grid; gap: 8px }
+.agenda-pane [role=status]:not(:empty) { font-size: 14px; color: var(--warm); margin: 12px 0 }
+.agenda-connection.sync-new { border-color: #67bba0 }
+@media (prefers-reduced-motion: no-preference) {
+  .sync-pick button { transition: background-color .16s, border-color .16s }
+  .sync-pick button > svg { transition: transform .16s }
+  .sync-pick button:hover > svg { transform: translateX(3px) }
+}
+.agenda-connection p { font-size: 13px; margin: 12px 0 4px }
 .agenda-pane strong small { font-size: 12px; color: var(--dim); font-weight: normal }
 .agenda-connection .agenda-buttons { margin-top: 10px; justify-content: flex-start }
 .agenda-connection .agenda-buttons button { padding: 8px; font-size: 13px; max-width: 100%; white-space: normal }

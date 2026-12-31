@@ -1068,5 +1068,15 @@
   "Connect a calendar, Drive folder or GitHub repository from the terminal.": "Kalendář, složku na Disku nebo repozitář GitHub připojíte z terminálu.",
   "Delete this connection and its synced items from Ratchet?": "Odstranit z Ratchet toto připojení a synchronizované položky?",
   "Stop syncing and keep existing items?": "Zastavit synchronizaci a ponechat stávající položky?",
-  "Local credentials stay on the computer running sync.": "Přihlašovací údaje zůstanou v počítači, kde běží synchronizace."
+  "Local credentials stay on the computer running sync.": "Přihlašovací údaje zůstanou v počítači, kde běží synchronizace.",
+  "Events from one calendar you own": "Události z jednoho vašeho kalendáře",
+  "File names and dates in one folder": "Názvy a data souborů v jedné složce",
+  "Open issues in one public repository": "Otevřené úlohy v jednom veřejném repozitáři",
+  "Use an existing token or a private repository": "Použít stávající token nebo soukromý repozitář",
+  "Choose a source to sync": "Vyberte zdroj pro synchronizaci",
+  "All six source slots are in use.": "Všech šest míst pro zdroje je obsazeno.",
+  "Run this command on the computer hosting Ratchet.": "Spusťte tento příkaz na počítači, kde běží Ratchet.",
+  "Enter your OAuth app details in the terminal. Review access in the browser.": "V terminálu zadejte údaje aplikace OAuth. V prohlížeči zkontrolujte oprávnění.",
+  "Approve the source and start sync. Then check for the first update here.": "Schvalte zdroj a spusťte synchronizaci. Pak zde zkontrolujte první aktualizaci.",
+  "No new connection yet.": "Nové připojení zatím není k dispozici."
 }

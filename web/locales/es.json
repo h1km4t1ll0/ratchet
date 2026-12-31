@@ -1068,5 +1068,15 @@
   "Connect a calendar, Drive folder or GitHub repository from the terminal.": "Conecta un calendario, una carpeta de Drive o un repositorio de GitHub desde el terminal.",
   "Delete this connection and its synced items from Ratchet?": "¿Eliminar de Ratchet esta conexión y sus elementos sincronizados?",
   "Stop syncing and keep existing items?": "¿Detener la sincronización y conservar los elementos actuales?",
-  "Local credentials stay on the computer running sync.": "Las credenciales locales se quedan en el equipo que ejecuta la sincronización."
+  "Local credentials stay on the computer running sync.": "Las credenciales locales se quedan en el equipo que ejecuta la sincronización.",
+  "Events from one calendar you own": "Eventos de un calendario de tu propiedad",
+  "File names and dates in one folder": "Nombres y fechas de archivos de una carpeta",
+  "Open issues in one public repository": "Incidencias abiertas en un repositorio público",
+  "Use an existing token or a private repository": "Usar un token existente o un repositorio privado",
+  "Choose a source to sync": "Elige una fuente para sincronizar",
+  "All six source slots are in use.": "Ya hay seis fuentes conectadas.",
+  "Run this command on the computer hosting Ratchet.": "Ejecuta este comando en el equipo donde se ejecuta Ratchet.",
+  "Enter your OAuth app details in the terminal. Review access in the browser.": "Introduce los datos de tu aplicación OAuth en la terminal. Revisa los permisos en el navegador.",
+  "Approve the source and start sync. Then check for the first update here.": "Aprueba la fuente e inicia la sincronización. Luego comprueba aquí la primera actualización.",
+  "No new connection yet.": "Aún no hay una conexión nueva."
 }
