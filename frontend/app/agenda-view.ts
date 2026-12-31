@@ -7,6 +7,14 @@ import { modeTitle, modeDetail } from './scout.js'
 const uuid = (id: string) => typeof id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)
 const count = (n: number) => Number.isSafeInteger(n) && n >= 0
 const time = (n: number) => count(n) && n <= 8640000000000000
+const fromProvider = (row: AgendaEntry) => row.kind === 'calendar' &&
+  ['Google Calendar', 'Google Drive', 'GitHub'].includes(row.detail)
+
+function withinLimits(rows: AgendaEntry[]) {
+  const mirrored = rows.filter(fromProvider).length
+  return mirrored <= 6 * 100 && rows.length - mirrored <= 210
+}
+
 export function valid(data: Agenda) {
   return data && (data.paired === undefined || typeof data.paired === 'boolean') && uuid(data.revision) && typeof data.semantic === 'boolean' && typeof data.mail === 'boolean' &&
     (data.memory === undefined || data.memory === false || data.memory === true && data.semantic) &&
@@ -16,7 +24,8 @@ export function valid(data: Agenda) {
         ['calendar', 'drive', 'github'].includes(link.service) && typeof link.enabled === 'boolean' &&
         (link.checked === null || time(link.checked)) && count(link.count) && link.count <= 100) &&
       new Set(data.connections.map(link => link.id)).size === data.connections.length) &&
-    Array.isArray(data.entries) && data.entries.length <= 210 && data.entries.every(row =>
+    // Up to six explicit sync grants with 100 items each, plus the private agenda.
+    Array.isArray(data.entries) && data.entries.length <= 210 + 6 * 100 && data.entries.every(row =>
       row && uuid(row.id) && ['mail', 'calendar', 'prepare', 'remind'].includes(row.kind) &&
       ['queued', 'ready', 'done', 'failed', 'paused'].includes(row.status) && time(row.created) && time(row.due) &&
       (row.status !== 'paused' || row.kind === 'prepare' || row.kind === 'remind') &&
@@ -27,7 +36,7 @@ export function valid(data: Agenda) {
       typeof row.title === 'string' && typeof row.detail === 'string' && Array.isArray(row.sources) &&
       row.sources.length <= 4 && row.sources.every(src => src && typeof src.chat === 'string' &&
         /^[a-zA-Z0-9_-]{1,64}$/.test(src.chat) && typeof src.text === 'string')) &&
-    new Set(data.entries.map(row => row.id)).size === data.entries.length
+    withinLimits(data.entries) && new Set(data.entries.map(row => row.id)).size === data.entries.length
 }
 
 export const title = () => tr('Hex’s plan')
@@ -109,10 +118,12 @@ export function control(row: AgendaEntry) {
 }
 
 function entry(row: AgendaEntry, expanded: boolean) {
-  const kind = row.kind === 'remind' ? tr('Reminder') : row.kind === 'calendar' ? tr('Calendar') :
+  const mirrored = fromProvider(row)
+  const kind = mirrored ? row.detail : row.kind === 'remind' ? tr('Reminder') : row.kind === 'calendar' ? tr('Calendar') :
     row.kind === 'mail' ? tr('Mail') : tr('Preparation')
-  const detail = row.kind === 'calendar' && row.detail === 'Calendar' ? '' : row.detail
-  const glyph = row.kind === 'calendar' ? 'calendar' : row.kind === 'mail' ? 'mail' : row.kind === 'prepare' ? 'bolt' : 'clock'
+  const detail = mirrored || row.kind === 'calendar' && row.detail === 'Calendar' ? '' : row.detail
+  const glyph = mirrored && row.detail !== 'Google Calendar' ? 'link' : row.kind === 'calendar' ? 'calendar' :
+    row.kind === 'mail' ? 'mail' : row.kind === 'prepare' ? 'bolt' : 'clock'
   const state = row.status === 'paused' ? tr('Paused') : row.status === 'failed' ? tr('Preparation failed after 3 attempts') :
     row.status === 'ready' ? tr('Ready') : row.status === 'queued' ? tr('Queued') : tr('Done')
   const steps = row.steps || []

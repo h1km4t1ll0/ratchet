@@ -3,8 +3,28 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { calendar } from '../web/app/calendar.js'
+import { valid, feed } from '../web/app/agenda-view.js'
 
 const now = Date.parse('2026-03-01T12:00:00Z')
+test('renders connected items with their provider while keeping the manual calendar limit separate', () => {
+  const row = (n, detail) => ({
+    id: '00000000-0000-4000-8000-' + String(n).padStart(12, '0'), kind: 'calendar', status: 'ready',
+    detail, due: now, created: now, title: '<private>', sources: [],
+  })
+  const manual = Array.from({ length: 100 }, (_, i) => row(i, 'Calendar'))
+  const names = ['Google Calendar', 'Google Drive', 'GitHub']
+  const synced = Array.from({ length: 600 }, (_, i) => row(i + 100, names[i % names.length]))
+  const data = { semantic: false, mail: false, linked: 0, zone: 'UTC', calendar: 100,
+    revision: row(999, '').id, entries: [...synced, ...manual] }
+  assert.ok(valid(data))
+  const html = feed(data, false, new Set())
+  for (const name of names) assert.ok(html.includes('<b>' + name + '</b>'))
+  assert.ok(html.includes('&lt;private&gt;') && !html.includes('<private>'))
+  assert.equal(valid({ ...data, calendar: 101 }), false)
+  assert.equal(valid({ ...data, entries: [...data.entries, row(700, 'GitHub')] }), false)
+  assert.equal(valid({ ...data, entries: [...data.entries, synced[0]] }), false)
+})
+
 const file = (...lines) => ['BEGIN:VCALENDAR', 'VERSION:2.0', ...lines, 'END:VCALENDAR'].join('\r\n')
 const event = (id, ...lines) => ['BEGIN:VEVENT', 'UID:' + id, ...lines, 'END:VEVENT'].join('\r\n')
 const item = (id, start, ...lines) => event(id, 'SUMMARY:Meeting', 'DTSTART:' + start, ...lines)
