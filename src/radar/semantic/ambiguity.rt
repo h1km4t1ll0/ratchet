@@ -1,13 +1,28 @@
 // Inputs are already tokenized by interest::normalize. These checks only
 // withhold personalization. They do not decide whether a result is eligible.
-pub fn excluded(previous: &str) -> bool {
-    matches!(previous, "not" | "no" | "without" | "except" | "excluding" | "neither" | "nor" |
-        "не" | "ни" | "без" | "кроме" | "исключая" | "вместо")
+pub fn excluded(word: &str) -> bool {
+    matches!(word, "not" | "no" | "without" | "except" | "excluding" | "neither" | "nor" |
+        "never" | "cannot" | "не" | "ни" | "без" | "кроме" | "исключая" | "вместо" |
+        "нет" | "никогда" | "никаких" | "никакой" | "никакого" | "никакие" | "никак")
+}
+
+// Normalization splits both apostrophes in "isn't" and "isn’t". Match
+// the pair so "won" and "can" remain affirmative in ordinary headlines.
+fn negates(previous: &str, word: &str) -> bool {
+    excluded(word) || (word == "t" && matches!(previous, "isn" | "aren" | "wasn" | "weren" |
+        "don" | "doesn" | "didn" | "can" | "couldn" | "won" | "wouldn" | "shouldn" |
+        "hasn" | "haven" | "hadn" | "mustn" | "needn" | "ain"))
+}
+
+fn bridge(word: &str) -> bool {
+    matches!(word, "about" | "a" | "an" | "the" | "using" | "use" | "of" |
+        "про" | "о" | "об" | "для")
 }
 
 // A language switch between words is fine. Do not equate lookalikes
 // inside one identifier, or learn a shared feature from the substitution.
 fn disguised(word: &str) -> bool {
+    if word.is_ascii() { return false; }
     let mut latin = false;
     let mut cyrillic = false;
     for c in word.chars() {
@@ -26,12 +41,14 @@ fn disguised(word: &str) -> bool {
 fn affirmed<'a>(text: &'a str, other: &str) -> Option<Vec<&'a str>> {
     let mut positive = Vec::new();
     let mut negative = false;
+    let mut previous = "";
     for word in text.split_whitespace() {
         if disguised(word) { return None; }
-        if excluded(word) { negative = true; continue; }
+        let cue = negates(previous, word);
+        previous = word;
+        if cue { negative = true; continue; }
         if negative {
-            if matches!(word, "about" | "a" | "an" | "the" | "using" | "use" | "of" |
-                "про" | "о" | "об" | "для") { continue; }
+            if bridge(word) { continue; }
             if word.chars().count() > 1 && other.split_whitespace().any(|q| q == word) {
                 return None;
             }
@@ -47,57 +64,93 @@ fn alternate(anchor: &str, word: &str) -> bool {
             "ржавчина" | "ржавчины" | "ржавчину" | "коррозия" | "коррозии" | "окисление"),
         "python" => matches!(word, "snake" | "snakes" | "reptile" | "reptiles" | "terrarium" |
             "captivity" | "venom" | "constrictor" | "змея" | "змеи" | "змею" | "змей" | "рептилии" |
-            "рептилий" | "террариум" | "террариуме" | "удав"),
+            "рептилий" | "рептилия" | "змеями" | "террариум" | "террариуме" | "удав"),
         "java" => matches!(word, "coffee" | "espresso" | "arabica" | "кофе" | "кофейные" | "эспрессо"),
         "rattle" => matches!(word, "baby" | "infant" | "toy" | "teething" | "rattlesnake" | "погремушка" |
             "погремушки" | "младенца" | "новорожденных"),
-        "docker" | "container" | "containers" | "контейнеры" => matches!(word,
-            "freight" | "seaport" | "cargoes" | "shipyard" | "грузовые" | "грузовых" |
+        "docker" | "container" | "containers" | "контейнеры" | "контейнеров" => matches!(word,
+            "freight" | "seaport" | "cargoes" | "shipyard" | "грузовые" | "грузовых" | "грузовой" |
             "грузоперевозки" | "перевозка" | "грузов" | "контейнеровоз"),
         _ => false,
     }
 }
 
-// Weak clues can describe software too. Require supporting context,
-// e.g. "bare metal" by itself is no evidence for rust on steel.
+fn technical_phrase(previous: &str, word: &str) -> bool {
+    matches!((previous, word), ("snake", "game" | "case") |
+        ("toy", "compiler" | "compilers" | "language" | "parser"))
+}
+
+// Two independent clues are necessary. A shipping date or an isolated
+// "container" would also be common in a software release announcement.
+fn shipping(words: &[&str]) -> bool {
+    let mut container = false;
+    let mut maritime = false;
+    let mut cargo = false;
+    for &word in words {
+        match word {
+            "container" | "containers" | "контейнеры" | "контейнеров" => container = true,
+            "shipping" | "морские" | "морских" => maritime = true,
+            "cargo" | "ships" | "ship" | "vessels" | "суда" => cargo = true,
+            _ => {}
+        }
+    }
+    (container && maritime) || (cargo && (container || maritime))
+}
+
+// An explicit alternate sense outweighs a generic word like "code" or
+// "development". A local phrase can resolve the sense ("Snake game").
+// Only use technical evidence to disambiguate weaker combinations.
 fn ambiguous(anchor: &str, title: &[&str]) -> bool {
-    if title.iter().any(|&w| alternate(anchor, w)) { return true; }
-    match anchor {
+    if !matches!(anchor, "rust" | "python" | "java" | "rattle" | "docker" |
+        "container" | "containers" | "контейнеры" | "контейнеров") { return false; }
+    for (i, &word) in title.iter().enumerate() {
+        if !alternate(anchor, word) { continue; }
+        if i + 1 < title.len() && technical_phrase(word, title[i + 1]) { continue; }
+        return true;
+    }
+    let weak = match anchor {
         "rust" => title.iter().any(|&w| matches!(w,
             "game" | "gaming" | "gameplay" | "игра" | "игры" | "игре" | "геймплей")) ||
             (title.iter().any(|&w| matches!(w, "metal" | "steel" | "iron" |
                 "металл" | "металла" | "металле" | "железа" | "стали")) &&
              title.iter().any(|&w| matches!(w, "removal" | "removing" | "remove" |
                 "paint" | "coating" | "удаление" | "удалить" | "очистить" | "краска"))),
-        "docker" => title.iter().any(|&w| matches!(w, "shipping" | "морские" | "морских" | "container" | "containers")) &&
-            title.iter().any(|&w| matches!(w, "cargo" | "ships" |
-                "ship" | "vessels" | "суда")),
+        "docker" | "container" | "containers" | "контейнеры" | "контейнеров" => shipping(title),
         _ => false,
-    }
+    };
+    weak && !software(title)
 }
 
 fn software(words: &[&str]) -> bool {
-    if words.contains(&"game") && words.contains(&"engine") { return true; }
-    if words.contains(&"snake") && words.contains(&"game") { return true; }
-    words.iter().any(|&word| matches!(word, "programming" | "compiler" | "compilers" | "llvm" | "rustc" | "cpython" |
-        "coding" | "code" | "development" | "gamedev" | "kubernetes" | "программирование" |
-        "разработка" | "код" | "кода" | "компилятор" | "программируем"))
+    if (words.contains(&"game") && words.contains(&"engine")) ||
+        (words.contains(&"docker") && words.contains(&"compose")) { return true; }
+    let mut previous = "";
+    for &word in words {
+        if technical_phrase(previous, word) || matches!(word, "programming" | "compiler" |
+            "compilers" | "llvm" | "rustc" | "cpython" | "coding" | "code" | "development" |
+            "gamedev" | "kubernetes" | "linux" | "devops" | "nginx" |
+            "программирование" | "разработка" | "код" | "кода" |
+            "компилятор" | "программируем") { return true; }
+        previous = word;
+    }
+    false
 }
 
 // A qualified watch may deliberately name a different sense. It should
 // not inherit the software domain just because the anchor is a language.
+fn qualified(topic: &[&str]) -> bool {
+    topic.iter().any(|a| ambiguous(a, topic)) && !software(topic)
+}
+
 pub fn alternate_topic(query: &str) -> bool {
     let Some(topic) = affirmed(query, "") else { return false; };
-    !software(&topic) && topic.iter().any(|a| ambiguous(a, &topic))
+    qualified(&topic)
 }
 
 pub fn conflict(query: &str, title: &str) -> bool {
     let Some(topic) = affirmed(query, title) else { return true; };
     let Some(headline) = affirmed(title, query) else { return true; };
-    if !software(&topic) && topic.iter().any(|a| ambiguous(a, &topic)) {
-        return software(&headline);
-    }
-    if software(&headline) { return false; }
+    if qualified(&topic) { return software(&headline); }
     topic.iter().any(|anchor| ambiguous(anchor, &headline))
 }
 
@@ -106,14 +159,16 @@ pub fn conflict(query: &str, title: &str) -> bool {
 // A negated alternative sense can still clarify the requested topic.
 pub fn denied(query: &str, title: &str) -> bool {
     let mut negative = false;
+    let mut previous = "";
     for word in title.split_whitespace() {
-        if excluded(word) { negative = true; continue; }
-        if !negative { continue; }
-        if matches!(word, "about" | "a" | "an" | "the" | "using" | "use" | "of" |
-            "про" | "о" | "об" | "для") { continue; }
+        let cue = negates(previous, word);
+        previous = word;
+        if cue { negative = true; continue; }
+        if !negative || bridge(word) { continue; }
         if !matches!(word, "only" | "just" | "только" | "просто") &&
             !query.split_whitespace().any(|q| alternate(q, word)) { return true; }
         negative = false;
     }
-    false
+    // A trailing denial ("a guide? no") has no safe positive scope.
+    negative
 }
