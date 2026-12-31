@@ -96,7 +96,8 @@ def _worker_status(record, saved, result):
     if report["worker"] == "blocked" or saved["result"] == "suspended":
         if "binding" in record:
             first = 'Run ./ratchet personal sync stop "$store" first. ' if record["running"] else ""
-            report["recovery"] = first + 'Use ./ratchet personal sync reconnect "$store" before reapproving sync.'
+            report["recovery"] = (first + 'If access expired, run ./ratchet personal sync reconnect "$store". '
+                                  'Review ./ratchet personal sync enable "$store" separately to resume.')
         else:
             report["recovery"] = 'Verify credentials, then review ./ratchet personal sync enable "$store".'
     return report
@@ -172,11 +173,12 @@ def revoke(store, action):
 def main(argv):
     parser = _Parser(prog="./ratchet personal sync", allow_abbrev=False,
                      description="Manage one private, read-only account source.")
-    parser.add_argument("action", choices=("connect", "setup", "enable", "once", "run", "status",
+    parser.add_argument("action", choices=("connect", "reconnect", "setup", "enable", "once", "run", "status",
                                            "stop", "remove", "forget", "launchd"))
     parser.add_argument("directory", nargs="?", metavar="SOURCE_OR_DIRECTORY",
                         help="connect [calendar|drive|github] opens browser sign-in. "
-                             "Omit for manual setup. Otherwise use the absolute private source directory.")
+                             "reconnect refreshes a stopped browser connection without enabling sync. "
+                             "Use setup alone or give the absolute private directory for other actions.")
     args = parser.parse_args(argv)
     if args.action == "connect":
         if args.directory not in (None, "calendar", "drive", "github"):
@@ -191,6 +193,9 @@ def main(argv):
             from .sync_setup import setup
             return setup()
         with Store(args.directory) as store:
+            if args.action == "reconnect":
+                from .sync_reconnect import reconnect
+                return reconnect(store)
             if args.action == "forget":
                 from .connect_store import forget
                 return forget(store)

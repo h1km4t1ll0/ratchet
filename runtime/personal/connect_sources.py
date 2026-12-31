@@ -111,27 +111,34 @@ def choices(service: str, api: Remote, *, expected_owner=None) -> list[Source]:
     return result
 
 
-def verify(api: Remote, choice: Source, *, expected_owner=None) -> str:
-    """Re-fetch the reviewed name, identity and access, without reading any contents."""
-    if not isinstance(choice, Source):
-        raise Problem("Invalid collection choice.")
-    identifier = choice.identifier
-    if choice.service == "calendar":
+def current(service: str, api: Remote, identifier: str, *, expected_owner=None) -> Source:
+    """Read only one known collection, even when it is outside the first list page."""
+    if service == "calendar":
         path = _CALENDARS + "/" + quote(_calendar_id(identifier), safe="")
-        current = _calendar(_object(api.get(path, fields=_CALENDAR_FIELDS)))
-    elif choice.service == "drive":
+        item = _calendar(_object(api.get(path, fields=_CALENDAR_FIELDS)))
+    elif service == "drive":
         path = _FILES + "/" + sync_drive._identifier(identifier)
-        current = _folder(_object(api.get(path, supportsAllDrives="true", fields=_FOLDER_FIELDS)))
-    elif choice.service == "github":
-        sync_github._validate_name(choice.label)
-        owner, name = choice.label.split("/")
+        item = _folder(_object(api.get(path, supportsAllDrives="true", fields=_FOLDER_FIELDS)))
+    elif service == "github":
+        sync_github._validate_name(identifier)
+        owner, name = identifier.split("/")
         data = _object(api.query(_REPOSITORY, {"owner": owner, "name": name}))
         viewer = _subject(_object(data.get("viewer")).get("id"))
         if expected_owner is not None and viewer != expected_owner:
             raise Problem("GitHub account changed during sign-in.")
-        current = _repository(_object(data.get("repository")), viewer)
+        item = _repository(_object(data.get("repository")), viewer)
     else:
         raise Problem("Unknown source.")
-    if current != choice:
+    if item is None:
+        raise Problem("The original collection is no longer available.")
+    return item
+
+
+def verify(api: Remote, choice: Source, *, expected_owner=None) -> str:
+    """Re-fetch the reviewed name, identity and access, without reading any contents."""
+    if not isinstance(choice, Source):
+        raise Problem("Invalid collection choice.")
+    identifier = choice.label if choice.service == "github" else choice.identifier
+    if current(choice.service, api, identifier, expected_owner=expected_owner) != choice:
         raise Problem("The collection or access changed. Review the selection again.")
-    return identifier
+    return choice.identifier

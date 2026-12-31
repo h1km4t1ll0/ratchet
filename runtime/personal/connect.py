@@ -54,7 +54,7 @@ def _destination(service):
     return path, dict(service=service, tenant=tenant, username=username, port=port, interval=interval)
 
 
-def _select(service):
+def _select(service, *, existing=None):
     provider = "github" if service == "github" else "google"
     kind = "GitHub OAuth App" if provider == "github" else "Google Desktop OAuth"
     client_id = _secret(f"{kind} client ID: ")
@@ -67,7 +67,17 @@ def _select(service):
             credentials, api, subject = github(client_id, client_secret, receive)
         else:
             credentials, api, subject = google(service, client_id, client_secret, receive)
-        options = connect_sources.choices(service, api, expected_owner=subject)
+        if existing is None:
+            options = connect_sources.choices(service, api, expected_owner=subject)
+        else:
+            identifier, bound = existing
+            if digest(service, subject) != bound["account"]:
+                raise Problem("Sign in with the original provider account.")
+            original = connect_sources.current(service, api, identifier, expected_owner=subject)
+            name = original.label if service == "github" else original.identifier
+            if name != identifier or digest(service, subject, original.identifier) != bound["source"]:
+                raise Problem("The original collection changed. Review access before continuing.")
+            options = [original]
         if not options:
             raise Problem("No eligible sources on the first page. Check your account or use manual sync setup.")
         labels = [s.label if service == "github" or s.label == s.identifier else f"{s.label} · {s.identifier}" for s in options]
