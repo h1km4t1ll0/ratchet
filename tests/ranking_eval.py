@@ -50,7 +50,7 @@ pub fn lexical(job: &Value, web: &[Value], profile: &Profile, now: u64) -> Vec<u
         assert_eq!(item.date, now);
         assert!(interest::matches(query, &item.title));
         let words = terms(&item.title, query);
-        let pref = preference(&profile.samples, query, &item.site, &words);
+        let pref = preference(&profile.samples, query, &item.site, &words, &[]);
         let quality = item.base + 8;
         assert_eq!(pref.recent, 0);
         let support = quality + pref.up;

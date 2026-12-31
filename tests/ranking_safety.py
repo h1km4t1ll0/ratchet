@@ -125,6 +125,8 @@ def caution(program, request, vote, evaluate):
     batch.extend([
         request("ceramics", ["slates", "online casino"],
                 [vote(topic, "online workshop", 1) for topic in ("rust", "python")]),
+        request("ceramics", ["slates", "online workshop"],
+                [vote(topic, "online tournament", 1) for topic in ("rust", "python")]),
         request("ceramics", ["slates", "guide"],
                 [vote("rust", "corrosion guide", 1), vote("python", "snake guide", 1)]),
         request("ceramics", ["slates", "woodcuts"],
@@ -155,6 +157,8 @@ def caution(program, request, vote, evaluate):
         request("rust", ["tutorial"], [vote("rust", "guide", 1), vote("rust", "handbook", -1)]),
         request("rust", ["woodcuts"], disputed), request("rust", ["sketches"], disputed),
     ])
+    sensitive, = results([request("rust", ["password"], disputed)])
+    assert "password" not in sensitive["reason"].lower(), sensitive
     assert fresh == expired and fresh["ranking"]["explore"] > 0
     assert contested["ranking"]["explore"] == familiar["ranking"]["explore"] == 0
     assert novel["ranking"]["explore"] > 0

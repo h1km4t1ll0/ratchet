@@ -156,7 +156,7 @@ struct Preference {
     up: u64, down: u64, recent: u64, unseen: bool, reason: String, safe_up: u64,
 }
 
-fn preference(profile: &[Sample], query: &str, site: &str, words: &[String]) -> Preference {
+fn preference(profile: &[Sample], query: &str, site: &str, words: &[String], components: &[String]) -> Preference {
     let mut topic = Votes { up: 0, down: 0 };
     let mut host = Votes { up: 0, down: 0 };
     let mut recent = 0;
@@ -190,7 +190,7 @@ fn preference(profile: &[Sample], query: &str, site: &str, words: &[String]) -> 
             }
         }
         let (yes, no) = term.estimate(72);
-        verified = verified.max(safe.estimate(72).0);
+        if !components.contains(word) { verified = verified.max(safe.estimate(72).0); }
         if yes > up { up = yes; liked = word.clone(); }
         if no > down { down = no; disliked = word.clone(); }
     }
@@ -368,7 +368,9 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
             let novel = !blocked.iter().any(|v| matches!(v, Value::Text(s) if s.as_str() == item.url.as_str()))
                 && (cars || !profile.rated.contains(&title));
             let words = terms(&item.title, query);
-            let pref = preference(&profile.samples, query, &item.site, &words);
+            let components = if cars || profile.samples.is_empty() { Vec::new() }
+                else { semantic::components(&item.title) };
+            let pref = preference(&profile.samples, query, &item.site, &words, &components);
             if !gate::radar::interest_value(learned, pref.down.saturating_sub(pref.up)) { continue; }
             let quality = item.base + if headline { 8 } else { 0 };
             let support = quality + pref.up;
@@ -419,9 +421,9 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
                 feedback.push_str(if mode == "boost" { " · Your title rule raised this result" }
                     else { " · Your title rule lowered this result" });
             } else if impact.explore > 0 {
-                if let Some(word) = words.first() {
+                if let Some(word) = words.first().filter(|w| !interest::excluded(w) && !components.contains(w)) {
                     feedback.push_str(&format!(" · New angle on this topic with “{word}”"));
-                }
+                } else { feedback.push_str(" · New angle on this topic"); }
             }
             if penalty > 0 { feedback.push_str(" · Similar results went unanswered"); }
             feedback.push_str(&impact.explanation());
