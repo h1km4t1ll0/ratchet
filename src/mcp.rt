@@ -1,4 +1,6 @@
 // One discovery or one reviewed invocation. A tool call never gets replayed.
+mod descriptor;
+mod schema;
 mod transport;
 
 use crate::{Res, json};
@@ -9,6 +11,8 @@ const INVALID: &str = "Invalid MCP response.";
 const CATALOG: &str = "The MCP tool catalog is invalid or too large.";
 const UNKNOWN: &str = "MCP tool outcome is unknown. Check the bridge before retrying.";
 const VERSION: &str = "2025-11-25";
+pub const CHANGED: &str = "The MCP tool changed. Reload the catalog and review the call again.";
+const MISMATCH: &str = "MCP arguments do not match the listed tool. Reload the catalog and review the arguments.";
 
 fn envelope(body: &str, events: bool, id: u64) -> Res<Value> {
     let response = if events { event_response(body)? } else { json::parse(body)? };
@@ -86,25 +90,15 @@ pub fn valid_name(name: &str) -> bool {
         name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
-fn add_tool(tool: &Value, allowed: &[String], names: &mut Vec<String>,
-    supported: &mut Vec<String>, catalog: &mut String) -> Res<()> {
+fn add_tool(tool: &Value, allowed: &[String], names: &mut Vec<String>, catalog: &mut String) -> Res<()> {
     let name = tool.field("name")?;
     if !valid_name(name) || names.len() >= 128 || names.iter().any(|n| n.as_str() == name) {
         return Err(CATALOG.to_string());
     }
     let description = if tool.get("description").is_ok() { tool.field("description")? } else { "" };
     let schema = tool.get("inputSchema")?;
-    if description.len() > 4096 || schema.field("type")? != "object" {
+    if description.len() > 4096 || !schema::valid(schema) {
         return Err(CATALOG.to_string());
-    }
-    if let Ok(properties) = schema.get("properties") {
-        if !matches!(properties, Value::Object(_)) { return Err(CATALOG.to_string()); }
-    }
-    if let Ok(required) = schema.get("required") {
-        match required {
-            Value::Array(items) if items.iter().all(|v| matches!(v, Value::Text(_))) => {}
-            _ => return Err(CATALOG.to_string()),
-        }
     }
     names.push(name.to_string());
     if let Ok(execution) = tool.get("execution") {
@@ -119,12 +113,46 @@ fn add_tool(tool: &Value, allowed: &[String], names: &mut Vec<String>,
     }
     // Validate every entry, but only allowed tools consume the catalog byte budget.
     if !allowed.iter().any(|t| t.as_str() == name) { return Ok(()); }
-    if !supported.is_empty() { catalog.push(','); }
-    supported.push(name.to_string());
+    if catalog.len() > 1 { catalog.push(','); }
     catalog.push_str(&format!("{{\"name\":{},\"description\":{},\"inputSchema\":{}}}",
         q(name), q(description), json::encode(schema)));
     if catalog.len() >= 65536 { return Err(CATALOG.to_string()); }
     Ok(())
+}
+
+// Only select from a complete, validated and allowlisted catalog. A tool on
+// page one can still be invalidated by a duplicate on the last page.
+fn listed<'a>(catalog: &'a Value, name: &str) -> Option<&'a Value> {
+    if let Value::Array(tools) = catalog {
+        return tools.iter().find(|tool| tool.field("name").ok() == Some(name));
+    }
+    None
+}
+
+fn check_arguments(tool: &Value, arguments: &Value) -> Res<()> {
+    if !schema::accepts(tool.get("inputSchema")?, arguments) {
+        return Err(MISMATCH.to_string());
+    }
+    Ok(())
+}
+
+pub fn proposal<'a>(catalog: &'a Value, name: &str, arguments: &Value) -> Res<&'a Value> {
+    let tool = listed(catalog, name).ok_or(CHANGED)?;
+    check_arguments(tool, arguments)?;
+    Ok(tool)
+}
+
+fn call_params(catalog: &str, name: &str, arguments: &Value, expected: Option<&Value>) -> Res<String> {
+    let tools = json::parse(catalog).map_err(|_| CATALOG.to_string())?;
+    let missing = if expected.is_some() { CHANGED } else { "The MCP bridge does not list this tool." };
+    let current = listed(&tools, name).ok_or(missing)?;
+    if let Some(previous) = expected {
+        if !descriptor::same(previous, current) { return Err(CHANGED.to_string()); }
+    }
+    check_arguments(current, arguments)?;
+    let encoded = json::encode(arguments);
+    if encoded.len() > 16384 { return Err("MCP arguments exceed 16 KiB.".to_string()); }
+    Ok(format!("{{\"name\":{},\"arguments\":{encoded}}}", q(name)))
 }
 
 fn output(result: &Value) -> Res<String> {
@@ -160,10 +188,10 @@ fn output(result: &Value) -> Res<String> {
 }
 
 #[unconfined]
-fn exchange(endpoint: &mut Endpoint, allowed: &[String], name: &str, args: &str) -> Res<String> {
+fn exchange(endpoint: &mut Endpoint, allowed: &[String], name: &str,
+    args: Option<&Value>, expected: Option<&Value>) -> Res<String> {
     initialize(endpoint)?;
     let mut names = Vec::new();
-    let mut supported = Vec::new();
     let mut catalog = String::from("[");
     let mut cursors: Vec<String> = Vec::new();
     let mut params = String::from("{}");
@@ -172,7 +200,7 @@ fn exchange(endpoint: &mut Endpoint, allowed: &[String], name: &str, args: &str)
         let result = reply.get("result")?;
         match result.get("tools")? {
             Value::Array(tools) => {
-                for tool in tools { add_tool(tool, allowed, &mut names, &mut supported, &mut catalog)?; }
+                for tool in tools { add_tool(tool, allowed, &mut names, &mut catalog)?; }
             }
             _ => return Err(CATALOG.to_string()),
         }
@@ -185,14 +213,9 @@ fn exchange(endpoint: &mut Endpoint, allowed: &[String], name: &str, args: &str)
             params = format!("{{\"cursor\":{}}}", q(cursor));
             continue;
         }
-        if name.is_empty() {
-            catalog.push(']');
-            return Ok(catalog);
-        }
-        if !supported.iter().any(|n| n.as_str() == name) {
-            return Err("The MCP bridge does not list this tool.".to_string());
-        }
-        let call = format!("{{\"name\":{},\"arguments\":{args}}}", q(name));
+        catalog.push(']');
+        let Some(arguments) = args else { return Ok(catalog); };
+        let call = call_params(&catalog, name, arguments, expected)?;
         let answer = request(endpoint, id + 1, "tools/call", &call).map_err(|_| UNKNOWN.to_string())?;
         return output(answer.get("result")?);
     }
@@ -200,24 +223,25 @@ fn exchange(endpoint: &mut Endpoint, allowed: &[String], name: &str, args: &str)
 }
 
 #[unconfined]
-fn run(url: &str, token: &str, allowed: &[String], name: &str, args: &str) -> Res<String> {
+fn run(url: &str, token: &str, allowed: &[String], name: &str,
+    args: Option<&Value>, expected: Option<&Value>) -> Res<String> {
     let mut endpoint = transport::open(url, token)?;
-    let result = exchange(&mut endpoint, allowed, name, args);
+    let result = exchange(&mut endpoint, allowed, name, args, expected);
     endpoint.close();
     result
 }
 
 #[unconfined]
 pub fn list(url: &str, token: &str, allowed: &[String]) -> Res<String> {
-    run(url, token, allowed, "", "")
+    run(url, token, allowed, "", None, None)
 }
 
 #[unconfined]
-pub fn call(url: &str, token: &str, allowed: &[String], name: &str, args: &str) -> Res<String> {
+pub fn call(url: &str, token: &str, allowed: &[String], name: &str, args: &str,
+    expected: Option<&Value>) -> Res<String> {
     if !valid_name(name) || args.len() > 16384 { return Err("Invalid MCP call.".to_string()); }
     let value = json::parse(args).map_err(|_| "Invalid MCP arguments.".to_string())?;
     if !matches!(&value, Value::Object(_)) { return Err("MCP arguments must be an object.".to_string()); }
-    let encoded = json::encode(&value);
-    if encoded.len() > 16384 { return Err("MCP arguments exceed 16 KiB.".to_string()); }
-    run(url, token, allowed, name, &encoded)
+    if json::encode(&value).len() > 16384 { return Err("MCP arguments exceed 16 KiB.".to_string()); }
+    run(url, token, allowed, name, Some(&value), expected)
 }

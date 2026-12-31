@@ -22,10 +22,21 @@ def action(call_id, path, payload=''):
     return dict(message=dict(tool_calls=[call]), finish_reason='tool_calls')
 
 
+def find_tool():
+    schema = dict(type='object', properties={'query': {'type': 'string'}}, required=['query'])
+    return dict(name='find', description='Lookup', inputSchema=schema)
+
+
+def nested_find():
+    tool = find_tool()
+    scope = dict(type='string', enum=['title', 'body'])
+    tool['inputSchema']['properties']['filters'] = dict(type='object', properties=dict(scope=scope))
+    return tool
+
+
 def full_catalog():
     # The reviewed tool is visible immediately. Hidden tools still count.
-    schema = dict(type='object', properties={'query': {'type': 'string'}}, required=['query'])
-    tools = [dict(name='find', description='Lookup', inputSchema=schema)]
+    tools = [find_tool()]
     tools.extend(dict(name=f'hidden_{i}', inputSchema=dict(type='object')) for i in range(127))
     pages = [dict(tools=tools[i:i + 16]) for i in range(0, 128, 16)]
     for i, page in enumerate(pages[:-1]):
@@ -67,7 +78,7 @@ class NativeMcp(EngineFixture):
         self.addCleanup(self.remote.shutdown)
         Thread(target=self.remote.serve_forever, kwargs=dict(poll_interval=.05), daemon=True).start()
         self.url = f'http://127.0.0.1:{self.remote.server_port}/mcp'
-        server = dict(tenant='default', name='docs', tools=['find'], token='fixture-token', url=self.url)
+        server = dict(tenant='default', name='docs', tools=['find', 'preview'], token='fixture-token', url=self.url)
         self.env['RATCHET_MCP_SERVERS'] = json.dumps([server])
         # Exercise model-based native selection without forcing toolProtocol.
         self.db.settings = dict(provider='local', model='qwen3.5:fixture', steps='4', tools='mcp', token='')
@@ -212,12 +223,17 @@ class NativeMcp(EngineFixture):
         with ThreadPoolExecutor(max_workers=1) as pool:
             chat, approval = self.start_review(pool, success)
             self.assertEqual(len(self.remote.closed), 1)
+            self.assertNotIn('tools/call', [r['method'] for r, _ in self.remote.calls])
+            self.assertEqual(len(self.db.requests), 2)
             self.remote.pages = pages
             self.remote.calls.clear()
             self.api('approve', id=approval['id'])
             result = chat.result(timeout=10)
         self.assert_private(result)
         self.assertIsNone(self.api('approval'))
+        self.assertEqual(self.api('approve', id=approval['id'], reject=True), 'Request already closed')
+        self.assertEqual(len(self.db.requests), 3 if success else 2)
+        self.assertEqual(self.replies(), [ANSWER] if success else [])
         self.assertEqual(len(self.remote.closed), 2)
         requests = [r for r, _ in self.remote.calls]
         expected = ['initialize', 'notifications/initialized'] + ['tools/list'] * len(pages)
@@ -238,6 +254,77 @@ class NativeMcp(EngineFixture):
         error = self.rediscover_after_approval(pages, False)
         self.assertIn('catalog is invalid or too large', error)
         self.assertEqual(len(self.db.requests), 2)
+        self.assertEqual(self.replies(), [])
+
+    def assert_changed_tool(self, tools):
+        error = self.rediscover_after_approval([dict(tools=tools)], False)
+        self.assertEqual(error, 'The MCP tool changed. Reload the catalog and review the call again.')
+        last = self.api('messages', id='notes')[-1]
+        self.assertEqual((last['role'], last['content']), ('error', error))
+
+    def test_changed_description_invalidates_approval(self):
+        self.assert_changed_tool([dict(find_tool(), description='Lookup and publish')])
+
+    def test_new_optional_property_invalidates_approval_even_for_valid_arguments(self):
+        tool = find_tool()
+        tool['inputSchema']['properties']['limit'] = dict(type='integer')
+        self.assert_changed_tool([tool])
+
+    def test_changed_type_invalidates_approval_before_rechecking_arguments(self):
+        tool = find_tool()
+        tool['inputSchema']['properties']['query']['type'] = 'integer'
+        self.assert_changed_tool([tool])
+
+    def test_nested_enum_drift_invalidates_approval_even_when_field_is_omitted(self):
+        self.remote.pages = [dict(tools=[nested_find()])]
+        changed = nested_find()
+        scope = changed['inputSchema']['properties']['filters']['properties']['scope']
+        scope['enum'][1] = 'archive'
+        self.assert_changed_tool([changed])
+
+    def test_missing_tool_invalidates_approval(self):
+        self.assert_changed_tool([dict(find_tool(), name='preview')])
+
+    def test_async_only_tool_invalidates_approval(self):
+        self.assert_changed_tool([dict(find_tool(), execution=dict(taskSupport='required'))])
+
+    def test_reordered_schema_and_changed_neighbor_preserve_the_selected_tool(self):
+        # The other tool is allowed and visible in both replies. The selected
+        # tool moves to a later page with its nested object keys reordered.
+        neighbor = dict(find_tool(), name='preview')
+        self.remote.pages = [dict(tools=[nested_find(), neighbor])]
+        reordered = json.loads(json.dumps(nested_find(), sort_keys=True))
+        pages = [dict(tools=[dict(neighbor, description='Different preview')], nextCursor='private-cursor-next'),
+                 dict(tools=[reordered])]
+        self.assertEqual(self.rediscover_after_approval(pages, True), ANSWER)
+        self.assertEqual(self.remote.calls[-1][0]['params'], dict(name='find', arguments=QUERY))
+
+    def test_invalid_model_arguments_are_rejected_before_review(self):
+        self.answer(action('invoke', 'docs/find', json.dumps(dict(query=42))))
+        self.answer(dict(message=dict(content=ANSWER), finish_reason='stop'))
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            chat = pool.submit(self.api, 'chat', id='notes', input=GOAL, access='full', reject=True, timeout=18)
+            deadline = time.monotonic() + 8
+            while not chat.done() and time.monotonic() < deadline:
+                approval = self.api('approval')
+                if approval:
+                    self.api('deny', id=approval['id'])
+                    self.fail('Invalid model arguments reached approval')
+                time.sleep(.05)
+            error = chat.result(timeout=10)
+        self.assert_private(error)
+        self.assertEqual(error, 'MCP arguments do not match the listed tool. '
+                                'Reload the catalog and review the arguments.')
+        last = self.api('messages', id='notes')[-1]
+        self.assertEqual((last['role'], last['content']), ('error', error))
+        self.assertIsNone(self.api('approval'))
+        self.assertEqual(len(self.db.requests), 2)
+        discovery = self.db.requests[1]['messages'][-1]
+        self.assertEqual(discovery['tool_call_id'], 'discover')
+        self.assertIn('inputSchema', discovery['content'])
+        self.assertEqual([r['method'] for r, _ in self.remote.calls],
+                         ['initialize', 'notifications/initialized', 'tools/list', 'tools/list'])
+        self.assertEqual(len(self.remote.closed), 1)
         self.assertEqual(self.replies(), [])
 
     def test_denial_ends_turn(self):

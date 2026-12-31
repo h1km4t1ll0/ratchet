@@ -1,0 +1,120 @@
+// Guard only the top-level arguments. The bridge owns full JSON Schema validation.
+use crate::json::Value;
+
+fn unique_strings(items: &[Value], limit: usize) -> bool {
+    if items.len() > limit { return false; }
+    for (index, item) in items.iter().enumerate() {
+        let Value::Text(name) = item else { return false; };
+        if items[..index].iter().any(|v| matches!(v, Value::Text(s) if s == name)) {
+            return false;
+        }
+    }
+    true
+}
+
+fn known_type(value: &Value) -> bool {
+    matches!(value, Value::Text(s) if matches!(s.as_str(),
+        "array" | "boolean" | "integer" | "null" | "number" | "object" | "string"))
+}
+
+fn subschema(rule: &Value) -> bool {
+    match rule {
+        Value::Scalar(s) => matches!(s.as_str(), "true" | "false"),
+        Value::Object(_) => match rule.get("type") {
+            Err(_) => true,
+            Ok(Value::Array(types)) => !types.is_empty() && unique_strings(types, 7) &&
+                types.iter().all(known_type),
+            Ok(kind) => known_type(kind),
+        },
+        _ => false,
+    }
+}
+
+pub fn valid(schema: &Value) -> bool {
+    if schema.field("type").ok() != Some("object") { return false; }
+    if let Ok(required) = schema.get("required") {
+        if !matches!(required, Value::Array(items) if unique_strings(items, 512)) { return false; }
+    }
+    if let Ok(properties) = schema.get("properties") {
+        let Value::Object(fields) = properties else { return false; };
+        if !fields.iter().all(|(_, rule)| subschema(rule)) { return false; }
+    }
+    if let Ok(extra) = schema.get("additionalProperties") { return subschema(extra); }
+    true
+}
+
+// The parser preserves number tokens. Compare the decimal exponent with the
+// last nonzero place, even for large IDs or exponents outside machine range.
+fn integer(token: &str) -> bool {
+    let unsigned = token.strip_prefix('-').unwrap_or(token);
+    let (mantissa, exponent) = unsigned.split_once(['e', 'E']).unwrap_or((unsigned, "0"));
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digits = whole.trim_end_matches('0');
+    let decimals = fraction.trim_end_matches('0');
+    if digits.is_empty() && decimals.is_empty() { return true; }
+    let scale = if decimals.is_empty() {
+        digits.len() as i64 - whole.len() as i64
+    } else { decimals.len() as i64 };
+    match exponent.parse::<i64>() {
+        Ok(power) => power >= scale,
+        Err(_) => !exponent.starts_with('-'),
+    }
+}
+
+fn has_type(kind: &Value, value: &Value) -> bool {
+    let Value::Text(name) = kind else { return false; };
+    match value {
+        Value::Text(_) => name == "string",
+        Value::Object(_) => name == "object",
+        Value::Array(_) => name == "array",
+        Value::Scalar(s) => match s.as_str() {
+            "true" | "false" => name == "boolean",
+            "null" => name == "null",
+            _ => name == "number" || (name == "integer" && integer(s)),
+        },
+    }
+}
+
+fn allows(rule: &Value, value: &Value) -> bool {
+    if let Value::Scalar(s) = rule { return s == "true"; }
+    if let Ok(kind) = rule.get("type") {
+        match kind {
+            Value::Array(types) => {
+                if !types.iter().any(|t| has_type(t, value)) { return false; }
+            }
+            _ => if !has_type(kind, value) { return false; },
+        }
+    }
+    if let Ok(Value::Text(expected)) = rule.get("const") {
+        if !matches!(value, Value::Text(s) if s == expected) { return false; }
+    }
+    if let Ok(Value::Array(choices)) = rule.get("enum") {
+        // String membership is exact. Defer non-string comparisons to the bridge.
+        return match value {
+            Value::Text(s) => choices.iter().any(|v| matches!(v, Value::Text(t) if t == s)),
+            _ => choices.iter().any(|v| !matches!(v, Value::Text(_))),
+        };
+    }
+    true
+}
+
+pub fn accepts(schema: &Value, arguments: &Value) -> bool {
+    let Value::Object(fields) = arguments else { return false; };
+    if !valid(schema) { return false; }
+    if let Ok(Value::Array(required)) = schema.get("required") {
+        for key in required {
+            if !matches!(key, Value::Text(name) if arguments.get(name).is_ok()) { return false; }
+        }
+    }
+    let properties = schema.get("properties").ok();
+    // A pattern may admit an otherwise unlisted key. Do not evaluate remote regexes.
+    let extra = if schema.get("patternProperties").is_ok() { None }
+        else { schema.get("additionalProperties").ok() };
+    for (name, value) in fields {
+        let rule = properties.and_then(|p| p.get(name).ok()).or(extra);
+        if let Some(rule) = rule {
+            if !allows(rule, value) { return false; }
+        }
+    }
+    true
+}

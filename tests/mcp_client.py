@@ -103,6 +103,10 @@ class Remote(BaseHTTPRequestHandler):
                 schema['description'] = 'x' * (72 * 1024)
             elif mode == 'bad-hidden-schema':
                 schema['properties'] = []
+            overrides = getattr(self.server, 'schemas', {})
+            for listed in result['tools']:
+                if listed['name'] in overrides:
+                    listed['inputSchema'] = overrides[listed['name']]
             if 'cursor' not in req.get('params', {}) or mode == 'loop':
                 result['nextCursor'] = 'another'
         elif method == 'tools/call':
@@ -191,6 +195,7 @@ class McpFixture(unittest.TestCase):
         self.remote.closed = []
         self.remote.mode = 'json'
         self.remote.reject = None
+        self.remote.schemas = {}
         self.db.settings = json.dumps(dict(provider='local', model='fixture', steps='4', tools='mcp', token=''))
         self.server = dict(tenant='default', name='docs', tools=['find'], token='fixture-token',
                            url=f'http://127.0.0.1:{self.remote.server_port}/mcp')
@@ -405,6 +410,31 @@ class McpChat(McpFixture):
     def test_approval_is_one_shot_even_in_full_mode(self):
         self.invoke(False)
         self.invoke(True)
+
+    def test_direct_call_checks_the_catalog_after_approval(self):
+        invalid = 'The MCP tool catalog is invalid or too large.'
+        mismatch = 'MCP arguments do not match the listed tool. Reload the catalog and review the arguments.'
+        cases = [
+            ('blocked', dict(properties={'query': {}}, required=['query', 'query']), invalid),
+            ('blocked', dict(properties={'query': []}), invalid),
+            ('find', dict(properties={'missing': {}}, required=['missing']), mismatch),
+            ('find', dict(properties={'query': {'type': 'integer'}}), mismatch),
+            ('find', dict(properties={'query': {}}, additionalProperties=False), mismatch),
+            ('find', dict(properties={'query': False}), mismatch),
+            ('find', dict(properties={'query': {'type': 'string', 'enum': ['Hello']}}), mismatch),
+            ('find', dict(properties={'query': {'type': ['string', 'null']}}), None),
+            ('find', {}, None),
+        ]
+        for name, schema, reason in cases:
+            with self.subTest(name=name, schema=schema):
+                self.remote.schemas = {name: dict(type='object', **schema)}
+                self.remote.calls.clear()
+                if reason:
+                    error = self.invoke(True, failed=True, dispatched=False)
+                    self.assertEqual(error.strip(), reason)
+                    self.assertEqual(self.remote.calls[-1][0]['method'], 'tools/list')
+                else:
+                    self.invoke(True)
 
     def test_expired_session_after_dispatch_is_unknown_and_never_replayed(self):
         self.remote.reject = ('tools/call', 404)

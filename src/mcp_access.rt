@@ -2,10 +2,41 @@
 // can name an alias, but cannot select the destination or supply credentials.
 use crate::{Res, approval, http, json, mcp, relay, scope, store};
 use crate::json::{Value, quote as q};
+use std::cell::RefCell;
 
 const INVALID: &str = "Check RATCHET_MCP_SERVERS on the engine.";
 const DENIED: &str = "MCP server or tool is not allowed.";
 const ARGUMENTS: &str = "MCP arguments must be a JSON object up to 16 KiB.";
+
+// serve() gives each HTTP request its own thread and the CLI runs one command.
+// The synchronous tool loop may discover several aliases before proposing a
+// call. Keep only the latest filtered catalog for each, never a bridge session.
+thread_local! {
+    static DISCOVERED: RefCell<Vec<(String, String)>> = RefCell::new(Vec::new());
+}
+
+#[unconfined]
+fn discover(server: &Server) -> Res<String> {
+    let key = format!("{}/{}", scope::tenant(), server.alias);
+    let result = mcp::list(&server.url, &server.token, &server.tools);
+    // A failed refresh must not restore an older listing or allow a fallback
+    // to the direct-command path. There are at most 32 configured aliases.
+    let catalog = result.as_ref().map(|text| text.as_str()).unwrap_or("[]");
+    DISCOVERED.with_borrow_mut(|entries| {
+        entries.retain(|(alias, _)| alias != &key);
+        entries.push((key, catalog.to_string()));
+    });
+    result
+}
+
+fn observed(alias: &str) -> Res<Option<Value>> {
+    let key = format!("{}/{}", scope::tenant(), alias);
+    DISCOVERED.with_borrow(|entries| {
+        if entries.is_empty() { return Ok(None); }
+        let (_, catalog) = entries.iter().find(|(name, _)| name == &key).ok_or(mcp::CHANGED)?;
+        json::parse(catalog).map(Some).map_err(|_| mcp::CHANGED.to_string())
+    })
+}
 
 #[derive(Drop)]
 struct Server {
@@ -90,7 +121,7 @@ pub fn execute(action: &Value, top: bool, capable: bool, enabled: bool) -> Res<S
     let (alias, name) = path.split_once('/').unwrap_or((path, ""));
     let server = entries.iter().find(|s| s.alias.as_str() == alias).ok_or(DENIED)?;
     if path == alias && input.is_empty() {
-        return mcp::list(&server.url, &server.token, &server.tools);
+        return discover(server);
     }
     if !server.tools.iter().any(|t| t.as_str() == name) { return Err(DENIED.to_string()); }
 
@@ -99,11 +130,18 @@ pub fn execute(action: &Value, top: bool, capable: bool, enabled: bool) -> Res<S
     if !matches!(&args, Value::Object(_)) { return Err(ARGUMENTS.to_string()); }
     let body = json::encode(&args);
     if body.len() > 16384 { return Err(ARGUMENTS.to_string()); }
+    // A direct slash command has no same-request catalog. It still makes
+    // no bridge request until approval, then checks the freshly listed schema.
+    let prior = observed(alias)?;
+    let expected = match &prior {
+        Some(catalog) => Some(mcp::proposal(catalog, name, &args)?),
+        None => None,
+    };
     // Render the same JSON that goes on the wire. Discard extraneous model
     // fields. Full access never grants standing permission for remote effects.
     let review = format!("{{\"tool\":\"mcp\",\"path\":{},\"input\":{}}}", q(path), q(&body));
     approval::ask(&json::parse(&review)?)?;
     if !gate::permit(admin, top, enabled, capable, true) { return Err(DENIED.to_string()); }
     relay::cancelled()?;
-    mcp::call(&server.url, &server.token, &server.tools, name, &body)
+    mcp::call(&server.url, &server.token, &server.tools, name, &body, expected)
 }
