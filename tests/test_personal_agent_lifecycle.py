@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import shlex
 import subprocess
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -88,7 +89,9 @@ class LoginSession:
         raise AssertionError("Unexpected process or target")
 
 
-class AgentLifecycle(TestCase):
+class AgentFixture(TestCase):
+    folder = "My source & files"
+
     def setUp(self):
         stack = ExitStack()
         self.addCleanup(stack.close)
@@ -98,7 +101,7 @@ class AgentLifecycle(TestCase):
         self.home.mkdir(mode=0o700)
         stack.enter_context(patch.object(Path, "home", return_value=self.home))
         stack.enter_context(patch.object(sync_launchctl.sys, "platform", "darwin"))
-        self.directory = self.home / "My source & files"
+        self.directory = self.home / self.folder
         self.directory.mkdir(mode=0o700)
         self.path = self.home / "Library" / "LaunchAgents" / (sync_agent_identity.label(self.directory) + ".plist")
         self.active = self.directory / "agent.json"
@@ -111,7 +114,7 @@ class AgentLifecycle(TestCase):
         self.login = LoginSession(self.path, uid)
         self.login.at_bootstrap = self.record_bootstrap
         self.bootstrap = None
-        stack.enter_context(patch.object(sync_launchctl.subprocess, "run", side_effect=self.login.run))
+        self.process = stack.enter_context(patch.object(sync_launchctl.subprocess, "run", side_effect=self.login.run))
         for name in ("subprocess.Popen", "socket.socket"):
             guard = stack.enter_context(patch(name, side_effect=AssertionError("External access")))
             self.addCleanup(guard.assert_not_called)
@@ -213,6 +216,8 @@ class AgentLifecycle(TestCase):
         self.assertIsNone(self.login.args)
         self.status("absent")
 
+
+class AgentLifecycle(AgentFixture):
     def test_preview_cancel_and_noninteractive_install_are_read_only(self):
         before = self.snapshot()
         self.status("absent")
@@ -427,3 +432,55 @@ class AgentLifecycle(TestCase):
         self.assert_clean()
         self.assertEqual(self.login.changes, ["bootstrap", "bootout"])
         self.assertEqual(self.contents(), self.original)
+
+
+class LocateAgent(AgentFixture):
+    folder = ".ratchet-sync-work"
+
+    def invoke(self, *args):
+        output = Terminal()
+        with (redirect_stdout(output), redirect_stderr(output), patch("builtins.input") as prompt):
+            self.assertEqual(sync.main(list(args)), 0, output.getvalue())
+        prompt.assert_not_called()
+        return output.getvalue()
+
+    def locate(self):
+        before = self.snapshot(), self.process.call_count
+        text = self.invoke("locate", self.record["source"][:8])
+        self.assertEqual((self.snapshot(), self.process.call_count), before)
+        for hidden in (GRANT, SECRET, str(self.home), self.record["source"], self.record["account"], "fixture-folder"):
+            self.assertNotIn(hidden, text)
+        lines = [line for line in text.splitlines() if "./ratchet" in line]
+        for line in lines:
+            self.assertTrue(line.endswith(' "$HOME/.ratchet-sync-work"'), line)
+        expected = [("./ratchet", "personal", "sync", *action, "$HOME/.ratchet-sync-work")
+                    for action in (("status",), ("background", "status"), ("background", "preview"))]
+        self.assertCountEqual([tuple(shlex.split(line)) for line in lines], expected)
+
+    def test_located_commands_follow_revocation_even_while_the_login_job_is_running(self):
+        self.install()
+        # Dispatch known CLI arguments directly. Never evaluate locator output in a shell.
+        with patch.object(sync, "session", autospec=True) as session:
+            local = session.return_value.__enter__.return_value
+            local.sync.return_value = dict(consent=GRANT, enabled=True, count=2, checked=1800000000000)
+            self.locate()
+            self.status("running")
+            self.plan(self.cli("preview"))
+            session.assert_not_called()
+            self.assertEqual(json.loads(self.invoke("status", str(self.directory)))["local"], "enabled")
+            local.sync.assert_called_once_with("status", self.record["source"], "drive")
+            self.invoke("stop", str(self.directory))
+            local.sync.assert_called_with("stop", self.record["source"], "drive", consent=GRANT)
+            local.sync.return_value = dict(local.sync.return_value, enabled=False)
+            session.reset_mock()
+            revoked = self.snapshot()
+            self.locate()
+            self.status("stale")
+            self.assertNotIn("Exact job definition", self.cli("preview", code=1))
+            session.assert_not_called()
+            result = json.loads(self.invoke("status", str(self.directory)))
+            self.assertEqual((result["local"], result["worker"]), ("off", "off"))
+            local.sync.assert_called_once_with("status", self.record["source"], "drive")
+            self.assertEqual(self.snapshot(), revoked)
+        self.assertEqual(self.login.changes, ["bootstrap"])
+        self.verify.assert_called_once()
