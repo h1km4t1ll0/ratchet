@@ -1,3 +1,16 @@
+-- A private ranking rule belongs to a single confirmed watch. Its term
+-- is never part of the grant, the planner snapshot or a derived query.
+CREATE OR REPLACE FUNCTION ratchet_private.interest_preference(rule jsonb)
+RETURNS boolean LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog AS $$
+  SELECT CASE WHEN jsonb_typeof(rule)='object' THEN coalesce(
+    rule-ARRAY['mode','term']='{}'::jsonb AND rule->>'mode' IN ('hide','lower','boost')
+    AND jsonb_typeof(rule->'term')='string' AND rule->>'term' ~ '^[[:alnum:]]{2,32}$',false)
+    ELSE false END
+$$;
+REVOKE ALL ON FUNCTION ratchet_private.interest_preference(jsonb) FROM PUBLIC;
+ALTER TABLE ratchet_private.radar_items ADD COLUMN IF NOT EXISTS preference jsonb
+  CHECK (preference IS NULL OR (fingerprint IS NULL AND ratchet_private.interest_preference(preference)));
+
 -- Parse a whole first-person decision or a direct request to stop. No
 -- quoted text, arbitrary instructions, model output or interpolated regex.
 -- These facts can only inhibit a search. Nothing here grants permission.

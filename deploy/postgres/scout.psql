@@ -234,12 +234,13 @@ BEGIN
             WHERE i.installation=ns AND i.tenant=r.tenant AND i.username=r.username
           ORDER BY 1),
         'created',floor(extract(epoch FROM r.created_at)*1000)::bigint)
+        || CASE WHEN r.preference IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('preference',r.preference) END
         || CASE WHEN r.scout AND r.radar_instant THEN jsonb_build_object(
           'instant',true,'recentTitles',inbox_titles(ns,r.tenant,r.username)) ELSE '{}'::jsonb END
         || CASE WHEN r.learned_first IS NOT NULL THEN '{"learned":true}'::jsonb ELSE '{}'::jsonb END
         || CASE WHEN r.inbox_passive THEN '{"passive":true}'::jsonb ELSE '{}'::jsonb END ORDER BY r.queued,r.id)
       INTO due FROM (
-        SELECT i.id,i.tenant,i.username,i.query,i.web,i.token,i.created_at,i.learned_first,scouting(a,i) AS scout,
+        SELECT i.id,i.tenant,i.username,i.query,i.web,i.token,i.created_at,i.learned_first,i.preference,scouting(a,i) AS scout,
           a.radar_instant,a.inbox_passive,coalesce(i.checked_at,i.created_at) AS queued
         FROM radar_items i JOIN accounts a USING(installation,tenant,username)
         WHERE i.installation=ns AND radar_ready(a,i,requested_at)
@@ -289,7 +290,8 @@ BEGIN
   END IF;
   instant := scout AND holder.radar_instant;
   IF operation='radar-retry' THEN
-    IF NOT instant OR item.retry_query IS NOT NULL OR data-ARRAY['token','query']<>'{}'::jsonb
+    IF NOT instant OR item.retry_query IS NOT NULL OR item.preference->>'mode'='hide'
+        OR data-ARRAY['token','query']<>'{}'::jsonb
         OR NOT radar_label(data->'query',100) OR NOT scout_variant(item.query,data->>'query')
         OR public.digest(data->>'query','sha256')=ANY(holder.radar_muted)
         OR interest_held(holder,data->>'query')
@@ -298,20 +300,31 @@ BEGIN
     UPDATE radar_items SET retry_query=data->>'query' WHERE id=item.id;
     RETURN 'allowed';
   END IF;
+  -- A worker predating private rules cannot deliver an unfiltered result.
+  -- Each edit rotates the token, so no term needs to be echoed or logged.
+  IF item.preference IS NOT NULL THEN
+    IF data->'preferenceApplied' IS DISTINCT FROM 'true'::jsonb THEN RETURN 'skipped'; END IF;
+    data := data-'preferenceApplied';
+  ELSIF data ? 'preferenceApplied' THEN RETURN 'skipped'; END IF;
   IF item.retry_query IS NOT NULL THEN
     IF NOT instant OR data->'matchedQuery' IS DISTINCT FROM to_jsonb(item.retry_query) THEN RETURN 'skipped'; END IF;
     data := data-'matchedQuery';
   ELSIF data ? 'matchedQuery' THEN RETURN 'skipped'; END IF;
   -- Older engines do not report counts. Do not invent a measurement.
-  IF data ?| ARRAY['candidates','route'] THEN
+  IF data ?| ARRAY['candidates','route','hidden'] THEN
     IF jsonb_typeof(data->'candidates') IS DISTINCT FROM 'number'
         OR data->>'candidates' !~ '^(0|[1-9][0-9]{0,2})$'
-        OR (data->>'candidates')::int>112 OR NOT data ? 'route'
+        OR data->'candidates'>'112'::jsonb OR NOT data ? 'route'
         OR coalesce(data->>'route','') NOT IN ('feed','mixed','web','reference','cars') THEN RETURN 'skipped'; END IF;
     log_entry := jsonb_strip_nulls(jsonb_build_object(
       'at',floor(extract(epoch FROM requested_at)*1000)::bigint,'route',data->'route',
       'query',item.query,'matchedQuery',item.retry_query,'candidates',data->'candidates'));
-    data := data-ARRAY['candidates','route'];
+    IF data ? 'hidden' THEN
+      IF item.preference->>'mode' IS DISTINCT FROM 'hide' OR jsonb_typeof(data->'hidden')<>'number'
+          OR data->>'hidden' !~ '^[1-9][0-9]{0,2}$' OR data->'hidden'>data->'candidates' THEN RETURN 'skipped'; END IF;
+      log_entry := log_entry||jsonb_build_object('hidden',data->'hidden');
+    END IF;
+    data := data-ARRAY['candidates','route','hidden'];
   END IF;
   IF data-'token'<>'{}'::jsonb THEN
     IF NOT radar_label(data->'reason',280) OR (NOT scout AND data ? 'alternatives') THEN RETURN 'skipped'; END IF;

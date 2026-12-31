@@ -127,6 +127,7 @@ fn instant(job: &Value) -> bool {
 
 #[unconfined]
 fn review(job: &Value, common: Option<&[Value]>) -> Res<()> {
+    let rule = rank::title_rule(job)?;
     let browser = discover(job, None, false)?;
     let articles = match &browser {
         Some(results) => hits(results).ok_or("Malformed search response".to_string())?,
@@ -143,8 +144,9 @@ fn review(job: &Value, common: Option<&[Value]>) -> Res<()> {
     let mut channel = if route.is_empty() {
         if browser.is_some() { "mixed" } else { "feed" }
     } else { route }.to_string();
-    let (mut result, delivered) = rank::select(job, feed, articles, now_ms() / 1000, route, None)?;
-    if instant(job) && !delivered && route != "cars" {
+    let (mut result, delivered) = rank::select(job, feed, articles, now_ms() / 1000, route, None, rule.as_ref())?;
+    // A hidden result must never cause a broader search.
+    if instant(job) && !delivered && route != "cars" && !rule.as_ref().is_some_and(|r| r.hides()) {
         if let Some(phrase) = rewrite::alternative(job.field("query")?) {
             let revised = Some(phrase.as_str());
             if let Some(next) = discover(job, revised, delivered)? {
@@ -153,12 +155,15 @@ fn review(job: &Value, common: Option<&[Value]>) -> Res<()> {
                 let rows = hits(&next).ok_or("Malformed retry response".to_string())?;
                 candidates += rows.len().min(12);
                 channel = source.to_string();
-                result = rank::select(job, &[], rows, now_ms() / 1000, source, revised)?.0;
+                result = rank::select(job, &[], rows, now_ms() / 1000, source, revised, rule.as_ref())?.0;
             }
         }
     }
     let mut report = json::parse(&result)?;
     if let Value::Object(entries) = &mut report {
+        if rule.is_some() {
+            entries.push(("preferenceApplied".to_string(), Value::Scalar("true".to_string())));
+        }
         entries.push(("candidates".to_string(), Value::Scalar(candidates.to_string())));
         entries.push(("route".to_string(), Value::Text(channel)));
     }

@@ -247,8 +247,35 @@ fn list<'a>(item: &'a Value, key: &str) -> Res<&'a [Value]> {
     }
 }
 
+// A title rule is local to this watch. Never stem its word or expand
+// aliases as we do for topic matching. Split before Unicode case conversion.
+#[derive(Drop)]
+pub struct TitleRule { mode: String, term: String }
+
+impl TitleRule {
+    pub fn hides(&self) -> bool { self.mode == "hide" }
+
+    fn matches(&self, title: &str) -> bool {
+        title.split(|c: char| !c.is_alphanumeric()).any(|word| word.to_lowercase() == self.term)
+    }
+}
+
+pub fn title_rule(job: &Value) -> Res<Option<TitleRule>> {
+    let Ok(value) = job.get("preference") else { return Ok(None); };
+    let mode = value.field("mode")?;
+    let term = value.field("term")?;
+    if !matches!(value, Value::Object(entries) if entries.len() == 2) ||
+        !matches!(mode, "hide" | "lower" | "boost") || !matches!(term.chars().count(), 2..=32) ||
+        !term.chars().all(|c| c.is_alphanumeric()) {
+        return Err("Invalid title rule".to_string());
+    }
+    Ok(Some(TitleRule { mode: mode.to_string(), term: term.to_lowercase() }))
+}
+
 pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
-    revised: Option<&str>) -> Res<(String, bool)> {
+    revised: Option<&str>, rule: Option<&TitleRule>) -> Res<(String, bool)> {
+    let mode = rule.map(|r| r.mode.as_str()).unwrap_or("");
+    let mut hidden = 0;
     let query = job.field("query")?;
     let blocked = list(job, "exclude")?;
     let profile = train(list(job, "history")?);
@@ -284,14 +311,23 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
             if !gate::radar::interest_value(learned, pref.down.saturating_sub(pref.up)) { continue; }
             let quality = item.base + if headline { 8 } else { 0 };
             let support = quality + pref.up;
-            if !gate::radar::radar_pick(matched, item.eligible, novel, support, pref.down + 24) { continue; }
+            let admitted = gate::radar::radar_pick(matched, item.eligible, novel, support, pref.down + 24);
+            let applies = admitted && rule.is_some_and(|r| r.matches(&item.title));
+            if !gate::preference::visible(admitted, applies, mode == "hide") {
+                if applies { hidden += 1; }
+                continue;
+            }
 
             // After admission, exploration can only swing a close contest.
             // Never change a listing's order to try out a new title term.
             let penalty = silence(&impressions, query, &item.site, &words);
             let explore = gate::radar::radar_explore(pref.recent, pref.unseen && !cars,
                 pref.down > 0, penalty > 0, quality);
-            let score = support.saturating_sub(pref.down + penalty) + if explore { 4 } else { 0 };
+            let mut score = support.saturating_sub(pref.down + penalty) + if explore { 4 } else { 0 };
+            let adjusted = gate::preference::adjust(applies, mode == "boost", mode == "lower");
+            if adjusted {
+                score = if mode == "boost" { score.saturating_add(32) } else { score.saturating_sub(32) };
+            }
             // Preserve source order on ties. In particular, equally ranked
             // listings keep the browser's order even with no publish date.
             let mut at = 0;
@@ -300,9 +336,20 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
             if at >= limit { continue; }
             let source = if cars { "Listing" } else if headline { "Headline" } else { "Article" };
             let matched_topic = revised.filter(|s| s.len() < query.len()).unwrap_or(query);
-            let mut reason = format!("{source} matched “{matched_topic}” · {}", item.evidence);
+            let mut reason = if adjusted && rule.is_some_and(|r| r.matches(matched_topic)) {
+                item.evidence.clone()
+            } else { format!("{source} matched “{matched_topic}” · {}", item.evidence) };
             let mut feedback = pref.reason;
-            if explore {
+            if adjusted {
+                // Keep the rule word out of explanations, even if a rating
+                // or exploration signal would have repeated it.
+                feedback = if pref.up > pref.down { " · Your ratings favored this result".to_string() }
+                    else if pref.down > pref.up { " · Your ratings lowered this result".to_string() }
+                    else { String::new() };
+                if explore { feedback.push_str(" · New angle on this topic"); }
+                feedback.push_str(if mode == "boost" { " · Your title rule raised this result" }
+                    else { " · Your title rule lowered this result" });
+            } else if explore {
                 if let Some(word) = words.first() {
                     feedback.push_str(&format!(" · New angle on this topic with “{word}”"));
                 }
@@ -330,6 +377,7 @@ pub fn select(job: &Value, feed: &[Value], web: &[Value], now: u64, route: &str,
             winner.push_str(&format!(",\"alternatives\":[{}]", others.join(",")));
         }
     }
+    if hidden > 0 { winner.push_str(&format!(",\"hidden\":{hidden}")); }
     if let Some(phrase) = revised {
         winner.push_str(&format!(",\"matchedQuery\":{}", q(phrase)));
     }

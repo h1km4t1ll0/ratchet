@@ -401,6 +401,13 @@ BEGIN
       -- work claimed immediately before a grant or schedule changed.
       UPDATE radar_items SET token=gen_random_uuid(),web_until=NULL
         WHERE installation=ns AND tenant=holder.tenant AND username=holder.username;
+    ELSIF holder.radar_enabled AND data-ARRAY['item','preference']='{"op":"radar","action":"preference"}'::jsonb
+        AND radar_label(data->'item',36) AND pg_input_is_valid(data->>'item','uuid')
+        AND (data->'preference'='null'::jsonb OR interest_preference(data->'preference')) THEN
+      UPDATE radar_items SET preference=nullif(data->'preference','null'::jsonb),token=gen_random_uuid(),web_until=NULL
+        WHERE installation=ns AND tenant=holder.tenant AND username=holder.username
+          AND id::text=data->>'item' AND fingerprint IS NULL;
+      IF NOT FOUND THEN RETURN stale; END IF;
     ELSIF holder.radar_enabled AND data-'item'='{"op":"radar","action":"resumeInterest"}'::jsonb THEN
       UPDATE radar_items SET intent_paused=false,intent_ref=NULL,intent_resumed_at=clock_timestamp(),
           token=gen_random_uuid(),web_until=NULL
@@ -472,7 +479,8 @@ BEGIN
       'title',coalesce(title,''),'url',coalesce(url,''),'reason',coalesce(reason,''),'seen',seen)
       || CASE WHEN brain THEN jsonb_build_object('activity',activity) ELSE '{}'::jsonb END
       || CASE WHEN intent_ref IS NULL THEN '{}'::jsonb ELSE interest_pause_info(id) END
-      || jsonb_strip_nulls(jsonb_build_object('matchedQuery',matched_query,'publishedAt',published_at))
+      || jsonb_strip_nulls(jsonb_build_object('preference',preference,
+        'matchedQuery',matched_query,'publishedAt',published_at))
       || CASE WHEN learned_first IS NOT NULL THEN '{"learned":true}'::jsonb ELSE '{}'::jsonb END
       || CASE WHEN first_chat IS NULL THEN '{}'::jsonb ELSE jsonb_build_object(
         'firstSource',first_source,'firstChat',first_chat,
