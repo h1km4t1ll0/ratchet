@@ -61,6 +61,8 @@ class Records(BaseHTTPRequestHandler):
             result = "\n".join(k[len(key):] for k in records if k.startswith(key))
         elif op == "tenants":
             result = "default"
+        elif data == dict(op="radar-due", ns="default", k="", v=""):
+            result = "[]"
         elif op == "load-settings":
             result = self.server.settings
         elif op != "health":

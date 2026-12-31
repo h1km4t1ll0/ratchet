@@ -239,6 +239,10 @@ class Peer(BaseHTTPRequestHandler):
             result = "fixture"
         elif op == "tenants":
             result = self.tenants()
+        elif data == dict(op="radar-due", ns="test", k="", v=""):
+            # This installation has no personal watches. Keep rejecting
+            # tenant-scoped scans, unexpected arguments and private writes.
+            result = "[]"
         else:
             self.server.unexpected.append(op)
             return self.respond({}, 400)
