@@ -36,7 +36,7 @@ class ControlBatch(ReplyFixture):
                 self.cards.append(card(start, title="Pending alert"))
                 self.notice("Alerts paused.", *(command(name, start + i) for i, name in enumerate(order)))
                 self.assertTrue(self.session.paused)
-                self.notice("Alerts active.", command("/status", start + 3),
+                self.notice("Resuming alerts.", command("/status", start + 3),
                             command("/resume", start + 4), command("/status", start + 5))
                 self.assertFalse(self.session.paused)
         self.assertNotIn("Pending alert", str(self.bot.sent))
@@ -44,14 +44,14 @@ class ControlBatch(ReplyFixture):
     def test_redelivered_resume_cannot_undo_a_later_pause(self):
         self.notice("Alerts paused.", command("/pause", 2))
         resume = command("/resume", 3)
-        self.notice("Alerts active.", resume, resume)
+        self.notice("Resuming alerts.", resume, resume)
         self.notice("Alerts paused.", command("/pause", 4))
         before = len(self.bot.sent)
         self.poll(resume)
         self.poll(dict(resume, update_id=5))
         self.assertTrue(self.session.paused)
         self.assertEqual(len(self.bot.sent), before)
-        self.notice("Alerts active.", command("/resume", 6))
+        self.notice("Resuming alerts.", command("/resume", 6))
         self.assertFalse(self.session.paused)
 
     def test_pause_preserves_a_queued_rating_but_consumes_the_superseded_resume(self):
@@ -85,7 +85,7 @@ class ControlBatch(ReplyFixture):
         retry = command("/retry", 3, date=NOW + 6)
         self.poll(retry)
         self.clock = self.bot.date = NOW + 1
-        self.notice("Alerts active.", command("/resume", 4, date=self.clock))
+        self.notice("Resuming alerts.", command("/resume", 4, date=self.clock))
         self.clock = self.bot.date = NOW + 2
         self.cards.append(card(2, title="New title", created=self.clock * 1000))
         self.bot.failure = Unavailable()

@@ -57,7 +57,7 @@ class QuietConsent(ReplyFixture):
         token = self.pause()
         self.clock += 3599
         self.bot.date = self.clock
-        self.assertIn("Alerts active.", self.control("/resume", 3))
+        self.assertIn("Resuming alerts.", self.control("/resume", 3))
         self.poll(self.fresh_reply(4))
         self.account.reply.assert_called_once()
         self.assertIn("example.org", self.bot.sent[-1]["text"])

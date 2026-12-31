@@ -126,8 +126,9 @@ class Bridge:
         self.paired_at = self.since // 1000
         self.sent = {row["id"] for row in rows}
         self.code = ""
-        notice = ("Linked to Hex. New titles and links will arrive here. Use /pause to silence alerts, "
-                  "/resume for new results only, /status to check this session or /stop to disconnect.")
+        notice = ("Linked to Hex. New titles and links will arrive here. Send each command on its own.\n"
+                  "/pause to silence alerts, /resume for new results only, "
+                  "/status to check this session or /stop to disconnect.")
         if self.allow_replies:
             notice += ("\nReply to a result within one hour. Try “why”, “less like this” or a car budget. "
                        "Hex saves your text and can update ratings or searches. Full answers stay in From Hex.")
@@ -323,7 +324,7 @@ class Bridge:
         if self.clock() - requested > 120:
             return
         resume = command == "/resume" and self.paused
-        text = alert_notice(command, self.paused and not resume, self.allow_replies,
+        text = alert_notice(command, self.paused, self.allow_replies,
                             self.started + SESSION_SECONDS - self.clock())
         try:
             self._send(text, control_at=requested)

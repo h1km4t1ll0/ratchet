@@ -27,6 +27,8 @@ class ReplyConsentTests(TestCase):
         self.assertIn("[--allow-replies]", help_text)
         self.assertIn("From Hex", help_text)
         self.assertIn("this run", help_text)
+        for command in ("/pause", "/resume", "/status", "/stop"):
+            self.assertIn(command, help_text)
 
     def start(self, enabled):
         args = cli.options(ARGS + ["--allow-delivery"] + (["--allow-replies"] if enabled else []))

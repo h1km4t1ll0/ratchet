@@ -12,8 +12,12 @@ from .transport import Backoff, Disconnected, Ratchet, Telegram, Unavailable
 
 
 def options(argv=None):
-    parser = argparse.ArgumentParser(prog='./ratchet telegram', description="Share new Hex titles and public links with one Telegram user.",
-                                     allow_abbrev=False)
+    parser = argparse.ArgumentParser(
+        prog="./ratchet telegram", allow_abbrev=False,
+        description="Share new Hex titles and public links with one Telegram user.",
+        epilog="After pairing, send /pause, /resume, /status or /stop as separate private messages. "
+               "Resuming skips results missed while paused.",
+    )
     parser.add_argument("--username", required=True, help="Ratchet username")
     parser.add_argument("--tenant", required=True, help="Ratchet tenant")
     parser.add_argument("--port", type=int, default=7341, help="local Ratchet port on 127.0.0.1")
@@ -53,7 +57,7 @@ def run(args):
         account.login(secret("Local Ratchet password: "))
         session = Bridge(account, telegram, bot.get("id"), args.telegram_user, allow_replies=args.allow_replies)
         print(f"Send /link {session.code} to @{bot['username']} privately within five minutes.")
-        print("Use /pause for quiet, /resume for new alerts only, or /status to check this session.")
+        print("Send commands on their own. Use /pause to silence alerts, /resume for new alerts only, or /status.")
         print("Send /stop or press Ctrl+C to disconnect.")
         delay = 1
         while not session.stopped:
@@ -62,6 +66,7 @@ def run(args):
                 delay = 1
             except Backoff as limit:
                 if not session.stopped:
+                    print("Telegram rate limit reached. After polling resumes, use /status to check a paired session.")
                     time.sleep(limit.seconds)
             except Unavailable:
                 if not session.stopped:

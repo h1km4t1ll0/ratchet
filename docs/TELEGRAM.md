@@ -16,6 +16,23 @@ Run the optional bridge in a terminal to receive new **From Hex** results in one
 5. Enter the dedicated bot token and your Ratchet password at the hidden prompts. If your trusted local server uses a different port, add `--port 8123` with that port. The bridge sends the password only to that loopback Ratchet API and the token only to Telegram over HTTPS.
 6. Verify the bot username shown in the terminal. Open that bot in Telegram and send the printed `/link` command with its one-time code in a private message within five minutes. Wait for the confirmation. The sender and private chat must both match the allowed numeric ID. Invitations, groups and forwarded codes cannot pair the session.
 
+## Control alerts in Telegram
+
+Send each command on its own in the linked private chat. Even `/stop` must be a new message. The bridge ignores commands in quotes, forwards, edits or replies.
+
+| Command | Effect |
+| --- | --- |
+| `/pause` | Silence new Telegram alerts for this session. Radar and From Hex keep working. |
+| `/resume` | Resume with new results only. Look in From Hex for queued, missed or unconfirmed results. If alerts are already active, this command preserves pending deliveries. |
+| `/status` | Check whether alerts are active or paused, whether replies are on and roughly how much session time remains. The notice contains no account or inbox details. |
+| `/stop` | Disconnect the bridge. To reconnect, start a new session and pair again. |
+
+While paused, the bridge still checks account access and ignores `/retry`. Ratings and optional replies remain available for the original hour after delivery. Pausing never extends the session or enables replies.
+
+If several controls arrive in one poll, the bridge handles only one. `/stop` always takes priority and stays valid for the session. `/pause`, `/resume` and `/status` follow in that order and expire two minutes after you send them.
+
+A pause takes effect even if its confirmation is lost. **Resuming alerts** means the bridge is waiting for Telegram to confirm that message. Alerts stay paused if the inbox refresh fails or confirmation arrives more than two minutes after your command. After an interruption or rate limit, send a fresh `/status` once polling recovers. If needed, send `/resume` again.
+
 ## Reply to a result
 
 Replies are off by default. To enable them, start a session with both flags and pair as described above.
@@ -24,7 +41,7 @@ Replies are off by default. To enable them, start a session with both flags and 
 ./ratchet telegram --tenant default --username alice --telegram-user 123456789 --allow-delivery --allow-replies
 ```
 
-Choose **Reply** on the bot’s original **New from Hex** message in the linked private chat within one hour of delivery. Use that same message for each follow-up. The bridge ignores standalone text, forwards, edits and replies to status messages.
+Choose **Reply** on the bot’s original **New from Hex** message in the linked private chat within one hour of delivery. Use that same message for each follow-up. Standalone text, forwards, edits and replies to status messages stay out of From Hex.
 
 | Reply with one line | What happens |
 | --- | --- |
@@ -47,10 +64,10 @@ Rating buttons expire after an hour. Each [callback](https://core.telegram.org/b
 ## Delivery and revocation
 
 - The bridge skips the existing inbox at pairing. It sends at most one result per poll, oldest first. Ratchet keeps at most 50 inbox cards. Expired, removed, read, rated or malformed results may never reach Telegram.
-- The process keeps its session cookie, delivery receipts and update cursor in memory. An explicit rate limit pauses polling. If a title delivery is unconfirmed, check Telegram first. `/retry` tries all unconfirmed titles again if still eligible and may create duplicates.
+- The process keeps its session cookie, delivery receipts and update cursor in memory. Telegram rate limits can delay polling or end the session. If a title delivery is unconfirmed, check Telegram first. With alerts active, `/retry` retries eligible unconfirmed titles only and may create duplicates.
 - If a reply status is missing or uncertain, check **From Hex** and continue there. Your reply may already be saved. The bridge closes replies on that delivery if it cannot confirm the write or the status message. It ignores repeat deliveries of the same reply and never resends it, even with `/retry`.
-- Send `/stop` in the same private chat or press **Ctrl+C** in the terminal. Use Ctrl+C if polling is interrupted. `/stop` takes priority over replies and ratings received in the same poll. The process attempts to sign out when it exits. Removing access, disabling Radar or revoking the Ratchet session prevents subsequent authorized reads. A request already in flight can finish.
-- A session lasts at most 12 hours. The bridge checks the deadline again after a long poll and before sending a message, reply or rating. Start again and pair with a new code. Results received while the bridge was offline remain in From Hex. You cannot rate or reply through earlier Telegram deliveries after re-pairing. Stopping cannot delete Telegram copies. Revoke a compromised token in BotFather and revoke any exposed Ratchet session.
+- Send `/stop` on its own in the linked private chat. If polling is interrupted, press **Ctrl+C** in the terminal. `/stop` takes priority over replies and ratings received in the same poll. The process attempts to sign out when it exits. Removing access, disabling Radar or revoking the Ratchet session prevents subsequent authorized reads. A request already in flight can finish.
+- A session lasts at most 12 hours. The bridge checks the deadline again after a long poll and before sending a message, reply or rating. After a restart, pair with a new code. Each pairing starts with alerts active. Results received while the bridge was offline remain in From Hex. You cannot rate or reply through earlier Telegram deliveries after re-pairing. Stopping cannot delete Telegram copies. Revoke a compromised token in BotFather and revoke any exposed Ratchet session.
 
 ## Offline verification
 
@@ -58,4 +75,4 @@ Rating buttons expire after an hour. Each [callback](https://core.telegram.org/b
 python3 -B -m unittest discover -s tests -p 'test_telegram*.py'
 ```
 
-The tests use fake HTTP connections and simulated Telegram updates. They cover a Drom budget change and a follow-up question on the same delivery, revoked access, conflicting updates, duplicate messages and lost responses. No credentials or live messages are involved.
+The tests use fake HTTP connections and simulated Telegram updates. They cover pausing and resuming alerts, a Drom budget change and follow-up question on the same delivery, revoked access, conflicting updates, duplicate messages and lost responses. No credentials or live messages are involved.

@@ -44,11 +44,19 @@ class TestAlertNotice(unittest.TestCase):
             self.assertIn("new results only", text)
             self.assertIn("skip", text)
 
-    def test_resume_describes_active_state_even_if_already_active(self):
+    def test_resume_reports_the_confirmation_requirement_before_reactivation(self):
+        text = alert_notice("/resume", True, False, 120)
+        self.assertIn("Resuming alerts", text)
+        self.assertIn("Telegram confirms", text)
+        self.assertIn("new results only", text)
+        self.assertIn("/status", text)
+        self.assertNotIn("Alerts active.", text)
+
+    def test_repeat_resume_preserves_active_queue(self):
         text = alert_notice("/resume", False, False, 3600)
         self.assertIn("Alerts active.", text)
-        self.assertIn("new results only", text)
-        self.assertIn("stay in From Hex", text)
+        self.assertIn("Pending alerts", text)
+        self.assertIn("/pause", text)
         self.assertNotIn("resumed", text.lower())
         self.assertEqual(text, alert_notice("/resume", False, True, 900))
 

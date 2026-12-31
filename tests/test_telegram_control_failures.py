@@ -125,7 +125,8 @@ class ResumeReceipt(ReplyFixture):
                 self.poll(command("/resume", 3, date=self.clock))
         self.assertTrue(self.session.paused)
         self.assertEqual(len(self.bot.sent), 3)
-        self.assertIn("Alerts active.", self.bot.sent[-1]["text"])
+        self.assertIn("Resuming alerts.", self.bot.sent[-1]["text"])
+        self.assertNotIn("Alerts active.", self.bot.sent[-1]["text"])
 
     def test_ambiguous_resume_receipt_cannot_reactivate_delivery(self):
         cases = {
