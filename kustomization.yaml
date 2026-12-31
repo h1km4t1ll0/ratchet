@@ -37,6 +37,7 @@ configMapGenerator:
       - web/app/personal.js
       - web/app/radar.js
       - web/app/radar-history.js
+      - web/app/radar-pause.js
       - web/app/polling.js
       - web/app/scout.js
       - web/app/agenda.js

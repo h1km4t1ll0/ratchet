@@ -66,6 +66,8 @@ Use a trusted POSIX host running the matching Ratchet server with agenda support
 
 ### Connect in your browser
 
+Open **From Hex → Account sync**. If you have connections already, choose **Add**. Choose a provider and copy the command into a private terminal on the host. The **Check** button reads your existing Ratchet connections. It cannot grant access, contact your provider or start a worker.
+
 Use a private terminal and the default browser on **the same trusted desktop**. Ratchet uses `/usr/bin/open` on macOS or `/usr/bin/xdg-open` on other POSIX desktops. For a headless host, private GitHub repository or an existing token, use [manual setup](#manual-setup).
 
 Choose one command. The first asks which provider to use.
@@ -108,6 +110,8 @@ The provider credentials and local Ratchet password allow continued access. Use 
 - On other POSIX desktops, `SAVE FILES` explicitly permits **plaintext** storage in `secrets.json` (0600). Anyone with access to your OS account can read it.
 
 Cancelling before confirming storage leaves no local connection. Provider authorization can survive a cancellation, timeout or failure. [Revoke it separately](#stop-or-remove-a-source). Cancelling after saving leaves local credentials until you use `forget`. If a Keychain write is interrupted, use `forget` on the saved directory before trying again.
+
+Once you approve a connection, return to **Account sync** and choose **Check**. Match the eight-character identifier to the one in the terminal. Use the pencil to name the connection, for example `Studio calendar`. Clear the name to restore the provider label. This name is private to your Ratchet account and leaves your local directory, provider settings and permissions unchanged.
 
 ### Manual setup
 

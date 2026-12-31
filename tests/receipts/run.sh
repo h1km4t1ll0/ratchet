@@ -58,6 +58,7 @@ docker exec -i "$database" psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < "$re
 docker exec -i "$database" psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < "$repo/tests/agenda.sql"
 docker exec -i "$database" psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < "$repo/tests/agenda_sync.sql"
 docker exec -i "$database" psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < "$repo/tests/interests.sql"
+docker exec -i "$database" psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < "$repo/tests/corrections.sql"
 docker exec -i "$database" psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < "$repo/tests/preferences.sql"
 docker exec -i "$database" psql -q -v ON_ERROR_STOP=1 -U postgres ratchet < "$repo/tests/ranking.sql"
 echo 'PASS  Radar privacy, provenance, history import and delivery'
