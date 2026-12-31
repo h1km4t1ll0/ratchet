@@ -2,6 +2,7 @@
 
 import getpass
 import os
+import plistlib
 from pathlib import Path
 import re
 import sys
@@ -10,6 +11,28 @@ import warnings
 from .client import Problem
 from .sync_api import config
 from .sync_store import Store
+
+
+def launch_agent(directory, record):
+    """Print a user agent definition for inspection. Never install a job or acquire consent."""
+    if not record or not record["running"]:
+        raise Problem("Enable sync first.")
+    from .sync_api import digest
+    workspace = Path(__file__).resolve().parents[2]
+    job = {
+        "Label": "local.ratchet.sync." + digest(str(workspace), str(Path(directory)))[:16],
+        "ProgramArguments": [sys.executable, "-I", "-B", "-c",
+                             'import runpy,sys;sys.path.insert(0,sys.argv.pop(1));'
+                             'runpy.run_module("runtime.personal",run_name="__main__")',
+                             str(workspace), "sync", "run", directory],
+        "WorkingDirectory": str(workspace),
+        "RunAtLoad": True,
+        "KeepAlive": {"SuccessfulExit": False},
+        "ThrottleInterval": 60,
+        "ProcessType": "Background",
+    }
+    print(plistlib.dumps(job).decode("utf-8"), end="")
+    return 0
 
 
 def setup():

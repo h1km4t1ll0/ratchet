@@ -198,6 +198,21 @@ class SyncCLI(TestCase):
         self.assertEqual(self.calls[-1], "logout")
         self.assertFalse((self.directory / "grant.json").exists())
 
+    def test_launch_agent_only_restarts_an_authorized_worker(self):
+        import plistlib
+        import sys
+        self.invoke("launchd", success=False)
+        self.enable()
+        job = plistlib.loads(self.invoke("launchd").encode())
+        self.assertEqual(self.calls, [])
+        self.assertEqual(job["KeepAlive"], {"SuccessfulExit": False})
+        self.assertEqual(job["ProgramArguments"][:3], [sys.executable, "-I", "-B"])
+        self.assertEqual(job["ProgramArguments"][-3:], ["sync", "run", str(self.directory)])
+        self.assertNotIn("enable", job["ProgramArguments"])
+        self.assertIn("hint", json.loads(self.invoke("status")))
+        self.invoke("stop")
+        self.invoke("launchd", success=False)
+
     def test_restart_update_and_scoped_deletion(self):
         self.enable()
         self.invoke("once")

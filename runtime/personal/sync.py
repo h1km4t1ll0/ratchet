@@ -62,6 +62,7 @@ def status(store):
         return 0
     cfg = record["config"]
     report = {"local": "enabled" if record["running"] else "off", "service": cfg["service"],
+              "hint": record["source"][:8],
               **state(store, record)}
     try:
         with session(store, cfg) as local:
@@ -109,7 +110,7 @@ def revoke(store, action):
 def main(argv):
     parser = argparse.ArgumentParser(prog="./ratchet personal sync", allow_abbrev=False,
                                      description="Manage one private, read-only account source.")
-    parser.add_argument("action", choices=("setup", "enable", "once", "run", "status", "stop", "remove"))
+    parser.add_argument("action", choices=("setup", "enable", "once", "run", "status", "stop", "remove", "launchd"))
     parser.add_argument("directory", nargs="?", help="absolute path of the private source directory (omit for setup)")
     args = parser.parse_args(argv)
     if (args.action == "setup") != (args.directory is None):
@@ -119,6 +120,9 @@ def main(argv):
             from .sync_setup import setup
             return setup()
         with Store(args.directory) as store:
+            if args.action == "launchd":
+                from .sync_setup import launch_agent
+                return launch_agent(args.directory, grant(store))
             if args.action == "enable":
                 return enable(store)
             if args.action in ("once", "run"):
