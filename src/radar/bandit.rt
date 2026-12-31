@@ -55,6 +55,7 @@ impl Bandit {
         if self.features.is_empty() { return (0, 0, 0); }
         let mut gain: u64 = 0;
         let mut cost: u64 = 0;
+        let mut opposed = false;
         let mut variance = 0;
         let mut count = 0;
         for (i, key) in keys.iter().take(24).enumerate() {
@@ -64,6 +65,12 @@ impl Bandit {
                 Some(f) => (f.up, f.down),
                 None => (0, 0),
             };
+            // Check title cues before averaging. Topic and site support
+            // or rounding can mask a disputed cue. Allow exploration again
+            // once opposition decays below half a fresh vote or positive
+            // support reaches twice the remaining opposition.
+            if !key.starts_with("topic:") && !key.starts_with("site:") &&
+                down >= PRIOR / 2 && up < 2 * down { opposed = true; }
             // Diagonal A = prior + sum(w*x^2), b = sum(w*x*reward).
             // Truncate b/A toward zero in Q16, round variance upward.
             let precision = PRIOR + up + down;
@@ -76,6 +83,7 @@ impl Bandit {
         let total = SCALE * count;
         let up = (6 * gain.saturating_sub(cost) + total / 2) / total;
         let down = (6 * cost.saturating_sub(gain) + total / 2) / total;
-        (up, down, confidence(variance, count))
+        let bonus = if opposed { 0 } else { confidence(variance, count) };
+        (up, down, bonus)
     }
 }
