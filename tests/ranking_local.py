@@ -73,4 +73,19 @@ def run(program, request, vote, evaluate):
             only = request(domain, order, [vote(domain, "kilnwork", direction)])
             row, = results([only])
             assert row["title"] == f"{domain} {order[1]}", row
+    # A weak, dated trace of the same preference cannot cancel the
+    # fresh vote. Stronger agreement goes through the full vocabulary.
+    for sign in (-1, 1):
+        for days in (15, 42, 43, 120, 210):
+            history = [vote("rust", "kilnwork", sign),
+                       vote("rust", "kilnwork earlier", sign, days * DAY)]
+            order = ["events", "kilnworks"] if sign > 0 else ["kilnworks", "events"]
+            # Keep exploration out of this comparison of learned scores.
+            case = request("rust", order, history, preference=dict(mode="hide", term="unrelated"))
+            row, = results([case])
+            assert row["title"] == "rust " + order[1], (days, row)
+        many = [vote("photography", f"kilnwork {i}", sign) for i in range(3)]
+        case = request("photography", order, many, preference=dict(mode="hide", term="unrelated"))
+        row, = results([case])
+        assert row["title"] == "photography " + order[1], row
     print("PASS  sparse same-watch inflections, ambiguity, conflict, recency and deletion")

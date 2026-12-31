@@ -34,9 +34,11 @@ pub fn fit(query: &str, rows: &[super::Example]) -> Local {
         if row.topic != query || row.weight < 8 ||
             !matches!(row.age, Some(age) if age < 15 * 86400) { continue; }
         let Some(word) = single(&row.families) else { continue; };
-        // Any second observation in this snapshot, even one on another
-        // watch or within a longer headline, requires the transfer policy.
+        // A second recent vote, an undated observation or opposition
+        // requires the full transfer policy. Weak, older agreement cannot
+        // silence the fresh local cue when it falls below corroboration.
         let count = rows.iter().take(30).filter(|other| other.weight > 0 &&
+            (other.up != row.up || !matches!(other.age, Some(age) if age >= 15 * 86400)) &&
             other.families.iter().take(12).any(|cue| cue == word)).take(2).count();
         if count == 1 { entries.push(word.clone()); }
     }

@@ -29,11 +29,15 @@ pub fn fit(enabled: bool, query: &str, mut examples: Vec<learning::Example>) -> 
     let local = learning::local::fit(query, &examples);
     for row in &mut examples {
         vocabulary.extend(&row.families, &mut row.keys);
-        local.extend(&row.families, &mut row.keys);
-        // A single, distinctive word supports that word alone. Copying its
-        // full reward onto the topic and publisher would give an unrelated
+        if row.topic == query && matches!(row.age, Some(age) if age < 15 * 86400) {
+            local.extend(&row.families, &mut row.keys);
+        }
+        // If a private cue is the only title evidence, copying its full
+        // reward onto the topic and publisher would give an unrelated
         // headline exactly the same prediction. Lexical priors still apply.
-        if row.keys.last().is_some_and(|key| key.starts_with("local:")) {
+        if row.keys.last().is_some_and(|k| k.starts_with("local:") || k.starts_with("learned:")) &&
+            row.keys.iter().all(|k| k.starts_with("topic:") || k.starts_with("site:") ||
+                k.starts_with("local:") || k.starts_with("learned:")) {
             row.keys.retain(|key| !key.starts_with("topic:") && !key.starts_with("site:"));
         }
     }
