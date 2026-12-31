@@ -19,7 +19,7 @@ import { skillEditor } from './chat/skills.js'
 import { client } from './app/client.js'
 import { modelSettings } from './app/settings.js'
 import { accountActions } from './app/account.js'
-import { personalInbox } from './app/inbox.js'
+import { personalInbox, type InboxTrace } from './app/inbox.js'
 import { brainPage } from './app/brain.js'
 import { desk } from './app/desk.js'
 import { personalRadar } from './app/radar.js'
@@ -63,7 +63,9 @@ const workspace: Workspace = {
   get pending() { return run.pending },
 }
 const settings = modelSettings(workspace)
-const inbox = personalInbox(workspace)
+const inbox = personalInbox(workspace, target => {
+  void render('brain', false, undefined, target).catch(e => notice(errorMessage(e)))
+})
 const radar = personalRadar(workspace, inbox.refresh)
 const hex = flows({
   messages: () => messages,
@@ -179,7 +181,7 @@ function commandAllowed(k: string): boolean {
 let pageData: { messages?: Message[]; members?: Members; stats?: Stats; patches?: Patch[] },
   renderId = 0,
   settingsTab = 'model'
-async function render(next = page, reset = false, destination?: string) {
+async function render(next = page, reset = false, destination?: string, trace?: InboxTrace) {
   if (next === 'inbox' || next === 'brain') {
     if (me.inboxAvailable !== true || me.role === 'viewer' || viewerTab) next = 'history'
   } else if (me.role !== 'admin' && !['chat', 'access', 'stats', 'history'].includes(next)) next = 'history'
@@ -264,15 +266,15 @@ async function render(next = page, reset = false, destination?: string) {
   s.extensions = wasExtensions
   pageData = extra
   s.patches = pageData.patches
-  paint(same, y)
+  paint(same, y, trace)
   if (!same) enterPage()
 }
 
-function paint(same: boolean, y: number) {
+function paint(same: boolean, y: number, trace?: InboxTrace) {
   const extra = pageData
   chrome()
   if (page === 'inbox') inbox.paint()
-  else if (page === 'brain') brainPage(workspace)
+  else if (page === 'brain') brainPage(workspace, trace)
   else if (page === 'missions' || page === 'computer') desk(workspace, action)
   else if (page === 'chat') {
     const keep = same && $('#feed') && $<HTMLFormElement>('#compose')

@@ -1122,5 +1122,7 @@
   "No mission reports in these messages.": "Bu mesajlarda görev raporu yok.",
   "Report no longer available in this chat.": "Rapora artık bu sohbetten erişilemiyor.",
   "Open report": "Raporu aç",
-  "Review details": "İncelemeyi gör"
+  "Review details": "İncelemeyi gör",
+  "View search in Hex Brain": "Aramayı Hex Brain’de gör",
+  "This search is no longer in the activity log.": "Bu arama artık etkinlik günlüğünde yok."
 }

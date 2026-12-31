@@ -37,6 +37,7 @@ export async function checkBrain(page) {
     revision: uuid(99), entries: [task] }
   let hold, release, delay, requested
   const actions = [], writes = [], toggles = []
+  const deliveries = []
   let session = owner, reads = 0, invalidReceipt, radarItems
   const word = 'Объектив42', shortWord = '夜景', longWord = '𐐀'.repeat(32)
   const privateTerms = [word, shortWord, longWord, 'किताब', 'Café', paused.intentSource]
@@ -52,7 +53,7 @@ export async function checkBrain(page) {
     }
     if (req.op === 'me') return reply(session)
     if (req.op === 'state') return reply({ ...state, config: { ...state.config, provider: 'codex' } })
-    if (req.op === 'inbox') return reply({ messages: [], revision: uuid(100), passive: false })
+    if (req.op === 'inbox') return reply({ messages: deliveries, revision: uuid(100), passive: false })
     if (req.op === 'radar') {
       if (req.action === 'brain') {
         reads++
@@ -171,6 +172,45 @@ export async function checkBrain(page) {
     await checkpoint(page)
     await page.goto(base + '/?fixture=brain#/chats/brain-origin')
     await page.reload()
+    // A watch can have more recent checks than the one the user opened.
+    const hit = topic.activity[1]
+    const message = { id: uuid(80), item: topic.id, chat: topic.chat, source: topic.source, topic: topic.topic,
+      created: hit.at, title: hit.title, site: hit.site, query: hit.query, reason: hit.reason, excerpt: '',
+      url: 'https://example.org/street', seen: true, opened: true, vote: 1, ignored: false,
+      bundle: false, alternatives: [], replies: [] }
+    const trace = async () => {
+      await page.goto(base + '/?fixture=brain#/inbox')
+      await page.reload()
+      await page.locator('#inbox article summary').last().click()
+      await page.locator('[data-inbox=trace]').click()
+      await brain.locator('.brain-shell:not([aria-busy])').waitFor()
+      assert.equal(new URL(page.url()).hash, '#/brain')
+      await staysPrivate()
+    }
+    privateTerms.push(hit.title, topic.id, message.id)
+    deliveries.push(message)
+    await page.setViewportSize({ width: 340, height: 720 })
+    await trace()
+    const opened = brain.locator('.brain-log details[open]')
+    assert.equal(await opened.count(), 1)
+    assert((await opened.innerText()).includes(hit.title))
+    assert.equal(await opened.locator('[data-probe]').count(), 0)
+    assert(await fits())
+    await opened.locator('[data-jump]').click()
+    assert.equal(await brain.locator('[data-node][aria-pressed=true]').getAttribute('data-node'), topic.id)
+    for (const bad of [{ created: hit.at - 1 }, { site: 'not-this-site.example' }]) {
+      deliveries[0] = { ...message, ...bad }
+      await trace()
+      await brain.getByText('This search is no longer in the activity log.').waitFor()
+      assert.equal(await opened.count(), 0)
+      assert.equal(await brain.locator('.brain-map').count(), 0)
+    }
+    deliveries.length = 0
+    privateTerms.splice(-3)
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.goto(base + '/?fixture=brain#/chats/brain-origin')
+    await page.reload()
+    console.log('PASS  private inbox opens the exact search in Brain and refuses stale or conflicting matches')
     await go()
     await brain.locator('.brain-map').waitFor()
     assert.equal(new URL(page.url()).hash, '#/brain')

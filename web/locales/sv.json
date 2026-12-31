@@ -1122,5 +1122,7 @@
   "No mission reports in these messages.": "Det finns inga uppdragsrapporter i de här meddelandena.",
   "Report no longer available in this chat.": "Rapporten är inte längre tillgänglig i den här chatten.",
   "Open report": "Öppna rapport",
-  "Review details": "Visa granskningen"
+  "Review details": "Visa granskningen",
+  "View search in Hex Brain": "Visa sökningen i Hex Brain",
+  "This search is no longer in the activity log.": "Sökningen finns inte längre i aktivitetsloggen."
 }

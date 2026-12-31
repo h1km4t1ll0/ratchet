@@ -32,6 +32,8 @@ Run `sh tests/mission-soak.sh --initiative` for a scripted two-step plan, an int
 
 ## Hex Brain
 
+To see why Hex sent a specific result, expand **Why this matched** in **From Hex** and select **View search in Hex Brain**. The matching check opens even if Hex has searched again. Follow **Memory map** to find the conversations behind that topic. If the check has fallen out of the last eight entries, Hex says so. The link keeps your topic, title and delivery time out of the address bar.
+
 Open **Hex Brain** in the sidebar. On the **Memory map**, pick a topic to trace the link between the original messages and the search. Each quote opens the source chat. **Hex Radar** opens the controls for that topic. You can stop searching for it or forget it. The map shows private interests in this workspace. The shared knowledge base is separate.
 
 The **Activity log** shows up to eight completed checks per topic, starting with the newest. Select **Last checked** to focus on one topic. Expand a row to compare the original phrase and any retry, the candidate count, how many links got through and the reason for the top match. The count includes candidates handed to the ranker on both attempts, which may include duplicates. A check with zero matches sent no new message. Failed requests cannot produce a completed entry. Deleting a topic also removes its activity.

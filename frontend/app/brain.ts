@@ -5,6 +5,7 @@ import { tr } from '../i18n.js'
 import type { Radar, RadarItem, RadarPreference, RadarRanking, SearchDecision } from '../types.js'
 import { pauseReason, ruleAction, validRadar, validTitleWord } from './radar.js'
 import type { Workspace } from './workspace.js'
+import type { InboxTrace } from './inbox.js'
 
 function validRanking(r: RadarRanking) {
   const within = (value: number, min: number, max: number) => Number.isInteger(value) && value >= min && value <= max
@@ -70,12 +71,12 @@ function ratings(profile: Radar) {
     </span><i aria-hidden="true"></i></button>`
 }
 
-function journal(items: RadarItem[]) {
+function journal(items: RadarItem[], focus?: SearchDecision) {
   const events = items.flatMap(item => (item.activity || []).map(event => ({ item, event })))
     .sort((a, b) => b.event.at - a.event.at)
   if (!events.length) return `<p class="brain-empty">${h(tr('Search activity will appear here after the first check.'))}</p>`
   return `<div class="brain-log">${events.map(({ item, event: e }) =>
-    `<details data-found="${e.matches > 0}"><summary>
+    `<details data-found="${e.matches > 0}" ${focus === e ? 'open' : ''}><summary>
       <span class="brain-signal">${icon(e.matches ? 'check' : 'search', 16)}</span>
       <div><small>${h(date(e.at))} · ${h(channel(e))}</small><strong dir="auto">${h(item.topic)}</strong>
         <span>${h(e.matches ? tr('New match') : tr('No matches'))}${e.matches ? ' · ' + e.matches : ''}</span>
@@ -209,7 +210,7 @@ function acknowledged(before: Radar, after: Radar, change: Change) {
 
 // No personal records in shared state, storage, URLs or automatic refreshes
 // on other pages. Discard the graph on hide, navigation and session loss.
-export function brainPage(app: Workspace) {
+export function brainPage(app: Workspace, trace?: InboxTrace) {
   const view = required('#view')
   view.innerHTML = '<div id="brain" class="scroll"><div class="brain-shell"></div></div>'
   const root = required('#brain', view)
@@ -226,11 +227,35 @@ export function brainPage(app: Workspace) {
   let writing: Promise<void> | undefined
   function clear() {
     generation++
+    trace = undefined
     data = undefined
     shell.removeAttribute('aria-busy')
     shell.replaceChildren()
   }
-  function show() {
+  // The SQL delivery and its decision share the watch ID and check time.
+  // The log keeps only eight checks. Never open a newer or ambiguous match.
+  function reveal(target: InboxTrace, profile: Radar) {
+    const item = profile.items.find(row => row.id === target.item)
+    const events = item?.activity || []
+    const matches = events.filter(row => row.at === target.created)
+    const hit = matches[0]
+    if (!item || matches.length !== 1 || !hit.matches || hit.title !== target.title || hit.site !== target.site) {
+      shell.innerHTML = `<section class="brain-empty">
+        <p role="status">${h(tr('This search is no longer in the activity log.'))}</p>
+        ${button('page', 'chat', tr('From Hex'), 'inbox', '')}
+        <button data-brain="log">${h(tr('Activity log'))}</button></section>`
+      required('button', shell).focus()
+      return
+    }
+    selected = item.id
+    tab = 'log'
+    single = true
+    show(hit)
+    const label = required('.brain-log details[open] summary', shell)
+    label.focus({ preventScroll: true })
+    label.scrollIntoView({ block: 'start' })
+  }
+  function show(focus?: SearchDecision) {
     if (!data || !allowed()) return
     const items = data.items
     const current = items.find(i => i.id === selected) || items[0]
@@ -246,7 +271,7 @@ export function brainPage(app: Workspace) {
           ${radar()}${button('page', 'settings', tr('Set up'), 'inbox', '')}</section>` :
         tab === 'map' ? map(items, current) :
           (single ? `<button data-brain="log" class="brain-back">${icon('left', 15)}${h(tr('Activity log'))}</button>` : '') +
-            journal(single ? [current] : items)}`
+            journal(single ? [current] : items, focus)}`
   }
   async function load(change?: Change) {
     if (!allowed() || shell.hasAttribute('aria-busy')) return
@@ -289,6 +314,11 @@ export function brainPage(app: Workspace) {
         if (!validRadar(result) || !result.items.every(i => Array.isArray(i.activity) && i.activity.length <= 8 &&
             i.activity.every(validDecision))) throw Error()
         data = result
+        if (trace) {
+          const target = trace
+          trace = undefined
+          return reveal(target, data)
+        }
       }
       const x = shell.querySelector('nav')?.scrollLeft || 0
       show()

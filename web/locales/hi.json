@@ -1122,5 +1122,7 @@
   "No mission reports in these messages.": "इन संदेशों में मिशन की कोई रिपोर्ट नहीं है।",
   "Report no longer available in this chat.": "यह रिपोर्ट अब इस चैट में उपलब्ध नहीं है।",
   "Open report": "रिपोर्ट खोलें",
-  "Review details": "समीक्षा देखें"
+  "Review details": "समीक्षा देखें",
+  "View search in Hex Brain": "Hex Brain में खोज देखें",
+  "This search is no longer in the activity log.": "यह खोज अब गतिविधि लॉग में नहीं है।"
 }

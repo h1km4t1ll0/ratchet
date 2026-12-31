@@ -25,7 +25,8 @@ function acknowledged(req: Mutation, data: Inbox) {
 
 // Private replies have their own route, API, input and owner. No message or
 // draft from this page is appended to the workspace thread or its history.
-export function personalInbox(app: Workspace) {
+export type InboxTrace = Pick<InboxMessage, 'item' | 'created' | 'title' | 'site'>
+export function personalInbox(app: Workspace, trace: (target: InboxTrace) => void) {
   const mail = mailSettings(app)
   const agenda = personalAgenda(app, badge, mail.open, refresh)
   let owner: User | undefined
@@ -220,6 +221,8 @@ export function personalInbox(app: Workspace) {
     } else if (action === 'passive') void write({ action, enabled: !data.passive, revision: data.revision })
     else if (action === 'cancel') select()
     else if (action === 'send') send()
+    else if (row && action === 'trace' && !app.modal.open)
+      trace({ item: row.item, created: row.created, title: row.title, site: row.site })
     else if (row && action === 'reply') select(row)
     else if (row && !row.vote && (action === 'up' || action === 'down'))
       void write({ action: 'vote', id: row.id, vote: action === 'up' ? 1 : -1 })

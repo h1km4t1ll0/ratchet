@@ -92,6 +92,7 @@ export function delivery(m: InboxMessage) {
       ${m.context?.length ? `<p>${h(tr('Interests'))} · ${m.context.map(t => `<bdi>${h(t)}</bdi>`).join(' · ')}</p>` : ''}
       ${m.firstSource && m.firstChat ? evidence(m.firstSource, m.firstChat) : ''}
       ${evidence(m.source, m.chat)}
+      <button type="button" class="interest-source" data-inbox="trace">${icon('route', 15)}${h(tr('View search in Hex Brain'))}${icon('right', 14)}</button>
       ${m.learned ? `<button type="button" class="interest-source" data-act="radar" data-topic="${m.item}">${icon('orbit', 15)}${h(tr('Hex Radar'))}${icon('right', 14)}</button>` : ''}
     </details>
     ${m.replies.map(r => `<div class="inbox-mine">${byline(r.created, true)}<p dir="auto">${h(r.input)}</p></div>

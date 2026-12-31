@@ -1122,5 +1122,7 @@
   "No mission reports in these messages.": "Diese Nachrichten enthalten keine Missionsberichte.",
   "Report no longer available in this chat.": "Der Bericht ist in diesem Chat nicht mehr verfügbar.",
   "Open report": "Bericht öffnen",
-  "Review details": "Prüfung ansehen"
+  "Review details": "Prüfung ansehen",
+  "View search in Hex Brain": "Suche in Hex Brain ansehen",
+  "This search is no longer in the activity log.": "Diese Suche ist nicht mehr im Aktivitätsprotokoll."
 }

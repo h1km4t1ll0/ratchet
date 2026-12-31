@@ -1122,5 +1122,7 @@
   "No mission reports in these messages.": "В этих сообщениях нет отчётов о миссиях.",
   "Report no longer available in this chat.": "Отчёт больше недоступен в этом чате.",
   "Open report": "Открыть отчёт",
-  "Review details": "Детали проверки"
+  "Review details": "Детали проверки",
+  "View search in Hex Brain": "Посмотреть поиск в Hex Brain",
+  "This search is no longer in the activity log.": "Этого поиска больше нет в журнале действий."
 }
