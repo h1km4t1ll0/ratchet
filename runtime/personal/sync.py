@@ -3,10 +3,11 @@
 import argparse
 import json
 import sys
+import time
 
 from .client import Problem
 from .connect_store import check_grant, connection, credential
-from .sync_api import config, digest, session
+from .sync_api import config, digest, health, session
 from .sync_poll import grant, identify, state, worker
 from .sync_store import Store
 
@@ -69,29 +70,72 @@ def enable(store):
     return 0
 
 
+def _worker_status(record, saved, result):
+    matches = record["consent"] is not None and record["consent"] == result["consent"]
+    report = dict(server="enabled" if result["enabled"] else "off", matches=matches)
+    if not matches:
+        return dict(report, worker="mismatch" if result["consent"] else "off")
+
+    report.update(stored=result["count"], checked=result["checked"])
+    evidence = health(result.get("health"))
+    if evidence:
+        report["health"] = evidence
+    # Blocked receipts also deny legacy workers permission to scan.
+    if evidence and evidence["status"] == "blocked":
+        report["worker"] = "blocked"
+    elif not record["running"] or not result["enabled"]:
+        report["worker"] = "off"
+    elif not evidence:
+        report["worker"] = "unknown"
+    else:
+        now = int(time.time() * 1000)
+        report["worker"] = "overdue" if now > evidence["next"] else "recent"
+        if now < evidence["seen"]:
+            report["worker"] = "unknown"
+
+    if report["worker"] == "blocked" or saved["result"] == "suspended":
+        if "binding" in record:
+            first = 'Run ./ratchet personal sync stop "$store" first. ' if record["running"] else ""
+            report["recovery"] = first + 'Use ./ratchet personal sync reconnect "$store" before reapproving sync.'
+        else:
+            report["recovery"] = 'Verify credentials, then review ./ratchet personal sync enable "$store".'
+    return report
+
+
+def _check_status(store, record, saved):
+    store.location()
+    check_grant(store, record)
+    if (config(store.read("config.json")) != record["config"]
+            or state(store, record) != saved or grant(store) != record):
+        raise Problem("Sync changed. Check status again.")
+
+
 def status(store):
     record = grant(store)
     if record is None:
         print(json.dumps({"local": "unconfigured"}))
         return 0
     cfg = record["config"]
+    saved = state(store, record)
     report = {"local": "enabled" if record["running"] else "off", "service": cfg["service"],
-              "hint": record["source"][:8],
-              **state(store, record)}
+              "hint": record["source"][:8], **saved}
     if not record["running"]:
         report["next"] = None
     try:
-        check_grant(store, record)
+        _check_status(store, record, saved)
         with session(store, cfg) as local:
             result = local.sync("status", record["source"], cfg["service"])
-        match = record["consent"] is not None and record["consent"] == result["consent"]
-        report.update(server="enabled" if result["enabled"] else "off", matches=match,
-                      stored=result["count"], checked=result["checked"])
+        report.update(_worker_status(record, saved, result))
     except Problem:
-        print(json.dumps({**report, "server": "unconfirmed"}))
-        return 1
+        report.update(server="unconfirmed", worker="unconfirmed")
+    # Keep stop available during network I/O. Discard a superseded snapshot,
+    # including local hints, even when the server could not be contacted.
+    try:
+        _check_status(store, record, saved)
+    except Problem:
+        report = dict(local="unconfirmed", server="unconfirmed", worker="unconfirmed")
     print(json.dumps(report))
-    return 0
+    return 1 if report["server"] == "unconfirmed" else 0
 
 
 def revoke(store, action):
