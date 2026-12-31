@@ -4,6 +4,7 @@ This exercises the Rust-compatible bodies of Radar's pure selection functions.
 It does not run Rattle proofs, the service, discovery or storage. The small
 handwritten contrasts measure fixture behavior only.
 """
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -21,6 +22,15 @@ SITE = "news.google.com"
 def bodies(path):
     source = (ROOT / path).read_text(encoding="utf-8")
     return re.sub(r"(?m)^[ \t]*(?:#\[(?:derive\(Drop\)|total)\]|ensures [^\n]*\})[ \t]*\n", "", source)
+
+
+def radar_body(name):
+    """Inline only Radar submodules inside the offline Rust driver."""
+    def child(match):
+        visibility, child_name = match.groups()
+        inner = radar_body(f"{name}/{child_name}")
+        return f"{visibility or ''}mod {child_name} {{\n{inner}\n}}"
+    return re.sub(r"(?m)^(pub )?mod (\w+);$", child, bodies(f"src/radar/{name}.rt"))
 
 
 # Restricted lexical baseline. Both candidates are eligible, same age, same
@@ -81,7 +91,7 @@ def compile_radar(directory):
         source.append(f"pub mod {name} {{")
         if name in ("rank", "context"):
             source.append("use crate::gate;")
-        source.append(bodies(f"src/radar/{name}.rt"))
+        source.append(radar_body(name))
         if name == "rank":
             source.append(BASELINE)
         source.append("}")
@@ -300,6 +310,31 @@ def behavior(program):
     print("PASS  EN/RU cold starts, recent reversal, rating opt-out and empty snapshot")
 
 
+def previous_order(requests):
+    # The input digest prevents stale recorded results after a fixture edit.
+    # Record only source indices, never a second copy of the implementation.
+    fixture = json.loads((ROOT / "tests/ranking_reference.json").read_text())
+    payload = json.dumps(requests, sort_keys=True, separators=(",", ":")).encode()
+    assert hashlib.sha256(payload).hexdigest() == fixture["requests_sha256"]
+    indices = fixture["order"].split()
+    assert len(indices) == len(requests)
+    results = []
+    for query, order in zip(requests, indices):
+        winner, *more = [query["web"][int(i)] for i in order]
+        results.append(([], dict(title=winner["title"], alternatives=more)))
+    print("Frozen full Radar selection at", fixture["source"][:12])
+    return results
+
+
+def additional(program):
+    from ranking_contrasts import run
+
+    def replay(source, requests):
+        return previous_order(requests) if source is None else evaluate(source, requests)
+
+    return run(None, program, request, vote, replay)
+
+
 if __name__ == "__main__":
     (ROOT / "build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as directory:
@@ -309,3 +344,4 @@ if __name__ == "__main__":
         controls(binary)
         contextual(binary)
         close_calls(binary)
+        additional(binary)
