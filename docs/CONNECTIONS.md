@@ -168,7 +168,7 @@ Use a secret manager or private editor with history and backups disabled to writ
 
 1. If you already typed `ENABLE` during `connect`, go to step 2. Otherwise run `./ratchet personal sync enable "$store"` in a private terminal. Type `READ` to allow account checks. Check the Ratchet destination, provider account and source ID before typing `ENABLE`. This replaces any previous consent for that account and source. It imports nothing and starts no worker.
 2. Run `./ratchet personal sync once "$store"` to import **all** eligible entries for this source. Check the count with `./ratchet personal sync status "$store"` and review Hex’s plan. Status contacts only the local server.
-3. Run `./ratchet personal sync run "$store"` in the foreground or use the supervisor below. Keep the directory, including generated `grant.json` and `state.json`, for restarts. Only one worker can hold its lock.
+3. Run `./ratchet personal sync run "$store"` in the foreground, or set up automatic startup on [macOS](#restart-automatically-on-macos) or [Linux](#restart-automatically-on-linux). Keep the directory, including generated `grant.json` and `state.json`, for restarts. Only one worker can hold its lock.
 
 The worker rechecks consent before provider requests, including each new page. Each poll reads the source twice and submits matching results against the current source version. An accepted complete scan updates changed entries and removes missing ones, including closed issues and events outside the window. An empty scan clears that source. Done and dismissed states survive updates while the item remains in scope.
 
@@ -203,7 +203,7 @@ After a temporary failure, the worker saves the next attempt locally even if it 
 
 ### Restore access
 
-If provider access expires or the worker reports `suspended`, check the account and source before approving any further reads. A suspended worker stays off across restarts. Stop the foreground process and any supervisor. If `status` still shows `local` as `enabled`, run `./ratchet personal sync stop "$store"` first.
+If provider access expires or the worker reports `suspended`, check the account and source before approving any further reads. A suspended worker stays off across restarts. Stop the foreground process and [turn off automatic startup](#stop-or-remove-a-source) before reconnecting. If `status` still shows `local` as `enabled`, run `./ratchet personal sync stop "$store"` first.
 
 - **Browser sign-in** — Run `./ratchet personal sync reconnect "$store"` in a private terminal on the original desktop. Review the destination, type `RECONNECT` and use the same provider account and permissions. Ratchet checks the account ID before fetching metadata for just the original source. Verify that source before typing `SAVE KEYCHAIN` or `SAVE FILES` for the [original storage method](#where-credentials-go). Enter your Ratchet password at the hidden prompt. This replaces saved credentials only. It leaves local sync off. Cancelling before saving leaves local credentials unchanged, though the provider may retain the new authorization.
 - **Manual setup** — Update the [private credential files](#provision-credentials) for the same accounts and source. Keep the existing configuration and file permissions. The browser reconnect command cannot update a manual connection.
@@ -214,30 +214,32 @@ To resume, run `./ratchet personal sync enable "$store"` separately. Type `READ`
 
 ### Restart automatically on macOS
 
-After enabling a source and checking the first scan, stop its foreground worker. Generate a [user LaunchAgent](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html) and inspect the paths. Use a separate label and filename for each source. The generated job runs only the polling command. It never grants access.
+Use your regular macOS login and a private terminal on the host. A [user LaunchAgent](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html) can keep one source in sync after you close Terminal and start it again when you log in. The Mac must be awake and the local Ratchet server must be reachable for scans to succeed.
+
+1. [Approve the source and verify the first import](#authorize-and-check-the-first-import). The latest scan from `once` or `run` must have succeeded under the current `ENABLE` approval. Stop the foreground worker and unload any older manual job for this directory.
+2. Run `./ratchet personal sync background preview "$store"`. Verify the paths to your trusted checkout, Python executable and private directory. Preview writes nothing.
+3. Run `./ratchet personal sync background install "$store"`. Review the plan again. Type `INSTALL` to start the worker now and at login. Only after confirmation does Ratchet verify the active grant with the local server and recheck provider access, account identity and source metadata.
+
+Check startup and sync separately.
 
 ```sh
-job="$(mktemp)"
-./ratchet personal sync launchd "$store" > "$job"
-plutil -lint "$job"
-plutil -p "$job"
+./ratchet personal sync background status "$store"
+./ratchet personal sync status "$store"
 ```
 
-If the definition matches your trusted checkout, Python interpreter and private directory, install it for your macOS login.
+The first command checks the macOS job. The second checks the [last accepted scan and worker reports](#review-or-stop-a-source-in-hex). A loaded job can be waiting for its next poll or retry.
 
-```sh
-label="$(plutil -extract Label raw "$job")"
-agent="$HOME/Library/LaunchAgents/$label.plist"
-mkdir -p "$HOME/Library/LaunchAgents"
-test ! -e "$agent" && install -m 600 "$job" "$agent" && launchctl bootstrap "gui/$(id -u)" "$agent"
-launchctl print "gui/$(id -u)/$label"
-```
+**To turn off automatic startup**, run `./ratchet personal sync background stop "$store"` and type `STOP`. The equivalent command is `./ratchet personal sync background remove "$store"`. Both unload the job and remove its startup file, including after an interrupted installation. They leave the sync grant, credentials, mirrored items and local poll schedule intact. Use [source controls](#stop-or-remove-a-source) to withdraw permission or delete data.
 
-Use `launchctl bootout "gui/$(id -u)" "$agent"` and remove that specific plist to uninstall the job. Stop the grant separately. Regenerate the definition if you move the checkout or change the Python interpreter. A Mac that is asleep cannot poll.
+The worker uses the original paths and approval. Turn off startup before moving the checkout, changing the Python path or renewing access. If the checkout disappears, paths change or the grant expires, stop the old job, restore the trusted setup and install again. A stale job cannot approve or adopt a new grant. After [restoring access](#restore-access), verify another `once` before reinstalling. Never overwrite a conflicting job.
+
+#### Manual LaunchAgent export
+
+The legacy `./ratchet personal sync launchd "$store"` command prints a plist for manual review and installation. This job calls `sync run` with the directory's current grant. Use only one startup method per source. Before switching to managed startup, unload the manual job under your own login and remove only its verified plist from `~/Library/LaunchAgents`.
 
 ### Restart automatically on Linux
 
-For a checkout at `~/ratchet`, save this [systemd user service](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html) as `~/.config/systemd/user/ratchet-work.service`. Adjust the executable and directory paths. Stop any foreground worker first.
+After [verifying the first import](#authorize-and-check-the-first-import), stop the foreground worker. Use a [systemd user service](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html) under the account that owns the private directory. Save the example as `~/.config/systemd/user/ratchet-work.service`. Use a separate filename for each source and adjust both paths. This example assumes a checkout at `~/ratchet` and a connection named `work`.
 
 ```ini
 [Service]
@@ -256,11 +258,11 @@ systemctl --user enable --now ratchet-work.service
 systemctl --user status ratchet-work.service
 ```
 
-The unit starts with the user manager. For operation across logouts and from boot, review [user lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html) with the host administrator.
+Configure this unit manually on Linux. Once enabled, it starts with your user manager and uses the directory’s current grant. Disable the unit before changing that grant. Keep credentials out of the unit file.
 
 ### Stop or remove a source
 
-- For the example unit, run `systemctl --user disable --now ratchet-work.service`. Stopping the process alone leaves consent in place.
+- Turn off automatic startup first. For a [managed macOS job](#restart-automatically-on-macos), run `./ratchet personal sync background stop "$store"`. For the example Linux unit, run `systemctl --user disable --now ratchet-work.service`. Stopping the worker alone leaves consent in place.
 - Run `./ratchet personal sync stop "$store"` to disable sync and retain entries. Check `status` for confirmation. If the server was offline, repeat the command once it returns.
 - Run `./ratchet personal sync remove "$store"` to delete this source’s entries, consent and generated grant and retry state. Keep the original directory until removal succeeds. Credentials and configuration remain.
 - For a browser connection, stop the worker and any supervisor. After `remove`, or if you saved without granting sync, run `./ratchet personal sync forget "$store"`. Review the source and type `FORGET` to delete its local Keychain item or `secrets.json` and connection reference. This step works offline when there is no local grant. The directory and settings remain. To change the destination, source or interval, connect again under a fresh name.
