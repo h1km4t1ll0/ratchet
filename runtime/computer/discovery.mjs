@@ -30,7 +30,9 @@ export function stories(rows, now) {
   for (const row of rows) {
     const title = label(row.title, 280)
     const created = Math.floor(Date.parse(row.date) / 1000)
-    if (!title || !(created > 0 && created <= now)) continue
+    // Keep stale headlines from crowding recent candidates out of the
+    // bounded result set. Rattle checks this window again at delivery.
+    if (!title || !(created > 0 && created <= now) || now - created >= 7 * 86400) continue
     const id = row.id
     if (typeof id !== 'string' || !/^[\w-]{1,950}$/.test(id) || invalidText.test(id)) continue
     const url = 'https://' + news + '/rss/articles/' + id
@@ -47,6 +49,9 @@ export function articles(site, rows) {
   for (const row of rows) {
     const title = label(row.title, 280)
     const id = row.id
+    // A navigation page often repeats the query verbatim and outranks
+    // the actual articles. Fall back to the title for unmarked pages.
+    if (row.disambiguation || /\((?:disambiguation|значения)\)$/iu.test(title)) continue
     if (!title || !/^[1-9]\d{0,14}$/.test(id) || invalidText.test(id)) continue
     hits.push({ title, url: 'https://' + site + '/?curid=' + id,
       excerpt: label(row.extract, 320), site, created_at_i: 0 })
@@ -156,12 +161,14 @@ async function reference(browser, query, russian, signal) {
   const site = (russian ? 'ru' : 'en') + '.wikipedia.org'
   const url = 'https://' + site + '/w/api.php?' + new URLSearchParams({
     action: 'query', generator: 'search', gsrsearch: query, gsrlimit: '5',
-    prop: 'extracts', exintro: '1', explaintext: '1', exlimit: '5', exchars: '300', format: 'xml',
+    prop: 'extracts|pageprops', ppprop: 'disambiguation',
+    exintro: '1', explaintext: '1', exlimit: '5', exchars: '300', format: 'xml',
   })
   const rows = await navigate(browser, url, false, signal, () => {
     if (!document.querySelector('api') || document.querySelector('api error')) throw Error('Expected reference results')
     return [...document.querySelectorAll('api pages page[ns="0"]')].map(page => ({
       title: page.getAttribute('title'), id: page.getAttribute('pageid'),
+      disambiguation: !!page.querySelector('pageprops[disambiguation]'),
       extract: page.querySelector('extract')?.textContent, order: Number(page.getAttribute('index')),
     })).sort((a, b) => a.order - b.order)
   })

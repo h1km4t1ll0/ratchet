@@ -33,6 +33,11 @@ async function offline() {
     assert.deepEqual(stories([{ ...item, ...patch }], 51), [])
 
   const wiki = { title: 'Article', id: '15', extract: '😀'.repeat(500) }
+  for (const patch of [{ title: 'Астрономия (значения)' }, { title: 'Mercury (disambiguation)' },
+    { title: 'Mercury', disambiguation: true }])
+    assert.deepEqual(articles('ru.wikipedia.org', [{ ...wiki, ...patch }]), [])
+  assert.equal(articles('ru.wikipedia.org', [{ ...wiki, title: 'Кульминация (астрономия)' }]).length, 1)
+  assert.deepEqual(stories([item], 50 + 7 * 86400), [])
   const [article] = articles('en.wikipedia.org', [wiki])
   assert.equal(article.url, 'https://en.wikipedia.org/?curid=15')
   assert.equal([...article.excerpt].length, 320)
