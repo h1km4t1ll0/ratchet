@@ -5,6 +5,7 @@ import json
 import sys
 
 from .client import Problem
+from .connect_store import check_grant, connection, credential
 from .sync_api import config, digest, session
 from .sync_poll import grant, identify, state, worker
 from .sync_store import Store
@@ -29,8 +30,13 @@ def enable(store):
         if input("Type READ to verify this source and both accounts. ") != "READ":
             print("Cancelled.")
             return 0
-        credentials = store.read("provider.json")
-        _, subject, identity, source = identify(cfg, credentials)
+        check_grant(store, prior)
+        bound = connection(store, cfg)
+        credentials = credential(store, cfg, "provider")
+        _, subject, identity, source = identify(cfg, credentials, expected=bound["account"] if bound else None,
+                                                review=True, connected=bool(bound))
+        if bound and bound["source"] != source:
+            raise Problem("The connected source changed. Connect again.")
         if prior and prior["source"] != source:
             raise Problem("Account or source changed. Use a separate directory or remove the old grant.")
         with session(store, cfg) as local:
@@ -44,13 +50,15 @@ def enable(store):
             if input("Type ENABLE to grant ongoing access. ") != "ENABLE":
                 print("Cancelled.")
                 return 0
-            if (config(store.read("config.json")) != cfg or store.read("provider.json") != credentials
-                    or grant(store) != prior):
+            if (config(store.read("config.json")) != cfg or connection(store, cfg) != bound
+                    or credential(store, cfg, "provider") != credentials or grant(store) != prior):
                 raise Problem("Configuration or credentials changed during approval.")
             # A crash or lost response leaves a disabled, identifiable record.
             # Only a fresh interactive enable may publish a runnable grant.
             pending = dict(config=cfg, source=source, account=digest(cfg["service"], subject),
                            consent=None, running=False)
+            if bound:
+                pending["binding"] = bound["binding"]
             store.write("grant.json", pending)
             after = local.sync("enable", *scope, version=before["version"])
             if before["consent"] == after["consent"]:
@@ -73,6 +81,7 @@ def status(store):
     if not record["running"]:
         report["next"] = None
     try:
+        check_grant(store, record)
         with session(store, cfg) as local:
             result = local.sync("status", record["source"], cfg["service"])
         match = record["consent"] is not None and record["consent"] == result["consent"]
@@ -95,6 +104,7 @@ def revoke(store, action):
         scope = record["source"], cfg["service"]
         store.write("grant.json", {**record, "running": False})
         try:
+            check_grant(store, record)
             with session(store, cfg) as local:
                 before = local.sync("status", *scope)
                 consent = before["consent"]
@@ -118,16 +128,28 @@ def revoke(store, action):
 def main(argv):
     parser = _Parser(prog="./ratchet personal sync", allow_abbrev=False,
                      description="Manage one private, read-only account source.")
-    parser.add_argument("action", choices=("setup", "enable", "once", "run", "status", "stop", "remove", "launchd"))
-    parser.add_argument("directory", nargs="?", help="absolute path of the private source directory (omit for setup)")
+    parser.add_argument("action", choices=("connect", "setup", "enable", "once", "run", "status",
+                                           "stop", "remove", "forget", "launchd"))
+    parser.add_argument("directory", nargs="?", metavar="SOURCE_OR_DIRECTORY",
+                        help="connect [calendar|drive|github] opens browser sign-in. "
+                             "Omit for manual setup. Otherwise use the absolute private source directory.")
     args = parser.parse_args(argv)
-    if (args.action == "setup") != (args.directory is None):
+    if args.action == "connect":
+        if args.directory not in (None, "calendar", "drive", "github"):
+            parser.error("Choose calendar, drive or github.")
+    elif (args.action == "setup") != (args.directory is None):
         parser.error("Use setup alone. All other actions require a private directory.")
     try:
+        if args.action == "connect":
+            from .connect import connect
+            return connect(args.directory, enable)
         if args.action == "setup":
             from .sync_setup import setup
             return setup()
         with Store(args.directory) as store:
+            if args.action == "forget":
+                from .connect_store import forget
+                return forget(store)
             if args.action == "launchd":
                 from .sync_setup import launch_agent
                 return launch_agent(args.directory, grant(store))
