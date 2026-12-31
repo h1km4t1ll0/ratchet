@@ -3,20 +3,20 @@
 from datetime import datetime
 import re
 
-from .client import Problem, Remote
+from .client import Problem, Remote, Revoked
 from .sources import Row, _text, timestamp
 
 
 _REPOSITORY = """query BindRepository($owner:String!, $name:String!) {
   repository(owner:$owner, name:$name, followRenames:false) {
-    id nameWithOwner hasIssuesEnabled
+    id nameWithOwner hasIssuesEnabled isPrivate owner { id }
   }
 }"""
 
 _ISSUES = """query OpenIssues($id:ID!, $first:Int!, $after:String) {
   node(id:$id) {
     ... on Repository {
-      id nameWithOwner hasIssuesEnabled
+      id nameWithOwner hasIssuesEnabled isPrivate owner { id }
       issues(first:$first, after:$after, states:[OPEN], orderBy:{field:UPDATED_AT,direction:DESC}) {
         totalCount
         nodes { id title number updatedAt state }
@@ -37,34 +37,38 @@ def _validate_name(identifier):
         raise Problem("Supply a GitHub owner/repository.")
 
 
-def _repository(data, field, identifier):
+def _repository(data, field, identifier, public_owner):
     repo = data.get(field) if isinstance(data, dict) else None
     if (not isinstance(repo, dict) or repo.get("hasIssuesEnabled") is not True
             or _text(repo.get("nameWithOwner")).lower() != identifier.lower()):
         raise Problem("GitHub repository unavailable, renamed or issues disabled.")
+    if public_owner is not None and (repo.get("isPrivate") is not False
+                                     or not isinstance(repo.get("owner"), dict)
+                                     or repo["owner"].get("id") != public_owner):
+        raise Revoked("The GitHub repository is no longer public or ownership changed.")
     return repo
 
 
-def resolve(api: Remote, identifier: str) -> str:
+def resolve(api: Remote, identifier: str, *, public_owner=None) -> str:
     """Bind the approved name to its node ID without fetching issue metadata."""
     _validate_name(identifier)
     owner, name = identifier.split("/")
     data = api.query(_REPOSITORY, {"owner": owner, "name": name})
-    return _text(_repository(data, "repository", identifier).get("id"), 256)
+    return _text(_repository(data, "repository", identifier, public_owner).get("id"), 256)
 
 
 def collect(api: Remote, identifier: str, now: datetime, days: int, *,
-            expected_id: str | None = None) -> tuple[Row, ...]:
+            expected_id: str | None = None, public_owner=None) -> tuple[Row, ...]:
     """The time window only applies to calendars. Every open issue must be present."""
     _validate_name(identifier)
-    repo_id = resolve(api, identifier) if expected_id is None else _text(expected_id, 256)
+    repo_id = resolve(api, identifier, public_owner=public_owner) if expected_id is None else _text(expected_id, 256)
     rows = {}
     numbers = set()
     cursors = set()
     after = total = previous = None
     for _ in range(_LIMIT // _PAGE_SIZE):
         data = api.query(_ISSUES, {"id": repo_id, "after": after, "first": _PAGE_SIZE})
-        repo = _repository(data, "node", identifier)
+        repo = _repository(data, "node", identifier, public_owner)
         issues = repo.get("issues")
         if repo.get("id") != repo_id or not isinstance(issues, dict):
             raise Problem("GitHub repository changed or unavailable.")

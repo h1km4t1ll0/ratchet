@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from unittest import TestCase
 from unittest.mock import Mock
 
-from runtime.personal.client import Problem
+from runtime.personal.client import Problem, Revoked
 from runtime.personal.sources import Row
 from runtime.personal.sync_github import collect, resolve
 
@@ -53,6 +53,18 @@ class GithubSnapshot(TestCase):
             self.api.query.return_value = dict(repository=repo)
             with self.assertRaises(Problem):
                 resolve(self.api, NAME)
+
+    def test_browser_connection_requires_the_same_public_owner_on_every_page(self):
+        public = dict(isPrivate=False, owner=dict(id="U_fixture"))
+        self.api.query.return_value = dict(repository=dict(REPO, **public))
+        self.assertEqual(resolve(self.api, NAME, public_owner="U_fixture"), "R_xyz")
+        for changed in (dict(public, isPrivate=True), dict(public, owner=dict(id="U_other")), {}):
+            self.api.query.return_value = dict(repository=dict(REPO, **changed))
+            with self.assertRaises(Revoked):
+                resolve(self.api, NAME, public_owner="U_fixture")
+            self.api.query.return_value = page([issue(2)], **changed)
+            with self.assertRaises(Revoked):
+                collect(self.api, NAME, NOW, 7, expected_id="R_xyz", public_owner="U_fixture")
 
     def test_unbound_call_resolves_before_fetching(self):
         self.api.query.side_effect = [dict(repository=REPO), page([issue(2)])]
