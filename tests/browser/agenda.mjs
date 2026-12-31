@@ -374,6 +374,12 @@ export async function checkAgenda(page) {
     const connected = Array.from({ length: 6 }, (_, index) => ({
       ...source, service: 'drive', id: uuid(80 + index), label: 'x'.repeat(48),
     }))
+    const now = Date.now()
+    connected[0].health = { status: 'ok', seen: now, next: now + 900000 }
+    connected[1].health = { status: 'blocked', seen: now, next: 0 }
+    connected[2].health = { status: 'retry', seen: now, next: now + 300000 }
+    connected[3].health = { status: 'ok', seen: now - 900000, next: now - 600000 }
+    connected[4].enabled = false
     data = { ...data, connections: connected.slice(0, 1), revision: uuid(32) }
     await button('check-source').click()
     await modal.getByText('No new connection yet.').waitFor()
@@ -385,7 +391,17 @@ export async function checkAgenda(page) {
     await modal.getByText('All six source slots are in use.').waitFor()
     assert.equal(await button('add-source').count(), 0)
     assert.equal(await button('name-source').count(), 6)
+    assert.deepEqual(await modal.locator('.sync-report').evaluateAll(rows => rows.map(row => row.dataset.state)),
+      ['ok', 'blocked', 'retry', 'late', 'stopped', 'waiting'])
+    assert.equal(await button('connections').innerText(), 'Account sync · 2')
+    assert.match(await modal.locator('[data-state=blocked]').innerText(), /authorize it again/)
+    assert.match(await modal.locator('[data-state=late]').innerText(), /Check the sync process/)
+    assert.equal(await modal.locator('[data-state=stopped] small').count(), 0)
     await fits(modal)
+    data = { ...data, connections: [connected[0]], revision: uuid(34) }
+    await button('check-source').click()
+    await modal.locator('[data-state=blocked]').waitFor({ state: 'detached' })
+    assert.equal(await button('connections').innerText(), 'Account sync')
     await close()
     assert.equal(writes().length, beforeSetup)
     console.log('PASS  private sync grants show freshness, require confirmation and isolate removal')

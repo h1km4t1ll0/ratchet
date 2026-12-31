@@ -1090,5 +1090,13 @@
   "Approve the source and start sync. Then check for the first update here.": "Schvalte zdroj a spusťte synchronizaci. Pak zde zkontrolujte první aktualizaci.",
   "No new connection yet.": "Nové připojení zatím není k dispozici.",
   "Google grants access to metadata across Drive. Ratchet syncs only the folder you choose.": "Google udělí přístup k metadatům celého Disku. Ratchet synchronizuje jen vybranou složku.",
-  "Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.": "Google udělí přístup k seznamu kalendářů a událostem v kalendářích, které vlastníte. Ratchet synchronizuje jeden kalendář."
+  "Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.": "Google udělí přístup k seznamu kalendářů a událostem v kalendářích, které vlastníte. Ratchet synchronizuje jeden kalendář.",
+  "No sync report yet.": "Zatím není k dispozici hlášení o synchronizaci.",
+  "Reconnect to resume": "Připojte zdroj znovu",
+  "Review this source in the terminal and authorize it again.": "Zkontrolujte zdroj v terminálu a znovu povolte přístup.",
+  "Sync report overdue": "Hlášení o synchronizaci má zpoždění",
+  "Check the sync process on the computer running Ratchet.": "Zkontrolujte proces synchronizace na počítači, kde běží Ratchet.",
+  "Retry scheduled": "Další pokus je naplánován",
+  "Last sync succeeded": "Poslední synchronizace proběhla úspěšně",
+  "Next check": "Další kontrola"
 }

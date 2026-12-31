@@ -1090,5 +1090,13 @@
   "Approve the source and start sync. Then check for the first update here.": "स्रोत को मंज़ूरी दें और सिंक शुरू करें। फिर यहाँ पहला अपडेट जाँचें।",
   "No new connection yet.": "अभी कोई नया कनेक्शन नहीं है।",
   "Google grants access to metadata across Drive. Ratchet syncs only the folder you choose.": "Google पूरे Drive के मेटाडेटा का ऐक्सेस देता है। Ratchet केवल आपका चुना हुआ फ़ोल्डर सिंक करता है।",
-  "Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.": "Google आपकी कैलेंडर सूची और आपके स्वामित्व वाले कैलेंडर के इवेंट का ऐक्सेस देता है। Ratchet एक कैलेंडर सिंक करता है।"
+  "Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.": "Google आपकी कैलेंडर सूची और आपके स्वामित्व वाले कैलेंडर के इवेंट का ऐक्सेस देता है। Ratchet एक कैलेंडर सिंक करता है।",
+  "No sync report yet.": "अभी सिंक रिपोर्ट नहीं मिली है।",
+  "Reconnect to resume": "फिर से शुरू करने के लिए दोबारा कनेक्ट करें",
+  "Review this source in the terminal and authorize it again.": "टर्मिनल में इस स्रोत की जाँच करें और फिर से अनुमति दें।",
+  "Sync report overdue": "सिंक रिपोर्ट में देरी हो रही है",
+  "Check the sync process on the computer running Ratchet.": "जिस कंप्यूटर पर Ratchet चल रहा है उस पर सिंक प्रक्रिया जाँचें।",
+  "Retry scheduled": "दोबारा कोशिश करने का समय तय है",
+  "Last sync succeeded": "पिछला सिंक सफल रहा",
+  "Next check": "अगली जाँच"
 }

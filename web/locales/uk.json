@@ -1090,5 +1090,13 @@
   "Approve the source and start sync. Then check for the first update here.": "Підтвердьте джерело й запустіть синхронізацію. Потім перевірте тут перше оновлення.",
   "No new connection yet.": "Нового підключення поки немає.",
   "Google grants access to metadata across Drive. Ratchet syncs only the folder you choose.": "Google надає доступ до метаданих усього Диска. Ratchet синхронізує лише вибрану папку.",
-  "Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.": "Google надає доступ до списку календарів і подій у ваших власних календарях. Ratchet синхронізує один календар."
+  "Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.": "Google надає доступ до списку календарів і подій у ваших власних календарях. Ratchet синхронізує один календар.",
+  "No sync report yet.": "Звіту про синхронізацію ще немає.",
+  "Reconnect to resume": "Щоб продовжити, підключіться знову",
+  "Review this source in the terminal and authorize it again.": "Перевірте джерело в терміналі та надайте доступ ще раз.",
+  "Sync report overdue": "Звіт про синхронізацію затримується",
+  "Check the sync process on the computer running Ratchet.": "Перевірте процес синхронізації на комп’ютері, де працює Ratchet.",
+  "Retry scheduled": "Заплановано повторну спробу",
+  "Last sync succeeded": "Остання синхронізація пройшла успішно",
+  "Next check": "Наступна перевірка"
 }

@@ -115,6 +115,26 @@
 .sync-name { display: grid; gap: 8px }
 .agenda-pane [role=status]:not(:empty) { font-size: 14px; color: var(--warm); margin: 12px 0 }
 .agenda-connection.sync-new { border-color: #67bba0 }
+.agenda-tools .sync-attention { background: #ff995114; color: var(--warm) }
+.sync-report {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px 12px;
+  margin: 14px 0 0;
+  color: #b6bbc3;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.sync-report span { display: inline-flex; gap: 6px; align-items: center; font-weight: 600 }
+.sync-report small { font-size: inherit; margin-inline-start: auto }
+.sync-report small:last-child:not(:nth-child(2)),
+.sync-report[data-state=waiting] small { width: 100%; color: #cfd2d7 }
+.sync-report[data-state=ok] span { color: #80dbc2 }
+.sync-report[data-state=retry] span { color: #9dcaff }
+.sync-report[data-state=late] span, .sync-report[data-state=blocked] span { color: #ffb88d }
+.agenda-connection:has(.sync-report:is([data-state=late],[data-state=blocked])) { border-color: #805340 }
+.sync-report + p { padding-top: 10px; border-top: 1px solid var(--line) }
 @media (prefers-reduced-motion: no-preference) {
   .sync-pick button { transition: background-color .16s, border-color .16s }
   .sync-pick button > svg { transition: transform .16s }

@@ -4,8 +4,33 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { calendar } from '../web/app/calendar.js'
 import { valid, feed } from '../web/app/agenda-view.js'
+import { validReport, needsAttention, report } from '../web/app/sync-status.js'
 
 const now = Date.parse('2026-03-01T12:00:00Z')
+test('a sync grant never substitutes for a worker report', () => {
+  const source = { enabled: true, checked: now - 900000 }
+  const recent = { status: 'ok', seen: now, next: now + 900000 }
+  const link = { ...source, health: recent }
+  const blocked = { ...source, health: { status: 'blocked', seen: now, next: 0 } }
+  assert.ok(validReport(source) && validReport(link) && validReport(blocked))
+  assert.equal(needsAttention(link, recent.next + 300000), false)
+  assert.equal(needsAttention(link, recent.next + 300001), true)
+  assert.equal(needsAttention(blocked, now), true)
+  assert.match(report(link, now), /data-state="ok"/)
+  assert.match(report(source, now), /data-state="waiting"/)
+  assert.match(report({ ...source, enabled: false }, now), /data-state="stopped"/)
+  assert.match(report(blocked, now), /data-state="blocked"/)
+  assert.match(report(link, recent.next + 300001), /data-state="late"/)
+  for (const health of [1, {}, [], { ...recent, status: 'accepted' }, { ...recent, next: now },
+    { ...recent, seen: -1 }, { ...recent, next: 1.5 }, { ...recent, status: 'blocked' },
+    { ...recent, providerText: 'private' }, { ...recent, next: 1e17 }]) {
+    assert.equal(validReport({ ...source, health }), false)
+  }
+  assert.equal(validReport({ ...link, checked: null }), false)
+  assert.equal(validReport({ ...link, enabled: false }), false)
+  assert.ok(validReport({ ...link, checked: null, health: { ...recent, status: 'retry' } }))
+})
+
 test('renders connected items with their provider while keeping the manual calendar limit separate', () => {
   const row = (n, detail) => ({
     id: '00000000-0000-4000-8000-' + String(n).padStart(12, '0'), kind: 'calendar', status: 'ready',

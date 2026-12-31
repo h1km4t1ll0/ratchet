@@ -3,6 +3,7 @@ import { date, h } from '../controls.js'
 import { tr } from '../i18n.js'
 import type { Agenda, AgendaEntry, Radar, SyncSource } from '../types.js'
 import { modeTitle, modeDetail } from './scout.js'
+import { validReport, needsAttention } from './sync-status.js'
 
 const uuid = (id: string) => typeof id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)
 const count = (n: number) => Number.isSafeInteger(n) && n >= 0
@@ -24,7 +25,7 @@ export function valid(data: Agenda) {
         ['calendar', 'drive', 'github'].includes(link.service) && typeof link.enabled === 'boolean' &&
         (link.label === undefined || typeof link.label === 'string' && Array.from(link.label).length <= 48 &&
           !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(link.label)) &&
-        (link.checked === null || time(link.checked)) && count(link.count) && link.count <= 100) &&
+        (link.checked === null || time(link.checked)) && validReport(link) && count(link.count) && link.count <= 100) &&
       new Set(data.connections.map(link => link.id)).size === data.connections.length) &&
     // Up to six explicit sync grants with 100 items each, plus the private agenda.
     Array.isArray(data.entries) && data.entries.length <= 210 + 6 * 100 && data.entries.every(row =>
@@ -49,12 +50,14 @@ const buttonRow = (action: string, label: string, glyph: string, cls = 'primary'
     ${button(action, label, glyph, cls)}</div>`
 
 export function tools(data: Agenda, ready: number, expanded: boolean) {
+  const issues = data.connections?.filter(link => needsAttention(link)).length
   const size = data.entries.filter(row => row.status !== 'done').length
   return `<button type="button" data-agenda="jump" class="agenda-label">${icon('route')}
       <strong>${h(title())}</strong>${ready ? `<b>${ready} · ${h(tr('Ready'))}</b>` : size ? `<small>${size}</small>` : ''}</button>
     ${data.memory === undefined ? '' : `<button type="button" data-agenda="interests" aria-controls="agenda-interests"
       aria-expanded="${expanded}">${icon('orbit', 16)}${h(tr('Interests'))}</button>`}
-    ${data.connections ? button('connections', tr('Account sync'), 'refresh') : ''}
+    ${data.connections ? button('connections', tr('Account sync') + (issues ? ' · ' + issues : ''), 'refresh',
+      issues ? 'sync-attention' : '') : ''}
     ${button('calendar', tr('Calendar'), 'calendar')}${button('settings', tr('Set up'), 'settings')}`
 }
 

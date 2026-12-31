@@ -1090,5 +1090,13 @@
   "Approve the source and start sync. Then check for the first update here.": "Approva la fonte e avvia la sincronizzazione. Poi controlla qui il primo aggiornamento.",
   "No new connection yet.": "Ancora nessuna nuova connessione.",
   "Google grants access to metadata across Drive. Ratchet syncs only the folder you choose.": "Google concede l’accesso ai metadati di tutto Drive. Ratchet sincronizza solo la cartella scelta.",
-  "Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.": "Google concede l’accesso all’elenco dei calendari e agli eventi dei calendari di tua proprietà. Ratchet sincronizza un solo calendario."
+  "Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.": "Google concede l’accesso all’elenco dei calendari e agli eventi dei calendari di tua proprietà. Ratchet sincronizza un solo calendario.",
+  "No sync report yet.": "Nessun resoconto di sincronizzazione.",
+  "Reconnect to resume": "Riconnetti per riprendere",
+  "Review this source in the terminal and authorize it again.": "Controlla questa fonte nel terminale e autorizzala di nuovo.",
+  "Sync report overdue": "Resoconto di sincronizzazione in ritardo",
+  "Check the sync process on the computer running Ratchet.": "Controlla il processo di sincronizzazione sul computer che ospita Ratchet.",
+  "Retry scheduled": "Nuovo tentativo pianificato",
+  "Last sync succeeded": "Ultima sincronizzazione riuscita",
+  "Next check": "Prossimo controllo"
 }

@@ -24,6 +24,7 @@ export interface AgendaEntry {
   sources: { chat: string; text: string }[]
 }
 export interface SyncSource {
+  health?: { status: 'ok' | 'retry' | 'blocked'; seen: number; next: number } | null
   label?: string
   id: string
   hint: string

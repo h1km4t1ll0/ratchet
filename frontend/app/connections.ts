@@ -4,6 +4,7 @@ import { required } from '../dom.js'
 import { tr } from '../i18n.js'
 import type { Agenda, SyncSource } from '../types.js'
 import { button, confirmSource, valid } from './agenda-view.js'
+import { needsAttention, report } from './sync-status.js'
 import type { Workspace } from './workspace.js'
 
 export type ConnectionChange =
@@ -28,7 +29,8 @@ function sourceCard(link: SyncSource) {
   return `<section class="agenda-connection" data-source="${link.id}">
     <div class="sync-head">${title(link)}<button type="button" class="icon" data-agenda="name-source"
       title="${h(tr('Rename'))}" aria-label="${h(tr('Rename'))}">${icon('edit', 16)}</button></div>
-    <p>${h(link.enabled ? tr('Sync allowed') : tr('Stopped'))} · ${h(tr('Saved'))} ${link.count}<br>${h(checked)}</p>
+    ${report(link)}
+    <p>${h(checked)} · ${h(tr('Saved'))} ${link.count}</p>
     <div class="agenda-buttons">
       ${link.enabled ? button('disconnect', tr('Stop'), 'pause', 'secondary') : ''}
       ${button('erase-source', tr('Delete'), 'trash')}
@@ -83,6 +85,22 @@ export function bindConnections(app: Workspace, box: HTMLElement, initial: Agend
   let confirm: ConnectionChange | undefined
   let serial = 0
   const alive = () => app.user === owner && current(snapshot)
+  // Only update elapsed deadlines. Never poll a provider or replace an
+  // active review while a person is reading it.
+  const timer = window.setInterval(() => {
+    if (!box.isConnected || !app.modal.open || app.user !== owner) {
+      window.clearInterval(timer)
+      return
+    }
+    if (!alive()) return
+    for (const link of snapshot.connections || []) {
+      const card = box.querySelector('[data-source="' + link.id + '"]')
+      const line = card?.querySelector('.sync-report')
+      if (line && link.health?.next && !line.matches('[data-state=late]') &&
+          needsAttention(link)) line.outerHTML = report(link)
+    }
+  }, 30000)
+  app.modal.addEventListener('close', () => window.clearInterval(timer), { once: true })
   function show(body: string) {
     serial++
     box.innerHTML = body

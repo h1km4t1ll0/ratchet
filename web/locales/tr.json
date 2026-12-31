@@ -1090,5 +1090,13 @@
   "Approve the source and start sync. Then check for the first update here.": "Kaynağı onaylayıp eşitlemeyi başlatın. Ardından ilk güncellemeyi burada kontrol edin.",
   "No new connection yet.": "Henüz yeni bağlantı yok.",
   "Google grants access to metadata across Drive. Ratchet syncs only the folder you choose.": "Google, Drive genelindeki meta verilere erişim verir. Ratchet yalnızca seçtiğiniz klasörü eşitler.",
-  "Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.": "Google, takvim listenize ve sahibi olduğunuz takvimlerdeki etkinliklere erişim verir. Ratchet bir takvimi eşitler."
+  "Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.": "Google, takvim listenize ve sahibi olduğunuz takvimlerdeki etkinliklere erişim verir. Ratchet bir takvimi eşitler.",
+  "No sync report yet.": "Henüz eşitleme raporu yok.",
+  "Reconnect to resume": "Sürdürmek için yeniden bağlanın",
+  "Review this source in the terminal and authorize it again.": "Terminalde bu kaynağı inceleyip erişime yeniden izin verin.",
+  "Sync report overdue": "Eşitleme raporu gecikti",
+  "Check the sync process on the computer running Ratchet.": "Ratchet çalıştıran bilgisayardaki eşitleme işlemini kontrol edin.",
+  "Retry scheduled": "Yeniden deneme planlandı",
+  "Last sync succeeded": "Son eşitleme başarılı",
+  "Next check": "Sonraki kontrol"
 }

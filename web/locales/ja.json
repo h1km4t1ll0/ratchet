@@ -1090,5 +1090,13 @@
   "Approve the source and start sync. Then check for the first update here.": "ソースを承認して同期を開始し、ここで最初の更新を確認してください。",
   "No new connection yet.": "新しい接続はまだありません。",
   "Google grants access to metadata across Drive. Ratchet syncs only the folder you choose.": "Google はドライブ全体のメタデータへのアクセスを許可します。Ratchet が同期するのは選択したフォルダだけです。",
-  "Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.": "Google はカレンダーの一覧と、自分が所有するカレンダーの予定へのアクセスを許可します。Ratchet は 1 件のカレンダーを同期します。"
+  "Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.": "Google はカレンダーの一覧と、自分が所有するカレンダーの予定へのアクセスを許可します。Ratchet は 1 件のカレンダーを同期します。",
+  "No sync report yet.": "同期の報告はまだありません。",
+  "Reconnect to resume": "再開するには再接続してください",
+  "Review this source in the terminal and authorize it again.": "ターミナルでこのソースを確認し、もう一度アクセスを許可してください。",
+  "Sync report overdue": "同期の報告が遅れています",
+  "Check the sync process on the computer running Ratchet.": "Ratchet が動作しているコンピューターの同期プロセスを確認してください。",
+  "Retry scheduled": "再試行を予定しています",
+  "Last sync succeeded": "前回の同期に成功しました",
+  "Next check": "次回の確認"
 }

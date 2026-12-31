@@ -1090,5 +1090,13 @@
   "Approve the source and start sync. Then check for the first update here.": "批准数据源并启动同步，然后在此检查首次更新。",
   "No new connection yet.": "尚未发现新连接。",
   "Google grants access to metadata across Drive. Ratchet syncs only the folder you choose.": "Google 授予访问整个云端硬盘元数据的权限。Ratchet 只同步你选择的文件夹。",
-  "Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.": "Google 授予访问日历列表及你拥有的日历中日程的权限。Ratchet 只同步一个日历。"
+  "Google grants access to your calendar list and events on calendars you own. Ratchet syncs one calendar.": "Google 授予访问日历列表及你拥有的日历中日程的权限。Ratchet 只同步一个日历。",
+  "No sync report yet.": "尚未收到同步报告。",
+  "Reconnect to resume": "重新连接以继续",
+  "Review this source in the terminal and authorize it again.": "在终端检查该数据源并重新授权。",
+  "Sync report overdue": "同步报告已逾期",
+  "Check the sync process on the computer running Ratchet.": "请检查运行 Ratchet 的计算机上的同步进程。",
+  "Retry scheduled": "已安排重试",
+  "Last sync succeeded": "上次同步成功",
+  "Next check": "下次检查"
 }

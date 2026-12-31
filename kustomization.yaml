@@ -45,6 +45,7 @@ configMapGenerator:
       - web/app/desk.js
       - web/app/agenda-view.js
       - web/app/connections.js
+      - web/app/sync-status.js
       - web/app/calendar.js
       - web/app/mail.js
       - web/app/inbox.js
