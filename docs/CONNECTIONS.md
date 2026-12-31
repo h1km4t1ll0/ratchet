@@ -64,7 +64,14 @@ Only the selected titles, timestamps and derived 32-character identifiers enter 
 
 Use a trusted POSIX host running the matching Ratchet server with agenda support. Verify which service owns the port before providing a password. The worker signs in over HTTP on `127.0.0.1` as an operator or admin and contacts the provider over HTTPS. It runs outside Compose. Start one worker per source, up to six sources per Ratchet account including stopped sources.
 
-### Prepare a private directory
+### Guided setup
+
+1. Gather the [read-only provider credentials](#provision-credentials) and the calendar ID, Drive folder ID or GitHub owner/repository. The setup command does not obtain OAuth credentials for you.
+2. In a private terminal, run `./ratchet personal sync setup`. Choose a local name such as `work` and an interval in minutes (default 15, minimum 5). A calendar uses a rolling 14-day window.
+3. Review the destination. Typing `SAVE` prepares three **plaintext** files in a new private folder, with hidden prompts for the Ratchet password and provider credentials. Use only a trusted local home directory outside shared folders, backups and cloud sync. Setup does not contact the provider or start polling.
+4. For the name `work`, set `store="$HOME/.ratchet-sync-work"` and continue to [authorization](#authorize-and-check-the-first-import).
+
+### Prepare a private directory manually
 
 Choose a fresh location outside the checkout and cloud storage. Use an absolute path without symlinks. The worker must own the directory (0700) and each single-link regular file (0600).
 
@@ -121,6 +128,35 @@ Each poll checks consent, reads the source twice and submits matching results ag
 Incomplete, inconsistent or oversized scans (over 100 items) fail as a whole. Titles must fit within 180 characters including any added prefix. A scan older than five minutes is discarded. Two matching reads can still reflect a provider's stale view. The next poll reconciles later changes. After an interrupted write, check status because the server may have committed it. If the reply to `enable` was lost, local polling stays off. Verify both accounts and repeat interactive approval before managing the grant.
 
 Ratchet stores titles, timestamps, service labels, hashed identifiers and sync state in private PostgreSQL rows. Protect database access and backups. Sync grants no access to shared chats or models and makes no provider edits.
+
+### Review or stop a source in Hex
+
+Open **From Hex → Account sync**. Match the eight-character label to the `hint` in the terminal status. Review the stored item count and the last accepted scan. **Sync allowed** describes consent. Check the timestamp before relying on freshness, since the host can be offline.
+
+**Stop** blocks new uploads and keeps existing items. **Delete** removes this source and its mirrored items from the private agenda. Both actions require confirmation. An in-flight provider read may finish, but its result cannot update a revoked source. Stopping in the UI does not delete local files or revoke access at the provider. See [cleanup](#stop-or-remove-a-source).
+
+### Restart automatically on macOS
+
+After enabling a source and checking the first scan, stop its foreground worker. Generate a [user LaunchAgent](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html) and inspect the paths. Use a separate label and filename for each source. The generated job runs only the polling command. It never grants access.
+
+```sh
+job="$(mktemp)"
+./ratchet personal sync launchd "$store" > "$job"
+plutil -lint "$job"
+plutil -p "$job"
+```
+
+If the definition matches your trusted checkout, Python interpreter and private directory, install it for your macOS login.
+
+```sh
+label="$(plutil -extract Label raw "$job")"
+agent="$HOME/Library/LaunchAgents/$label.plist"
+mkdir -p "$HOME/Library/LaunchAgents"
+test ! -e "$agent" && install -m 600 "$job" "$agent" && launchctl bootstrap "gui/$(id -u)" "$agent"
+launchctl print "gui/$(id -u)/$label"
+```
+
+Use `launchctl bootout "gui/$(id -u)" "$agent"` and remove that specific plist to uninstall the job. Stop the grant separately. Regenerate the definition if you move the checkout or change the Python interpreter. A Mac that is asleep cannot poll.
 
 ### Restart automatically on Linux
 
