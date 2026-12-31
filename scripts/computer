@@ -9,14 +9,16 @@ import sys
 import re
 
 os.chdir(Path(__file__).resolve().parents[1])
-usage = """Usage:
-  ./ratchet computer browser [https://example.org] [--watch] [--checkpoint]
+usage = """Usage
+  ./ratchet computer browser [https://example.org] [--watch]
+  ./ratchet computer browser https://example.org --checkpoint [--watch]
   ./ratchet computer browser https://example.org --forget-checkpoint
   ./ratchet computer mac com.apple.TextEdit
 
 Checkpoints require a named HTTPS site and an interactive terminal. Start in local
 control and review /save, /restore or /forget. Only the URL and vertical scroll
-position are saved. No login, cookies or form values survive a restart."""
+position are saved. No login, cookies or form values survive a restart.
+--forget-checkpoint deletes the local record immediately without connecting."""
 kind = sys.argv[1] if len(sys.argv) > 1 else ''
 args = sys.argv[2:]
 if kind in ('-h', '--help') or (kind == 'browser' and args == ['--help']):
@@ -178,9 +180,11 @@ try:
                 print('Private read-only view (keep this link secret): '+viewer.url,flush=True)
             if enabled:
                 print('Local control. Hex cannot inspect or act until /resume. Enter inspect to start or '
-                      '/restore to review a checkpoint. Use /save, /forget or /help. No login is saved.', flush=True)
+                      '/restore to review a checkpoint. Use /save, /forget or /help. Do not enter secrets.', flush=True)
             elif control and control.interactive:
                 print('Type /takeover here to pause Hex and control the browser.',flush=True)
+                if origin:
+                    print('For reviewed page positions across restarts, pair again with --checkpoint.', flush=True)
             announced=True
     if not announced:
         sys.exit('Could not pair with Ratchet. Check the engine and tenant.')
