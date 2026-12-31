@@ -22,21 +22,39 @@ When a chat catalog lists at least two allowed tools, use **Search tools** to na
 
 The form handles up to 16 simple text, integer, number or boolean fields. It preserves large integer IDs and leaves server defaults unselected. If a string field lists choices such as `["draft", "published"]`, pick one to insert that exact string. Hex checks the choice against the catalog you opened.
 
-The picker accepts up to 32 distinct, nonempty strings of at most 128 UTF-16 code units each. For lists with ambiguous spacing, mixed types or other unsupported schemas, choose **Draft call** and edit the JSON directly. Use the same option for nested arguments or explicit empty strings. Both actions require an empty composer. Expand **Input schema** to review the full specification.
+The picker accepts up to 32 distinct, nonempty strings of at most 128 UTF-16 code units each. For lists with ambiguous spacing, mixed types or other unsupported schemas, choose **Draft call** and edit the JSON directly. Use the same option for nested arguments or explicit empty strings. Both actions require an empty composer. Expand **Input schema** to inspect the schema. The browser can round large numbers in this preview. Check exact argument values in the approval dialog.
 
 In chat, type `/mcp` followed by a space to see server aliases. Type the first few characters to filter the list. Names are case-sensitive. Click an alias or use the arrow keys and **Tab** to fill the draft. Suggestions stay local. Once the name matches a server exactly, **Enter** requests its tool catalog. Press **Escape** to dismiss the list and keep your draft.
 
 Each server needs an explicit tenant and a unique alias in that tenant. Use 1–64 ASCII letters, digits, underscores or hyphens for the alias. List every allowed tool by exact name. The engine accepts up to 32 entries in 64 KiB of configuration. An optional `token` field supplies a bearer token. Keep it in the deployment secret, outside source control.
 
-Only administrators in an interactive chat with write permission can invoke MCP tools. Background tasks, scheduled jobs and delegated turns cannot use it. Server addresses and tokens stay in the engine. People with access to the tenant's chat history can read arguments and results. A direct slash command stays out of subsequent model context. When Hex calls a tool during a model turn, its filtered catalog and results go to the configured provider as untrusted tool output.
+Only administrators in an interactive chat with write permission can invoke MCP tools. Background tasks, scheduled jobs and delegated turns cannot use it. Server addresses and tokens stay in the engine. People with access to the tenant's chat history can read arguments and results. A direct slash command stays out of subsequent model context. During a model turn, Hex can send filtered catalogs and tool results to the configured provider as untrusted data.
+
+## What approval covers
+
+The dialog shows the server alias, tool name and JSON arguments for one call. It omits the description and schema.
+
+A **direct call** such as `/mcp docs/find {"query":"release notes"}` contacts the bridge only after approval. Ratchet does not compare the tool with a draft or an earlier chat reply. The same applies if Hex proposes a call without first requesting a catalog.
+
+When Hex requests a catalog, Ratchet keeps the latest filtered listing per tenant and alias for the duration of **that chat request**. From then on, Hex must have discovered the specific alias and tool it proposes to use. Ratchet checks the proposed arguments against that entry before asking for approval. A failed refresh invalidates the previous listing for that alias. **Computer → Load catalog** runs separately and cannot supply or replace that listing.
+
+After approval, Ratchet reads every page in a fresh session and checks the arguments against the current tool. If the same request included discovery, Ratchet also compares the selected name, description and entire `inputSchema`, including unused nested fields. Missing and empty descriptions match. Object key order can change. Array order and number spelling must match exactly. Tool-level annotations, `outputSchema` and other tools are outside this comparison.
+
+A failed comparison, missing tool, invalid catalog or argument mismatch blocks `tools/call`. **Reload the catalog and review the call again.** Ratchet never reuses approval or retries automatically.
+
+## Argument checks
+
+Each `inputSchema` must declare `"type": "object"`. When present, `properties` and `patternProperties` must be objects, and `enum` must be an array at the root and in immediate property rules.
+
+Ratchet checks top-level `required` keys (unique strings), boolean property rules and declared types, including unions. For `const` and `enum`, it matches strings, booleans and null exactly but checks only the type of numbers, objects and arrays.
+
+Ratchet applies `additionalProperties` to unlisted keys unless `patternProperties` contains patterns. It never evaluates remote regular expressions. The bridge must authorize the operation and validate the full schema, including nested values, references, ranges and combined schemas.
 
 ## What goes over the wire
 
 Each discovery or invocation starts a fresh [MCP session](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle). Ratchet requests protocol version `2025-11-25` and also accepts `2025-06-18`. The bridge must advertise `capabilities.tools` and return its name and version. After initialization, every request includes the negotiated version and any session ID the server assigned. The bridge must acknowledge `notifications/initialized` with an empty HTTP 202 response.
 
-The client follows [pagination cursors](https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/pagination) through the complete catalog. It checks JSON-RPC response IDs, unique tool names and the shape of the input schemas. The server remains responsible for validating the arguments against the full JSON Schema and authorizing the operation.
-
-After approval, Ratchet reads every page in a fresh session, even if the tool appears on page one. Ratchet skips the call if a page is invalid, the catalog exceeds a limit or the tool is missing. Otherwise Ratchet sends `tools/call` once in that session.
+The client follows [pagination cursors](https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/pagination) through the complete catalog, even if the selected tool appears on page one. It checks JSON-RPC response IDs, unique tool names and input schema shapes. If all checks pass, Ratchet sends `tools/call` once in the session opened after approval.
 
 ## Connection errors
 
@@ -69,11 +87,12 @@ An [event stream](https://html.spec.whatwg.org/multipage/server-sent-events.html
 | Catalog shown to Hex | 64 KiB of encoded JSON for allowed, supported tools. The same limit applies before an approved call. |
 | Tool names | 1–128 ASCII letters, digits, periods, underscores or hyphens |
 | Description | 4 KiB per tool |
-| Arguments | 16 KiB, one JSON object with unique keys |
+| Arguments | 16 KiB before and after JSON encoding, one object with unique keys. A direct chat command must also fit in 16 KiB including its prefix. |
+| JSON parser | 512 fields per object, maximum depth 32 counting the root as depth 0 |
 | Result | 32 KiB of UTF-8 text including separators, or 32 KiB of encoded JSON for the fallback |
 
 A result must include a `content` array of text blocks. Ratchet joins the blocks with newlines. If the array is empty or the joined text is blank, the bridge must provide `structuredContent`, which Ratchet returns as JSON. When present, this field must be an object even if nonblank text takes precedence. Mixed media, NUL characters in text blocks, oversized text and tool errors fail the call even with a valid fallback. Treat every description and result as untrusted remote data.
 
-Tools that require asynchronous MCP tasks are skipped. The model sees the complete filtered catalog and up to 8,192 characters of each invocation result. Direct calls return the full bounded result to chat.
+Ratchet skips tools that require asynchronous MCP tasks. During a model turn, Hex records the filtered catalog on discovery and up to 8,192 characters per successful invocation. Direct calls return the full bounded result to chat.
 
-The [Rattle client](../src/mcp.rt) and [HTTP transport](../src/mcp/transport.rt) perform these checks at runtime. Their checks cannot establish the behavior of a remote tool. The [wire tests](../tests/mcp_client.py) and [model loop tests](../tests/mcp_native.py) use disposable peers and require no live credentials. The [browser checks](../tests/browser/mcp-search.mjs) cover local filtering across separate replies.
+The [Rattle client](../src/mcp.rt) checks [tool definitions](../src/mcp/descriptor.rt), [arguments](../src/mcp/schema.rt) and [HTTP responses](../src/mcp/transport.rt). These checks cannot establish how a remote tool behaves. The [wire tests](../tests/mcp_client.py) and [model loop tests](../tests/mcp_native.py) use disposable peers and require no live credentials. The [browser checks](../tests/browser/mcp-search.mjs) cover local filtering across separate replies.
