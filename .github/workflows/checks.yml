@@ -23,4 +23,5 @@ jobs:
       - run: scripts/web
       - run: npm install --prefix .toolchain/ui --ignore-scripts --no-audit --no-fund playwright@1.56.1
       - run: node tests/computer-profile.mjs
+      - run: python3 -I -B tests/computer-profile-host.py
       - run: node tests/browser.mjs

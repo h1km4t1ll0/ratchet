@@ -117,7 +117,7 @@ def revoke(store, action):
 
 def main(argv):
     parser = _Parser(prog="./ratchet personal sync", allow_abbrev=False,
-                                     description="Manage one private, read-only account source.")
+                     description="Manage one private, read-only account source.")
     parser.add_argument("action", choices=("setup", "enable", "once", "run", "status", "stop", "remove", "launchd"))
     parser.add_argument("directory", nargs="?", help="absolute path of the private source directory (omit for setup)")
     args = parser.parse_args(argv)

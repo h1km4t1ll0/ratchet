@@ -12,6 +12,8 @@ To allow one public HTTPS origin, start `./ratchet computer browser https://exam
 
 ## Keep a dedicated browser profile
 
+In chat, open **+ → Computer → Connect a device → One website** and turn on **Save a browser profile**. Enter the domain and a short local name. Copy the generated command to a private terminal in the Ratchet checkout. The picker never asks for a passphrase or starts a process. Select **Delete local profile** to see the separate removal command.
+
 Use `--profile` to keep site data across adapter and container restarts. Choose a trusted site and a tenant whose administrators you trust. **Sharing lets Hex act as the signed-in account with the usual per-action approvals.** A grant covers the tenant’s administrators. It cannot be limited to a single Ratchet user, chat, provider or model.
 
 Run from your Ratchet checkout in a private interactive terminal.
