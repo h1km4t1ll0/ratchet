@@ -82,6 +82,7 @@ export interface SearchDecision {
   at: number
   route: 'web' | 'cars' | 'reference' | 'feed' | 'mixed'
   candidates: number
+  hidden?: number
   matches: number
   query: string
   matchedQuery?: string
@@ -89,7 +90,12 @@ export interface SearchDecision {
   reason?: string
   site?: string
 }
+export interface RadarPreference {
+  mode: 'hide' | 'lower' | 'boost'
+  term: string
+}
 export interface RadarItem {
+  preference?: RadarPreference
   intentPaused?: boolean
   intentReason?: 'postponed' | 'cancelled'
   intentChat?: string

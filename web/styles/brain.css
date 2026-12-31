@@ -85,6 +85,41 @@
 .brain-branches > * { display: grid; align-content: start; place-items: start; gap: 5px; justify-content: normal }
 .brain-branches svg { color: var(--soft); margin-bottom: 2px }
 .brain-branches b { font-size: 14px; font-weight: 550 }
+.brain-rule {
+  margin-top: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--edge);
+  border-radius: 15px;
+  background: #1e2024;
+}
+#brain-rule-title, .brain-saved span, .brain-actions, .brain-options, .brain-options label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+#brain-rule-title svg, .brain-saved span { color: var(--green) }
+.brain-rule p { margin: 6px 0 12px; font-size: 13px }
+.brain-saved { margin-top: 9px }
+.brain-saved span { display: inline-flex; margin-inline-end: 8px; font-size: 13px }
+.brain-saved bdi { color: var(--soft); font-weight: 600 }
+.brain-rule label { margin: 0; font-size: 13px }
+#brain-hint { display: block; margin-top: 5px }
+#brain-term[aria-invalid] { border-color: #ff9486 }
+#brain-term[aria-invalid] + small { color: #ffb0a7 }
+.brain-options, .brain-actions { flex-wrap: wrap }
+.brain-options { margin-block: 12px }
+.brain-options label {
+  padding: 8px 11px;
+  min-height: 42px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.brain-options input { margin: 0; width: 16px; height: 16px; flex: none; accent-color: var(--hot) }
+.brain-options label:has(:checked) { color: var(--soft); border-color: #a16547; background: #2e231f }
+.brain-actions button { min-height: 40px; min-width: 0 }
+.brain-actions [data-rule=remove] { color: var(--dim) }
+.brain-actions [data-rule=remove]:hover { color: #ffb0a7 }
 .brain-focus footer { margin-top: 16px; flex-wrap: wrap }
 .brain-focus footer button { min-height: 40px }
 .brain-empty { text-align: center; margin: 54px auto; color: var(--dim) }
@@ -137,7 +172,12 @@
   .brain-source span svg:last-child { display: none }
   .brain-sources, .brain-branches { gap: 8px }
   .brain-branches b { font-size: 13px }
+  .brain-rule { padding: 12px }
+  #brain-term { font-size: 16px }
   .brain-focus footer { gap: 2px }
+}
+@container memory (max-width: 440px) {
+  .brain-options { display: grid; grid-template-columns: minmax(0, 1fr) }
 }
 @media (prefers-reduced-motion: no-preference) {
   .brain-wires path { stroke-dasharray: 550; animation: connect-sources .45s ease-out }

@@ -2,7 +2,7 @@ import { icon } from '../art.js'
 import { date, h } from '../controls.js'
 import { required } from '../dom.js'
 import { tr } from '../i18n.js'
-import type { Radar, RadarItem, RadarSuggestion, User } from '../types.js'
+import type { Radar, RadarItem, RadarPreference, RadarSuggestion, User } from '../types.js'
 import type { Workspace } from './workspace.js'
 import { followed, reviewHistory } from './radar-history.js'
 import {
@@ -22,6 +22,10 @@ type Request =
 const uuid = (value: string) => typeof value === 'string' &&
   /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value)
 
+export const validTitleWord = (term: string) => typeof term === 'string' && /^[\p{Alphabetic}\p{N}]{2,32}$/u.test(term)
+export const ruleAction = (mode: RadarPreference['mode']) =>
+  mode === 'hide' ? tr('Hide matches') : mode === 'lower' ? tr('Rank lower') : tr('Rank higher')
+
 function validIntent({ intentPaused, intentReason, intentChat, intentSource, status, scout, nextRun, web }: RadarItem) {
   const empty = intentReason === undefined && intentChat === undefined && intentSource === undefined
   if (intentPaused !== true) return empty && (intentPaused === undefined || intentPaused === false)
@@ -38,6 +42,8 @@ export function validRadar(profile: Radar) {
       !Array.isArray(profile.items) || !validScout(profile) || (!profile.enabled && profile.items.length) ||
       new Set(profile.items.map(item => item.id)).size !== profile.items.length) return false
   return profile.items.every(item => validIntent(item) &&
+    (item.preference === undefined || item.status !== 'noticed' && item.preference && Object.keys(item.preference).length === 2 &&
+      ['boost', 'lower', 'hide'].includes(item.preference.mode) && validTitleWord(item.preference.term)) &&
     (item.learned === undefined || item.learned === false || item.learned === true && !!item.firstSource && item.firstChat !== item.chat) &&
     ((item.firstSource === undefined && item.firstChat === undefined && item.firstCreated === undefined) ||
       (typeof item.firstSource === 'string' && typeof item.firstChat === 'string' &&
@@ -136,6 +142,8 @@ function map(item: RadarItem, profile: Radar, admin: boolean) {
       <div class="radar-node radar-interest">
         <b>${icon('orbit', 16)}${h(item.learned ? tr('Linked across two chats') : tr('Detected interest'))}</b>
         <h3 dir="auto">${h(item.topic)}</h3>
+        ${item.preference ? `<small>${h(tr('Private title rule'))} · ${h(ruleAction(item.preference.mode))}
+          · <bdi>${h(item.preference.term)}</bdi></small>` : ''}
         ${item.rated ? `<div class="radar-rated" tabindex="-1">${h(tr('Your ratings'))} · ${item.rated}
           ${item.lastVote ? `<span>${h(tr('Last rating'))} · ${h(item.lastVote > 0 ? tr('Useful') : tr('Not for me'))}</span>` : ''}</div>` : ''}
       </div>
