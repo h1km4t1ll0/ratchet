@@ -38,14 +38,19 @@ function direct(rows: Message[], index: number) {
 
 export function parseCatalog(text: string): Tool[] | undefined {
   try {
+    // Historical replies and the live catalog preview share the wire limits.
+    const utf8 = new TextEncoder()
+    if (text.length > 65536 || utf8.encode(text).length > 65536) return
     const data = JSON.parse(text)
     if (!Array.isArray(data) || data.length > 128) return
     const names = new Set()
     for (const entry of data) {
       if (typeof entry?.name !== 'string' || !/^[A-Za-z0-9_.-]{1,128}$/.test(entry.name) ||
-          names.has(entry.name) || typeof entry.description !== 'string' || entry.inputSchema?.type !== 'object') return
+          names.has(entry.name) || typeof entry.description !== 'string' || utf8.encode(entry.description).length > 4096 ||
+          entry.inputSchema?.type !== 'object') return
       names.add(entry.name)
-      const required = entry.inputSchema.required
+      const { properties, required } = entry.inputSchema
+      if (properties !== undefined && (!properties || typeof properties !== 'object' || Array.isArray(properties))) return
       if (required !== undefined && (!Array.isArray(required) || required.some(item => typeof item !== 'string'))) return
     }
     return data
@@ -162,6 +167,40 @@ export function fieldsForm(path: string, fields: Argument[]) {
     button('close', null, tr('Cancel'), '', 'quiet') + submit(tr('Insert draft')) + '</div></form>'
 }
 
+function catalogCount(visible: number, total: number) {
+  return (visible ? tr('Tools') : tr('No matches')) + ' · ' + visible + ' / ' + total
+}
+
+function catalogFilter(total: number) {
+  const label = h(tr('Search tools by name or description'))
+  return '<div class="mcp-filter"><input type="search" autocomplete="off" spellcheck="false" maxlength="256" ' +
+    'placeholder="' + h(tr('Search tools')) + '" aria-label="' + label + '" title="' + label + '">' +
+    '<small role="status">' + h(catalogCount(total, total)) + '</small></div>'
+}
+
+// Keep the query in its own rendered reply. No chat state, schema values
+// or draft controls participate in matching.
+globalThis.document?.addEventListener('input', ({ target }) => {
+  if (!(target instanceof HTMLInputElement) || !target.matches('.mcp-filter > input')) return
+  const catalog = target.closest('.mcp-catalog')
+  const status = catalog?.querySelector('.mcp-filter [role=status]')
+  if (!catalog || !status) return
+  const terms = target.value.normalize('NFKC').toLowerCase().trim().split(/\s+/)
+  const results = catalog.querySelector<HTMLElement>('.mcp-results')
+  if (!results) return
+  const tools = results.querySelectorAll<HTMLElement>('.mcp-tool')
+  let visible = 0
+  for (const tool of tools) {
+    const name = tool.querySelector(':scope > code')?.textContent ?? ''
+    const description = tool.querySelector(':scope > p')?.textContent ?? ''
+    const text = (name + ' ' + description).normalize('NFKC').toLowerCase()
+    tool.hidden = !terms.every(term => text.includes(term))
+    if (!tool.hidden) visible++
+  }
+  status.textContent = catalogCount(visible, tools.length)
+  results.scrollTop = 0
+})
+
 export function mcpReply(rows: Message[], index: number, session: string, enabled: boolean, state: State) {
   const result = direct(rows, index)
   if (!result) return
@@ -187,8 +226,10 @@ export function mcpReply(rows: Message[], index: number, session: string, enable
   })
   const note = entries.length ? tr('Review the arguments before sending. Each call needs approval.')
     : tr('No allowed tools on this server.')
+  const results = entries.length < 2 ? tools.join('') : catalogFilter(entries.length) +
+    '<div class="mcp-results">' + tools.join('') + '</div>'
   return '<div class="msg mcp-catalog" data-chat="' + h(session) + '">' + header + '<small>' +
-    note + '</small>' + tools.join('') + '</div>'
+    note + '</small>' + results + '</div>'
 }
 
 function catalogTool(rows: Message[], state: State, key: string) {

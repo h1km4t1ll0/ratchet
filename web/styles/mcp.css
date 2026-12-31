@@ -1,0 +1,32 @@
+.mcp-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-block: 14px 4px;
+}
+.mcp-filter input {
+  flex: 1 1 16rem;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+}
+.mcp-filter small {
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+/* Keep the search field in reach when chat scrolls to the latest reply. */
+.mcp-results {
+  max-height: clamp(12rem, 40dvh, 32rem);
+  overflow: auto;
+  scrollbar-color: #414346 transparent;
+  scrollbar-width: thin;
+  scroll-padding-block: 8px;
+}
+.mcp-results > .mcp-tool {
+  padding-inline: 4px 8px;
+}
+.mcp-tool[hidden] {
+  display: none;
+}

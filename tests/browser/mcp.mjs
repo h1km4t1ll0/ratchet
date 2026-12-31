@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { base, checkpoint, state } from './fixture.mjs'
+import { checkMcpSearch } from './mcp-search.mjs'
 
 async function checkMcpAliases(page, draft, options) {
   const command = '/mcp ' + 'b'.repeat(64)
@@ -410,6 +411,8 @@ export async function checkMcp(page) {
     const before = requests.length
     await checkMcpFields(page, fields, draft)
     assert.deepEqual(requests.slice(before), [], 'editing and preparing arguments must stay local')
+
+    await checkMcpSearch(page, { draft, mode, requests, ru, messages, reload })
 
     const choice = '雪 "A" & <img src=x> ' + 'x'.repeat(80)
     const literal = ru ? 'Выберите' : 'Choose'
