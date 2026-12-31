@@ -360,6 +360,30 @@ export async function checkAgenda(page) {
     await modal.locator('[name=semantic]').waitFor()
     assert.equal(await modal.locator('[data-source]').count(), 0)
     await close()
+    const beforeSetup = writes().length
+    data = { ...data, connections: [], revision: uuid(31) }
+    await page.reload()
+    await button('connections').click()
+    assert.equal(await modal.locator('[data-service]').count(), 4)
+    await fits(modal)
+    await modal.locator('[data-service=github]').click()
+    const connected = Array.from({ length: 6 }, (_, index) => ({
+      ...source, service: 'drive', id: uuid(80 + index), label: 'x'.repeat(48),
+    }))
+    data = { ...data, connections: connected.slice(0, 1), revision: uuid(32) }
+    await button('check-source').click()
+    await modal.getByText('No new connection yet.').waitFor()
+    await button('pick-source').click()
+    await button('sources').click()
+    assert.equal(await modal.locator('[data-source]').count(), 1)
+    data = { ...data, connections: connected, revision: uuid(33) }
+    await button('check-source').click()
+    await modal.getByText('All six source slots are in use.').waitFor()
+    assert.equal(await button('add-source').count(), 0)
+    assert.equal(await button('name-source').count(), 6)
+    await fits(modal)
+    await close()
+    assert.equal(writes().length, beforeSetup)
     console.log('PASS  private sync grants show freshness, require confirmation and isolate removal')
 
     // A delayed private read may not repopulate another page.
