@@ -270,6 +270,40 @@ export async function checkAgenda(page) {
     await panel.locator('[data-topic]').waitFor({ state: 'detached' })
     console.log('PASS  learned topics link to two source chats and web searches require separate consent')
 
+    // Keep each sidecar grant distinct, even across collections of the same provider.
+    const source = { service: 'drive', count: 13, id: uuid(70), enabled: true, checked: Date.now(), hint: 'a1bb1212' }
+    const other = { ...source, id: uuid(71), count: 0, hint: '01234abc', checked: null }
+    data = { ...data, connections: [source, other], revision: uuid(23) }
+    await page.setViewportSize({ width: 320, height: 720 })
+    await page.reload()
+    await button('connections').click()
+    assert.match(await modal.innerText(), /Google Drive[\s\S]*a1bb1212[\s\S]*Last checked/)
+    assert.match(await modal.innerText(), /Waiting for the first check/)
+    await fits(modal)
+    const previous = writes().length
+    await button('disconnect').first().click()
+    await button('cancel').click()
+    assert.equal(writes().length, previous)
+    await button('connections').click()
+    await button('disconnect').first().click()
+    data = { ...data, connections: [{ ...source, enabled: false }, other], revision: uuid(24) }
+    await button('confirm-source').click()
+    await modal.waitFor({ state: 'hidden' })
+    assert.deepEqual(writes().at(-1), { op: 'agenda', action: 'disconnect', id: source.id, expected, revision: uuid(23) })
+    await button('connections').click()
+    assert.match(await modal.innerText(), /Stopped/)
+    assert.equal(await button('disconnect').count(), 1)
+    await button('erase-source').first().click()
+    await fits(modal)
+    data = { ...data, connections: [other], revision: uuid(25) }
+    await button('confirm-source').click()
+    await modal.waitFor({ state: 'hidden' })
+    assert.deepEqual(writes().at(-1), { op: 'agenda', action: 'erase-source', id: source.id, expected, revision: uuid(24) })
+    await button('connections').click()
+    assert.ok(!(await modal.innerText()).includes(source.hint))
+    await close()
+    console.log('PASS  private sync grants show freshness, require confirmation and isolate removal')
+
     // A delayed private read may not repopulate another page.
     hold = new Promise(resolve => { release = resolve })
     const response = page.waitForResponse(r => r.url() === base + '/api' && r.request().postDataJSON().op === 'agenda')

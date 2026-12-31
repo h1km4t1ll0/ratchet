@@ -1053,5 +1053,11 @@
   "Share for five minutes": "Dela i fem minuter",
   "Take back control": "Ta tillbaka kontrollen",
   "Save and close": "Spara och stäng",
-  "Delete local profile": "Radera lokal profil"
+  "Delete local profile": "Radera lokal profil",
+  "Account sync": "Kontosynkronisering",
+  "Sync allowed": "Synkronisering tillåten",
+  "Connect a calendar, Drive folder or GitHub repository from the terminal.": "Anslut en kalender, en Drive-mapp eller ett GitHub-arkiv från terminalen.",
+  "Delete this connection and its synced items from Ratchet?": "Radera anslutningen och synkroniserade objekt från Ratchet?",
+  "Stop syncing and keep existing items?": "Stoppa synkroniseringen och behålla befintliga objekt?",
+  "Local credentials stay on the computer running sync.": "Inloggningsuppgifterna finns kvar på datorn som kör synkroniseringen."
 }

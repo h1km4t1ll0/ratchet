@@ -1053,5 +1053,11 @@
   "Share for five minutes": "5分間共有",
   "Take back control": "操作権を取り戻す",
   "Save and close": "保存して閉じる",
-  "Delete local profile": "ローカルプロファイルを削除"
+  "Delete local profile": "ローカルプロファイルを削除",
+  "Account sync": "アカウント同期",
+  "Sync allowed": "同期を許可済み",
+  "Connect a calendar, Drive folder or GitHub repository from the terminal.": "ターミナルからカレンダー、Drive フォルダ、GitHub リポジトリを接続します。",
+  "Delete this connection and its synced items from Ratchet?": "この接続と同期済みの項目を Ratchet から削除しますか？",
+  "Stop syncing and keep existing items?": "同期を停止して既存の項目を残しますか？",
+  "Local credentials stay on the computer running sync.": "認証情報は同期を実行するコンピューターに残ります。"
 }

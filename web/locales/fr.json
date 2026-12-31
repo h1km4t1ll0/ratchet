@@ -1053,5 +1053,11 @@
   "Share for five minutes": "Partager pendant cinq minutes",
   "Take back control": "Reprendre la main",
   "Save and close": "Enregistrer et fermer",
-  "Delete local profile": "Supprimer le profil local"
+  "Delete local profile": "Supprimer le profil local",
+  "Account sync": "Synchronisation des comptes",
+  "Sync allowed": "Synchronisation autorisée",
+  "Connect a calendar, Drive folder or GitHub repository from the terminal.": "Connectez un calendrier, un dossier Drive ou un dépôt GitHub depuis le terminal.",
+  "Delete this connection and its synced items from Ratchet?": "Supprimer cette connexion et ses éléments synchronisés de Ratchet ?",
+  "Stop syncing and keep existing items?": "Arrêter la synchronisation et conserver les éléments existants ?",
+  "Local credentials stay on the computer running sync.": "Les identifiants restent sur l’ordinateur qui effectue la synchronisation."
 }

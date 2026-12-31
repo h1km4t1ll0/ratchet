@@ -1053,5 +1053,11 @@
   "Share for five minutes": "पाँच मिनट के लिए शेयर करें",
   "Take back control": "नियंत्रण वापस लें",
   "Save and close": "सहेजकर बंद करें",
-  "Delete local profile": "स्थानीय प्रोफ़ाइल मिटाएँ"
+  "Delete local profile": "स्थानीय प्रोफ़ाइल मिटाएँ",
+  "Account sync": "खाता सिंक",
+  "Sync allowed": "सिंक की अनुमति है",
+  "Connect a calendar, Drive folder or GitHub repository from the terminal.": "टर्मिनल से कैलेंडर, Drive फ़ोल्डर या GitHub रिपॉज़िटरी जोड़ें।",
+  "Delete this connection and its synced items from Ratchet?": "इस कनेक्शन और सिंक किए गए आइटम को Ratchet से मिटाएँ?",
+  "Stop syncing and keep existing items?": "सिंक रोकें और मौजूदा आइटम रखें?",
+  "Local credentials stay on the computer running sync.": "लॉगिन की जानकारी सिंक चलाने वाले कंप्यूटर पर रहेगी।"
 }

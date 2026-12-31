@@ -1053,5 +1053,11 @@
   "Share for five minutes": "Beş dakikalığına paylaş",
   "Take back control": "Kontrolü geri al",
   "Save and close": "Kaydet ve kapat",
-  "Delete local profile": "Yerel profili sil"
+  "Delete local profile": "Yerel profili sil",
+  "Account sync": "Hesap eşitleme",
+  "Sync allowed": "Eşitleme izni verildi",
+  "Connect a calendar, Drive folder or GitHub repository from the terminal.": "Terminalden takvim, Drive klasörü veya GitHub deposu bağlayın.",
+  "Delete this connection and its synced items from Ratchet?": "Bu bağlantı ve eşitlenen öğeler Ratchet üzerinden silinsin mi?",
+  "Stop syncing and keep existing items?": "Eşitleme durdurulup mevcut öğeler korunsun mu?",
+  "Local credentials stay on the computer running sync.": "Giriş bilgileri eşitlemeyi çalıştıran bilgisayarda kalır."
 }

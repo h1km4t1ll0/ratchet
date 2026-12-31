@@ -23,7 +23,16 @@ export interface AgendaEntry {
   created: number
   sources: { chat: string; text: string }[]
 }
+export interface SyncSource {
+  id: string
+  hint: string
+  service: 'calendar' | 'drive' | 'github'
+  checked: number | null
+  count: number
+  enabled: boolean
+}
 export interface Agenda {
+  connections?: SyncSource[]
   topicsRevision?: string
   paired?: boolean
   memory?: boolean

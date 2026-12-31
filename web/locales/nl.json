@@ -1053,5 +1053,11 @@
   "Share for five minutes": "Vijf minuten delen",
   "Take back control": "Controle terugnemen",
   "Save and close": "Opslaan en sluiten",
-  "Delete local profile": "Lokaal profiel verwijderen"
+  "Delete local profile": "Lokaal profiel verwijderen",
+  "Account sync": "Accounts synchroniseren",
+  "Sync allowed": "Synchronisatie toegestaan",
+  "Connect a calendar, Drive folder or GitHub repository from the terminal.": "Koppel een agenda, Drive-map of GitHub-repository via de terminal.",
+  "Delete this connection and its synced items from Ratchet?": "Deze verbinding en de gesynchroniseerde items uit Ratchet verwijderen?",
+  "Stop syncing and keep existing items?": "Synchronisatie stoppen en bestaande items behouden?",
+  "Local credentials stay on the computer running sync.": "Inloggegevens blijven op de computer die de synchronisatie uitvoert."
 }

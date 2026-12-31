@@ -1,7 +1,7 @@
 import { icon } from '../art.js'
 import { date, h } from '../controls.js'
 import { tr } from '../i18n.js'
-import type { Agenda, AgendaEntry, Radar } from '../types.js'
+import type { Agenda, AgendaEntry, Radar, SyncSource } from '../types.js'
 import { modeTitle, modeDetail } from './scout.js'
 
 const uuid = (id: string) => typeof id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)
@@ -11,6 +11,11 @@ export function valid(data: Agenda) {
   return data && (data.paired === undefined || typeof data.paired === 'boolean') && uuid(data.revision) && typeof data.semantic === 'boolean' && typeof data.mail === 'boolean' &&
     (data.memory === undefined || data.memory === false || data.memory === true && data.semantic) &&
     typeof data.zone === 'string' && count(data.calendar) && data.calendar <= 100 && count(data.linked) &&
+    (data.connections === undefined || Array.isArray(data.connections) && data.connections.length <= 6 &&
+      data.connections.every(link => link && uuid(link.id) && typeof link.hint === 'string' && /^[a-f0-9]{8}$/.test(link.hint) &&
+        ['calendar', 'drive', 'github'].includes(link.service) && typeof link.enabled === 'boolean' &&
+        (link.checked === null || time(link.checked)) && count(link.count) && link.count <= 100) &&
+      new Set(data.connections.map(link => link.id)).size === data.connections.length) &&
     Array.isArray(data.entries) && data.entries.length <= 210 && data.entries.every(row =>
       row && uuid(row.id) && ['mail', 'calendar', 'prepare', 'remind'].includes(row.kind) &&
       ['queued', 'ready', 'done', 'failed', 'paused'].includes(row.status) && time(row.created) && time(row.due) &&
@@ -38,7 +43,35 @@ export function tools(data: Agenda, ready: number, expanded: boolean) {
       <strong>${h(title())}</strong>${ready ? `<b>${ready} · ${h(tr('Ready'))}</b>` : size ? `<small>${size}</small>` : ''}</button>
     ${data.memory === undefined ? '' : `<button type="button" data-agenda="interests" aria-controls="agenda-interests"
       aria-expanded="${expanded}">${icon('orbit', 16)}${h(tr('Interests'))}</button>`}
+    ${data.connections ? button('connections', tr('Account sync'), 'refresh') : ''}
     ${button('calendar', tr('Calendar'), 'calendar')}${button('settings', tr('Set up'), 'settings')}`
+}
+
+function collection(source: SyncSource) {
+  const service = { calendar: 'Google Calendar', drive: 'Google Drive', github: 'GitHub' }[source.service]
+  return `<strong>${service} <small>· ${source.hint}</small></strong>`
+}
+
+export function connections(sources: SyncSource[]) {
+  return sources.map(link => `<section class="agenda-connection" data-source="${link.id}">
+    ${collection(link)}
+    <p>${h(link.enabled ? tr('Sync allowed') : tr('Stopped'))} · ${link.count}<br>
+      ${h(link.checked === null ? tr('Waiting for the first check') : tr('Last checked') + ' · ' + date(link.checked))}</p>
+    <div class="agenda-buttons">
+      ${link.enabled ? button('disconnect', tr('Stop'), 'pause', 'secondary') : ''}
+      ${button('erase-source', tr('Delete'), 'trash')}
+    </div></section>`).join('') +
+    `<p>${h(tr('Connect a calendar, Drive folder or GitHub repository from the terminal.'))}</p>
+    <code class="agenda-help">./ratchet personal sync --help</code>
+    <div class="agenda-buttons">${button('cancel', tr('Close'), 'close', 'secondary')}</div>`
+}
+
+export function confirmSource(source: SyncSource, erase: boolean) {
+  return `${collection(source)}
+    <p>${h(erase ? tr('Delete this connection and its synced items from Ratchet?') :
+      tr('Stop syncing and keep existing items?'))}</p>
+    <p class="agenda-hint">${h(tr('Local credentials stay on the computer running sync.'))}</p>
+    ${buttonRow('confirm-source', erase ? tr('Delete') : tr('Stop'), erase ? 'trash' : 'pause')}`
 }
 
 export function interests(data: Agenda, profile: Radar) {

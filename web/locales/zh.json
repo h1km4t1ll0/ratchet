@@ -1053,5 +1053,11 @@
   "Share for five minutes": "共享五分钟",
   "Take back control": "收回控制权",
   "Save and close": "保存并关闭",
-  "Delete local profile": "删除本地配置文件"
+  "Delete local profile": "删除本地配置文件",
+  "Account sync": "账号同步",
+  "Sync allowed": "已允许同步",
+  "Connect a calendar, Drive folder or GitHub repository from the terminal.": "从终端连接日历、Drive 文件夹或 GitHub 仓库。",
+  "Delete this connection and its synced items from Ratchet?": "从 Ratchet 删除此连接和已同步的条目？",
+  "Stop syncing and keep existing items?": "停止同步并保留现有条目？",
+  "Local credentials stay on the computer running sync.": "登录凭据会保留在运行同步的计算机上。"
 }

@@ -1053,5 +1053,11 @@
   "Share for five minutes": "Sdílet na pět minut",
   "Take back control": "Převzít řízení",
   "Save and close": "Uložit a zavřít",
-  "Delete local profile": "Odstranit místní profil"
+  "Delete local profile": "Odstranit místní profil",
+  "Account sync": "Synchronizace účtů",
+  "Sync allowed": "Synchronizace povolena",
+  "Connect a calendar, Drive folder or GitHub repository from the terminal.": "Kalendář, složku na Disku nebo repozitář GitHub připojíte z terminálu.",
+  "Delete this connection and its synced items from Ratchet?": "Odstranit z Ratchet toto připojení a synchronizované položky?",
+  "Stop syncing and keep existing items?": "Zastavit synchronizaci a ponechat stávající položky?",
+  "Local credentials stay on the computer running sync.": "Přihlašovací údaje zůstanou v počítači, kde běží synchronizace."
 }
