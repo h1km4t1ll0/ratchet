@@ -66,14 +66,15 @@ def _parse(raw, target):
         # can repeat state, path or pid under their own indentation.
         if prefix != indent:
             continue
-        match = re.fullmatch(r"(path|state|pid|arguments) = (.*)", line.lstrip())
+        match = re.fullmatch(r"(path|state|pid|arguments|type|program) = (.*)", line.lstrip())
         if match:
             name, value = match.groups()
             if name in fields:
                 raise Problem(_UNCONFIRMED)
             fields[name] = value
             reading = name == "arguments" and value == "{"
-    if reading or not args or not fields.get("state") or not fields.get("path", "").startswith("/"):
+    if (reading or not args or not fields.get("state") or not fields.get("path", "").startswith("/")
+            or fields.get("type") != "LaunchAgent" or fields.get("program") != args[0]):
         raise Problem(_UNCONFIRMED)
     pid = fields.get("pid", "")
     if "pid" in fields and not re.fullmatch(r"[1-9][0-9]{0,9}", pid):
