@@ -22,8 +22,25 @@ def action(call_id, path, payload=''):
     return dict(message=dict(tool_calls=[call]), finish_reason='tool_calls')
 
 
+def full_catalog():
+    # The reviewed tool is visible immediately. Hidden tools still count.
+    schema = dict(type='object', properties={'query': {'type': 'string'}}, required=['query'])
+    tools = [dict(name='find', description='Lookup', inputSchema=schema)]
+    tools.extend(dict(name=f'hidden_{i}', inputSchema=dict(type='object')) for i in range(127))
+    pages = [dict(tools=tools[i:i + 16]) for i in range(0, 128, 16)]
+    for i, page in enumerate(pages[:-1]):
+        page['nextCursor'] = f'private-cursor-{i}'
+    opaque = ' private-cursor-"é\\\n'
+    pages[0]['nextCursor'] = opaque + ' ' * (1024 - len(opaque.encode()))
+    return pages
+
+
 class PausableRemote(Remote):
     def respond(self, method, rpc):
+        if method == 'tools/list' and self.server.pages:
+            index = rpc['id'] - 2
+            pages = self.server.pages
+            rpc['result'] = pages[index] if 0 <= index < len(pages) else dict(tools=[])
         if method != self.server.pause_method:
             return super().respond(method, rpc)
         self.server.pause_method = None
@@ -42,6 +59,7 @@ class NativeMcp(EngineFixture):
         # A session DELETE can arrive while a POST response is still held.
         self.remote = ThreadingHTTPServer(('127.0.0.1', 0), PausableRemote)
         self.remote.pause_method = None
+        self.remote.pages = None
         self.remote.calls = []
         self.remote.closed = []
         self.remote.mode = 'json'
@@ -62,7 +80,7 @@ class NativeMcp(EngineFixture):
 
     def assert_private(self, *values):
         payload = json.dumps(values)
-        for private in ('fixture-token', 'fixture-session', self.url, 'private remote error'):
+        for private in ('fixture-token', 'fixture-session', self.url, 'private remote error', 'private-cursor-'):
             self.assertNotIn(private, payload)
 
     def tearDown(self):
@@ -150,6 +168,77 @@ class NativeMcp(EngineFixture):
         self.assertNotIn('inputSchema', str(first['messages']))
         self.assertIn('end of schema', second['messages'][-1]['content'])
         self.assertNotIn('[truncated]', second['messages'][-1]['content'])
+
+    def test_catalog_only_exposes_allowed_tool_on_last_page_to_its_admin(self):
+        for ticket in (OPERATOR, OTHER):
+            self.api('mcpCatalog', ticket, id='docs', reject=True)
+        self.assertFalse(self.remote.calls)
+        self.remote.pages = pages = full_catalog()
+        first, last = pages[0]['tools'], pages[-1]['tools']
+        first[0], last[-1] = last[-1], first[0]
+        catalog = self.api('mcpCatalog', id='docs')
+        self.assert_private(catalog)
+        self.assertEqual(json.loads(catalog), [last[-1]])
+        self.assertEqual(len(self.remote.closed), 1)
+        self.assertFalse(self.db.requests)
+
+    def test_catalog_limits_reject_partial_discovery(self):
+        for case, count in [('ninth page', 8), ('129th tool', 8), ('cursor cycle', 3),
+                            ('oversized cursor', 1), ('empty cursor', 1)]:
+            with self.subTest(case=case):
+                self.remote.calls.clear()
+                self.remote.closed.clear()
+                self.remote.pages = pages = full_catalog()
+                if case == 'ninth page':
+                    pages[-1]['nextCursor'] = 'private-cursor-extra'
+                elif case == '129th tool':
+                    pages[-1]['tools'].append(dict(name='hidden_extra', inputSchema=dict(type='object')))
+                elif case == 'cursor cycle':
+                    pages[2]['nextCursor'] = pages[0]['nextCursor']
+                elif case == 'oversized cursor':
+                    pages[0]['nextCursor'] += 'x'
+                else:
+                    pages[0]['nextCursor'] = ''
+                error = self.api('mcpCatalog', id='docs', reject=True)
+                self.assert_private(error)
+                self.assertIn('catalog is invalid or too large', error)
+                self.assertEqual([r['method'] for r, _ in self.remote.calls],
+                                 ['initialize', 'notifications/initialized'] + ['tools/list'] * count)
+                self.assertEqual(len(self.remote.closed), 1)
+        self.assertFalse(self.db.requests)
+        self.assertIsNone(self.api('approval'))
+
+    def rediscover_after_approval(self, pages, success):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            chat, approval = self.start_review(pool, success)
+            self.assertEqual(len(self.remote.closed), 1)
+            self.remote.pages = pages
+            self.remote.calls.clear()
+            self.api('approve', id=approval['id'])
+            result = chat.result(timeout=10)
+        self.assert_private(result)
+        self.assertIsNone(self.api('approval'))
+        self.assertEqual(len(self.remote.closed), 2)
+        requests = [r for r, _ in self.remote.calls]
+        expected = ['initialize', 'notifications/initialized'] + ['tools/list'] * len(pages)
+        self.assertEqual([r['method'] for r in requests], expected + (['tools/call'] if success else []))
+        params = [{}] + [dict(cursor=p['nextCursor']) for p in pages[:-1]]
+        self.assertEqual([r['params'] for r in requests if r['method'] == 'tools/list'], params)
+        return result
+
+    def test_reviewed_call_waits_for_eight_pages_and_128_tools(self):
+        self.assertEqual(self.rediscover_after_approval(full_catalog(), True), ANSWER)
+        request = self.remote.calls[-1][0]
+        self.assertEqual(request['id'], 10)
+        self.assertEqual(request['params'], dict(name='find', arguments=QUERY))
+
+    def test_late_duplicate_invalidates_reviewed_call(self):
+        pages = full_catalog()
+        pages[-1]['tools'][-1] = pages[0]['tools'][0]
+        error = self.rediscover_after_approval(pages, False)
+        self.assertIn('catalog is invalid or too large', error)
+        self.assertEqual(len(self.db.requests), 2)
+        self.assertEqual(self.replies(), [])
 
     def test_denial_ends_turn(self):
         self.run_review(False)
