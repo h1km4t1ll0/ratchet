@@ -70,6 +70,14 @@ def enable(store):
     return 0
 
 
+def _recovery(record):
+    if "binding" not in record:
+        return 'Verify credentials, then review ./ratchet personal sync enable "$store".'
+    first = 'Run ./ratchet personal sync stop "$store" first. ' if record["running"] else ""
+    return (first + 'If access expired, run ./ratchet personal sync reconnect "$store". '
+            'Review ./ratchet personal sync enable "$store" separately to resume.')
+
+
 def _worker_status(record, saved, result):
     matches = record["consent"] is not None and record["consent"] == result["consent"]
     report = dict(server="enabled" if result["enabled"] else "off", matches=matches)
@@ -94,12 +102,7 @@ def _worker_status(record, saved, result):
             report["worker"] = "unknown"
 
     if report["worker"] == "blocked" or saved["result"] == "suspended":
-        if "binding" in record:
-            first = 'Run ./ratchet personal sync stop "$store" first. ' if record["running"] else ""
-            report["recovery"] = (first + 'If access expired, run ./ratchet personal sync reconnect "$store". '
-                                  'Review ./ratchet personal sync enable "$store" separately to resume.')
-        else:
-            report["recovery"] = 'Verify credentials, then review ./ratchet personal sync enable "$store".'
+        report["recovery"] = _recovery(record)
     return report
 
 
@@ -129,6 +132,8 @@ def status(store):
         report.update(_worker_status(record, saved, result))
     except Problem:
         report.update(server="unconfirmed", worker="unconfirmed")
+        if saved["result"] == "suspended" and not record["running"]:
+            report["recovery"] = "Check your local server and login first. " + _recovery(record)
     # Keep stop available during network I/O. Discard a superseded snapshot,
     # including local hints, even when the server could not be contacted.
     try:

@@ -135,6 +135,22 @@ class HealthStatus(TestCase):
             self.assertEqual((report["worker"], report["server"]), ("unconfirmed", "unconfirmed"))
             self.assertNotIn("health", report)
 
+    def test_suspended_browser_keeps_recovery_guidance_when_local_login_is_unavailable(self):
+        self.directory = self.home / ".ratchet-sync-suspended"
+        with patch.object(Path, "home", return_value=self.home):
+            publish(self.directory, CFG, {}, PASSWORD, ACCOUNT, SOURCE, "files")
+        with Store(self.directory) as store:
+            binding = store.read("connection.json")["binding"]
+            store.write("grant.json", dict(self.record, binding=binding, running=False))
+            store.write("state.json", dict(self.state, result="suspended"))
+        self.login.side_effect = Problem("https://secret.invalid")
+        report = self.status(code=1)
+        self.assertEqual((report["worker"], report["server"]), ("unconfirmed", "unconfirmed"))
+        self.assertNotIn("health", report)
+        self.assertIn('sync reconnect "$store"', report["recovery"])
+        self.assertIn('sync enable "$store"', report["recovery"])
+        self.post.assert_not_called()
+
     def test_local_change_during_request_discards_response(self):
         self.reply.update(health=OK, healthRevision=REVISION)
         for name, old, new in (("grant.json", self.record, dict(self.record, running=False)),
