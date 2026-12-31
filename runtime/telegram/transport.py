@@ -20,6 +20,14 @@ class Backoff(Exception):
         self.seconds = seconds
 
 
+def _unique_object(pairs):
+    # Never resolve conflicting sender IDs or receipts by taking the last value.
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise Unavailable()
+    return result
+
+
 def exchange(connection, path, body, headers, limit):
     # http.client never follows redirects or reads HTTP proxy variables.
     try:
@@ -32,7 +40,7 @@ def exchange(connection, path, body, headers, limit):
         raw = response.read(limit + 1)
         if len(raw) > limit:
             raise Unavailable()
-        parsed = json.loads(raw)
+        parsed = json.loads(raw, object_pairs_hook=_unique_object)
         if not isinstance(parsed, dict):
             raise Unavailable()
         return response.status, parsed, response.getheader("Set-Cookie", "")
@@ -70,6 +78,13 @@ class Telegram:
         return response["result"]
 
 
+def _uuid(value):
+    try:
+        return isinstance(value, str) and len(value) == 36 and str(UUID(value)) == value
+    except ValueError:
+        return False
+
+
 def _messages(inbox):
     rows = inbox.get("messages") if isinstance(inbox, dict) else None
     if not isinstance(rows, list) or len(rows) > 50:
@@ -78,15 +93,44 @@ def _messages(inbox):
     for row in rows:
         try:
             identifier = row["id"]
-            valid = (str(UUID(identifier)) == identifier and identifier not in ids
+            valid = (_uuid(identifier) and identifier not in ids
                      and type(row["created"]) is int and type(row["seen"]) is bool
                      and type(row["vote"]) is int and row["vote"] in (-1, 0, 1))
-        except (KeyError, TypeError, AttributeError, ValueError):
+        except (KeyError, TypeError):
             valid = False
         if not valid:
             raise Disconnected("Unexpected inbox entry.")
         ids.add(identifier)
     return rows
+
+
+def _inbox_text(value, limit):
+    # Inbox SQL allows line breaks and tabs in existing turns.
+    return (isinstance(value, str) and 0 < len(value) <= limit and bool(value.strip())
+            and not re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ud800-\udfff]", value))
+
+
+def _thread(inbox, identifier):
+    rows = _messages(inbox)
+    if not _uuid(inbox.get("revision")):
+        raise Disconnected("Invalid inbox revision.")
+    row = next((entry for entry in rows if entry["id"] == identifier), None)
+    if row is not None:
+        turns = row.get("replies")
+        if not isinstance(turns, list) or len(turns) > 10:
+            raise Disconnected("Invalid inbox conversation.")
+        for turn in turns:
+            if (not isinstance(turn, dict) or set(turn) != {"input", "answer", "created"}
+                    or not _inbox_text(turn["input"], 500) or not _inbox_text(turn["answer"], 2000)
+                    or type(turn["created"]) is not int or not 0 < turn["created"] < 2**63):
+                raise Disconnected("Invalid inbox turn.")
+    return inbox["revision"], row
+
+
+def _delivery(row):
+    # Read state, feedback and account context can change independently of the delivery.
+    mutable = {"seen", "vote", "opened", "ignored", "replies", "context", "learned"}
+    return {key: value for key, value in row.items() if key not in mutable}
 
 
 class Ratchet:
@@ -106,17 +150,18 @@ class Ratchet:
             headers["Cookie"] = self._cookie
         conn = http.client.HTTPConnection("127.0.0.1", self._port, timeout=8)
         status, response, cookie = exchange(conn, "/api", dict(op=op, **args), headers, 12 * 1024**2)
-        if status == 400 and args.get("action") == "vote":
-            # A simultaneous inbox vote can win the race. Read back the card.
+        if status == 400 and args.get("action") in ("vote", "reply"):
+            # A concurrent inbox update can win the race.
             raise Unavailable()
-        if status != 200 or "data" not in response:
+        data = response.get("data")
+        if status != 200 or set(response) != {"data"} or (isinstance(data, dict) and "error" in data):
             raise Disconnected("Ratchet denied the request. Check the account and session.")
         if op == "login":
             pair = cookie.partition(";")[0]
-            if response["data"] is not True or not re.fullmatch("ratchet_session=[a-f0-9]{64}", pair):
+            if data is not True or not re.fullmatch("ratchet_session=[a-f0-9]{64}", pair):
                 raise Disconnected("Ratchet login failed.")
             self._cookie = pair
-        return response["data"]
+        return data
 
     def login(self, password):
         self._post("login", **self._owner, password=password)
@@ -129,9 +174,38 @@ class Ratchet:
                 or any(me.get(key) != value for key, value in self._owner.items())):
             raise Disconnected("Ratchet account, role or Radar consent changed.")
 
-    def read(self):
+    def _snapshot(self):
         self._check_owner()
-        return _messages(self._post("inbox", action="read", expected=self._owner))
+        return self._post("inbox", action="read", expected=self._owner)
+
+    def read(self):
+        return _messages(self._snapshot())
+
+    def reply(self, identifier, text, nonce, check) -> str | None:
+        if not _uuid(identifier) or not _uuid(nonce) or not _inbox_text(text, 500) or text != text.strip():
+            raise ValueError("Invalid inbox reply")
+        revision, before = _thread(self._snapshot(), identifier)
+        if before is None or len(before["replies"]) == 10:
+            return None
+
+        # No retry. Inbox omits the nonce from history, so a later matching
+        # input alone cannot establish that this particular write succeeded.
+        check(before)
+        result = self._post("inbox", action="reply", expected=self._owner, id=identifier,
+                            input=text, nonce=nonce, revision=revision)
+        updated, saved = _thread(result, identifier)
+        if updated == revision or not saved or not saved["seen"] or _delivery(saved) != _delivery(before):
+            raise Unavailable()
+        turns = saved["replies"]
+        if not turns or turns[:-1] != before["replies"] or turns[-1]["input"] != text:
+            raise Unavailable()
+
+        current, row = _thread(self._snapshot(), identifier)
+        if (current != updated or not row or not row["seen"] or row["replies"] != turns
+                or _delivery(row) != _delivery(before) or row["vote"] != saved["vote"]):
+            raise Unavailable()
+        check(row)
+        return turns[-1]["answer"]
 
     def vote(self, identifier, value):
         if type(value) is not int or value not in (-1, 1):
