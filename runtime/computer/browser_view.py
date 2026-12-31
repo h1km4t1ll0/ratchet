@@ -67,9 +67,14 @@ class Handler(BaseHTTPRequestHandler):
                 or not secrets.compare_digest(auth[0], "Bearer " + view.key)):
             return self.reply(403)
         with view.lock:
-            frame = view.latest
+            # Checking the deadline can invalidate the cached frame.
             control, remaining = view._control_status()
+            frame = view.latest
             age = int((monotonic() - frame[0]) * 1000) if frame else -1
+            if frame and frame[2] is not None:
+                # The host monotonic clock can stop while the laptop sleeps.
+                wall_age = (time.time_ns() - frame[2]) // 1_000_000
+                age = max(age, wall_age) if min(age, wall_age) >= 0 else -1
             if not 0 <= age < 4000:
                 view.latest = None
                 frame = None
@@ -83,6 +88,8 @@ class View:
         self.interactive = interactive
         self.control = None
         self.grant = None
+        self._generation = 0
+        self._closed = False
         self.latest = None
         self.lock = Lock()
         self.key = secrets.token_hex(32)
@@ -91,10 +98,20 @@ class View:
         self.url = f"http://127.0.0.1:{self.server.server_port}/#{self.key}"
         Thread(target=self.server.serve_forever, args=(0.1,), daemon=True).start()
 
+    def _discard_frames(self):
+        # Called with the lock held. A pipe read or decode may still be in flight.
+        self._generation += 1
+        self.latest = None
+
     def set_local(self, paused, expires_at=None):
         with self.lock:
+            # Only timed profiles advance the generation. Never fall back to
+            # an untimed label if a later release omits the deadline.
+            timed = self.interactive and not paused and (expires_at is not None or self._generation != 0)
+            if timed or self.control in ("shared", "expired"):
+                self._discard_frames()
             self.grant = None
-            if self.interactive and not paused and expires_at is not None:
+            if timed:
                 now = time.time_ns() // 1_000_000
                 self.control = "expired"
                 if type(expires_at) is int and 0 < expires_at - now <= 300_000:
@@ -114,15 +131,21 @@ class View:
         now = time.time_ns() // 1_000_000
         remaining = min(deadline - now, cutoff - time.monotonic_ns() // 1_000_000)
         if now < previous or remaining <= 0:
+            self._discard_frames()
             self.grant = None
             self.control = "expired"
             return self.control, None
         self.grant = (now, deadline, cutoff)
         return "shared", remaining
 
-    def receive(self, line):
+    def receive(self, line, generation=None):
+        if generation is None:
+            with self.lock:
+                generation = self._generation
         if len(line) > _LIMIT or not line.startswith(_PREFIX) or not line.endswith(b"\n"):
             return
+        stamp = monotonic()
+        wall = time.time_ns() if generation else None
         encoded = line[len(_PREFIX):-1]
         try:
             jpeg = base64.b64decode(encoded, validate=True)
@@ -130,14 +153,20 @@ class View:
             return
         if jpeg.startswith(b"\xff\xd8\xff") and jpeg.endswith(b"\xff\xd9") and base64.b64encode(jpeg) == encoded:
             with self.lock:
-                self.latest = (monotonic(), jpeg)
+                if not self._closed and generation == self._generation:
+                    self.latest = (stamp, jpeg, wall)
 
     def consume(self, stream):
         # Ignore untrusted diagnostics and discard an oversized line in full.
         try:
-            while line := stream.readline(_LIMIT + 1):
+            while True:
+                with self.lock:
+                    generation = self._generation
+                line = stream.readline(_LIMIT + 1)
+                if not line:
+                    break
                 if len(line) <= _LIMIT:
-                    self.receive(line)
+                    self.receive(line, generation)
                 while line and not line.endswith(b"\n"):
                     line = stream.readline(_LIMIT + 1)
         finally:
@@ -145,10 +174,12 @@ class View:
                 self.latest = None
 
     def close(self):
+        # A handler may already be awaiting its request while shutdown waits.
+        with self.lock:
+            self._closed = True
+            self.latest = None
         self.server.shutdown()
         self.server.server_close()
-        with self.lock:
-            self.latest = None
 
     def __enter__(self):
         return self
