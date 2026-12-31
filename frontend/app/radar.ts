@@ -37,6 +37,7 @@ function validIntent({ intentPaused, intentReason, intentChat, intentSource, sta
 
 export function validRadar(profile: Radar) {
   if (!profile || !uuid(profile.revision) || typeof profile.enabled !== 'boolean' ||
+      (profile.rankRatings !== undefined && typeof profile.rankRatings !== 'boolean') ||
       (profile.historyAvailable !== undefined && typeof profile.historyAvailable !== 'boolean') ||
       (profile.webAvailable !== undefined && typeof profile.webAvailable !== 'boolean') ||
       !Array.isArray(profile.items) || !validScout(profile) || (!profile.enabled && profile.items.length) ||
@@ -121,11 +122,11 @@ function watch(item: RadarItem, profile: Radar, admin: boolean) {
   </div>`
 }
 
-function feedback(item: RadarItem, multiple: boolean) {
+function feedback(item: RadarItem, multiple: boolean, enabled: boolean) {
   if (item.rated === undefined) return ''
   return `<div class="radar-feedback">
-    <small>${h(multiple ? tr('Rate the first match to improve future picks and clear this digest.') :
-      tr('A rating hides this result and helps Hex pick the next one.'))}</small>
+    ${enabled ? `<small>${h(multiple ? tr('Rate the first match to improve future picks and clear this digest.') :
+      tr('A rating hides this result and helps Hex pick the next one.'))}</small>` : ''}
     <div>${button('useful', tr('Useful'), 'thumbUp', 'secondary')}
       ${button('less', tr('Not for me'), 'thumbDown', 'secondary')}</div>
   </div>`
@@ -157,7 +158,7 @@ function map(item: RadarItem, profile: Radar, admin: boolean) {
     ${linked(item) ? `<div class="radar-node radar-hit">
       ${listing(item, extra)}
       ${reason && !bundle ? `<div class="radar-reason">${h(tr('Why this matched'))}</div>${reason}` : ''}
-      ${feedback(item, extra.length > 0)}
+      ${feedback(item, extra.length > 0, profile.rankRatings !== false)}
     </div>` : ''}
     ${item.scout && mark ? `<div class="radar-read">
       <small>${h(tr('Mark as read or rate a match to get the next update.'))}</small>${mark}

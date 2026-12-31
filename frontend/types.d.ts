@@ -87,7 +87,16 @@ export interface RadarLink {
   site: string
   excerpt: string
 }
+export interface RadarRanking {
+  semantic: number
+  pairwise: number
+  context: number
+  explore: number
+  pairs: number
+  votes: number
+}
 export interface SearchDecision {
+  ranking?: RadarRanking
   at: number
   route: 'web' | 'cars' | 'reference' | 'feed' | 'mixed'
   candidates: number
@@ -150,6 +159,7 @@ export interface RadarHistory {
   cursor: string
 }
 export interface Radar {
+  rankRatings?: boolean
   instant?: boolean
   enabled: boolean
   webAvailable?: boolean

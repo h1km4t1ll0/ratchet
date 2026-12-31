@@ -10,6 +10,7 @@ export async function checkBrain(page) {
   const origin = page.url()
   const language = await page.evaluate(() => localStorage.getItem('ratchet.language'))
   const now = Date.now()
+  const ranking = { semantic: 3, pairwise: -2, context: 1, explore: 0, pairs: 4, votes: 5 }
   const topic = {
     id: uuid(41), topic: 'Street photography', query: 'street photography', learned: true,
     status: 'watching', chat: 'other', source: 'I photograph architecture in the street.', created: now - 5400000,
@@ -18,7 +19,7 @@ export async function checkBrain(page) {
     activity: [
       { at: now, route: 'web', candidates: 6, hidden: 2, matches: 0, query: 'street photography' },
       { at: now - 1800000, route: 'web', candidates: 4, matches: 1, query: 'street photography',
-        matchedQuery: 'street photography news', title: 'Night walks <img data-probe>', site: 'example.org', reason: 'One new match' },
+        ranking, matchedQuery: 'street photography news', title: 'Night walks <img data-probe>', site: 'example.org', reason: 'One new match' },
     ],
   }
   const paused = { ...topic, id: uuid(42), topic: 'Urban wildlife', query: 'urban wildlife', activity: [],
@@ -26,7 +27,7 @@ export async function checkBrain(page) {
     intentReason: 'postponed', intentChat: 'later', intentSource: 'Pause this until spring.', web: true, scout: false, nextRun: 0 }
   const noticed = { ...topic, id: uuid(43), status: 'noticed', learned: false, topic: 'Birds', query: 'birds',
     activity: [], source: 'Birdwatching', firstSource: undefined, firstChat: undefined, firstCreated: undefined }
-  const profile = { enabled: true, revision: uuid(101), items: [topic, paused, noticed],
+  const profile = { enabled: true, rankRatings: true, revision: uuid(101), items: [topic, paused, noticed],
     webAvailable: true, scout: false, instant: false, hour: 19, zone: 'UTC', nextRun: 0 }
   const task = { id: uuid(7), kind: 'prepare', status: 'queued', title: 'Prepare a kit', detail: '', due: now,
     priority: 'high', goal: 'Keep it light', created: now, sources: [{ chat: 'origin', text: 'Walking with a camera' }],
@@ -34,7 +35,7 @@ export async function checkBrain(page) {
   const agenda = { semantic: true, mail: false, memory: true, zone: 'UTC', linked: 0, calendar: 0,
     revision: uuid(99), entries: [task] }
   let hold, release, delay, requested
-  const actions = [], writes = []
+  const actions = [], writes = [], toggles = []
   let session = owner, reads = 0, invalidReceipt
   const word = 'Объектив42', shortWord = '夜景', longWord = '𐐀'.repeat(32)
   const privateTerms = [word, shortWord, longWord, 'किताब', 'Café']
@@ -61,6 +62,22 @@ export async function checkBrain(page) {
       // Only a Brain read carries activity. A write returns an ordinary Radar snapshot.
       const snapshot = () => ({ ...profile, items: profile.items.map(({ activity, ...row }) => row) })
       if (req.action === 'read') return reply(snapshot())
+      if (req.action === 'rankRatings') {
+        toggles.push(req)
+        assert.deepEqual(req, { op: 'radar', action: 'rankRatings', expected,
+          enabled: !profile.rankRatings, revision: profile.revision })
+        if (invalidReceipt) {
+          const result = snapshot()
+          result.rankRatings = req.enabled
+          if (!invalidReceipt.stale) result.revision = uuid(250)
+          Object.assign(result.items[1], invalidReceipt.changes)
+          return reply(result)
+        }
+        profile.revision = uuid(301 + toggles.length)
+        profile.rankRatings = req.enabled
+        profile.webAvailable = !profile.webAvailable // A health probe may change independently.
+        return reply(snapshot())
+      }
       assert.equal(req.action, 'preference')
       writes.push(req)
       const row = profile.items.find(i => i.id === req.item)
@@ -94,6 +111,22 @@ export async function checkBrain(page) {
     .every(e => e.scrollWidth <= e.clientWidth + 1))
   const rule = name => brain.locator('[data-rule=' + name + ']')
   const field = brain.locator('#brain-term')
+  const toggle = brain.getByRole('switch', { name: 'Use my ratings to rank results' })
+  const toggleRanking = async () => {
+    const before = toggles.length
+    await toggle.click()
+    await brain.locator('.brain-shell:not([aria-busy])').waitFor()
+    assert.equal(toggles.length, before + 1)
+    if (invalidReceipt) {
+      await brain.locator('[role=alert]').waitFor()
+      assert.equal(await toggle.count(), 0)
+    } else {
+      assert.equal(await toggle.getAttribute('aria-checked'), String(profile.rankRatings))
+      assert(await toggle.evaluate(el => document.activeElement === el))
+      assert(await fits())
+    }
+    await staysPrivate()
+  }
   const saved = brain.locator('.brain-saved')
   const mode = value => brain.locator('input[name=brain-mode][value=' + value + ']')
   const change = async (item, preference) => {
@@ -131,6 +164,10 @@ export async function checkBrain(page) {
     assert.equal(await brain.locator('.brain-hold').getAttribute('href'), '#/chats/later')
     await rule('edit').click()
     await field.fill(shortWord)
+    assert.equal(await toggle.getAttribute('aria-checked'), 'true')
+    await toggleRanking()
+    assert.equal(profile.rankRatings, false)
+    assert.equal(await field.inputValue(), shortWord)
     await mode('hide').check()
     await change(paused, { mode: 'hide', term: shortWord })
     assert((await brain.locator('.brain-hold').innerText()).includes(paused.intentSource))
@@ -177,6 +214,12 @@ export async function checkBrain(page) {
     assert.equal(await brain.locator('.brain-log details[open] .brain-hidden b').innerText(), '2')
     await brain.locator('.brain-log summary').last().click()
     assert((await brain.innerText()).includes('street photography news'))
+    const details = brain.locator('.brain-log details[open] .brain-ranking')
+    assert.deepEqual(await details.locator('dd').allTextContents(), ['+3', '-2', '+1', '0', '5', '4'])
+    assert.equal(await toggle.getAttribute('aria-checked'), 'false')
+    await toggleRanking()
+    assert.equal(profile.rankRatings, true)
+    assert.equal(await details.locator('[data-rank=pairs] dd').innerText(), '4')
     assert(!(await brain.innerText()).includes(shortWord))
     assert.equal(await brain.locator('[data-probe]').count(), 0)
     assert(await fits())
@@ -189,15 +232,31 @@ export async function checkBrain(page) {
       await rule('edit').waitFor()
       assert.equal(await saved.count(), 0)
     }
+    for (invalidReceipt of [{ stale: true }, { changes: { web: false } }, { changes: { preference: null } }]) {
+      await toggleRanking()
+      await brain.locator('[data-brain=refresh]').click()
+      await toggle.waitFor()
+    }
     invalidReceipt = undefined
     for (const invalid of [{ preference: { mode: 'hide', term: '<img data-probe>' } },
-      { activity: [{ ...topic.activity[0], matches: 1, hidden: 6 }] }]) {
+      { activity: [{ ...topic.activity[0], matches: 1, hidden: 6 }] },
+      { activity: [{ ...topic.activity[0], ranking }] },
+      ...[{ votes: 3 }, { pairs: -1 }, { context: 7 }, { explore: 2 }, { semantic: '<img data-probe>' },
+        { user: 'private' }].map(bad => ({ activity: [{ ...topic.activity[1], ranking: { ...ranking, ...bad } }] }))]) {
       profile.items[0] = { ...topic, ...invalid }
       await brain.locator('[data-brain=refresh]').click()
       await brain.locator('[role=alert]').waitFor()
       assert.equal(await brain.locator('.brain-map, [data-probe]').count(), 0)
     }
     profile.items[0] = topic
+    profile.rankRatings = 'false'
+    await brain.locator('[data-brain=refresh]').click()
+    await brain.locator('[role=alert]').waitFor()
+    delete profile.rankRatings
+    await brain.locator('[data-brain=refresh]').click()
+    await brain.locator('.brain-map').waitFor()
+    assert.equal(await toggle.count(), 0)
+    profile.rankRatings = true
     await brain.locator('[data-brain=refresh]').click()
     await brain.locator('[data-node="' + paused.id + '"]').click()
     assert.equal(await saved.locator('bdi').innerText(), shortWord)
@@ -232,7 +291,7 @@ export async function checkBrain(page) {
     assert.equal(await page.locator('#brain, #rail [data-id=brain]').count(), 0)
     assert.equal(reads, before)
     await staysPrivate()
-    console.log('PASS  private title rules, source links, activity, late navigation and resumable preparation')
+    console.log('PASS  private ranking switch, title rules, evidence, activity, late navigation and resumable preparation')
   } finally {
     release?.()
     await page.unroute(base + '/api', handler)

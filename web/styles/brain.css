@@ -28,6 +28,28 @@
 }
 .brain-modes button[aria-pressed=true] { border-color: var(--hot); color: var(--ink) }
 .brain-modes button[aria-pressed=true] svg { color: var(--hot) }
+.brain-ratings {
+  width: 100%;
+  justify-content: space-between;
+  padding: 11px 15px;
+  margin-bottom: 18px;
+  gap: 16px;
+  border-radius: 12px;
+  background: #212328;
+}
+.brain-ratings:hover { background: #28292e }
+.brain-ratings span { min-width: 0 }
+.brain-ratings small { display: block; color: var(--dim); margin-top: 2px; font-size: 13px }
+.brain-ratings i {
+  display: flex;
+  padding: 3px;
+  flex: none;
+  width: 36px;
+  border-radius: 15px;
+  background: #52565c;
+}
+.brain-ratings i::before { content: ''; width: 15px; height: 15px; background: white; border-radius: 50% }
+.brain-ratings[aria-checked=true] i { justify-content: end; background: #c75820 }
 .brain-map { display: grid; grid-template-columns: minmax(155px, 27%) minmax(0, 1fr); gap: 22px }
 .brain-map nav { align-self: start; display: grid; gap: 3px; min-width: 0 }
 .brain-map nav button {
@@ -150,6 +172,19 @@
 .brain-detail button { color: var(--soft); padding-left: 0 }
 .brain-query { flex-wrap: wrap; margin-bottom: 12px }
 .brain-query bdi { padding: 4px 8px; border-radius: 7px; color: var(--soft); background: #322923 }
+.brain-ranking {
+  margin-block: 12px;
+  padding: 12px 15px;
+  border-inline-start: 2px solid var(--wire);
+  background: #1e2024;
+  font-size: 13px;
+}
+.brain-ranking strong { color: var(--ink) }
+.brain-ranking dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 24px; margin: 7px 0 0 }
+.brain-ranking dl + dl { border-top: 1px solid var(--edge); padding-top: 7px }
+.brain-ranking dl div { display: flex; justify-content: space-between; gap: 8px }
+.brain-ranking dd { margin: 0; color: var(--soft); flex: none; font-variant-numeric: tabular-nums }
+.brain-ranking dl + dl dd { color: var(--ink) }
 .agenda-meta em { color: var(--warm); font-style: normal }
 .initiative-steps { padding: 0; list-style: none }
 .initiative-steps li { display: flex; align-items: start; gap: 10px; padding: 7px 0 }
@@ -166,6 +201,8 @@
   .brain-map nav button > svg:last-child { display: none }
   .brain-modes { margin: 3px 0 12px; gap: 12px }
   .brain-modes button { font-size: 13px; min-width: 0 }
+  .brain-ratings { padding: 10px 12px; margin-bottom: 10px; gap: 10px }
+  .brain-ranking dl { grid-template-columns: minmax(0, 1fr) }
   .brain-graph { padding: 16px 10px }
   .brain-source, .brain-branches > * { padding: 11px; font-size: 13px }
   .brain-source span { flex-wrap: wrap; gap: 4px; font-size: 11px }
@@ -177,6 +214,7 @@
   .brain-focus footer { gap: 2px }
 }
 @container memory (max-width: 440px) {
+  .brain-detail { padding-inline: 0 }
   .brain-options { display: grid; grid-template-columns: minmax(0, 1fr) }
 }
 @media (prefers-reduced-motion: no-preference) {

@@ -2,9 +2,18 @@ import { icon } from '../art.js'
 import { button, date, h } from '../controls.js'
 import { required } from '../dom.js'
 import { tr } from '../i18n.js'
-import type { Radar, RadarItem, RadarPreference, SearchDecision } from '../types.js'
+import type { Radar, RadarItem, RadarPreference, RadarRanking, SearchDecision } from '../types.js'
 import { pauseReason, ruleAction, validRadar, validTitleWord } from './radar.js'
 import type { Workspace } from './workspace.js'
+
+function validRanking(r: RadarRanking) {
+  const within = (value: number, min: number, max: number) => Number.isInteger(value) && value >= min && value <= max
+  return r && typeof r === 'object' && !Array.isArray(r) && Object.keys(r).length === 6 &&
+    within(r.semantic, 0, 6) && within(r.pairwise, -12, 12) && within(r.context, -6, 6) &&
+    within(r.explore, 0, 4) && within(r.votes, 0, 30) && within(r.pairs, 0, Math.floor(r.votes ** 2 / 4)) &&
+    (r.votes > 0 || r.context === 0) && (r.pairs > 0 || r.pairwise === 0) &&
+    (r.explore === 0 || r.votes >= 2 && r.pairwise >= 0 && r.context >= 0)
+}
 
 function validDecision(row: SearchDecision) {
   return row && ['feed', 'web', 'cars', 'mixed', 'reference'].includes(row.route) &&
@@ -13,6 +22,8 @@ function validDecision(row: SearchDecision) {
     (row.hidden === undefined || Number.isInteger(row.hidden) && row.hidden > 0 &&
       row.hidden + row.matches <= row.candidates && row.matchedQuery == null) &&
     Number.isInteger(row.matches) && row.matches >= 0 && row.matches <= 3 &&
+    (row.ranking === undefined || row.matches > 0 && row.matches <= row.candidates &&
+      typeof row.title === 'string' && !!row.title.trim() && validRanking(row.ranking)) &&
     typeof row.query === 'string' && [row.matchedQuery, row.title, row.reason, row.site]
       .every(v => v === undefined || v === null || typeof v === 'string')
 }
@@ -36,6 +47,29 @@ function channel(row: SearchDecision) {
   }
 }
 
+function ranking(r: RadarRanking) {
+  const row = (key: keyof RadarRanking, label: string) => {
+    const score = r[key]
+    const signed = key !== 'votes' && key !== 'pairs'
+    return `<div data-rank="${key}"><dt>${h(label)}</dt><dd>${signed && score > 0 ? '+' : ''}${score}</dd></div>`
+  }
+  return `<section class="brain-ranking">
+    <strong>${h(tr('Additional ranking points'))}</strong>
+    <dl>${row('semantic', tr('Topic match'))}${row('pairwise', tr('Likes vs. dislikes'))}
+      ${row('context', tr('Similar results'))}${row('explore', tr('Trying something new'))}</dl>
+    <dl>${row('votes', tr('Ratings used'))}${row('pairs', tr('Comparisons'))}</dl>
+  </section>`
+}
+
+function ratings(profile: Radar) {
+  if (!profile.enabled || typeof profile.rankRatings !== 'boolean') return ''
+  return `<button type="button" class="brain-ratings" role="switch" aria-checked="${profile.rankRatings}"
+      data-brain="rankRatings" aria-labelledby="brain-ratings-title" aria-describedby="brain-ratings-note">
+    <span><strong id="brain-ratings-title">${h(tr('Use my ratings to rank results'))}</strong>
+      <small id="brain-ratings-note">${h(tr('For all topics. Title rules still apply. Skipped suggestions count only if you enable them separately.'))}</small>
+    </span><i aria-hidden="true"></i></button>`
+}
+
 function journal(items: RadarItem[]) {
   const events = items.flatMap(item => (item.activity || []).map(event => ({ item, event })))
     .sort((a, b) => b.event.at - a.event.at)
@@ -53,6 +87,7 @@ function journal(items: RadarItem[]) {
           ${e.matchedQuery ? icon('right', 14) + '<bdi>' + h(e.matchedQuery) + '</bdi>' : ''}</div>
         ${e.title ? `<p dir="auto"><b>${h(e.title)}</b> · ${h(e.site)}</p>` : ''}
         ${e.reason ? `<p dir="auto">${h(e.reason)}</p>` : ''}
+        ${e.ranking ? ranking(e.ranking) : ''}
         <button data-jump="${item.id}">${icon('route', 15)}${h(tr('Memory map'))}${icon('right', 15)}</button>
       </div></details>`).join('')}</div>`
 }
@@ -128,6 +163,31 @@ function map(items: RadarItem[], current: RadarItem) {
   </div>`
 }
 
+type Change = { enabled: boolean } | { topic: RadarItem; preference: RadarPreference | null }
+
+// A Brain edit may change one control only. Check the full set of topics
+// before reconnecting a saved decision to its original search and sources.
+function acknowledged(before: Radar, after: Radar, change: Change) {
+  if (!validRadar(after) || !after.enabled || after.revision === before.revision ||
+      after.rankRatings !== ('enabled' in change ? change.enabled : before.rankRatings) ||
+      after.items.length !== before.items.length ||
+      after.historyAvailable !== before.historyAvailable || after.scout !== before.scout ||
+      after.instant !== before.instant || after.hour !== before.hour || after.zone !== before.zone) return false
+  const topics = new Map(before.items.map(item => [item.id, item]))
+  // Check times, schedules and the discovery health probe can change independently.
+  const unchanged = [
+    'status', 'query', 'matchedQuery', 'web', 'scout', 'intentPaused', 'intentReason', 'intentChat', 'intentSource',
+    'topic', 'source', 'chat', 'created', 'firstSource', 'firstChat', 'firstCreated', 'learned', 'rated', 'lastVote',
+    'title', 'url', 'reason', 'site', 'excerpt', 'publishedAt', 'bundle',
+  ] as const
+  return after.items.every(row => {
+    const old = topics.get(row.id)
+    if (!old || unchanged.some(key => row[key] !== old[key])) return false
+    const preference = 'topic' in change && change.topic.id === row.id ? change.preference : old.preference
+    return row.preference?.mode === preference?.mode && row.preference?.term === preference?.term
+  })
+}
+
 // No personal records in shared state, storage, URLs or automatic refreshes
 // on other pages. Discard the graph on hide, navigation and session loss.
 export function brainPage(app: Workspace) {
@@ -161,6 +221,7 @@ export function brainPage(app: Workspace) {
     shell.innerHTML = `<header><span>${icon('shield', 15)}${h(tr('Private to you'))}</span>
       <button data-brain="refresh" class="icon" aria-label="${h(tr('Refresh'))}">${icon('refresh', 16)}</button></header>
       <div class="brain-modes">${pick('map', 'route', tr('Memory map'))}${pick('log', 'history', tr('Activity log'))}</div>
+      ${ratings(data)}
       ${!current ? `<section class="brain-empty"><span class="hex" data-pose="found" aria-hidden="true"></span>
           <p>${h(data.enabled ? tr('No suggestions yet.') : tr('Remember my interests'))}</p>
           ${radar()}${button('page', 'settings', tr('Set up'), 'inbox', '')}</section>` :
@@ -168,12 +229,13 @@ export function brainPage(app: Workspace) {
           (single ? `<button data-brain="log" class="brain-back">${icon('left', 15)}${h(tr('Activity log'))}</button>` : '') +
             journal(single ? [current] : items)}`
   }
-  async function load(change?: { topic: RadarItem; preference: RadarPreference | null }) {
+  async function load(change?: Change) {
     if (!allowed() || shell.hasAttribute('aria-busy')) return
     const n = ++generation
     const active = () => n === generation && allowed()
     shell.setAttribute('aria-busy', 'true')
-    for (const control of shell.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button,input')) control.disabled = true
+    const controls = shell.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button:enabled,input:enabled')
+    for (const control of controls) control.disabled = true
     if (!data) shell.innerHTML = `<p role="status">${h(tr('Loading…'))}</p>`
     try {
       // On return to a hidden tab, wait for the pending write before reading
@@ -181,17 +243,23 @@ export function brainPage(app: Workspace) {
       if (writing) await writing
       if (!active()) return
       if (change && data) {
-        const { topic, preference } = change
         const revision = data.revision
-        const pending = app.api('radar', { action: 'preference', item: topic.id, preference, expected, revision })
+        const request = 'enabled' in change ? { action: 'rankRatings', enabled: change.enabled } :
+          { action: 'preference', item: change.topic.id, preference: change.preference }
+        const pending = app.api('radar', { ...request, expected, revision })
         writing = pending.then(() => {}, () => {})
         const result = await pending
         if (!active() || !data) return
-        if (!validRadar(result) || result.revision === revision) throw Error()
-        const row = result.items.find(i => i.id === topic.id)
-        if (!row || row.status === 'noticed' || row.query !== topic.query || row.web !== topic.web ||
-            row.scout !== topic.scout || row.intentPaused !== topic.intentPaused ||
-            row.preference?.mode !== preference?.mode || row.preference?.term !== preference?.term) throw Error()
+        if (!acknowledged(data, result, change)) throw Error()
+        if ('enabled' in change) {
+          // Leave open log entries and an unfinished title rule in place.
+          data = { ...data, revision: result.revision, rankRatings: change.enabled }
+          const toggle = required('[data-brain=rankRatings]', shell)
+          toggle.setAttribute('aria-checked', String(change.enabled))
+          for (const control of controls) control.disabled = false
+          toggle.focus({ preventScroll: true })
+          return
+        }
         // The mutation returns Radar without private activity. Keep only the
         // validated history of topics still present in the new revision.
         const history = new Map(data.items.map(item => [item.id, item.activity]))
@@ -256,6 +324,12 @@ export function brainPage(app: Workspace) {
     const { brain, node, jump } = trigger.dataset
     if (brain === 'refresh') return void load()
     if (!data) return
+    if (brain === 'rankRatings') {
+      if (event.detail <= 1 && !app.modal.open && data.enabled && typeof data.rankRatings === 'boolean' &&
+          trigger === shell.querySelector('.brain-ratings') && trigger.getAttribute('aria-checked') === String(data.rankRatings))
+        void load({ enabled: !data.rankRatings })
+      return
+    }
     if (trigger.dataset.rule && event.detail <= 1 && trigger.closest('.brain-rule') && !app.modal.open)
       return edit(trigger.dataset.rule)
     if (node || jump) {
