@@ -142,10 +142,15 @@ async function profileRequests(lines, dispatch) {
   }
   function release({ grant, started, until }) {
     const now = Date.now()
-    if (active || typeof grant !== 'string' || !/^[0-9a-f]{24}$/.test(grant) || used.has(grant) ||
-        !Number.isSafeInteger(started) || !Number.isSafeInteger(until) || started > now || now >= until ||
-        ![1, 2, 3, 4, 5].includes((until - started) / 60000)) throw Error()
+    if (active || typeof grant !== 'string' || !/^[0-9a-f]{24}$/.test(grant) ||
+        !Number.isSafeInteger(started) || !Number.isSafeInteger(until)) throw Error()
+    // A one-way grant can arrive after sleep or ahead of the adapter clock.
+    // Consume its ID and wait for the matching revoke without losing the
+    // unsaved session. A later clock change must never enable that grant.
+    const invalid = used.has(grant) || started > now || now >= until ||
+      ![1, 2, 3, 4, 5].includes((until - started) / 60000)
     used.add(grant)
+    if (invalid) return change({ grant, invalid: true })
     change({ grant, started, until, cutoff: performance.now() + (until - now), last: started, wall: now })
   }
   function approved(request) {
@@ -154,6 +159,7 @@ async function profileRequests(lines, dispatch) {
     const current = () => generation === epoch
     if (!request || typeof request !== 'object') return original ? null : current
     if (!original) return 'grant' in request || 'expires' in request ? null : current
+    if (original.invalid) return null
     const { grant, expires, input, snapshot } = request
     if (Object.keys(request).length !== 4 || grant !== original.grant || typeof input !== 'string' ||
         typeof snapshot !== 'string' || !Number.isSafeInteger(expires)) return null

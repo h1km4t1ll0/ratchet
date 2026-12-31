@@ -33,7 +33,13 @@ import { join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 
 let clock = ${now}
-Date.now = () => clock
+Date.now = () => {
+  if (existsSync('advance')) {
+    clock = Number(readFileSync('advance', 'utf8'))
+    unlinkSync('advance')
+  }
+  return clock
+}
 
 // Hold the first inspection until the adapter receives a complete revoke
 // line. For deadline tests advance only the child's clock, inside the read.
@@ -184,7 +190,18 @@ async function takeover({ send, denied, visible, reads }) {
   await visible()
   await denied()
 
-  // The second request is queued before the owner takes back the browser.
+  await queueInspections(send)
+  send(revoke, inspect)
+  await denied()
+  await denied()
+  await denied()
+  assert.equal(await reads(), before + 2, 'A stale or queued request reached the page')
+  send(local)
+  await visible()
+}
+
+// Hold the first read while the second one is queued under the same grant.
+async function queueInspections(send) {
   const blocked = join(root, 'blocked')
   await writeFile(blocked, '')
   await writeFile(join(root, 'delay'), 'revoke')
@@ -195,13 +212,50 @@ async function takeover({ send, denied, visible, reads }) {
   } finally {
     watcher.close()
   }
-  send(revoke, inspect)
+}
+
+async function replacement({ send, denied, visible, reads }) {
+  const before = await reads()
+  const next = randomBytes(12).toString('hex')
+  send(grant)
+  await queueInspections(send)
+  send(revoke, { ...grant, grant: next, until: grant.started + 300000 }, inspect)
   await denied()
   await denied()
   await denied()
-  assert.equal(await reads(), before + 2, 'A stale or queued request reached the page')
-  send(local)
+  assert.equal(await reads(), before + 1, 'A replacement grant inherited a queued read')
+  send({ ...inspect, grant: next })
   await visible()
+  // Replaying the original grant after replacement must not restore access.
+  send({ ...revoke, grant: next }, grant, inspect)
+  await denied()
+  assert.equal(await reads(), before + 2)
+  send(revoke, local)
+  await visible()
+}
+
+function rejectedGrant(signal) {
+  return async ({ send, denied, visible, reads }) => {
+    const before = await reads()
+    send(signal, local)
+    await denied()
+    // Even if the adapter clock catches up, the rejected signal stays inert.
+    await writeFile(join(root, 'advance'), String(now + 100))
+    const fresh = { ...inspect, expires: now + 3100 }
+    send({ ...fresh, input: 'scroll down', snapshot: 's1', expires: now + 3099 }, fresh, save)
+    await denied()
+    await denied()
+    await denied()
+    assert.equal(await reads(), before, 'A rejected grant reached the page')
+    send(revoke, local)
+    await visible()
+    // A replay with a corrected time window cannot recover this grant.
+    send(grant, fresh)
+    await denied()
+    assert.equal(await reads(), before + 1)
+    send(revoke, local)
+    await visible()
+  }
 }
 
 async function restart({ send, denied, reads }) {
@@ -248,8 +302,20 @@ try {
   const expiring = { ...grant, started: now - 58000, until: now + 2000 }
   await adapter(root, { bootstrap: start, title: 'Fresh', exercise: expiry(expiring, expiring.until) })
   await adapter(root, { bootstrap: start, title: 'Fresh', exercise: expiry(grant, inspect.expires) })
+  await adapter(root, { bootstrap: start, title: 'Fresh', exercise: replacement })
+  for (const signal of [
+    { ...grant, started: now - 60000, until: now },
+    { ...grant, started: now + 1, until: now + 60001 },
+    { ...grant, until: grant.started + 360000 },
+  ]) {
+    const sealed = await adapter(root, {
+      bootstrap: start, title: 'Fresh', persist: true, exercise: rejectedGrant(signal),
+    })
+    await adapter(root, { bootstrap: { ...start, sealed }, title: 'Reopened', exercise: restart })
+  }
   console.log('PASS  Browser stdio isolates startup, private profile save and restart from ordinary actions')
   console.log('PASS  Profile takeover and deadlines suppress pending reads and queued inspections')
+  console.log('PASS  Rejected grants allow local recovery and explicit save after revocation')
 } finally {
   await rm(root, { recursive: true, force: true })
 }
