@@ -1,5 +1,5 @@
 import { icon } from '../art.js'
-import { h, ib } from '../controls.js'
+import { h } from '../controls.js'
 import { errorMessage, required } from '../dom.js'
 import { tr } from '../i18n.js'
 import type { BackgroundTask, State } from '../types.js'
@@ -62,7 +62,7 @@ function devices(s: State) {
 function catalog(text: string) {
   const tools = parseCatalog(text)
   if (!tools) return h(tr('The MCP bridge did not complete the request.'))
-  return tools.map(tool => `<details><summary>${icon('down', 15)}<bdi>${h(tool.name)}</bdi></summary>
+  return tools.map(tool => `<details><summary><bdi>${h(tool.name)}</bdi></summary>
     <p><bdi>${h(tool.description)}</bdi></p>
     ${tool.inputSchema.required?.map(field => `<code>${h(field)}</code>`).join(' ') || ''}</details>`).join('') ||
     h(tr('No tools available'))
@@ -73,7 +73,7 @@ export function desk(app: Workspace, action: Action) {
   const computer = page === 'computer'
   const title = computer ? tr('Computer') : tr('Missions')
   required('#view').innerHTML = `<div id="desk" class="scroll"><div class="desk-shell">
-    <header><h1>${h(title)}</h1>${ib('refresh', 'refresh', tr('Refresh'))}</header>
+    <h1>${h(title)}</h1>
     <div class="desk-content"></div></div></div>`
   const root = required('#desk')
   const content = required('.desk-content', root)

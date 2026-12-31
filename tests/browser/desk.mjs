@@ -35,6 +35,7 @@ export async function checkDesk(page) {
     await go('missions')
     await page.reload()
     await desk.locator('progress').waitFor()
+    assert.equal(await page.locator('#top [data-act=refresh],#desk [data-act=refresh]').count(), 1)
     assert.equal(await desk.locator('.desk-plan li').count(), 4)
     assert.equal(await desk.locator('progress').getAttribute('value'), '1')
     assert((await desk.innerText()).includes('3 / 16'))
