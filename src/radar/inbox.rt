@@ -28,7 +28,10 @@ fn topics(profile: &Value, message: &Value, relevant: bool) -> Res<Vec<String>> 
     let target = message.field("item")?;
     let reference = format!("{} {}",message.field("query")?,message.field("title")?);
     for watch in rows(profile,"items")?.iter().take(20) {
-        if watch.field("status")? == "noticed" { continue; }
+        // Past deliveries keep their evidence. A subsequent stop in any
+        // chat retires the topic from the list of current interests.
+        if watch.field("status")? == "noticed" ||
+            matches!(watch.get("intentPaused"), Ok(Value::Scalar(s)) if s == "true") { continue; }
         if relevant {
             if watch.field("id")? == target { continue; }
             let phrase = interest::normalize(watch.field("query")?);
@@ -95,6 +98,7 @@ fn local(message: &Value, profile: &Value, input: &str) -> Res<(String,String)> 
     } else if matches!(intent,"what do you know about me" | "my interests" | "my topics" |
         "мои интересы" | "что ты обо мне знаешь" | "что ты знаешь обо мне" | "что ты помнишь обо мне" | "мои темы") {
         let list = topics(profile,message,false)?.join(" · ");
+        let list = if list.is_empty() { "—" } else { list.as_str() };
         if russian { format!("Темы из твоих чатов, за которыми я слежу — {list}.") }
         else { format!("Across your chats I’m following {list}.") }
     } else if let Some(revised) = budget {

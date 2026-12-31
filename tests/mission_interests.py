@@ -3,6 +3,7 @@
 import json
 import os
 import time
+from uuid import uuid4
 
 from mission_agenda import Agenda, Mail
 from mission_soak import main, require
@@ -31,6 +32,7 @@ class Discovery(Mail):
         self.respond(dict(route="web", hits=[
             article("repeat", "Street photography film tricks"),
             article("unrelated", "Street food in Lisbon"),
+            article("studio", "Street photography (STUDIO) techniques"),
             article("field", "Street photography in low light")
         ]))
 
@@ -70,6 +72,7 @@ class Interests(Agenda):
         self.wait_for("a rateable article", lambda: read("radar")["items"][0].get("url"), timeout=55)
         prior, = read("radar")["items"]
         edit("radar", "vote", item=prior["id"], url=prior["url"], useful=False)
+        edit("radar", "preference", item=prior["id"], preference=dict(mode="boost", term="Zenith"))
         require(not read("agenda")["memory"], "Memory sharing should start off")
         edit("agenda", "settings", semantic=True, memory=True, mail=False, zone="UTC")
         first = "Most weekends I work on street scenes with my camera."
@@ -84,7 +87,13 @@ class Interests(Agenda):
         request, = self.requests
         require(request["memory"] == [dict(topic="astronomy", useful=0, skipped=1, ignored=0)]
                 and "film tricks" not in json.dumps(request) and prior["url"] not in json.dumps(request)
-                and "I like astronomy" not in json.dumps(request), "Unbounded or incorrect long-term memory")
+                and "I like astronomy" not in json.dumps(request) and "Zenith" not in json.dumps(request),
+                "Unbounded or incorrect long-term memory")
+        rule = dict(mode="hide", term="Studio")
+        edit("radar", "preference", item=watch["id"], preference=rule)
+        corrected, = learned()
+        require(corrected["preference"] == rule and not corrected["web"] and corrected["query"] == watch["query"],
+                "A private correction changed the search")
         require(not self.peer.searches and not posts(), "Learning granted web access")
         print("PASS  two chats, historical ratings and separate consent for browsing")
         edit("radar", "scout", enabled=True, hour=0, zone="UTC")
@@ -98,6 +107,11 @@ class Interests(Agenda):
         require(message["url"] == "https://example.org/field" and message["alternatives"] == []
                 and message["firstSource"] == first and message["source"] == second,
                 "Unrelated or explicitly disliked material reached the inbox")
+        brain = self.api("radar", action="brain", expected=owner)
+        record, = [i for i in brain["items"] if i["id"] == watch["id"]]
+        require(record["preference"] == rule and record["activity"][0]["hidden"] == 1
+                and "studio" not in json.dumps([message, record["activity"]]).lower()
+                and "preference" not in message, "Lost the rule or exposed it in a delivery or log")
         require(len(self.requests) == 1 and not read("agenda")["entries"], "Unexpected extra model job")
         require("example.org" not in json.dumps(self.api("messages", id="practice")), "Shared thread leakage")
         # A standalone change of plan in another conversation needs no second planner job.
@@ -107,9 +121,19 @@ class Interests(Agenda):
         require(paused["intentPaused"] and paused["intentReason"] == "cancelled" and paused["intentChat"] == "other"
                 and paused["intentSource"] == cancel and paused["nextRun"] == 0 and not paused["scout"]
                 and posts() == [message], "Cancellation lost its source or changed an existing delivery")
+        changed_rule = dict(mode="lower", term="Indoor")
+        edit("radar", "preference", item=watch["id"], preference=changed_rule)
+        held, = learned()
+        require(held["intentPaused"] and held["intentSource"] == cancel and held["firstSource"] == first
+                and held["source"] == second and not held["scout"], "An edit resumed the topic or lost its evidence")
+        edit("inbox", "reply", input="my interests", id=message["id"], nonce=str(uuid4()))
+        answer = posts()[0]["replies"][-1]["answer"].lower()
+        require("astronomy" in answer and "street photography" not in answer and "indoor" not in answer,
+                "A paused topic or private rule became an active interest")
         edit("radar", "resumeInterest", item=watch["id"])
         resumed, = learned()
-        require(not resumed["intentPaused"] and "intentSource" not in resumed and resumed["scout"],
+        require(not resumed["intentPaused"] and "intentSource" not in resumed and resumed["scout"]
+                and resumed["preference"] == changed_rule and resumed["query"] == watch["query"],
                 "Explicit resume did not restore the existing schedule")
         edit("radar", "scout", enabled=False, hour=0, zone="UTC")
         chat("car", "Хочу купить Toyota Camry.")
@@ -120,7 +144,7 @@ class Interests(Agenda):
                 and car["intentChat"] == "trip" and not car["web"], "The model alias did not match the purchase")
         require(len(self.requests) == 1 and all(q["query"] in ("astronomy", "street photography")
                 for q, _, _ in self.peer.searches), "A pause triggered a planner or browser request")
-        print("PASS  local cancellation, manual resume and cross-chat purchase postponement")
+        print("PASS  private title rule, local cancellation, manual resume and cross-chat purchase postponement")
         edit("agenda", "settings", semantic=True, memory=False, mail=False, zone="UTC")
         car, = [item for item in read("radar")["items"] if item["id"] == car["id"]]
         require(car["intentPaused"] and "intentSource" not in car, "Opt-out restored work or retained evidence")
