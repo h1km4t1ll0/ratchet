@@ -106,7 +106,7 @@ configMapGenerator:
       - web/hex/schedule-time.js
       - web/hex/tool-input.js
       - web/hex/toolcases.js
-  - name: ratchet-locales
+  - name: ratchet-locales-a
     files:
       - web/locales/cs.json
       - web/locales/de.json
@@ -116,6 +116,8 @@ configMapGenerator:
       - web/locales/it.json
       - web/locales/ja.json
       - web/locales/nl.json
+  - name: ratchet-locales-b
+    files:
       - web/locales/pl.json
       - web/locales/pt.json
       - web/locales/ru.json

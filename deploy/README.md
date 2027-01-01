@@ -43,10 +43,14 @@ kubectl -n ratchet create secret generic ratchet-postgres \
   --from-file=migration-uri="$RATCHET_SECRETS/migration-uri" \
   --from-file=application-uri="$RATCHET_SECRETS/application-uri" \
   --from-file=encryption-key="$RATCHET_SECRETS/encryption-key"
-kubectl -n ratchet apply -k .
+kubectl -n ratchet apply --server-side --field-manager=ratchet-deploy -k .
 kubectl -n ratchet rollout status deployment/ratchet
 kubectl -n ratchet port-forward service/ratchet 7341:8080
 ```
+
+Use the same server-side apply command on upgrades. Client-side apply copies each manifest into a last-applied annotation. Several UI ConfigMaps exceed the 256 KiB annotation limit. If another manager owns a changed field, review the conflict with the owner before applying the change.
+
+The two locale ConfigMaps share one read-only volume at `/usr/share/nginx/html/locales`. Kustomize updates the pod's references when either catalog changes. After rollout, reload open tabs to pick up the new browser modules and translations.
 
 Keep port forwarding private. Open the [admin console](http://127.0.0.1:7341) and register the first account. The policy blocks inbound pod traffic. There is no public Ingress. For a cluster-local model set `RATCHET_URL` on the engine container and select the local provider.
 

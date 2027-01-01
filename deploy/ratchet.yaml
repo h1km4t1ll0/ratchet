@@ -152,7 +152,10 @@ spec:
         - name: styles
           configMap: {name: ratchet-styles}
         - name: locales
-          configMap: {name: ratchet-locales}
+          projected:
+            sources:
+              - configMap: {name: ratchet-locales-a}
+              - configMap: {name: ratchet-locales-b}
         - name: schema
           configMap: {name: ratchet-schema}
 ---

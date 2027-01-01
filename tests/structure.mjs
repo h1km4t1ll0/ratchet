@@ -44,26 +44,57 @@ export function checkAssets(files) {
   return scripts
 }
 
-// Every folder needs its own volume because ConfigMap keys are flat.
-function checkProjections(assets) {
-  const manifest = read('kustomization.yaml')
-  const deployment = read('deploy/ratchet.yaml')
-  const folders = new Set()
-  let group
-  const projected = new Map()
+// Kustomize accepts oversized maps. Kubernetes checks the bytes in data
+// and decoded binaryData, which for file generators are the source bytes.
+function configMaps(manifest) {
+  const groups = new Map()
+  let files
   for (const line of manifest.split('\n')) {
     const name = line.match(/^  - name: ratchet-([\w-]+)$/)
-    if (name) group = name[1]
-    const entry = line.match(/^\s+- (web\/\S+)$/)
-    if (!entry) continue
-    assert.ok(!projected.has(entry[1]), 'Duplicated Kubernetes asset ' + entry[1])
-    projected.set(entry[1], group)
+    if (name) {
+      assert.ok(!groups.has(name[1]), 'Duplicate ConfigMap ' + name[1])
+      files = []
+      groups.set(name[1], files)
+    } else if (files) {
+      const inline = line.match(/^    files: \[(.+)\]$/)
+      const entry = line.match(/^      - (\S+)$/)
+      if (inline) {
+        const paths = inline[1].split(/,\s*/)
+        assert.ok(paths.every(file => !file.startsWith('web/')), 'Compose needs one web asset per line')
+        files.push(...paths)
+      } else if (entry) files.push(entry[1])
+      else assert.ok(!line.trim() || line.trim().startsWith('#') || line === '    files:', 'Unverified ConfigMap input ' + line)
+    }
+  }
+  for (const [group, paths] of groups) {
+    assert.ok(paths.length, 'Empty ConfigMap ' + group)
+    const bytes = paths.reduce((sum, file) => sum + statSync(file).size, 0)
+    assert.ok(bytes <= 1024 * 1024, 'ConfigMap ratchet-' + group + ' exceeds 1 MiB at ' + bytes + ' bytes')
+  }
+  return groups
+}
+
+// ConfigMap keys are flat. Project both halves of the locale catalog
+// into the same directory to preserve every public URL.
+function checkProjections(assets) {
+  const groups = configMaps(read('kustomization.yaml'))
+  const deployment = read('deploy/ratchet.yaml')
+  const folders = new Set()
+  const locales = ['locales-a', 'locales-b']
+  const projected = new Map()
+  for (const [group, files] of groups) {
+    for (const file of files) {
+      if (!file.startsWith('web/')) continue
+      assert.ok(!projected.has(file), 'Duplicated Kubernetes asset ' + file)
+      projected.set(file, group)
+    }
   }
   assert.deepEqual(new Set(projected.keys()), assets, 'Keep Kubernetes assets in sync with web/')
   for (const file of assets) {
     const dir = path.dirname(file)
     const folder = dir === 'web' ? '' : dir.slice('web/'.length)
-    assert.equal(projected.get(file), folder || 'ui', 'Wrong ConfigMap for ' + file)
+    const allowed = folder === 'locales' ? locales : [folder || 'ui']
+    assert.ok(allowed.includes(projected.get(file)), 'Wrong ConfigMap for ' + file)
     assert.ok(statSync(file).mode & 0o004, 'nginx cannot read ' + file)
     assert.ok(staticPath(file.slice(3)), 'Browser fixture cannot serve ' + file)
     folders.add(folder)
@@ -72,8 +103,17 @@ function checkProjections(assets) {
     const name = folder || 'ui'
     const suffix = folder && '/' + folder
     assert.ok(statSync('web' + suffix).mode & 0o001, 'nginx cannot traverse web' + suffix)
-    assert.ok(deployment.includes('- name: ' + name + '\n          configMap: {name: ratchet-' + name + '}'),
-      'Missing ConfigMap volume for ' + name)
+    if (name === 'locales') {
+      const sources = locales.map(group => {
+        assert.ok(groups.has(group), 'Missing ConfigMap ' + group)
+        return '              - configMap: {name: ratchet-' + group + '}'
+      })
+      assert.ok(deployment.includes(['- name: locales', '          projected:', '            sources:', ...sources].join('\n')),
+        'Missing projected locale sources')
+    } else {
+      assert.ok(deployment.includes('- name: ' + name + '\n          configMap: {name: ratchet-' + name + '}'),
+        'Missing ConfigMap volume for ' + name)
+    }
     assert.ok(deployment.includes('{name: ' + name + ', mountPath: /usr/share/nginx/html' + suffix + ', readOnly: true}'),
       'Missing read-only mount for ' + name)
   }
