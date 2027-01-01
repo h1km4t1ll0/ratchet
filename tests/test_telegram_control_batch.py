@@ -29,6 +29,23 @@ class ControlBatch(ReplyFixture):
         self.assertFalse(self.account.mock_calls)
         self.assertFalse(self.bot.answers)
 
+    def test_malformed_neighbor_cannot_delay_a_direct_stop(self):
+        self.account.reset_mock()
+        self.notice("disconnected", None, callback(self.useful, 2), command("/stop", 3), {"update_id": True})
+        self.assertTrue(self.session.stopped)
+        self.assertFalse(self.account.mock_calls)
+        self.assertFalse(self.bot.answers)
+
+    def test_malformed_poll_with_only_quoted_stop_still_fails_closed(self):
+        self.account.reset_mock()
+        before = len(self.bot.sent)
+        with self.assertRaises(Unavailable):
+            self.poll(None, command("/stop", 2, quote={"text": "quoted"}), command("/pause", 3))
+        self.assertTrue(self.session.linked)
+        self.assertFalse(self.session.paused)
+        self.assertFalse(self.account.mock_calls)
+        self.assertEqual(len(self.bot.sent), before)
+
     def test_pause_beats_resume_and_status_in_any_order_before_delivery(self):
         for seq, order in enumerate(permutations(("/pause", "/resume", "/status"))):
             with self.subTest(order=order):

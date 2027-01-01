@@ -353,17 +353,9 @@ class Bridge:
         self._check_session()
         if not isinstance(updates, list) or len(updates) > 50:
             raise Unavailable()
-        fresh = []
-        cursor = self.offset
-        for update in updates:
-            if not isinstance(update, dict) or not _positive(update.get("update_id")):
-                raise Unavailable()
-            if update["update_id"] >= cursor:
-                cursor = update["update_id"] + 1
-                fresh.append(update)
-        # A revocation beats every action in the same response, even if
-        # Telegram queued another command or a rating immediately before it.
-        if any(item["update_id"] >= self.offset and self._command(item) == "/stop" for item in updates):
+        # Validate a direct revocation independently. A malformed neighbor
+        # must not trap a valid /stop behind an endlessly retried poll.
+        if any(self._command(item) == "/stop" and item["update_id"] >= self.offset for item in updates):
             was_linked = self.linked
             self.linked, self.stopped, self.paused = False, True, False
             self.receipts.clear()
@@ -372,6 +364,14 @@ class Bridge:
             if was_linked:
                 self._send("Hex disconnected. Existing messages remain in Telegram.")
             return
+        fresh = []
+        cursor = self.offset
+        for update in updates:
+            if not isinstance(update, dict) or not _positive(update.get("update_id")):
+                raise Unavailable()
+            if update["update_id"] >= cursor:
+                cursor = update["update_id"] + 1
+                fresh.append(update)
         if not consistent_batch(updates, self.user):
             raise Disconnected("Conflicting Telegram updates. Start a fresh session.")
         control, requested = self._control(updates) if self.linked else ("", 0)
