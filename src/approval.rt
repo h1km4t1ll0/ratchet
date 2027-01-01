@@ -9,7 +9,10 @@ pub fn ask(action: &json::Value) -> Res<()> {
 
 #[unconfined]
 pub fn review(action: &json::Value, export: Option<&crate::export::Plan>) -> Res<()> {
-    let id = crate::now_ms().to_string();
+    // A delayed decision must not authorize a new private grant, even if
+    // the machine clock is set back to an earlier review's timestamp.
+    let id = if scope::computer_channel().is_empty() { crate::now_ms().to_string() }
+        else { format!("p-{}", crate::fresh_id()?) };
     let mut args = Vec::new();
     for field in ["tool", "path", "old", "input", "section", "key"] {
         if let Ok(value) = action.field(field) {
