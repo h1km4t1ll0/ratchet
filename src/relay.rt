@@ -20,10 +20,15 @@ pub fn ask(messages: &str) -> Res<String> {
 
 #[unconfined]
 fn wait(id: &str) -> Res<String> {
-    for _ in 0..3000 {
+    let private = !crate::scope::computer_channel().is_empty();
+    for attempt in 0..3000 {
         cancelled()?;
+        // A taken-back browser must not hold the workspace until the
+        // normal five-minute timeout. Recheck before accepting a reply too.
+        if private && attempt % 10 == 0 { crate::computer::verify_channel()?; }
         if fs::exists(&crate::scope::temp("answer")).map_err(ioerr)? {
             let data = json::parse(&store::load(&crate::scope::temp("answer"), 131072)?)?;
+            if private { crate::computer::verify_channel()?; }
             if data.field("id")? == id { return Ok(data.field("answer")?.to_string()); }
         }
         std::thread::sleep(std::time::Duration::from_millis(100));

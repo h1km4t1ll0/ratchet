@@ -254,6 +254,20 @@ export async function testPrivateComputer(root, other, operator, peers) {
       assert.ok(await send('request') === null)
     }
     await bridge.publish(local)
+    const last = await pair(bridge, root, [peers.peer, other])
+    let result
+    const waiting = root('chat', { id: 'relay-takeover', input: 'Inspect the sample', device: last.copied.device })
+      .then(value => { result = { value } }, error => { result = { error } })
+    try {
+      await bridge.wait('pending private request', () => root('request'))
+      await bridge.publish(local)
+      await bridge.wait('release after takeover', () => result)
+      assert.match(result.error?.message ?? '', /profile request stopped|disconnected/i)
+      assert.equal(await root('request'), null)
+    } finally {
+      if (!result) await root('stop')
+      await waiting
+    }
     assert.equal(bridge.inspections, 2, 'Only the two approved inspections may reach the browser')
   } finally {
     await bridge.close()
