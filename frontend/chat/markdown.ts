@@ -83,13 +83,18 @@ export function settingPreview(action: Partial<Approval>) {
   </div>`
 }
 
+const mcpTarget = /^([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_.-]{1,128})$/
+
+function mcpPayload(input: unknown): input is string {
+  return typeof input === 'string' && input.length <= 16384 && new TextEncoder().encode(input).length <= 16384
+}
+
 // Only the server can attach a query from a staged export. Keep the
 // destination, full write payload and explicit decision visible as usual.
 export function reviewable(action: Approval) {
   if (action.tool === 'mcp') {
     const { path, input } = action
-    if ('selection' in action || typeof path !== 'string' || !/^[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9_.-]{1,128}$/.test(path) ||
-        typeof input !== 'string' || new TextEncoder().encode(input).length > 16384) return false
+    if ('selection' in action || typeof path !== 'string' || !mcpTarget.test(path) || !mcpPayload(input)) return false
     try {
       const args = JSON.parse(input)
       return args !== null && typeof args === 'object' && !Array.isArray(args)
@@ -126,21 +131,70 @@ function selectionPreview(action: Approval) {
   </section>`
 }
 
+// Consume one JSON escape, escaped surrogate pair or literal code point.
+// In particular, a doubled backslash never starts a Unicode escape.
+// Only a closing quote followed by a colon ends an object key.
+const jsonUnits = /\\u[dD][89aAbB][\da-fA-F]{2}\\u[dD][c-fC-F][\da-fA-F]{2}|\\u[\da-fA-F]{4}|\\["\\/bfnrt]|(")(?=[ \t\r\n]*:)|./gsu
+const hiddenChar = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Zs}\p{Default_Ignorable_Code_Point}\u2800]/u
+
+function mcpJson(input: string) {
+  const parts: string[] = []
+  let html = '', quoted = false, flagged = false
+  for (const [source, beforeColon] of input.matchAll(jsonUnits)) {
+    if (source === '"') {
+      // Isolate normal right-to-left text from adjacent JSON punctuation.
+      if (quoted) {
+        const value = `"<bdi dir="ltr">${html}</bdi>"`
+        parts.push(beforeColon ? `<span class="mcp-key">${value}</span>` : value)
+      } else parts.push(html)
+      html = ''
+      quoted = !quoted
+      continue
+    }
+    const escape = source.startsWith('\\') && source.length > 1
+    const char: string = escape ? JSON.parse('"' + source + '"') : source
+    const text = source === '\r' ? '&#13;' : h(source)
+    if (char === ' ' || !hiddenChar.test(char) || (!quoted && !escape && /^[\r\n\t]$/.test(char))) {
+      html += text
+    } else if (escape) {
+      flagged = true
+      html += `<mark class="mcp-escape" dir="ltr">${text}</mark>`
+    } else {
+      flagged = true
+      const code = 'U+' + char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')
+      // Preserve the exact source in textContent without letting a literal
+      // direction override or zero-width character participate in layout.
+      html += `<span class="mcp-literal" data-code="${code}" role="img" aria-label="${code}"><span hidden>${text}</span></span>`
+    }
+  }
+  parts.push(quoted ? `"<bdi dir="ltr">${html}</bdi>` : html)
+  return { html: parts.join(''), flagged }
+}
+
+function mcpPreview(action: Approval) {
+  const target = typeof action.path === 'string' && mcpTarget.exec(action.path)
+  const input = mcpPayload(action.input) ? action.input : ''
+  const { html, flagged } = mcpJson(input)
+  const bytes = new TextEncoder().encode(input).length
+  const label = tr('Data sent to the server')
+  // The parser consumes one initial LF after <pre>. Supply it separately.
+  return `<section class="mcp-review">
+    <h3 class="approval-title">${icon('server', 19)}${h(tr('Call MCP tool'))}</h3>
+    ${target ? `<dl class="mcp-target">
+      <div><dt>${h(tr('MCP server'))}</dt><dd><code class="mcp-server" dir="ltr">${h(target[1])}</code></dd></div>
+      <div><dt>${h(tr('Tool'))}</dt><dd><code class="mcp-name" dir="ltr">${h(target[2])}</code></dd></div>
+    </dl>` : ''}
+    ${input ? `<div class="mcp-payload"><strong>${h(label)}</strong><small dir="ltr">JSON · ${bytes} B</small></div>
+      ${flagged ? `<p class="mcp-warning" role="note">${h(tr('Check hidden characters. U+ labels mark literal characters. Highlighted JSON escapes are shown as written.'))}</p>` : ''}
+      <pre dir="ltr" role="region" tabindex="0" aria-label="${h(label)}">\n${html}</pre>` : ''}
+    ${reviewable(action) ? '' : `<p class="danger" role="alert">${h(tr('Invalid MCP request. Deny this call.'))}</p>`}
+    <p class="mcp-once">${h(tr('Permission is one-time. Request will be denied in two minutes.'))}</p>
+  </section>`
+}
+
 export function preview(action: Approval) {
   const { tool, path, old, input } = action
-  if (tool === 'mcp') {
-    // Display the original JSON, including integer precision, spacing and
-    // escapes. HTML would otherwise drop an initial newline and normalize CR.
-    const raw = typeof input === 'string' ? h(input).replaceAll('\r', '&#13;') : ''
-    return `<section class="mcp-review">
-      <h3 class="approval-title">${icon('server', 19)}${tr('Call MCP tool')}</h3>
-      <code dir="ltr">${h(path)}</code>
-      <small>${tr('Arguments')} · JSON</small>
-      <pre dir="ltr" tabindex="0">\n${raw}</pre>
-      ${reviewable(action) ? '' : `<p class="danger" role="alert">${tr('Invalid MCP request. Deny this call.')}</p>`}
-      <p>${tr('Permission is one-time. Request will be denied in two minutes.')}</p>
-    </section>`
-  }
+  if (tool === 'mcp') return mcpPreview(action)
   const desc: Record<string, string> = {
     computer: tr('The selected model receives interface text.'),
     propose: tr('Pass module to provider and prepare edit without installation'),

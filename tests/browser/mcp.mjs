@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { base, checkpoint, state } from './fixture.mjs'
 import { checkMcpSearch } from './mcp-search.mjs'
 
+const fits = el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth
+
 async function checkMcpAliases(page, draft, options) {
   const command = '/mcp ' + 'b'.repeat(64)
   const long = options.filter({ hasText: command })
@@ -10,8 +12,7 @@ async function checkMcpAliases(page, draft, options) {
   assert.equal(await options.count(), 2)
   assert.ok(await docs.isVisible())
   assert.ok(await long.isVisible())
-  assert.ok(await page.locator('.tools').evaluate(el =>
-    el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth))
+  assert.ok(await page.locator('.tools').evaluate(fits))
   assert.ok(await long.evaluate(el => el.scrollWidth <= el.clientWidth))
   assert.equal(await docs.getAttribute('aria-selected'), 'true')
   await draft.press('ArrowDown')
@@ -78,8 +79,7 @@ async function checkMcpFields(page, open, draft) {
     await page.setViewportSize({ width, height: 640 })
     await open.click()
     await form.waitFor()
-    assert.ok(await page.locator('dialog[open]').evaluate(el =>
-      el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth))
+    assert.ok(await page.locator('dialog[open]').evaluate(fits))
     for (const field of [query, number, id, active]) assert.equal(await field.inputValue(), '')
     assert.equal(await form.locator('img, a').count(), 0)
     if (width === 320) {
@@ -240,6 +240,13 @@ export async function checkMcp(page) {
     await click('.mode-btn')
     await click('#quick [data-act=setMode][data-id=' + value + ']')
   }
+  const checkUnavailable = async () => {
+    await draft.fill('/mcp ')
+    assert.equal(await options.count(), 0)
+    await draft.fill('/mcp docs')
+    await draft.press('Enter')
+    assert.equal(await draft.inputValue(), '/mcp docs')
+  }
   await page.route(base + '/api', handler)
   try {
     await page.setViewportSize({ width: 320, height: 640 })
@@ -268,11 +275,7 @@ export async function checkMcp(page) {
     assert.equal(await setupLink.count(), 0)
     assert.equal(await docs.isVisible(), false)
     await page.goto(base + '/#/chats/mcp')
-    await draft.fill('/mcp ')
-    assert.equal(await options.count(), 0)
-    await draft.fill('/mcp docs')
-    await draft.press('Enter')
-    assert.equal(await draft.inputValue(), '/mcp docs')
+    await checkUnavailable()
     assert.deepEqual(calls, [])
     const ru = await page.evaluate(() => localStorage.getItem('ratchet.language') === 'ru')
     assert.equal(await page.innerText('#toast'), ru
@@ -296,49 +299,53 @@ export async function checkMcp(page) {
     await draft.press('Enter')
     await page.waitForSelector('#compose .send[type=submit]')
     assert.deepEqual(calls, [['/mcp docs', 'ask']])
-    await draft.fill('Private draft')
-    await click('[data-act=quickCommands]')
-    await docs.click()
-    assert.equal(await draft.inputValue(), 'Private draft')
-    await draft.fill('')
-    await click('[data-act=quickCommands]')
-    await docs.click()
-    assert.equal(await draft.inputValue(), '/mcp docs')
+    for (const text of ['Private draft', '']) {
+      await draft.fill(text)
+      await click('[data-act=quickCommands]')
+      await docs.click()
+      assert.equal(await draft.inputValue(), text || '/mcp docs')
+    }
     await mode('read')
     await click('[data-act=quickCommands]')
     assert.equal(await page.locator('#quick [data-id^=mcp]').count(), 0)
     await page.keyboard.press('Escape')
     await draft.fill('/mc')
     assert.equal(await page.locator('.tools [data-id=mcp]').count(), 0)
-    await draft.fill('/mcp ')
-    assert.equal(await options.count(), 0)
-    await draft.fill('/mcp docs')
-    await draft.press('Enter')
-    assert.equal(await draft.inputValue(), '/mcp docs')
+    await checkUnavailable()
     assert.equal(calls.length, 1)
     await mode('full')
     const path = 'docs/find.v2'
-    const args = '{ "query": "<img src=x>", "id": 9007199254740993, "filters": ["雪", "a  b"] }'
-    for (const [width, id, valid] of [[320, 'one', true], [1280, 'two', false]]) {
+    const args = control => '{ "query": "<img src=x><button data-act=approve>' + control + 'x'.repeat(1024) +
+      '", "id": 9007199254740993, "filters": ["雪", "a  b"] }'
+    const flagged = args('\u202e\u200b\\u202e'), plain = args('\\\\u202e')
+    for (const [width, id, input] of [[320, 'one', flagged], [1280, 'two', '[]'], [1280, 'three', plain]]) {
+      const valid = input !== '[]', warn = input === flagged
       await page.setViewportSize({ width, height: 670 })
-      approval = { id, tool: 'mcp', path, input: valid ? '\n' + args + '\r\n' : '[]' }
-      await draft.fill('/mcp ' + path + ' ' + args)
+      approval = { id, tool: 'mcp', path, input: valid ? '\n' + input + '\r\n' : input }
+      await draft.fill('/mcp ' + path + ' ' + (valid ? input : plain))
       await draft.press('Enter')
-      const review = page.locator('dialog[open] .mcp-review')
+      const dialog = page.locator('dialog[open]:has(.mcp-review)')
+      const review = dialog.locator('.mcp-review'), raw = review.getByRole('region')
       await review.waitFor()
-      assert.equal(await review.locator('img').count(), 0)
-      assert.equal(await review.locator('code').textContent(), path)
-      assert.equal(await review.locator('pre').textContent(), approval.input)
-      assert.ok(await page.locator('dialog[open]').evaluate(el => el.scrollWidth <= el.clientWidth))
-      assert.equal(await page.locator('dialog [data-act=approve]').count(), valid ? 1 : 0)
-      if (valid) assert.deepEqual(decisions, [], 'Full access still requires a decision')
-      else assert.ok(await review.locator('[role=alert]').isVisible())
-      await click('dialog [data-act=' + (valid ? 'approve' : 'deny') + ']')
+      assert.equal(await review.locator('img, a, button').count(), 0)
+      assert.equal(await review.locator('code.mcp-server').textContent(), 'docs')
+      assert.equal(await review.locator('code.mcp-name').textContent(), 'find.v2')
+      assert.equal(await raw.textContent(), approval.input)
+      assert.equal(await review.locator('.mcp-payload small').textContent(), 'JSON · ' + Buffer.byteLength(approval.input) + ' B')
+      const marks = await raw.locator('.mcp-literal').evaluateAll(nodes => nodes.map(n => [n.dataset.code, n.textContent]))
+      assert.deepEqual(marks, warn ? [['U+202E', '\u202e'], ['U+200B', '\u200b']] : [])
+      assert.deepEqual(await raw.locator('.mcp-escape').allTextContents(), warn ? ['\\u202e'] : [])
+      assert.equal(await raw.locator('.mcp-literal:visible, .mcp-escape:visible').count(), warn ? 3 : 0)
+      assert.equal(await review.locator('.mcp-warning:visible').count(), Number(warn))
+      for (const part of [dialog, review, raw]) assert.ok(await part.evaluate(fits))
+      assert.equal(await dialog.locator('[data-act=approve]').count(), Number(valid))
+      if (id === 'one') assert.deepEqual(decisions, [], 'Full access still requires a decision')
+      if (!valid) assert.ok(await review.locator('[role=alert]').isVisible())
+      await dialog.locator(valid ? '[data-act=approve]' : '[data-act=deny]').click()
       await page.waitForSelector('#compose .send[type=submit]')
     }
-    assert.deepEqual(decisions, [['approve', 'one'], ['deny', 'two']])
-    assert.equal(calls[1][1], 'full')
-    assert.equal(calls[2][1], 'ask')
+    assert.deepEqual(decisions, [['approve', 'one'], ['deny', 'two'], ['approve', 'three']])
+    assert.deepEqual(calls.map(([, access]) => access), ['ask', 'full', 'ask', 'ask'])
 
     // Only the recorded discovery reply supplies this catalog. Its remote
     // descriptions are plain text and cannot add links or controls.
@@ -383,7 +390,7 @@ export async function checkMcp(page) {
     assert.ok((await find.innerText()).includes(description))
     assert.equal(await list.locator('img, a').count(), 0)
     assert.equal(await page.locator('#feed a.deep-link, #feed img[src=x]').count(), 0)
-    assert.ok(await list.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth))
+    assert.ok(await list.evaluate(fits))
     const prepare = find.locator('[data-act=mcpDraft]')
     const fields = find.locator('[data-act=mcpFields]')
     assert.ok(await fields.isVisible(), 'simple MCP schemas offer a local argument form')
@@ -403,7 +410,7 @@ export async function checkMcp(page) {
     assert.match(command, /^\/mcp docs\/find\s+/)
     assert.deepEqual(JSON.parse(command.slice('/mcp docs/find'.length)), { query: '' })
     assert.equal(await page.locator('dialog[open]').count(), 0)
-    assert.equal(calls.length, 3, 'preparing a catalog command must not send it')
+    assert.equal(calls.length, 4, 'preparing a catalog command must not send it')
     await draft.fill('')
     await tools.last().locator('[data-act=mcpDraft]').click()
     assert.equal(await draft.inputValue(), '/mcp docs/ping {}')
@@ -454,7 +461,7 @@ export async function checkMcp(page) {
     await form.locator('.primary').click()
     assert.ok((await form.locator('.hex-error').innerText()).trim())
     assert.equal(await draft.inputValue(), '')
-    assert.equal(calls.length, 3)
+    assert.equal(calls.length, 4)
     await page.keyboard.press('Escape')
     messages[4].content = messages[5].content = catalog
     messages.pop()
@@ -481,12 +488,8 @@ export async function checkMcp(page) {
     await click('[data-act=quickCommands]')
     assert.equal(await page.locator('#quick [data-id^=mcp]').count(), 0)
     await page.keyboard.press('Escape')
-    await draft.fill('/mcp ')
-    assert.equal(await options.count(), 0)
-    await draft.fill('/mcp docs')
-    await draft.press('Enter')
-    assert.equal(await draft.inputValue(), '/mcp docs')
-    assert.equal(calls.length, 3)
+    await checkUnavailable()
+    assert.equal(calls.length, 4)
     console.log('PASS  MCP discovery respects roles, preserves drafts and requires exact one-time review even with Full access')
   } finally {
     pending?.resolve()

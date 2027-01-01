@@ -32,7 +32,9 @@ Only administrators in an interactive chat with write permission can invoke MCP 
 
 ## What approval covers
 
-The dialog shows the server alias, tool name and JSON arguments for one call. It omits the description and schema.
+The dialog shows the server alias, tool name and JSON arguments for one call. The byte count covers the UTF-8 argument object only. The dialog omits the description and schema. Scroll inside the JSON block to inspect long values. The preview keeps the original numbers, escapes and spacing.
+
+An amber `U+202E` badge, for example, marks a literal direction override in the text. An underlined `\u202e` shows a JSON escape that decodes to that same character. A doubled backslash in `\\u202e` represents an ordinary backslash followed by text. These markers appear only in the review. Deny the call if you cannot account for a hidden character.
 
 A **direct call** such as `/mcp docs/find {"query":"release notes"}` contacts the bridge only after approval. Ratchet does not compare the tool with a draft or an earlier chat reply. The same applies if Hex proposes a call without first requesting a catalog.
 

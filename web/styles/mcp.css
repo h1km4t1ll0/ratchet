@@ -30,3 +30,151 @@
 .mcp-tool[hidden] {
   display: none;
 }
+
+/* Keep approval styles local to the dialog shared by all actions. */
+dialog[open]:has(.mcp-review) {
+  width: min(568px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+}
+.mcp-review,
+.mcp-review + .row {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mcp-review .approval-title {
+  gap: 8px;
+}
+.mcp-review .approval-title svg {
+  color: var(--hot);
+}
+.mcp-target {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 12px 0 16px;
+  padding: 10px 0;
+  background: #ffffff05;
+  border: 1px solid #ffffff17;
+  border-radius: 12px;
+}
+.mcp-target > div {
+  padding-inline: 12px;
+}
+.mcp-target > div + div {
+  border-inline-start: 1px solid #ffffff1a;
+}
+.mcp-target dt,
+.mcp-review .mcp-once {
+  font-size: 13px;
+  color: var(--dim);
+}
+.mcp-target dd {
+  margin: 2px 0 0;
+}
+.mcp-review .mcp-target code {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-ligatures: none;
+  unicode-bidi: isolate;
+}
+.mcp-payload {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+  margin-bottom: 6px;
+}
+.mcp-payload small {
+  font-variant-numeric: tabular-nums;
+}
+.mcp-review .mcp-warning {
+  margin: 8px 0;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid #f3bb70;
+  font-size: 13px;
+  color: #ffce90;
+}
+.mcp-review pre {
+  margin: 0 0 10px;
+  max-height: min(32dvh, 24rem);
+  white-space: break-spaces;
+  font-variant-ligatures: none;
+  tab-size: 4;
+  border: 1px solid #ffffff10;
+  unicode-bidi: isolate;
+}
+.mcp-review pre:focus-visible {
+  outline: 2px solid var(--hot);
+  outline-offset: 2px;
+}
+.mcp-review .mcp-key {
+  color: #a4cef0;
+}
+.mcp-literal,
+.mcp-escape {
+  direction: ltr;
+  unicode-bidi: isolate;
+  border-radius: 4px;
+  font-weight: 600;
+}
+.mcp-literal::before {
+  content: attr(data-code);
+  display: inline-block;
+  padding: 0 4px;
+  margin-inline: 1px;
+  border-radius: inherit;
+  background: #ffce90;
+  color: #341f07;
+}
+.mcp-escape {
+  background: #f3bb7024;
+  color: #ffce90;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .mcp-literal::before {
+    outline: 1px solid CanvasText;
+  }
+}
+.mcp-review + .row > button {
+  min-height: 44px;
+  max-width: 100%;
+}
+@media (max-width: 460px) {
+  dialog[open]:has(.mcp-review) {
+    padding: 14px;
+  }
+  .mcp-target {
+    margin: 8px 0 12px;
+    padding-block: 8px;
+  }
+  .mcp-target > div {
+    padding-inline: 8px;
+  }
+  .mcp-review pre {
+    max-height: 26dvh;
+    padding: 10px;
+  }
+  .mcp-warning + pre {
+    max-height: 23dvh;
+  }
+  .mcp-review + .row {
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .mcp-review + .row > button {
+    flex: 1 1 0;
+    min-width: 0;
+    gap: 5px;
+    padding: 7px;
+  }
+  .mcp-review + .row .clip {
+    white-space: normal;
+    text-align: center;
+    text-wrap: balance;
+  }
+}
