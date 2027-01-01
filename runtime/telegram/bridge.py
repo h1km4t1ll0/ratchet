@@ -312,10 +312,11 @@ class Bridge:
             if command == "/retry":
                 retry_at = max(retry_at, date)
                 continue
-            if command == "/resume" and (date, key) <= self.last_pause:
+            pause_date, pause_id = self.last_pause
+            if command == "/resume" and (date < pause_date or key <= pause_id):
                 continue
             if command == "/pause":
-                self.last_pause = max(self.last_pause, (date, key))
+                self.last_pause = max(date, pause_date), max(key, pause_id)
             if (CONTROL_PRIORITY[command], date) > (CONTROL_PRIORITY.get(selected, 0), requested):
                 selected, requested = command, date
         if selected == "/pause":
@@ -362,7 +363,8 @@ class Bridge:
             raise Unavailable()
         # Validate a direct revocation independently. A malformed neighbor
         # must not trap a valid /stop behind an endlessly retried poll.
-        if any(self._command(item) == "/stop" and item["update_id"] >= self.offset for item in updates):
+        if any(self._command(item) == "/stop" and item["update_id"] >= self.offset
+               and item["message"]["message_id"] > self.link_id for item in updates):
             was_linked = self.linked
             self.linked, self.stopped, self.paused = False, True, False
             self.receipts.clear()

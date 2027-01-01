@@ -100,3 +100,24 @@ class PairingBoundary(ReplyFixture):
         self.poll(command("/retry", seq=3), reply(seq=4))
         self.assertEqual(len(self.bot.sent), before)
         self.assertFalse(self.account.mock_calls)
+
+    def test_retained_stop_cannot_disconnect_a_new_pairing_in_the_same_second(self):
+        old = command("/stop", seq=1, message_id=200)
+        self.poll(old)
+        self.start()
+        self.poll(command("/link " + self.session.code, seq=2, message_id=201))
+        self.poll(dict(old, update_id=3))
+        self.assertTrue(self.session.linked)
+        self.assertFalse(self.session.stopped)
+        self.poll(command("/stop", seq=4, message_id=202))
+        self.assertTrue(self.session.stopped)
+
+    def test_conflicting_resume_order_keeps_alerts_paused(self):
+        self.bot.date = self.clock + 6
+        self.poll(command("/link " + self.session.code, seq=1, message_id=200))
+        self.poll(command("/pause", seq=2, message_id=202, date=self.clock + 6))
+        self.bot.date += 1
+        self.poll(command("/resume", seq=3, message_id=201, date=self.clock + 7))
+        self.assertTrue(self.session.paused)
+        self.poll(command("/resume", seq=4, message_id=203, date=self.clock + 7))
+        self.assertFalse(self.session.paused)
