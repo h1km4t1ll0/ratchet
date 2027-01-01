@@ -72,6 +72,8 @@ export async function checkDeviceSetup(page) {
       ['/share 5', '/confirm share', '/status', '/takeover', '/save-exit'])
     const help = await devices.locator('.device-fields').innerText()
     assert.match(help, /Hex and workspace admins/)
+    assert.equal(await devices.locator('.device-personal code').textContent(), '/share 5 admin')
+    assert.match(help, /Chats remain shared/)
     assert.match(help, /1–5 whole minutes.*Omit the number for 5 minutes/)
     assert.match(help, /Review and confirm each grant.*never renews automatically/)
     assert.match(help, /Check time remaining/)
@@ -110,14 +112,31 @@ export async function checkDeviceSetup(page) {
     assert.equal(page.url(), url)
     assert.deepEqual(requests.slice(before).filter(op => !['state', 'taskStatus', 'approval'].includes(op)), [])
     const shared = { device: 'browser-' + 'a'.repeat(24), label: 'Chromium profile · https://fixture.invalid · 12ab34cd' }
+    const code = 'a4b202c05adfe318'
+    const pairing = { device: 'pairing', label: 'Chromium pairing · ' + code, until: 0 }
+    let response = [pairing]
     const picker = async route => route.request().postDataJSON().op === 'devices'
-      ? route.fulfill({ json: { data: [{ ...shared, until: Date.now() + 58000 }, { ...shared, device: 'stale' }] } })
+      ? route.fulfill({ json: { data: response } })
       : route.fallback()
     await page.route(base + '/api', picker)
     try {
       await devices.locator('[data-act=computer]').click()
       const rows = devices.locator('.device-row')
+      const instruction = devices.locator('.device-pairing')
+      await instruction.waitFor()
+      assert.equal(await rows.count(), 0)
+      assert.equal(await instruction.locator('code').textContent(), '/confirm share ' + code)
+      assert(await instruction.evaluate(el => el.scrollWidth <= el.clientWidth))
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      assert.equal(await instruction.count(), 0)
+      assert(!await page.evaluate(value => JSON.stringify([localStorage, sessionStorage, location.href,
+        navigator.clipboard.writes, document.body.innerText]).includes(value), code))
+      response = [{ ...pairing, label: pairing.label + ' unexpected' },
+        { ...shared, until: Date.now() + 58000 }, { ...shared, device: 'stale' }]
+      await devices.locator('[data-act=computer]').click()
       await rows.first().locator('time').waitFor()
+      assert.equal(await rows.count(), 2)
+      assert.equal(await instruction.count(), 0)
       assert.match(await rows.first().innerText(), /0:5[0-8]/)
       assert.ok(await rows.first().isEnabled())
       assert.ok(await rows.last().isDisabled(), 'A profile without a valid deadline cannot be chosen')

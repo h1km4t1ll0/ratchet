@@ -118,6 +118,39 @@ function setupDevice(modal: HTMLDialogElement, tenant: string) {
   update()
 }
 
+// The session code belongs only in the open picker. It is never a device.
+function pairingHint(modal: HTMLDialogElement, rows: Intent[], current: () => boolean) {
+  const pending = rows.filter(row => row.device === 'pairing')
+  if (pending.length !== 1 || document.hidden) return
+  const row = pending[0]
+  if (!('until' in row) || row.until !== 0 || !/^Chromium pairing · [a-f0-9]{16}$/.test(row.label)) return
+  const hint = document.createElement('section')
+  hint.className = 'device-pairing'
+  hint.setAttribute('role', 'status')
+  hint.textContent = tr('Review the request in your private terminal. To pair this login, enter this command there and refresh here.')
+  const code = document.createElement('code')
+  code.dir = 'ltr'
+  code.textContent = '/confirm share ' + row.label.slice(-16)
+  hint.append(code)
+  required('.devices', modal).prepend(hint)
+  const limit = performance.now() + 60000
+  const timer = window.setInterval(() => {
+    if (!hint.isConnected || !modal.open || !current() || performance.now() >= limit) clear()
+  }, 500)
+  // Refresh replaces the old picker before its queued close event fires.
+  const closed = () => { if (!modal.open || !hint.isConnected) clear() }
+  function clear() {
+    window.clearInterval(timer)
+    hint.remove()
+    document.removeEventListener('visibilitychange', clear)
+    window.removeEventListener('pagehide', clear)
+    modal.removeEventListener('close', closed)
+  }
+  document.addEventListener('visibilitychange', clear)
+  window.addEventListener('pagehide', clear)
+  modal.addEventListener('close', closed)
+}
+
 // The terminal owns the grant. This timer can disable a stale choice but
 // cannot extend a grant, renew one or submit a different device.
 function deviceChoices(modal: HTMLDialogElement, devices: Intent[], current: () => boolean) {
@@ -198,7 +231,9 @@ export function controls({ api, modal, dialog, notice, user, readOnly }: Context
           (previous ? !modal.open || !modal.contains(previous) : modal.open)) return
       const tenant = owner.tenant
       if (!/^[a-z0-9_-]{1,32}$/.test(tenant)) return notice(tr('Ratchet server unavailable'))
-      devices = list
+      const current = () => lookup === seq && hash === location.hash && user() === owner && !readOnly()
+      const login = /^[a-z0-9_-]{2,40}$/.test(owner.username) ? owner.username : ''
+      devices = list.filter(row => row.device !== 'pairing')
       dialog(
         tr('Computer'),
         `<div class="devices">
@@ -219,6 +254,8 @@ export function controls({ api, modal, dialog, notice, user, readOnly }: Context
           <label>${h(tr('Profile name'))}<input data-profile value="work" autocomplete="off" spellcheck="false" autocapitalize="off">
             <small>a–z · 0–9 · _ · − &nbsp; (1–32)</small></label>
           <p>${h(tr('Enter the passphrase in the terminal. Sharing lets Hex and workspace admins use this site.'))}</p>
+          ${login ? `<div class="device-personal"><code dir="ltr">/share 5 ${h(login)}</code>
+            <span>${h(tr('Only this login can control the browser. Refresh here for the code. Chats remain shared.'))}</span></div>` : ''}
           <dl class="device-commands">
             <dt><code>/share 5</code></dt><dd>${h(tr('Choose 1–5 whole minutes. Omit the number for 5 minutes.'))}</dd>
             <dt><code>/confirm share</code></dt><dd>${h(tr('Review and confirm each grant. Sharing never renews automatically.'))}</dd>
@@ -241,8 +278,8 @@ export function controls({ api, modal, dialog, notice, user, readOnly }: Context
       <div class="hex-bottom">${button('computer', 'refresh', tr('Refresh'), '', 'quiet')}${button('close', null, tr('Close'), '', 'primary')}</div></div>`,
       )
       setupDevice(modal, tenant)
-      canChoose = deviceChoices(modal, devices, () =>
-        lookup === seq && hash === location.hash && user() === owner && !readOnly())
+      pairingHint(modal, list, current)
+      canChoose = deviceChoices(modal, devices, current)
     },
     chooseDevice: (index) => {
       const device = devices[+index]

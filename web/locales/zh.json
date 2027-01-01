@@ -1131,5 +1131,7 @@
   "The MCP tool catalog is invalid or too large.": "MCP 工具目录无效或过大。",
   "The MCP bridge does not list this tool.": "MCP 网桥未列出此工具。",
   "Back to task": "返回任务",
-  "Open latest report": "打开最新报告"
+  "Open latest report": "打开最新报告",
+  "Only this login can control the browser. Refresh here for the code. Chats remain shared.": "只有本次登录可以控制浏览器。刷新列表以获取配对码。聊天仍然共享。",
+  "Review the request in your private terminal. To pair this login, enter this command there and refresh here.": "请在个人终端中核对请求。要配对此次登录，请在终端输入此命令，然后在这里刷新。"
 }

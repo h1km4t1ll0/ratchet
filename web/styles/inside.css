@@ -56,6 +56,22 @@ a.deep-link,
   color: #ffd2ad;
 }
 .devices { min-width: 0 }
+.device-personal, .device-pairing {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 7px;
+  border-left: 2px solid var(--warm);
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  background: #ff99510e;
+}
+.device-pairing { margin-bottom: 14px }
+.device-pairing code, .device-personal code {
+  user-select: all;
+  overflow-wrap: anywhere;
+  color: var(--warm);
+}
 .devices details { padding-block: 14px; border-block: 1px solid var(--line) }
 .devices summary { font-size: 15px; font-weight: 580 }
 .devices p {

@@ -1131,5 +1131,7 @@
   "The MCP tool catalog is invalid or too large.": "MCP araç kataloğu geçersiz veya çok büyük.",
   "The MCP bridge does not list this tool.": "MCP köprüsü bu aracı listelemiyor.",
   "Back to task": "Göreve dön",
-  "Open latest report": "Son raporu aç"
+  "Open latest report": "Son raporu aç",
+  "Only this login can control the browser. Refresh here for the code. Chats remain shared.": "Tarayıcıyı yalnızca bu oturum denetleyebilir. Kod için listeyi yenileyin. Sohbetler paylaşılmaya devam eder.",
+  "Review the request in your private terminal. To pair this login, enter this command there and refresh here.": "İsteği özel terminalinizde inceleyin. Oturumu eşleştirmek için bu komutu oraya girin ve listeyi burada yenileyin."
 }

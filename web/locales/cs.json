@@ -1131,5 +1131,7 @@
   "The MCP tool catalog is invalid or too large.": "Katalog nástrojů MCP je neplatný nebo příliš velký.",
   "The MCP bridge does not list this tool.": "Most MCP tento nástroj v seznamu neuvádí.",
   "Back to task": "Zpět k úkolu",
-  "Open latest report": "Otevřít nejnovější přehled"
+  "Open latest report": "Otevřít nejnovější přehled",
+  "Only this login can control the browser. Refresh here for the code. Chats remain shared.": "Prohlížeč lze ovládat jen z tohoto přihlášení. Obnovte seznam pro získání kódu. Chaty zůstávají sdílené.",
+  "Review the request in your private terminal. To pair this login, enter this command there and refresh here.": "Zkontrolujte žádost v soukromém terminálu. Pro spárování tam zadejte tento příkaz a zde obnovte seznam."
 }

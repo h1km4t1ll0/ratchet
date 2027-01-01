@@ -1131,5 +1131,7 @@
   "The MCP tool catalog is invalid or too large.": "O catálogo de ferramentas MCP é inválido ou grande demais.",
   "The MCP bridge does not list this tool.": "A ponte MCP não inclui esta ferramenta na lista.",
   "Back to task": "Voltar à tarefa",
-  "Open latest report": "Abrir o último relatório"
+  "Open latest report": "Abrir o último relatório",
+  "Only this login can control the browser. Refresh here for the code. Chats remain shared.": "Só esta sessão pode controlar o navegador. Atualize para obter o código. As conversas continuam partilhadas.",
+  "Review the request in your private terminal. To pair this login, enter this command there and refresh here.": "Verifique o pedido no terminal privado. Para associar esta sessão, introduza lá este comando e atualize a lista aqui."
 }

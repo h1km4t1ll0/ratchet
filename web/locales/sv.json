@@ -1131,5 +1131,7 @@
   "The MCP tool catalog is invalid or too large.": "Katalogen med MCP-verktyg är ogiltig eller för stor.",
   "The MCP bridge does not list this tool.": "MCP-bryggan listar inte det här verktyget.",
   "Back to task": "Tillbaka till uppgiften",
-  "Open latest report": "Öppna senaste rapporten"
+  "Open latest report": "Öppna senaste rapporten",
+  "Only this login can control the browser. Refresh here for the code. Chats remain shared.": "Bara den här sessionen kan styra webbläsaren. Uppdatera för att få koden. Chattarna är fortfarande delade.",
+  "Review the request in your private terminal. To pair this login, enter this command there and refresh here.": "Granska begäran i din privata terminal. Skriv kommandot där och uppdatera här för att koppla den här sessionen."
 }

@@ -1131,5 +1131,7 @@
   "The MCP tool catalog is invalid or too large.": "MCP ツールのカタログが無効であるか、サイズが大きすぎます。",
   "The MCP bridge does not list this tool.": "MCP ブリッジの一覧にこのツールがありません。",
   "Back to task": "タスクに戻る",
-  "Open latest report": "最新のレポートを開く"
+  "Open latest report": "最新のレポートを開く",
+  "Only this login can control the browser. Refresh here for the code. Chats remain shared.": "このログインでのみブラウザーを操作できます。更新してコードを取得してください。チャットの共有は継続します。",
+  "Review the request in your private terminal. To pair this login, enter this command there and refresh here.": "自分の端末でリクエストを確認してください。このログインとペアリングするには、端末でこのコマンドを入力し、ここで更新してください。"
 }

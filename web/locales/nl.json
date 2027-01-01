@@ -1131,5 +1131,7 @@
   "The MCP tool catalog is invalid or too large.": "De catalogus met MCP-tools is ongeldig of te groot.",
   "The MCP bridge does not list this tool.": "De MCP-bridge vermeldt deze tool niet in de lijst.",
   "Back to task": "Terug naar de taak",
-  "Open latest report": "Laatste rapport openen"
+  "Open latest report": "Laatste rapport openen",
+  "Only this login can control the browser. Refresh here for the code. Chats remain shared.": "Alleen deze sessie kan de browser bedienen. Vernieuw voor de code. Chats blijven gedeeld.",
+  "Review the request in your private terminal. To pair this login, enter this command there and refresh here.": "Controleer het verzoek in je eigen terminal. Voer daar deze opdracht in en vernieuw hier om deze sessie te koppelen."
 }

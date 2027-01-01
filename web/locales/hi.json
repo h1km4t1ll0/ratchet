@@ -1131,5 +1131,7 @@
   "The MCP tool catalog is invalid or too large.": "MCP टूल का कैटलॉग अमान्य है या बहुत बड़ा है।",
   "The MCP bridge does not list this tool.": "MCP ब्रिज की सूची में यह टूल नहीं है।",
   "Back to task": "कार्य पर वापस जाएँ",
-  "Open latest report": "नवीनतम रिपोर्ट खोलें"
+  "Open latest report": "नवीनतम रिपोर्ट खोलें",
+  "Only this login can control the browser. Refresh here for the code. Chats remain shared.": "केवल यह सत्र ब्राउज़र नियंत्रित कर सकता है। कोड के लिए सूची रीफ़्रेश करें। चैट साझा रहेंगी।",
+  "Review the request in your private terminal. To pair this login, enter this command there and refresh here.": "अपने निजी टर्मिनल में अनुरोध जाँचें। इस सत्र को जोड़ने के लिए वहाँ यह कमांड चलाएँ और यहाँ सूची रीफ़्रेश करें।"
 }
