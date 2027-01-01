@@ -91,6 +91,11 @@
   .task-watch [data-watch=report] { gap: 3px }
   .task-watch [data-watch=card] > svg { display: none }
 }
+@media (max-width: 380px) {
+  .task-card .task-heading { gap: 7px }
+  .task-card .task-heading button { padding-inline: 7px; max-width: 50% }
+  .task-card .task-heading button svg { display: none }
+}
 @media (prefers-reduced-motion: no-preference) {
   .task-watch [data-watch=report]:hover svg { transform: translateY(-2px) }
   .task-watch svg { transition: transform 150ms ease }

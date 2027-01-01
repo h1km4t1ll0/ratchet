@@ -53,6 +53,11 @@ export async function checkTaskWatch(page) {
   }))
   const holdControl = async control => {
     await control.focus()
+    assert.ok(await control.locator('.clip').evaluate(el => {
+      const label = document.createRange()
+      label.selectNodeContents(el)
+      return el.scrollWidth <= el.clientWidth + 1 && label.getClientRects().length === 1
+    }), 'The task control label must fit on a single line at 320px')
     const top = () => control.evaluate(el => el.getBoundingClientRect().top)
     const before = await top()
     return async () => {
