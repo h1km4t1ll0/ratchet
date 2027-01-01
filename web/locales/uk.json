@@ -1133,5 +1133,8 @@
   "Back to task": "Повернутися до завдання",
   "Open latest report": "Відкрити останній звіт",
   "Only this login can control the browser. Refresh here for the code. Chats remain shared.": "Лише в цьому сеансі можна буде керувати браузером. Оновіть список, щоб отримати код. Чати залишаться спільними.",
-  "Review the request in your private terminal. To pair this login, enter this command there and refresh here.": "Перевірте запит в особистому терміналі. Щоб прив’язати цей сеанс, введіть там команду й оновіть список тут."
+  "Review the request in your private terminal. To pair this login, enter this command there and refresh here.": "Перевірте запит в особистому терміналі. Щоб прив’язати цей сеанс, введіть там команду й оновіть список тут.",
+  "MCP server": "Сервер MCP",
+  "Data sent to the server": "Дані для надсилання на сервер",
+  "Check hidden characters. U+ labels mark literal characters. Highlighted JSON escapes are shown as written.": "Перевірте приховані символи. Позначки U+ вказують на символи, записані в тексті безпосередньо. Виділені екрановані послідовності JSON показано в початковому вигляді."
 }

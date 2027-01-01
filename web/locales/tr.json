@@ -1133,5 +1133,8 @@
   "Back to task": "Göreve dön",
   "Open latest report": "Son raporu aç",
   "Only this login can control the browser. Refresh here for the code. Chats remain shared.": "Tarayıcıyı yalnızca bu oturum denetleyebilir. Kod için listeyi yenileyin. Sohbetler paylaşılmaya devam eder.",
-  "Review the request in your private terminal. To pair this login, enter this command there and refresh here.": "İsteği özel terminalinizde inceleyin. Oturumu eşleştirmek için bu komutu oraya girin ve listeyi burada yenileyin."
+  "Review the request in your private terminal. To pair this login, enter this command there and refresh here.": "İsteği özel terminalinizde inceleyin. Oturumu eşleştirmek için bu komutu oraya girin ve listeyi burada yenileyin.",
+  "MCP server": "MCP sunucusu",
+  "Data sent to the server": "Sunucuya gönderilecek veriler",
+  "Check hidden characters. U+ labels mark literal characters. Highlighted JSON escapes are shown as written.": "Gizli karakterleri kontrol edin. U+ etiketleri doğrudan metne yazılan karakterleri gösterir. Vurgulanan JSON kaçış dizileri yazıldıkları gibi gösterilir."
 }

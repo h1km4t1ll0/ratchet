@@ -1133,5 +1133,8 @@
   "Back to task": "Tillbaka till uppgiften",
   "Open latest report": "Öppna senaste rapporten",
   "Only this login can control the browser. Refresh here for the code. Chats remain shared.": "Bara den här sessionen kan styra webbläsaren. Uppdatera för att få koden. Chattarna är fortfarande delade.",
-  "Review the request in your private terminal. To pair this login, enter this command there and refresh here.": "Granska begäran i din privata terminal. Skriv kommandot där och uppdatera här för att koppla den här sessionen."
+  "Review the request in your private terminal. To pair this login, enter this command there and refresh here.": "Granska begäran i din privata terminal. Skriv kommandot där och uppdatera här för att koppla den här sessionen.",
+  "MCP server": "MCP-server",
+  "Data sent to the server": "Data som skickas till servern",
+  "Check hidden characters. U+ labels mark literal characters. Highlighted JSON escapes are shown as written.": "Kontrollera dolda tecken. U+ markerar tecken som står direkt i texten. Markerade escape-sekvenser i JSON visas precis som de skrevs."
 }

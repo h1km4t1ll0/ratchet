@@ -1133,5 +1133,8 @@
   "Back to task": "Voltar à tarefa",
   "Open latest report": "Abrir o último relatório",
   "Only this login can control the browser. Refresh here for the code. Chats remain shared.": "Só esta sessão pode controlar o navegador. Atualize para obter o código. As conversas continuam partilhadas.",
-  "Review the request in your private terminal. To pair this login, enter this command there and refresh here.": "Verifique o pedido no terminal privado. Para associar esta sessão, introduza lá este comando e atualize a lista aqui."
+  "Review the request in your private terminal. To pair this login, enter this command there and refresh here.": "Verifique o pedido no terminal privado. Para associar esta sessão, introduza lá este comando e atualize a lista aqui.",
+  "MCP server": "Servidor MCP",
+  "Data sent to the server": "Dados que serão enviados ao servidor",
+  "Check hidden characters. U+ labels mark literal characters. Highlighted JSON escapes are shown as written.": "Confira os caracteres ocultos. As marcas U+ indicam caracteres inseridos diretamente no texto. As sequências de escape JSON destacadas aparecem como foram escritas."
 }

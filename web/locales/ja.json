@@ -1133,5 +1133,8 @@
   "Back to task": "タスクに戻る",
   "Open latest report": "最新のレポートを開く",
   "Only this login can control the browser. Refresh here for the code. Chats remain shared.": "このログインでのみブラウザーを操作できます。更新してコードを取得してください。チャットの共有は継続します。",
-  "Review the request in your private terminal. To pair this login, enter this command there and refresh here.": "自分の端末でリクエストを確認してください。このログインとペアリングするには、端末でこのコマンドを入力し、ここで更新してください。"
+  "Review the request in your private terminal. To pair this login, enter this command there and refresh here.": "自分の端末でリクエストを確認してください。このログインとペアリングするには、端末でこのコマンドを入力し、ここで更新してください。",
+  "MCP server": "MCP サーバー",
+  "Data sent to the server": "サーバーに送信するデータ",
+  "Check hidden characters. U+ labels mark literal characters. Highlighted JSON escapes are shown as written.": "不可視文字を確認してください。U+ のラベルは、テキストに直接記述された文字を示します。強調表示された JSON のエスケープシーケンスは、記述されたままの形式で表示されます。"
 }
