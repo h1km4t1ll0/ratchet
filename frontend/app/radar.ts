@@ -331,23 +331,26 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
       }
     }, { once: true })
     let selected = trigger.dataset.topic || '', confirm: 'reset' | 'dismiss' | 'web' | 'scout' | undefined, profile: Radar | undefined
+    let targeted = trigger.hasAttribute('data-topic')
     let digestRequested = trigger.hasAttribute('data-digest')
     let pauseRequested = trigger.hasAttribute('data-review-pause')
     let reviewing: ReturnType<typeof reviewPause> | undefined
     let busy = false
     const past = reviewHistory(app, account, root, validDialog, failed)
-    function failed() {
+    function failed(message = tr('Could not refresh Radar. Try again.')) {
       if (!validDialog()) return
       past.clear()
       reviewing = undefined
       profile = undefined
-      root.innerHTML = `<p role="alert">${h(tr('Could not refresh Radar. Try again.'))}</p>
+      root.innerHTML = `<p role="alert">${h(message)}</p>
         ${button('refresh', tr('Refresh'), 'refresh', 'secondary')}`
     }
     function show(focus?: string) {
       if (!profile || !validDialog()) return
       const { enabled, items } = profile
-      const item = items.find(row => row.id === selected) ?? latest(items) ?? items[0]
+      const requested = items.find(row => row.id === selected)
+      if (targeted && !requested) return failed(tr('Item not found'))
+      const item = requested ?? latest(items) ?? items[0]
       const before = root.querySelector('.radar-topics')
       const position = before && [before.scrollLeft, before.scrollTop]
       selected = item?.id ?? ''
@@ -384,10 +387,11 @@ export function personalRadar(app: Workspace, refreshInbox: () => void) {
         reviewing = undefined
         profile = result
         confirm = undefined
+        if (body.action === 'dismiss' || body.action === 'reset') targeted = false
         if (pauseRequested && body.action === 'read') {
-          // A stale Brain link must never fall back to another topic.
           const item = profile.items.find(row => row.id === selected)
-          if (!item?.intentPaused) return failed()
+          if (!item) return failed(tr('Item not found'))
+          if (!item.intentPaused) return failed()
           pauseRequested = false
           reviewing = reviewPause(root, profile, item)
         } else if (digestRequested && body.action === 'read' && profile.enabled && profile.webAvailable && profile.scout !== undefined) {

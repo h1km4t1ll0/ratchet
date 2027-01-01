@@ -232,6 +232,13 @@ export function brainPage(app: Workspace, trace?: InboxTrace) {
     shell.removeAttribute('aria-busy')
     shell.replaceChildren()
   }
+  function unavailable(message: string) {
+    shell.innerHTML = `<section class="brain-empty">
+      <p role="status">${h(message)}</p>
+      ${button('page', 'chat', tr('From Hex'), 'inbox', '')}
+      <button data-brain="log">${h(tr('Activity log'))}</button></section>`
+    required('button', shell).focus()
+  }
   // The SQL delivery and its decision share the watch ID and check time.
   // The log keeps only eight checks. Never open a newer or ambiguous match.
   function reveal(target: InboxTrace, profile: Radar) {
@@ -239,14 +246,8 @@ export function brainPage(app: Workspace, trace?: InboxTrace) {
     const events = item?.activity || []
     const matches = events.filter(row => row.at === target.created)
     const hit = matches[0]
-    if (!item || matches.length !== 1 || !hit.matches || hit.title !== target.title || hit.site !== target.site) {
-      shell.innerHTML = `<section class="brain-empty">
-        <p role="status">${h(tr('This search is no longer in the activity log.'))}</p>
-        ${button('page', 'chat', tr('From Hex'), 'inbox', '')}
-        <button data-brain="log">${h(tr('Activity log'))}</button></section>`
-      required('button', shell).focus()
-      return
-    }
+    if (!item || matches.length !== 1 || !hit.matches || hit.title !== target.title || hit.site !== target.site)
+      return unavailable(tr('This search is no longer in the activity log.'))
     selected = item.id
     tab = 'log'
     single = true
@@ -258,7 +259,10 @@ export function brainPage(app: Workspace, trace?: InboxTrace) {
   function show(focus?: SearchDecision) {
     if (!data || !allowed()) return
     const items = data.items
-    const current = items.find(i => i.id === selected) || items[0]
+    // Closing Radar refreshes the map. A vanished topic cannot select a sibling.
+    const requested = items.find(i => i.id === selected)
+    if (selected && !requested && (tab === 'map' || single)) return unavailable(tr('Item not found'))
+    const current = requested ?? items[0]
     selected = current?.id || ''
     const pick = (name: string, glyph: string, text: string) =>
       `<button data-brain="${name}" aria-pressed="${name === tab}">${icon(glyph, 16)}${h(text)}</button>`

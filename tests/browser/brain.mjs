@@ -198,6 +198,34 @@ export async function checkBrain(page) {
     assert(await fits())
     await opened.locator('[data-jump]').click()
     assert.equal(await brain.locator('[data-node][aria-pressed=true]').getAttribute('data-node'), topic.id)
+    // The topic can disappear after opening the map or while Radar is open.
+    // Neither a retry nor the automatic Brain read on close may choose a sibling.
+    const radar = page.locator('#modal[open] #radar')
+    const missingTopic = async () => {
+      await radar.getByRole('alert').waitFor()
+      assert.equal(await radar.getByRole('alert').innerText(), 'Item not found')
+      assert.equal(await radar.locator('.radar-map, .radar-topics, .radar-confirm').count(), 0)
+      assert.deepEqual(await radar.locator('button').allInnerTexts(), ['Refresh'])
+    }
+    radarItems = [paused, noticed]
+    await brain.locator('.brain-focus footer [data-act=radar]').click()
+    await missingTopic()
+    radarItems = [paused, topic, noticed]
+    await radar.locator('[data-radar=refresh]').click()
+    await radar.locator('.radar-map').waitFor()
+    assert.equal(await radar.locator('[data-radar=topic][aria-pressed=true]').getAttribute('data-item'), topic.id)
+    const originals = profile.items
+    profile.items = radarItems = [paused, noticed]
+    await radar.locator('[data-radar=refresh]').click()
+    await missingTopic()
+    await page.keyboard.press('Escape')
+    await brain.getByText('Item not found').waitFor()
+    assert.equal(await brain.locator('.brain-map, .brain-rule').count(), 0)
+    await brain.getByRole('button', { name: 'Activity log' }).click()
+    await brain.locator('[data-brain=map]').waitFor()
+    profile.items = originals
+    radarItems = undefined
+    await staysPrivate()
     for (const bad of [{ created: hit.at - 1 }, { site: 'not-this-site.example' }]) {
       deliveries[0] = { ...message, ...bad }
       await trace()
@@ -335,7 +363,6 @@ export async function checkBrain(page) {
     assert((await brain.innerText()).includes('Purchase postponed'))
     assert.equal(await brain.locator('.brain-pause time').count(), 0)
     await refreshPaused(paused)
-    const radar = page.locator('#modal[open] #radar')
     await review.evaluate((button, id) => { button.dataset.topic = id }, topic.id)
     await review.click()
     assert.equal(await radar.count(), 0)
