@@ -185,6 +185,7 @@ class Radar(Soak):
         def inbox(action="read", **args):
             return self.api("inbox", action=action, expected=owner, **args)
 
+        chat("ordinary", "I enjoy off-the-radar island tours.")
         chat("before", "I am interested in Rust.")
         chat("before2", "I love astronomy.")
         chat("before4", "Подумываю о Камри в Новосибирске до 2,5 млн ₽. Что есть в этом бюджете?")
@@ -197,7 +198,8 @@ class Radar(Soak):
         review = dict(expected=owner, revision=previous["revision"])
         calls = len(self.peer.arrivals)
         choices = self.api("radarHistory", cursor="", **review)["items"]
-        require([c["chat"] for c in choices] == ["before4", "before2", "before"], "Review exposed assistant or private input")
+        require([c["chat"] for c in choices] == ["before4", "before2", "before", "ordinary"],
+                "Review dropped an ordinary interest or exposed private input")
         require(choices[0]["query"] == "камри в новосибирске до 2,5 млн ₽", "Forwarded the follow-up question")
         selected = choices[1]
         require(selected["source"] == "I love astronomy." and selected["query"] == "astronomy"
@@ -223,6 +225,9 @@ class Radar(Soak):
             "Я люблю кино. Удали это из памяти.",
             "Я люблю театр. Пропусти эту тему.",
             "Looking for a Camry, keep it off radar.",
+            "I need a Subaru, exclude this request from Radar.",
+            "Хочу купить Мазду, прошу удалить это из интересов.",
+            "I like garden ponds. Leave this out of Radar.",
         ]):
             chat("withdrawn" + str(index), refusal)
         require(not profile()["items"], "Tracked an interest retracted within the same turn")

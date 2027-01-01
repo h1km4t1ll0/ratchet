@@ -22,22 +22,34 @@ pub fn excluded(word: &str) -> bool {
         "doctor" | "pain" | "treatment" | "diagnosed" | "debt" | "mortgage" | "insurance")
 }
 
-// Check the complete turn before taking a quote. A later sentence can
-// retract a declaration. Keep these cues out of the ranking vocabulary.
+// Check each clause before extracting a quote. Scope a command to its
+// object so "ignore this signal" and "off-the-radar tours" remain topics.
 pub fn declines_tracking(lower: &str) -> bool {
-    let mut before = "";
-    let mut previous = "";
-    for word in lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()) {
-        if matches!((previous, word),
-            ("off", "radar") | ("skip", "tracking" | "saving" | "this" | "that" | "it") |
-            ("ignore" | "disregard" | "delete", "this" | "that" | "it") |
-            ("удали" | "пропусти" | "игнорируй" | "убери", "это" | "эту" | "этот" | "из") |
-            ("без", "отслеживания" | "сохранения")) ||
-            matches!((before, previous, word), ("off", "the" | "my" | "your", "radar")) {
-            return true;
+    for clause in lower.split(['.', '!', '?', ',']) {
+        let words: Vec<&str> = clause.split_whitespace().filter(|w|
+            !matches!(*w, "please" | "пожалуйста" | "только" | "прошу")).collect();
+        let mut target = false;
+        let mut radar = false;
+        for (i, verb) in words.iter().enumerate().rev() {
+            let rest = &words[i + 1..];
+            let omitted = match *verb {
+                "keep" | "leave" => radar && (rest.contains(&"off") || rest.contains(&"out")),
+                "skip" if matches!(rest, ["tracking" | "saving", ..]) =>
+                    matches!(rest, [_] | [_, "this" | "that" | "it" | "my", ..]),
+                "skip" | "ignore" | "disregard" | "delete" | "remove" | "exclude" =>
+                    target || matches!(rest, ["this" | "that" | "it"]),
+                "удали" | "удалить" | "удалите" | "пропусти" | "пропустите" |
+                "игнорируй" | "игнорировать" | "убери" | "уберите" =>
+                    target || matches!(rest, ["это"] | ["эту", "тему"]),
+                "без" => target && matches!(rest, ["сохранения" | "отслеживания", ..]),
+                _ => false,
+            };
+            if omitted { return true; }
+            radar |= *verb == "radar";
+            target |= matches!(*verb,
+                "radar" | "interests" | "interest" | "tracking" | "recommendations" | "memory" |
+                "радар" | "радара" | "радаре" | "интерес" | "интересов" | "рекомендаций" | "памяти");
         }
-        before = previous;
-        previous = word;
     }
     false
 }
