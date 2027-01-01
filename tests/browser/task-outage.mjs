@@ -86,6 +86,8 @@ export async function checkTaskOutage(page) {
     const ru = await page.evaluate(() => document.documentElement.lang === 'ru')
     const text = ru ? 'Не удалось обновить статус задачи. Повторяем попытку…' : 'Task updates unavailable. Retrying…'
     const initialReads = reads
+    const feed = page.locator('#feed')
+    await feed.evaluate(el => { el.scrollTop = el.scrollHeight })
     async function unchanged() {
       assert.equal(await status.count(), 1)
       assert.equal(await card.getAttribute('data-status'), 'running')
@@ -102,6 +104,8 @@ export async function checkTaskOutage(page) {
       assert.ok(await card.locator('.task-reports [data-act=taskReport]').isVisible())
       assert.deepEqual(await selection(), ['Question for later', true, 2, 6, 'backward'])
       assert.equal(reads, initialReads)
+      const gap = await feed.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)
+      assert.ok(Math.abs(gap) <= 1, 'An outage moved a pinned conversation away from its latest report')
       assert.deepEqual(changes, [])
     }
     for (const response of [failure, { status: 503, json: { message: 'unavailable' } },

@@ -14,7 +14,7 @@ import {
   autoResumeStatus, copyReview, copyWait, exhausted, observationTime, paused, replacementWarning, resumable,
   reviewBehind, reviewPanel, sameReview, sameWait, taskCardGuidance, taskLabel, taskStartProgress,
 } from './task-review.js'
-import { taskActive, savedPhase, workingPartner } from './task-state.js'
+import { offline, taskActive, savedPhase, workingPartner } from './task-state.js'
 import { pendingReports, reportIndex } from './task-reports.js'
 import { taskOutline, refreshTaskOutline } from './task-outline.js'
 import { holdTaskFocus, watchTask } from './task-watch.js'
@@ -38,9 +38,6 @@ export function keepTaskUsage(task: State['task'], latest: State['task']) {
       (task.reportedTokens ?? 0) < (latest.reportedTokens ?? 0)) copyUsage(task, latest)
 }
 
-// A transient read failure belongs to this snapshot, never to a run ID
-// that could reappear on a fresh page or in another workspace.
-const offline = new WeakSet<BackgroundTask>()
 const updateWarning = (task: BackgroundTask) => offline.has(task) ? tr('Task updates unavailable. Retrying…') : ''
 const retryLabel = (task: BackgroundTask) => offline.has(task) ? tr('Retrying…') : ''
 
@@ -80,7 +77,7 @@ function markOffline(task: State['task'], failed: boolean) {
   if (card?.dataset.run === task.runId) {
     const restore = holdTaskFocus()
     required('.task-offline', card).textContent = updateWarning(task)
-    required('.task-status b', card).innerHTML = failed ? tr('Not confirmed') : taskLabel(task, workingPartner(task))
+    required('.task-status b', card).innerHTML = taskLabel(task, workingPartner(task))
     refreshTaskOutline(card, task, failed)
     restore?.()
   } else refreshTaskLink(task)
@@ -103,7 +100,7 @@ export function taskCard(task: BackgroundTask, reports: ReadonlyMap<number, numb
     <div class="task-goal pre">${h(goal ? shortGoal(goal) : prompt)}</div>
     ${goal ? `<details class="mission-input"><summary>${tr('Request context')}</summary><pre dir="ltr">${h(prompt)}</pre></details>` : ''}
     <div role="status">
-      <div class="task-status"><b>${offline.has(task) ? tr('Not confirmed') : taskLabel(task, workingPartner(task))}</b>
+      <div class="task-status"><b>${taskLabel(task, workingPartner(task))}</b>
         <span>${tr('Phases completed')} · ${completed} / ${phases}</span>
         ${autoResumeStatus(task)}
         ${staged ? `<span>${staged} · ${tr('Report saved, waiting to publish')}</span>` : ''}</div>
@@ -404,11 +401,16 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
 
   async function change(op: 'taskResume' | 'taskStop', runId: string, button?: HTMLButtonElement) {
     const task = app.state.task
+    const card = button?.closest<HTMLElement>('#feed .task-card')
     if (!task || busy() || app.pending || !here(task.id) || task.runId !== runId || !button?.isConnected || button.disabled ||
-        button.closest<HTMLElement>('#feed .task-card')?.dataset.run !== runId || button.closest('[inert]') ||
+        card?.dataset.run !== runId || button.closest('[inert]') ||
         (op === 'taskStop' ? task.status !== 'running' : !resumable(task, savedPhase(task)))) return
     if (op === 'taskResume' && app.state.busy) return notice(tr('Finish the current task first'))
     const request = begin(op)
+    // Disabling a focused control sends keyboard users back to the document.
+    // Anchor on its run first. A later selection in the draft takes priority.
+    const focused = document.activeElement === button
+    if (focused) card.focus({ preventScroll: true })
     button.disabled = true
     try {
       const next = await api(op, { runId, completed: task.completed, reviewKey: op === 'taskResume' ? task.reviewKey : undefined })
@@ -421,6 +423,8 @@ export function backgroundTasks(app: Workspace, view: TaskView, canCopyDraft: (t
     } finally {
       request.finish()
       button.disabled = false
+      if (focused && document.activeElement === card && button.isConnected && !button.closest('[inert]'))
+        button.focus({ preventScroll: true })
     }
   }
 

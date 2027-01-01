@@ -14,8 +14,16 @@ import { savedPhase, workingPartner } from './task-state.js'
 export function holdTaskFocus() {
   const active = document.activeElement
   const card = active?.closest<HTMLElement>('#feed .task-card')
-  const feed = card?.closest('#feed')
-  if (!(active instanceof HTMLElement) || !feed || !card?.dataset.run || feed.closest('[inert]')) return
+  const feed = find('#feed')
+  if (!(active instanceof HTMLElement) || !feed || feed.closest('[inert]')) return
+  if (!card?.dataset.run) {
+    // An in-place warning can grow by several lines on a phone. Keep a
+    // pinned draft at the end, but never move someone reading earlier text.
+    if (feed.matches(':focus-within') || feed.scrollHeight - feed.scrollTop - feed.clientHeight > 1) return
+    return () => {
+      if (feed.isConnected && !feed.matches(':focus-within')) feed.scrollTop = feed.scrollHeight
+    }
+  }
   const top = active.getBoundingClientRect().top
   const run = card.dataset.run
   const action = active.dataset.act
@@ -30,7 +38,10 @@ export function holdTaskFocus() {
     const target = active.isConnected ? active : (selector && current.querySelector<HTMLElement>(selector)) || current
     if (target.matches('.task-review')) target.tabIndex = -1
     if (document.activeElement !== target) target.focus({ preventScroll: true })
-    feed.scrollTop += target.getBoundingClientRect().top - top
+    // Round equal and opposite half-pixel changes symmetrically. Native
+    // scroll offsets otherwise drift each time an outage clears.
+    const delta = target.getBoundingClientRect().top - top
+    feed.scrollTop += Math.sign(delta) * Math.round(Math.abs(delta))
   }
 }
 

@@ -62,8 +62,6 @@ export function refreshTaskOutline(card: HTMLElement, task: BackgroundTask, offl
   const rows = card.querySelectorAll<HTMLElement>('.task-outline > ol > li')
   if (rows.length !== task.phases) return
   const focus = phaseFocus(task, offline)
-  const active = card.querySelector('.task-outline button:focus')
-  const top = active?.getBoundingClientRect().top
   rows.forEach((row, index) => {
     if (index < task.completed) return
     const { current, mark } = focus(index + 1)
@@ -72,6 +70,4 @@ export function refreshTaskOutline(card: HTMLElement, task: BackgroundTask, offl
     row.querySelector(':scope > strong')?.remove()
     if (mark) row.querySelector(':scope > span')?.insertAdjacentHTML('afterend', mark)
   })
-  const feed = card.closest('#feed')
-  if (feed && active && top != null) feed.scrollTop += active.getBoundingClientRect().top - top
 }

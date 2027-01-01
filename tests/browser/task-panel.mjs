@@ -67,6 +67,8 @@ export async function checkTaskPanel(page) {
     assert.ok(await first.evaluate(el => el === document.activeElement))
     failure = true
     await panel.locator('.panel-warning:not(:empty)').waitFor()
+    const unconfirmed = await page.evaluate(async () => (await import('/i18n.js')).tr('Not confirmed'))
+    assert.equal(await panel.locator('.panel-current b').innerText(), unconfirmed)
     assert.equal(await panel.locator('[data-jump]').count(), 1)
     failure = false
     model.task = { ...model.task, partner: undefined, staged: 3, updated: 3 }

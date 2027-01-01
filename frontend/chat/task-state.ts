@@ -8,3 +8,7 @@ export function workingPartner(task: BackgroundTask) {
   return parallelism === 2 && status === 'running' && !savedPhase(task) && Number.isInteger(partner) &&
     partner > completed + 1 && partner < phases ? partner : 0
 }
+
+// A transient read failure belongs to this snapshot, never to a run ID
+// that could reappear on a fresh page or in another workspace.
+export const offline = new WeakSet<BackgroundTask>()

@@ -154,9 +154,11 @@ export async function checkTaskInterval(page) {
     await stop.click()
     const resume = card.locator('[data-act=taskResume]')
     await resume.waitFor()
+    assert.ok(await card.evaluate(el => el === document.activeElement), 'Stop lost keyboard focus')
     assert.equal(await time.count(), 0)
-    await resume.click()
+    await resume.press('Enter')
     assert.equal(await time.getAttribute('datetime'), due)
+    assert.ok(await card.evaluate(el => el === document.activeElement), 'Resume lost keyboard focus')
     assert.deepEqual(changes.slice(1), [{ op: 'taskStop', runId, completed: 1 }, { op: 'taskResume', runId, completed: 1 }])
 
     // The engine releases the wait without writing a new checkpoint. The

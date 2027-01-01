@@ -5,6 +5,7 @@ import { button, h } from '../controls.js'
 import { required } from '../dom.js'
 import { locale, tr } from '../i18n.js'
 import { validTaskStatus } from './mission.js'
+import { offline } from './task-state.js'
 
 export const autoResumeTitle = () => tr('Auto-resume after an engine restart')
 export const autoResumeHint = () => tr('Only from a saved checkpoint. Hex won’t automatically retry model calls that were in progress.')
@@ -41,6 +42,7 @@ export function observationTime(task: BackgroundTask) {
 }
 
 export function taskLabel(task: BackgroundTask, partner = 0) {
+  if (offline.has(task)) return tr('Not confirmed')
   const { status, waitingForWorkspace, waitingForCodex, completed } = task
   const due = observationTime(task)
   if (due) return `<span class="task-waiting-phase">${due.title} · <time datetime="${due.iso}">${h(due.label)}</time></span>`
