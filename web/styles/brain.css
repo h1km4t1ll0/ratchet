@@ -169,7 +169,9 @@
 .brain-log { max-width: 760px }
 .brain-log details { border: 0; padding: 0; border-radius: 0; background: none; margin: 0; position: relative }
 .brain-log details + details { border-top: 1px solid var(--line) }
-.brain-log summary { padding: 16px 0; gap: 13px; cursor: pointer; list-style: none }
+/* The activity row has its own trailing SVG beside the result text. */
+.brain-log details > summary::after { content: none }
+.brain-log details > summary { display: flex; padding: 16px 0; gap: 13px; cursor: pointer; list-style: none }
 .brain-log summary::-webkit-details-marker { display: none }
 .brain-log summary > div { flex: 1; min-width: 0; display: grid; gap: 3px }
 .brain-log summary strong { color: var(--ink); font-size: 16px }

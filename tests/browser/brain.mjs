@@ -113,6 +113,23 @@ export async function checkBrain(page) {
     return reply(agenda)
   }
   const brain = page.locator('#brain')
+  const checkSummaries = async () => {
+    const rows = await brain.locator('.brain-log summary').evaluateAll(summaries => summaries.map(summary => {
+      const signal = summary.querySelector('.brain-signal').getBoundingClientRect()
+      const label = summary.querySelector(':scope > div').getBoundingClientRect()
+      const arrows = summary.querySelectorAll(':scope > svg')
+      const arrow = arrows[0].getBoundingClientRect()
+      return {
+        layout: getComputedStyle(summary).display,
+        marker: getComputedStyle(summary, '::after').content,
+        arrows: arrows.length,
+        fits: signal.right <= label.left && label.width > 0 && label.right <= arrow.left &&
+          arrow.width > 0 && arrow.right <= summary.getBoundingClientRect().right,
+      }
+    }))
+    assert.equal(rows.length, 2)
+    for (const row of rows) assert.deepEqual(row, { layout: 'flex', marker: 'none', arrows: 1, fits: true })
+  }
   const go = () => page.locator('#rail [data-id=brain]').click()
   const fits = () => brain.evaluate(el => [el, ...el.querySelectorAll('.brain-map,.brain-log,.brain-focus,.brain-rule,.brain-options,.brain-pause')]
     .every(e => e.scrollWidth <= e.clientWidth + 1))
@@ -196,6 +213,7 @@ export async function checkBrain(page) {
     assert((await opened.innerText()).includes(hit.title))
     assert.equal(await opened.locator('[data-probe]').count(), 0)
     assert(await fits())
+    await checkSummaries()
     await opened.locator('[data-jump]').click()
     assert.equal(await brain.locator('[data-node][aria-pressed=true]').getAttribute('data-node'), topic.id)
     // The topic can disappear after opening the map or while Radar is open.
@@ -244,6 +262,9 @@ export async function checkBrain(page) {
     assert.equal(new URL(page.url()).hash, '#/brain')
     assert.deepEqual(await brain.locator('.brain-map a').evaluateAll(nodes => nodes.map(n => n.hash)), ['#/chats/origin', '#/chats/other'])
     assert(await fits())
+    await brain.locator('[data-brain=log]').click()
+    await checkSummaries()
+    await brain.locator('[data-brain=map]').click()
     await brain.locator('[data-node="' + noticed.id + '"]').click()
     assert.equal(await brain.locator('.brain-rule').count(), 0)
     await brain.locator('[data-node="' + paused.id + '"]').click()
@@ -299,6 +320,7 @@ export async function checkBrain(page) {
     await brain.locator('[data-brain=log]').click()
     assert.equal(await brain.locator('.brain-log details').count(), 2)
     await brain.locator('.brain-log summary').first().click()
+    await checkSummaries()
     assert.equal(await brain.locator('.brain-log details[open] .brain-hidden b').innerText(), '2')
     await brain.locator('.brain-log summary').last().click()
     assert((await brain.innerText()).includes('street photography news'))
