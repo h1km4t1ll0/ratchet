@@ -120,7 +120,7 @@ class Radar(Soak):
         self.peer.reads = []
         self.peer.searches = []
         self.peer.probes = 0
-        self.peer.answers = ["I am interested in Rust."] * 40
+        self.peer.answers = []
         self.launch(first=True)
         # A stale tab must receive the ordinary session-expired response
         # before the engine contacts the optional browser.
@@ -145,7 +145,12 @@ class Radar(Soak):
             return self.api("radar", action=action, expected=owner, revision=profile()["revision"], **args)
 
         def chat(name, text, author=owner):
+            # Only a deliberate chat turn gets a model response. Extra calls
+            # from a background search or an unexpected retry must fail.
+            self.peer.answers.append("I am interested in Rust.")
             self.api("chat", id=name, input=text, radarOwner=author)
+            require(len(self.peer.arrivals) == len(self.peer.answers),
+                    f"Expected exactly one model call for chat {name}")
 
         def rejected(operation, **args):
             connection = HTTPConnection("127.0.0.1:7000", timeout=5)
