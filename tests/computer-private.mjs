@@ -112,6 +112,7 @@ async function pair(bridge, owner, others, sibling) {
     (await owner('devices')).find(row => row.device === 'pairing'))
   const code = /^Chromium pairing · [a-f0-9]{16}$/
   assert.ok(code.test(review.label))
+  assert.equal(review.until, 0, 'A pairing code must not be selectable')
   assert.ok(!JSON.stringify(review).includes(challenge))
   const pin = review.label.slice(-16)
   await forbiddenTarget(owner, { device: 'pairing' })
@@ -170,6 +171,7 @@ async function inspection(bridge, root, pairing, phase, peers) {
     const review = await exclusive(bridge, pairing, 'approval')
     assert.equal(review.tool, 'computer')
     assert.equal(review.input, 'inspect')
+    assert.match(review.id, /^p-[0-9a-f]{32}$/)
     let deadline
     if (phase === 'queued') {
       // Revoke only after approval has produced an actual command file.
@@ -191,9 +193,9 @@ async function inspection(bridge, root, pairing, phase, peers) {
       publicFields(command, grant)
       if (revoke) {
         await root('revokeSessions', { username: grant.owner })
-        bridge.reply('Snapshot s2 · revoked private result')
+        bridge.reply('Snapshot s2 · scroll 0/0\nPage "Fixture"\nVisible text "revoked private result"')
       } else {
-        bridge.reply('Snapshot s1 · approved private result')
+        bridge.reply('Snapshot s1 · scroll 0/0\nPage "Fixture"\nVisible text "approved private result"')
         const observed = await exclusive(bridge, pairing, 'request')
         assert.match(observed.messages.at(-1).content, /approved private result/)
         await owner('answer', { id: observed.id, input: 'OK' })
@@ -225,6 +227,14 @@ export async function testPrivateComputer(root, other, operator, peers) {
     await assert.rejects(operator('devices'), /permissions/i)
     await forbiddenTarget(operator, first.copied)
     await inspection(bridge, root, first, 'approved')
+    // Replaying the same confirmation under a fresh selector still needs
+    // a fresh review. Hold each state for a full heartbeat before checking.
+    const replay = { ...first.grant, grant: nonce(), until: Date.now() + 60000 }
+    await bridge.publish(local)
+    await bridge.publish(replay)
+    await bridge.publish(replay)
+    await hidden(root)
+    await forbiddenTarget(root, { device: 'browser-' + replay.grant })
     const second = await pair(bridge, peer, [root, other], sibling)
     await forbiddenTarget(root, first.copied)
     await inspection(bridge, root, second, 'revoked')

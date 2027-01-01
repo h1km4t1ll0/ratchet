@@ -199,13 +199,27 @@ fn profile_status(current:&(String,u64,String),seen:&mut BTreeSet<String>)->Res<
     let now=now_ms();
     let local=grant.is_empty() && until==0;
     let private=binding(&fields,local,now)?;
-    if local {return Ok((String::new(),0,private));}
+    if local {
+        if !private.is_empty() && current.2!=private &&
+            !seen.insert(format!("review-{}",fields.field("challenge")?)) {
+            return Ok((String::new(),0,String::new()));
+        }
+        return Ok((String::new(),0,private));
+    }
     if !code(grant,24) || until>now+300000 {return Err("Invalid browser profile grant.".to_string());}
     // A deadline belongs to one release. Ignore a replay after takeover,
     // even if the timestamp is still fresh or a later ping extends it.
     let unchanged=grant==current.0 && until==current.1 && private==current.2;
     if (!unchanged && !seen.insert(grant.to_string())) || until<=now {
         return Ok((String::new(),0,String::new()));
+    }
+    // A code can complete only the live review that produced it. A new
+    // selector alone cannot renew a previous administrator's confirmation.
+    if !unchanged && !private.is_empty() {
+        if !current.0.is_empty() || current.2.is_empty(){return Ok((String::new(),0,String::new()));}
+        let review=json::parse(&format!("{{\"until\":0{}}}",current.2))?;
+        if review.field("pair")?!=fields.field("owner")? || review.field("challenge")?!=fields.field("challenge")? ||
+            review.get("reviewUntil")?.number()?<=now {return Ok((String::new(),0,String::new()));}
     }
     Ok((grant.to_string(),until,private))
 }

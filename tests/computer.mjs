@@ -47,7 +47,8 @@ async function profileBridge(root, other, operator, drive, peers) {
       await delay(Math.max(0, state.until + 80 - received))
       if (child.stdin.writableEnded) return
       replied = Date.now()
-      child.stdin.write(JSON.stringify({ text: 'Snapshot s3 · expired content' }) + '\n')
+      const text = 'Snapshot s3 · scroll 0/0\nPage "Fixture"\nVisible text "expired content"'
+      child.stdin.write(JSON.stringify({ text }) + '\n')
       return
     }
     // The mailbox is occupied until this reply. The tenant named
@@ -60,7 +61,9 @@ async function profileBridge(root, other, operator, drive, peers) {
       state = release('b')
       takeoverReply = Date.now()
     }
-    const text = calls.length === 1 ? 'Snapshot s1 · private late content' : 'Snapshot s2 · approved sample'
+    const text = calls.length === 1
+      ? 'Snapshot s1 · scroll 0/0\nPage "Fixture"\nVisible text "private late content"'
+      : 'Snapshot s2 · scroll 0/0\nPage "Fixture"\nVisible text "approved sample"'
     child.stdin.write(JSON.stringify({ text }) + '\n')
   })
   async function listed(grant) {
