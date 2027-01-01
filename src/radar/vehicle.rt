@@ -75,7 +75,8 @@ fn clean(text: &str) -> Option<String> {
         if !c.is_alphabetic() && !c.is_ascii_digit() && !" ,.-₽".contains(c) { return None; }
         previous = c.is_ascii_digit();
     }
-    if decimal || lower.split(|c: char| !c.is_alphanumeric()).any(|s| interest::excluded(s)
+    if decimal || interest::declines_tracking(&lower) ||
+        lower.split(|c: char| !c.is_alphanumeric()).any(|s| interest::excluded(s)
         || matches!(s, "или" | "or" | "but" | "но" | "без" | "sk" | "ghp" | "продать" |
             "заказ" | "номер" | "улица" | "дом" | "тел" | "вин" | "vin" | "sell" | "number")
         || s.chars().count() > 24) { return None; }

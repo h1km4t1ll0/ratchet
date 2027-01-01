@@ -189,6 +189,7 @@ class Radar(Soak):
         chat("before2", "I love astronomy.")
         chat("before4", "Подумываю о Камри в Новосибирске до 2,5 млн ₽. Что есть в этом бюджете?")
         chat("before3", "How do I reset my password?")
+        chat("retracted", "I love climbing. Keep this off Radar.")
         require(not profile()["enabled"] and not profile()["items"], "Observed before consent")
         edit("enable")
         previous = profile()
@@ -215,6 +216,17 @@ class Radar(Soak):
         chat("unrelated", "I am not interested in Rust.")
         chat("wrong", "I am interested in Rust.", dict(owner, username="another"))
         require(not profile()["items"], "Used a negation, stale account or assistant reply")
+        for index, refusal in enumerate([
+            "I love climbing. Keep this off the radar.",
+            "I like photography. Please ignore that.",
+            "I enjoy painting. Skip tracking it.",
+            "Я люблю кино. Удали это из памяти.",
+            "Я люблю театр. Пропусти эту тему.",
+            "Looking for a Camry, keep it off radar.",
+        ]):
+            chat("withdrawn" + str(index), refusal)
+        require(not profile()["items"], "Tracked an interest retracted within the same turn")
+        print("PASS  same-turn tracking refusals across live and historical Radar suggestions")
 
         first = "Как ускорить запрос в PostgreSQL?"
         chat("first", first)
