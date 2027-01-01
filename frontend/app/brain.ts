@@ -222,7 +222,9 @@ export function brainPage(app: Workspace, trace?: InboxTrace) {
     owner.authenticated && owner.role !== 'viewer' && owner.inboxAvailable && root.isConnected &&
     !document.hidden && !document.body.classList.contains('locked')
   const lifetime = new AbortController()
-  let generation = 0, selected = '', tab = 'map', single = false
+  // Hiding the page clears the delivery fields. Keep an unresolved search
+  // separate from the map until a match or an explicit switch to the log.
+  let generation = 0, selected = '', tab = trace ? 'trace' : 'map', single = false
   let data: Radar | undefined
   let writing: Promise<void> | undefined
   function clear() {
@@ -239,6 +241,7 @@ export function brainPage(app: Workspace, trace?: InboxTrace) {
       <button data-brain="log">${h(tr('Activity log'))}</button></section>`
     required('button', shell).focus()
   }
+  const expired = () => unavailable(tr('This search is no longer in the activity log.'))
   // The SQL delivery and its decision share the watch ID and check time.
   // The log keeps only eight checks. Never open a newer or ambiguous match.
   function reveal(target: InboxTrace, profile: Radar) {
@@ -247,7 +250,7 @@ export function brainPage(app: Workspace, trace?: InboxTrace) {
     const matches = events.filter(row => row.at === target.created)
     const hit = matches[0]
     if (!item || matches.length !== 1 || !hit.matches || hit.title !== target.title || hit.site !== target.site)
-      return unavailable(tr('This search is no longer in the activity log.'))
+      return expired()
     selected = item.id
     tab = 'log'
     single = true
@@ -258,6 +261,7 @@ export function brainPage(app: Workspace, trace?: InboxTrace) {
   }
   function show(focus?: SearchDecision) {
     if (!data || !allowed()) return
+    if (tab === 'trace') return expired()
     const items = data.items
     // Closing Radar refreshes the map. A vanished topic cannot select a sibling.
     const requested = items.find(i => i.id === selected)

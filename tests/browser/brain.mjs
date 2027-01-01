@@ -204,6 +204,18 @@ export async function checkBrain(page) {
       assert.equal(new URL(page.url()).hash, '#/brain')
       await staysPrivate()
     }
+    // Playwright normally disables the back/forward cache. Reproduce its
+    // persisted events and require a fresh read before checking the view.
+    const restore = async () => {
+      const before = reads
+      await page.evaluate(() => {
+        window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+      })
+      await brain.locator('.brain-shell:not([aria-busy])').waitFor()
+      assert.equal(reads, before + 1)
+      await staysPrivate()
+    }
     privateTerms.push(hit.title, topic.id, message.id)
     deliveries.push(message)
     await page.setViewportSize({ width: 340, height: 720 })
@@ -214,6 +226,10 @@ export async function checkBrain(page) {
     assert.equal(await opened.locator('[data-probe]').count(), 0)
     assert(await fits())
     await checkSummaries()
+    await restore()
+    assert.equal(await brain.locator('.brain-log details').count(), 2)
+    await brain.locator('.brain-log summary').last().click()
+    assert((await opened.innerText()).includes(hit.title))
     await opened.locator('[data-jump]').click()
     assert.equal(await brain.locator('[data-node][aria-pressed=true]').getAttribute('data-node'), topic.id)
     // The topic can disappear after opening the map or while Radar is open.
@@ -251,6 +267,18 @@ export async function checkBrain(page) {
       assert.equal(await opened.count(), 0)
       assert.equal(await brain.locator('.brain-map').count(), 0)
     }
+    deliveries[0] = message
+    profile.items = [paused, noticed]
+    await trace()
+    const expired = brain.getByText('This search is no longer in the activity log.')
+    await expired.waitFor()
+    await restore()
+    assert.equal(await brain.locator('.brain-map, .brain-rule, .brain-log').count(), 0)
+    assert(await expired.isVisible())
+    assert(!(await brain.innerText()).includes(paused.topic))
+    await brain.getByRole('button', { name: 'Activity log' }).click()
+    await brain.locator('[data-brain=log][aria-pressed=true]').waitFor()
+    profile.items = originals
     deliveries.length = 0
     privateTerms.splice(-3)
     await page.setViewportSize({ width: 1280, height: 900 })
