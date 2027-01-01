@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { checkQueuedIsolation, peerReview, withComputerPeers } from './computer-peers.mjs'
+import { testPrivateComputer } from './computer-private.mjs'
 
 // Exercise the real test-engine bridge with a synthetic foreground controller.
 // No saved profile, credentials, site or browser process is needed here.
@@ -178,8 +179,11 @@ async function profileBridge(root, other, operator, drive, peers) {
     const fresh = await listed(state.grant)
     assert.equal((await peer('devices'))[0]?.device, fresh.device)
     assert.notEqual(fresh.device, second.device)
-    state = local
+    // Extending a currently active deadline is not another reviewed grant.
+    state = { ...state, until: fresh.until + 60000 }
     await listed('')
+    await staysHidden(state, 2)
+    await staysHidden(local, 1)
     assert.equal(calls.length, 3)
   } finally {
     resume.resolve()
@@ -192,6 +196,7 @@ async function profileBridge(root, other, operator, drive, peers) {
 export async function testComputer(root, other, operator, drive) {
   await withComputerPeers(root, async peers => {
     await profileBridge(root, other, operator, drive, peers)
+    await testPrivateComputer(root, other, operator, peers)
     await temporaryBrowser(root, other, operator, drive, peers)
   })
 }

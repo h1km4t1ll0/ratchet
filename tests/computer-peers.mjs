@@ -59,7 +59,7 @@ export async function withComputerPeers(root, run) {
     await root('createTenant', collision)
     const outsider = await login(url, collision)
     try {
-      await run({ engine, peer, outsider })
+      await run({ engine, peer, outsider, relogin: () => login(url, member) })
     } finally {
       await outsider('logout')
     }
