@@ -30,7 +30,7 @@ To erase feedback, forget its topic in Radar or delete a source chat. Turning of
 1. [PostgreSQL](../deploy/postgres/scout.psql) gathers at most 30 ratings for one installation, tenant and username. It supplies the vote's original search phrase even if a later chat revised the active watch. With ratings disabled the worker receives an empty vote history and a separate list of rated titles for duplicate checks.
 2. [Radar](../src/radar.rt) fits one transient profile per job. It uses the same profile and original topic for an authorized retry. The discovery request contains only the approved phrase and, where applicable, the search mode. No training examples, scores, title rules or source quotes are appended. A hide rule prevents the retry.
 3. [Selection](../src/radar/rank.rt) checks the source, age, relevance, duplicate status and existing negative evidence threshold. The lexical score uses a neutral Beta prior, the strongest favorable and unfavorable title terms and small topic and site effects. Only admitted candidates can receive additional points. Manual hide removes a match. Boost and lower move a matching title by up to 32 points. A topic with any rule skips exploration.
-4. [The second pass](../src/radar/context.rt) combines semantic support, learned preference, reward and uncertainty. If a title contradicts the watch, Radar withholds the lexical boost and skips the second pass. A net negative lexical score blocks positive adjustments. These checks happen after admission and preserve the original negative vetoes. Ties prefer newer publications and then the original source order. The worker reports one primary and at most two alternatives.
+4. [The second pass](../src/radar/context.rt) combines semantic support, learned preference, reward and uncertainty. If a title contradicts the watch, Radar withholds the lexical boost and skips the second pass. A net negative lexical score blocks positive adjustments. These checks happen after admission and preserve the original negative vetoes. Ties prefer newer publications. An isolated tie between two fresh results can use a one-point comparison described below. Otherwise source order wins. The worker reports one primary and at most two alternatives.
 5. The database checks the current authorization token again. It validates the six integers and their dependencies before attaching them to a successfully delivered primary. If that primary is a duplicate, the log records zero matches. Another candidate cannot inherit its reason.
 
 ### Learning without a model service
@@ -60,6 +60,22 @@ A [temporary vocabulary](../src/radar/learning/vocabulary.rt) lets the owner tea
 - At least two distinct headlines must support the dominant direction with weight four or more each. That direction needs 16 units in total and a lead of at least 12 over the opposite direction. A contrary margin of eight on the current query blocks transfer even when the owner's other watches strongly support it. One strong local correction can therefore stop a disputed cue. Learning the reverse direction still needs corroboration.
 - Radar prefers ordered pairs, then greater agreement within each group. It computes agreement as `floor(1000 × margin / (16 + total weight))`. The ranker and bandit use up to four additional local indices inside the existing 24-feature vector, alongside known terms, formats, domain interactions and publisher information.
 - The worker rebuilds the vocabulary for each job and discards it afterwards. It skips new word families for titles with excluded terms, email markers or path separators. These filters cannot identify every sensitive word. The job never appends the vocabulary or its indices to a search, delivery reason or activity record. The original source title can still appear in the result. Disabling ratings removes this learning path, while cold topic support remains available.
+
+### How a new phrase can reuse a preference
+
+Suppose someone repeatedly likes morning concerts and evening rehearsals, and dislikes the reverse combinations. The individual words offer no direction. Radar can learn the combinations in two ways.
+
+- [Ordered words](../src/radar/learning/qualifiers.rt) can match across one or two new modifiers when the owner has corroborated all four combinations of the two roles. An intact multiword watch can supply one endpoint of the pair. A conflicting pair, comparison, masked term or another learned feature blocks this fallback.
+- [Separated words](../src/radar/learning/interactions.rt) can form a new feature across a changing middle word. Each combination needs at least two distinct middle families, equal counts across the four combinations, unanimous votes in each cell and opposite directions across each row and column. This takes at least eight observed titles. The resulting feature uses the existing ranker, bandit and 24-key budget. It does not infer a preference from a word alone.
+
+### When two results tie
+
+The [comparison](../src/radar/rank/contrast.rt) considers only two leaders with equal scores and publication times, from the same site, less than seven days old. They must be unseen, eligible headline matches with no existing ranking adjustment, silence penalty or third tied result. The comparison never runs for listings or a rewritten search. It adds one point to the preferred result and explains the tie in the receipt. An extra runner-up held for comparison cannot become an extra delivery.
+
+- With exactly two active ratings of opposite signs on one other watch and site, both titles must have the watch followed by one distinctive word. The votes need distinct measured ages under 15 days. The two new titles must reproduce both families in the same simple form on that site. A title rule disables this sparse comparison. The [contract](../gate/src/ranking.rt) checks permission, opposition, comparability, ages and count. The caller establishes the meaning of those inputs.
+- A [spelling variant](../src/radar/learning/spelling.rt) needs unanimous support for the individual word, including recent evidence on two distinct normalized watches. [Spelling rules](../src/radar/semantic/orthography.rt) cover selected Latin diacritics, regional endings and plurals. The tokenizer composes common Latin combinations with seven marks. This is partial Unicode coverage. Multiple source families sharing the same spelling key cancel the hypothesis. The pairwise ranker and reward estimate must agree separately for each side, with opposite predictions for the two titles. One candidate alone cannot earn points or lose exploration. Literal title rules still use the original text.
+
+The ordinary ranking and vetoes run first. The model never learns from its own hypotheses. Neither comparison expands the discovery phrase, persists a synonym nor changes the owner’s search permission.
 
 ### One rating on the same watch
 
@@ -91,7 +107,7 @@ The fixture trains on four synthetic votes from two topics and ranks two equally
 
 The examples favor concepts in the supplied dictionary. The measurements cannot predict real-world engagement. The ranker missed all four unannounced reversals. In a separate test, newer contradictory votes overcame old preferences. Other fixtures isolate decisions that depend on the pairwise score, contextual reward and confidence bonus. For one fixed comparison context, two fresh ratings earned three exploration points, sixteen earned one, and aging those sixteen by fifteen days restored a second point.
 
-### Comparison with the previous full selector
+### Comparison with the earlier selector at `9b62a5a6659d`
 
 The [additional contrasts](../tests/ranking_contrasts.py) compare two full selectors on 150 synthetic replays. The [reference](../tests/ranking_reference.json) records the returned source indices at `9b62a5a6659d` and a digest of the ordered input requests. This keeps the test runnable without Git history. The cases and reference were fixed before implementing the new selector. They helped diagnose errors during development, so the final comparison is diagnostic. Reversed orders and signs reuse the same stories.
 
@@ -121,14 +137,46 @@ Two reviewers independently fixed [reversals](../tests/ranking_reversals.py) and
 | Switch after a pause | 20 | 0 | 20 | 20 | 0 |
 | Distant switch | 20 | 20 | 20 | 0 | 0 |
 | Return to an earlier choice | 20 | 12 | 20 | 8 | 0 |
-| Sparse opposite pairs on another watch | 24 | 12 | 12 | 0 | 0 |
+| Sparse opposite pairs on another watch | 24 | 12 | 22 | 10 | 0 |
 | Single like or dislike on another watch | 16 | 8 | 8 | 0 | 0 |
-| New word forms | 20 | 18 | 18 | 0 | 0 |
+| New word forms | 20 | 18 | 20 | 2 | 0 |
 | New synonyms | 12 | 6 | 6 | 0 | 0 |
-| All directional cases | 192 | 120 | 164 | 44 | 0 |
+| All directional cases | 192 | 120 | 176 | 56 | 0 |
 
 Both versions kept the first source item in all 68 other cases covering balanced evidence, ambiguity, opt-out and misleading word similarities. All 260 requests kept both candidates visible. Opposite signs and orderings make the replays dependent. The authors saw summary results during debugging. These are synthetic diagnostics with no estimate of real engagement.
 
-All 28 remaining directional misses concern unfamiliar words on other watches. The local rule deliberately abstains there. [Same-watch checks](../tests/ranking_local.py) separately exercise sparse inflections and weak agreement. Other tests cover [inactivity and stale evidence](../tests/ranking_recency.py), [negative gates and protected listings](../tests/ranking_guardrails.py) and [ambiguous headlines](../tests/ranking_ambiguity.py). A detected conflict withholds personalization without removing an otherwise eligible candidate.
+The 16 remaining directional misses comprise two sparse pairs, eight single ratings on another watch and six unsupported synonym changes. [Same-watch checks](../tests/ranking_local.py) separately exercise sparse inflections and weak agreement. Other tests cover [inactivity and stale evidence](../tests/ranking_recency.py), [negative gates and protected listings](../tests/ranking_guardrails.py) and [ambiguous headlines](../tests/ranking_ambiguity.py). A detected conflict withholds personalization without removing an otherwise eligible candidate.
+
+### New words on another watch
+
+The [immediate reference](../tests/ranking_previous.json) records the full selector at `ffef2448b9d3` on all 462 prior inputs, including alternatives. The 52 original cases stayed at 44 hits and the 150 additional contrasts stayed at 126. The 192 directional cases rose from 164 to 176, and all 68 other controls retained order. Across those 462 inputs there were 12 gains, zero losses and no membership changes. All 12 unannounced reversals across the first two suites remain misses. The two historical losses against `9b62a5a6659d` above remain visible.
+
+Three reviewers independently specified [language contrasts](../tests/ranking_language.py), [associations](../tests/ranking_associations.py) and [withdrawal controls](../tests/ranking_withdrawal.py). The [frozen inputs and reference decisions](../tests/ranking_unseen.json) cover 512 more synthetic replays. The inputs, labels and reference were fixed before implementation. Development exposed the results, so the final measurements are diagnostic. Both source orders and opposite histories reuse the same stories. Control hits measure preservation of source order.
+
+| Target | Replays | At `ffef2448` | Current | Gains | Losses |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Changed plurals and stems | 80 | 56 | 56 | 0 | 0 |
+| Regional spelling, accents and Unicode composition | 64 | 36 | 56 | 20 | 0 |
+| Unfamiliar language without votes | 16 | 8 | 8 | 0 | 0 |
+| Separated words | 32 | 16 | 32 | 16 | 0 |
+| Reworded pairs | 32 | 24 | 24 | 0 | 0 |
+| Qualification in the rated watch | 32 | 16 | 16 | 0 | 0 |
+| Confirmed family or phrase | 16 | 14 | 14 | 0 | 0 |
+| Opted-in silence | 16 | 16 | 16 | 0 | 0 |
+| All directional cases | 288 | 186 | 222 | 36 | 0 |
+| Order controls | 224 | 216 | 216 | 0 | 0 |
+
+An early version promoted a lone spelling match. It lost four controls because a missing or changed accent can change the meaning of a word. Requiring two opposing alternatives removed those losses and also gave up four possible stem-change gains. The eight remaining control misses all involve words shared by unrelated compounds. Uneven feedback can still favor individual words when the balanced interaction declines to learn. Unrelated synonyms, a new language without feedback and a qualification seen only inside old watch names remain difficult. No real engagement or preference estimates follow from these fixtures.
+
+### Offline timing
+
+On a shared development machine, the unoptimized Rust driver ran each full batch once to warm up, then six times in alternating version order. The table shows median milliseconds per request, including process startup amortized over the batch, JSON, profile reconstruction, selection and receipts. Build time, discovery, the database and delivery were excluded.
+
+| Batch | CPU at `ffef2448` | Current CPU | Wall at `ffef2448` | Current wall |
+| --- | ---: | ---: | ---: | ---: |
+| Prior 462 | 0.418 | 0.437 | 0.464 | 0.485 |
+| New 512 | 0.330 | 0.351 | 0.345 | 0.370 |
+
+A separate stress check used 30 votes and 12 long candidates per job. Median CPU time changed from 10.030 to 9.919 ms for English, 17.339 to 17.033 ms for Russian and 14.048 to 14.611 ms for mixed text. All ten timing fixtures, including four short jobs, returned identical receipts across versions. Host load and small batches limit timing precision.
 
 For integration, [SQL regressions](../tests/ranking.sql) cover owner isolation, revocation, invalid receipts and erasure. With a verified engine, `sh tests/mission-soak.sh --recommend` and `sh tests/mission-soak.sh --alerts` replay the inbox and retry paths against synthetic peers. The [gate mutation suite](../tests/gate.sh) separately checks the formal rejection cases.
