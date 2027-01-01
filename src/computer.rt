@@ -20,7 +20,11 @@ pub fn clear_identity(){ IDENTITY.set((String::new(),String::new())); }
 #[unconfined]
 pub fn authenticate(ticket:&str,identity:&json::Value,op:&str)->Res<()>{
     if !matches!(op,"devices"|"chat"|"approval"|"approve"|"deny"|"request"|"answer"){return Ok(());}
-    IDENTITY.set((identity.field("username")?.to_string(),ticket.to_string()));
+    // Older adapters can authenticate a workspace role without naming a
+    // member. They retain ordinary access and cannot pair a private session.
+    let Ok(user)=identity.field("username") else {return Ok(());};
+    if user.is_empty() || ticket.len()!=64 {return Ok(());}
+    IDENTITY.set((user.to_string(),ticket.to_string()));
     let queue=match op {
         "approval"|"approve"|"deny"=>"approval",
         "request"|"answer"=>"request",
