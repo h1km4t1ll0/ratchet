@@ -71,7 +71,7 @@ class Bridge:
         self.started = int(clock())
         self.code = secrets.token_urlsafe(16)
         self.linked = self.stopped = self.paused = False
-        self.paired_at = 0
+        self.paired_at = self.link_id = 0
         self.last_pause = (0, 0)
         self.offset = 0
         self.since = 0
@@ -116,7 +116,7 @@ class Bridge:
             return text
         return ""
 
-    def _link(self):
+    def _link(self, message_id):
         # Snapshot before sending. A fresh process never replays old cards
         # or accepts the previous process's buttons.
         rows = self.account.read()
@@ -124,6 +124,7 @@ class Bridge:
             raise Disconnected("Pairing expired.")
         self.since = int(self.clock() * 1000)
         self.paired_at = self.since // 1000
+        self.link_id = message_id
         self.sent = {row["id"] for row in rows}
         self.code = ""
         notice = ("Linked to Hex. New titles and links will arrive here. Send each command on its own.\n"
@@ -147,14 +148,16 @@ class Bridge:
             self.telegram.call("answerCallbackQuery", callback_query_id=query_id, text=text)
         except Unavailable:
             self.report("Telegram did not confirm the button notification. Check From Hex.")
+        return True
 
-    def _vote(self, query):
+    def _vote(self, query) -> bool:
+        """Return true after interacting with the account or Telegram."""
         if (not isinstance(query, dict) or not _sender(query.get("from"), self.user)
                 or not isinstance(query.get("id"), str) or not 1 <= len(query["id"]) <= 128):
-            return
+            return False
         message = query.get("message")
         if not _private(message, self.user) or not _sender(message.get("from"), self.bot_id, True):
-            return
+            return False
         key = message["message_id"]
         receipt = self.receipts.get(key)
         token = query.get("data")
@@ -162,7 +165,7 @@ class Bridge:
                 or token not in receipt.buttons):
             return self._answer(query["id"], "That button is no longer active.")
         if query["id"] in receipt.presses:
-            return
+            return False
         receipt.presses.add(query["id"])
         value = 1 if token == receipt.buttons[0] else -1
         identifier = receipt.card
@@ -189,22 +192,23 @@ class Bridge:
             return self._answer(query["id"], "Could not confirm. Check From Hex before trying again.")
         receipt.rated = True
         text = "Rating saved." if status == value else "Already rated or removed in Hex."
-        self._answer(query["id"], text)
+        return self._answer(query["id"], text)
 
-    def _reply(self, update):
+    def _reply(self, update) -> bool:
+        """Return true once a private reply attempt has started."""
         target = reply_target(update, self.user, self.bot_id)
         if target is None:
-            return
+            return False
         receipt = self.receipts.get(target["message_id"])
         message = update["message"]
         key = message["message_id"]
         if (not receipt or not receipt.target or key in self.message_ids
                 or target["date"] != receipt.date or message["date"] < receipt.date):
-            return
+            return False
         snapshot = receipt.target
         if (target["text"] != "New from Hex\n" + snapshot["title"]
                 or "reply_markup" in target and target["reply_markup"] != _keyboard(snapshot, receipt.buttons)):
-            return
+            return False
         text = message["text"].strip()
 
         def active():
@@ -218,7 +222,7 @@ class Bridge:
                 raise Unavailable()
 
         if not active():
-            return
+            return False
         # The same Telegram message can arrive under another update ID.
         # Consume it before the first request, including on ambiguous failure.
         self.message_ids.add(key)
@@ -227,7 +231,7 @@ class Bridge:
         except Unavailable:
             receipt.target = None
             if not active():
-                return
+                return True
             self.account.read()  # Recheck the owner even before a generic notice.
             status = "Could not confirm your reply. Continue in From Hex."
         else:
@@ -239,7 +243,7 @@ class Bridge:
 
         if not active():
             receipt.target = None
-            return
+            return True
         try:
             self._send(status, reply_parameters={"message_id": key})
         except (Unavailable, Backoff) as error:
@@ -248,6 +252,7 @@ class Bridge:
             self.report("Telegram did not confirm the reply notification. Continue in From Hex.")
             if isinstance(error, Backoff):
                 raise
+        return True
 
     def _refresh(self):
         rows = self.account.read()
@@ -300,7 +305,9 @@ class Bridge:
                 continue
             # A rejected or superseded command cannot become valid on redelivery.
             self.message_ids.add(key)
-            if date < self.paired_at or not -15 <= now - date <= 120:
+            # Reject retained commands even on same-second re-pairing
+            # or when Telegram's clock is slightly ahead of ours.
+            if key <= self.link_id or date < self.paired_at or not -15 <= now - date <= 120:
                 continue
             if command == "/retry":
                 retry_at = max(retry_at, date)
@@ -359,6 +366,8 @@ class Bridge:
             was_linked = self.linked
             self.linked, self.stopped, self.paused = False, True, False
             self.receipts.clear()
+            self.sent.clear()
+            self.uncertain.clear()
             self.message_ids.clear()
             self.code = ""
             if was_linked:
@@ -375,6 +384,7 @@ class Bridge:
         if not consistent_batch(updates, self.user):
             raise Disconnected("Conflicting Telegram updates. Start a fresh session.")
         control, requested = self._control(updates) if self.linked else ("", 0)
+        interacted = False
         for item in fresh:
             self._check_session()
             # Leave subsequent updates pending if a request is interrupted.
@@ -383,16 +393,19 @@ class Bridge:
                 if direct_command(item, self.user):
                     self.message_ids.add(item["message"]["message_id"])
                 if self._command(item) == "/link " + self.code:
-                    self._link()
+                    self._link(item["message"]["message_id"])
                     control, requested = self._control(updates)
                 continue
             if item.keys() == {"update_id", "callback_query"}:
-                self._vote(item["callback_query"])
+                interacted = self._vote(item["callback_query"]) or interacted
             elif self.allow_replies:
-                self._reply(item)
+                interacted = self._reply(item) or interacted
         if control:
             self._check_session()
             self._notify(control, requested)
         elif self.linked and (self.paused or len(updates) < 50):
             self._check_session()
-            self._deliver()
+            # A pause or stop may have arrived while a reply or rating
+            # was in flight. Poll for it before sending another title.
+            if self.paused or not interacted:
+                self._deliver()
