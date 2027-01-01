@@ -185,7 +185,7 @@ class Radar(Soak):
         def inbox(action="read", **args):
             return self.api("inbox", action=action, expected=owner, **args)
 
-        chat("hardware", "I love astronomy. Remove this reflection from the radar screen.")
+        chat("hardware", "I love painting. Remove this reflection from the radar screen.")
         chat("ordinary", "I enjoy off-the-radar island tours.")
         chat("before", "I am interested in Rust.")
         chat("before2", "I love astronomy.")
@@ -234,6 +234,8 @@ class Radar(Soak):
             "Слежу за теннисом. Исключи эту тему из рекомендаций.",
             "Читаю про водопады. Отключи отслеживание этой темы.",
             "I love sailing. Ignore this blip on the radar screen. Disable tracking.",
+            "I follow glider design. Remove this topic from the Radar screen.",
+            "Увлекаюсь пейзажами. Убери эту тему на экране Радара.",
         ]):
             chat("withdrawn" + str(index), refusal)
         require(not profile()["items"], "Tracked an interest retracted within the same turn")

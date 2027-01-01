@@ -53,7 +53,7 @@ pub fn declines_tracking(lower: &str) -> bool {
             if (*verb == "radar" && matches!(rest, ["screen" | "display" | "detector", ..])) ||
                 (*verb == "радара" && i > 0 && matches!(words[i - 1],
                     "экран" | "экране" | "экрана" | "дисплей" | "дисплее" | "дисплея")) { continue; }
-            target |= matches!(*verb,
+            target |= matches!(*verb, "topic" | "topics" | "тема" | "темы" | "тему" | "теме" |
                 "radar" | "interests" | "interest" | "tracking" | "recommendations" | "memory" |
                 "радар" | "радара" | "радаре" | "интерес" | "интересов" | "рекомендаций" |
                 "рекомендации" | "отслеживание" | "памяти");
