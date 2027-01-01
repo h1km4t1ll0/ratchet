@@ -33,8 +33,10 @@ spec:
         - name: migrate
           image: postgres:16-alpine
           command: ["/bin/sh", "-ec"]
-          args: ['exec psql "$MIGRATION_URI" -v ON_ERROR_STOP=1 -f /sql/init.sql']
+          args: ['exec psql "$MIGRATION_URI" -X -1 -v ON_ERROR_STOP=1 -f /sql/init.sql']
           env:
+            - name: PGOPTIONS
+              value: "-c lock_timeout=5s"
             - name: MIGRATION_URI
               valueFrom:
                 secretKeyRef: {name: ratchet-postgres, key: migration-uri}

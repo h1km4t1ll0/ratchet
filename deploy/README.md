@@ -2,6 +2,15 @@
 
 Use a private namespace, a Linux amd64 node with AVX2, a default StorageClass and a network plugin that enforces NetworkPolicy. Provision PostgreSQL separately. Run commands from the repository root after verifying your kubectl context.
 
+## Upgrading an existing database
+
+The Compose upgrade script and the Kubernetes migration container run the
+schema and its includes in one transaction. If a lock takes more than five
+seconds to acquire, PostgreSQL cancels the statement and the upgrade rolls
+back. Let the active job finish before retrying the upgrade. Check the
+migration logs if the next attempt also fails. This timeout limits each
+lock wait, not the total migration time.
+
 ## Build the images
 
 ```sh
