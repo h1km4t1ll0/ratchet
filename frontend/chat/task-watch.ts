@@ -11,8 +11,7 @@ import { savedPhase, workingPartner } from './task-state.js'
 // Thread reconciliation already restores focused summaries and report links.
 // Keep the card, review and header controls anchored through both status
 // updates and the subsequent message read. Never transfer focus to a new run.
-export function holdTaskFocus() {
-  const active = document.activeElement
+export function holdTaskFocus(active = document.activeElement) {
   const card = active?.closest<HTMLElement>('#feed .task-card')
   const feed = find('#feed')
   if (!(active instanceof HTMLElement) || !feed || feed.closest('[inert]')) return
@@ -79,6 +78,22 @@ function watchText(task: BackgroundTask, card: HTMLElement) {
 // or task commands. Recheck the live chat and receipt again on each jump.
 export function watchTask(app: Workspace) {
   const view = required('#view')
+  // Closing a permission prompt can restore the card just before the
+  // foreground reply replaces it. Only recover focus lost to that removal.
+  view.addEventListener('focusout', event => {
+    const target = event.target
+    if (!(target instanceof HTMLElement) || !target.matches('#feed .task-card')) return
+    const intoPrompt = app.pending && event.relatedTarget instanceof Node && app.modal.contains(event.relatedTarget)
+    if (event.relatedTarget && !intoPrompt) return
+    const restore = holdTaskFocus(target)
+    const recover = () => {
+      if (!target.isConnected && !app.modal.open) restore?.()
+    }
+    // A message refresh can also replace the originating card while the
+    // dialog is still open, before native focus restoration gets a turn.
+    if (intoPrompt) app.modal.addEventListener('close', recover, { once: true })
+    else queueMicrotask(recover)
+  })
   const watch = document.createElement('div')
   watch.className = 'task-watch'
   watch.innerHTML = '<button type="button" data-watch="card"></button><button type="button" data-watch="report"></button>'
@@ -110,6 +125,18 @@ export function watchTask(app: Workspace) {
       return
     }
     const { task, card, report, latest } = current
+    const resume = card.querySelector<HTMLButtonElement>('[data-act=taskResume]')
+    // A foreground request already prevents Resume. Match that boundary
+    // without re-enabling a control disabled by a separate Resume request.
+    if (resume && app.pending && !resume.disabled) {
+      resume.disabled = true
+      resume.dataset.foreground = ''
+      resume.title = tr('Finish the current task first')
+    } else if (resume && !app.pending && resume.dataset.foreground !== undefined) {
+      resume.disabled = false
+      delete resume.dataset.foreground
+      resume.title = tr('Resume')
+    }
     const pin = !feed.matches(':focus-within') && feed.scrollHeight - feed.scrollTop - feed.clientHeight < 2
     const { status, detail, warning } = watchText(task, card)
     const count = task.completed + ' / ' + task.phases

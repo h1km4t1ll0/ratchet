@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { base, checkpoint, state } from './fixture.mjs'
 
 export async function checkTaskWatch(page) {
+  await checkPendingApproval(page)
   const size = page.viewportSize()
   const id = 'watch-source', runId = 'c'.repeat(32), prompt = 'Inspect the release'
   const outline = ['Read the <img data-probe> plan', 'Collect evidence', 'Check changes', 'Summarize']
@@ -175,6 +176,79 @@ export async function checkTaskWatch(page) {
   } finally {
     saved.resolve()
     paused.resolve()
+    await page.unroute(base + '/api', handler)
+    await page.setViewportSize(size)
+  }
+}
+
+// A foreground tool approval may overlap an interrupted task in the same
+// conversation. Returning to the task is local navigation, never consent.
+async function checkPendingApproval(page) {
+  const size = page.viewportSize()
+  const id = 'task-approval', prompt = 'Compare delivery options'
+  const task = { id, runId: 'c'.repeat(32), prompt, status: 'interrupted', phases: 3, completed: 0, updated: 1, error: '' }
+  const model = { ...state, task, busy: false, jobs: [], sessions: [{ id, title: 'Delivery options' }],
+    config: { ...state.config, provider: 'codex', tools: 'read,write' } }
+  const approval = { id: 'check-upload', tool: 'write', path: 'summary.md', input: 'Compare delivery times.' }
+  const done = Promise.withResolvers()
+  const rows = [], commands = []
+  let offer = false
+  const handler = async route => {
+    const req = route.request().postDataJSON()
+    const reply = data => route.fulfill({ json: { data } })
+    if (req.op === 'state') return reply(model)
+    if (req.op === 'messages') return reply(req.id === id ? rows : [])
+    if (req.op === 'taskStatus') return reply(task)
+    if (req.op === 'approval') return reply(offer ? approval : null)
+    if (!['chat', 'deny', 'approve', 'taskResume', 'taskStart', 'taskStop', 'stop'].includes(req.op)) return route.fallback()
+    commands.push([req.op, req.id])
+    if (req.op === 'chat') {
+      model.busy = true
+      rows.push({ role: 'user', time: 1, content: req.input })
+      await done.promise
+      return reply('OK')
+    }
+    if (req.op === 'deny') {
+      offer = model.busy = false
+      rows.push({ role: 'assistant', time: 2, content: 'Write declined.' })
+      await reply(true)
+      done.resolve()
+      return
+    }
+    return route.fulfill({ json: { error: 'Unexpected task command' } })
+  }
+  await page.route(base + '/api', handler)
+  try {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await checkpoint(page)
+    await page.goto(base + '/#/chats/' + id)
+    await page.reload()
+    const draft = page.locator('#compose textarea')
+    const card = page.locator('#feed .task-card')
+    const resume = card.locator('[data-act=taskResume]')
+    await resume.waitFor()
+    await draft.fill('Save the summary')
+    await draft.press('Enter')
+    await page.locator('#compose [data-act=stop]').waitFor()
+    await draft.fill('Still drafting')
+    await page.locator('#compose [data-watch=card]').press('Enter')
+    assert.ok(await resume.isDisabled())
+    assert.ok(await card.evaluate(el => el === document.activeElement))
+    offer = true
+    const deny = page.locator('#modal:modal [data-act=deny]')
+    await deny.waitFor()
+    assert.deepEqual(commands, [['chat', id]])
+    await deny.press('Enter')
+    await page.getByText('Write declined.', { exact: true }).waitFor()
+    await page.locator('#feed .task-card:focus').waitFor()
+    assert.ok(await card.evaluate(el => el === document.activeElement))
+    assert.ok(await resume.isEnabled())
+    assert.equal(await draft.inputValue(), 'Still drafting')
+    assert.deepEqual(commands, [['chat', id], ['deny', approval.id]])
+    console.log('PASS  pending approval suspends Resume and the keyboard returns to the interrupted task')
+  } finally {
+    offer = false
+    done.resolve()
     await page.unroute(base + '/api', handler)
     await page.setViewportSize(size)
   }
