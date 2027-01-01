@@ -415,11 +415,18 @@ export function brainPage(app: Workspace, trace?: InboxTrace) {
       shell.querySelector<HTMLButtonElement>('[data-brain][aria-pressed=true]')?.focus({ preventScroll: true })
     }
   })
+  // A direct route mounts during session startup. Wait for its first unlock,
+  // then treat any subsequent lock as session loss.
+  let awaitingUnlock = document.body.classList.contains('locked')
   const observer = new MutationObserver(() => {
+    const locked = document.body.classList.contains('locked')
     if (!root.isConnected || !allowed()) clear()
-    if (!root.isConnected || !owner.authenticated || document.body.classList.contains('locked')) {
+    if (!root.isConnected || !owner.authenticated || (locked && !awaitingUnlock)) {
       lifetime.abort()
       observer.disconnect()
+    } else if (awaitingUnlock && !locked) {
+      awaitingUnlock = false
+      void load()
     }
   })
   observer.observe(view, { childList: true })
@@ -429,5 +436,5 @@ export function brainPage(app: Workspace, trace?: InboxTrace) {
   window.addEventListener('pageshow', event => { if (event.persisted) void load() }, { signal: lifetime.signal })
   document.addEventListener('visibilitychange', () => document.hidden ? clear() : void load(), { signal: lifetime.signal })
   app.modal.addEventListener('close', () => { if (allowed()) void load() }, { signal: lifetime.signal })
-  void load()
+  if (!awaitingUnlock) void load()
 }

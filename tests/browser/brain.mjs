@@ -51,7 +51,7 @@ export async function checkBrain(page) {
     if (req.op !== 'radar' || req.action !== 'preference') {
       for (const term of privateTerms) assert(!JSON.stringify(req).includes(term))
     }
-    if (req.op === 'me') return reply(session)
+    if (req.op === 'me') return reply(await session)
     if (req.op === 'state') return reply({ ...state, config: { ...state.config, provider: 'codex' } })
     if (req.op === 'inbox') return reply({ messages: deliveries, revision: uuid(100), passive: false })
     if (req.op === 'radar') {
@@ -186,6 +186,26 @@ export async function checkBrain(page) {
   try {
     await page.evaluate(() => localStorage.setItem('ratchet.language', 'en'))
     await page.setViewportSize({ width: 1280, height: 900 })
+    await checkpoint(page)
+    // A direct route is mounted before the initial session lock is removed.
+    session = new Promise(resolve => { release = resolve })
+    const checking = page.waitForRequest(req => req.url() === base + '/api' && req.postDataJSON().op === 'me')
+    await page.goto(base + '/?fixture=direct#/brain', { waitUntil: 'domcontentloaded' })
+    await checking
+    assert.equal(await page.locator('body.locked').count(), 1)
+    assert.equal(await brain.count(), 0)
+    assert.equal(reads, 0)
+    release(owner)
+    session = owner
+    await brain.locator('.brain-map').waitFor()
+    assert.equal(reads, 1)
+    await page.reload()
+    await brain.locator('.brain-map').waitFor()
+    assert.equal(reads, 2)
+    assert.equal(await brain.locator('[data-node][aria-pressed=true]').getAttribute('data-node'), topic.id)
+    await staysPrivate()
+    await page.evaluate(() => document.body.classList.add('locked'))
+    assert.equal(await brain.locator('.brain-shell').textContent(), '')
     await checkpoint(page)
     await page.goto(base + '/?fixture=brain#/chats/brain-origin')
     await page.reload()
